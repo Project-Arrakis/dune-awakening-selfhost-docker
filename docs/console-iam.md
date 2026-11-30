@@ -210,6 +210,8 @@ That way an upgrade never silently re-interprets a policy and never refuses to s
 
 This is a deliberate decision (2026-11-27, #1368): the access is kept as it is. Grant these two actions only to people and keys you trust to create any item.
 
+**A planned upstream change differs from this.** A change prepared for upstream draft pull request 202 reserves both actions for the `owner` tier and refuses them to every API key. This section describes the Console as it is until this fork takes that change; the update that takes it must rewrite this section. After it, giving or adding items in storage and base containers works only for the owner, and scripts that do it with an API key stop working.
+
 ## Route maintenance
 
 When adding an authenticated API route, add its method/path mapping to `actions.js` in the same change and run:

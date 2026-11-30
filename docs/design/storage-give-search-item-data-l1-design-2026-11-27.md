@@ -139,7 +139,7 @@ remain:
 | HIGH | Existing tests encode today's behaviour | Tests updated in this change |
 | HIGH | Gear stats unverified in game | 5: merge gate |
 | HIGH | Result list too narrow to read | 3.3 layout |
-| HIGH | Any holder of `storage:mutate` or `bases:add-item` can create any item | Existing access, unchanged; kept by decision (2026-11-27, #1368) and documented in `docs/console-iam.md` |
+| HIGH | Any holder of `storage:mutate` or `bases:add-item` can create any item | Existing access, unchanged; kept by decision (2026-11-27, #1368) and documented in `docs/console-iam.md`. Upstream draft pull request 202 would reserve both for `owner`; revisit when this fork takes it |
 | MED | Data provenance and licence acceptance | 3.1 |
 | MED | Behaviour-change list incomplete | 4 |
 | MED | Picker search, load failure and labels | 3.3 |
