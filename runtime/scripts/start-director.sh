@@ -213,6 +213,14 @@ NumExtraServers=0
 [CB_Dungeon_ThePit]
 NumExtraServers=0
 
+; The Facility (game 1.6.0) is a ClassicalInstancing dungeon. Without a
+; section it inherits the global cap of 40 and admits any number of parties
+; into one copy; one party per copy lets the autoscaler give each party its
+; own dimension.
+[CB_Dungeon_TheFacility]
+NumExtraServers=0
+MaxParties=1
+
 [SH_Arrakeen]
 PlayerHardCap=80
 ShouldUpdatePlayerCountOnFls=false
