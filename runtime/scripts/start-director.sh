@@ -259,7 +259,10 @@ if has_catalog_map PolarCap_1; then
   printf '\n[PolarCap_1]\nNumExtraServers=0\nMinServers=0\n' >> runtime/director/config/director_config.ini
 fi
 if has_catalog_map CB_Dungeon_TheFacility; then
-  printf '\n[CB_Dungeon_TheFacility]\nNumExtraServers=0\n' >> runtime/director/config/director_config.ini
+  # The Facility is a ClassicalInstancing dungeon. Without MaxParties the
+  # Director admits any number of parties into one copy; one party per copy
+  # lets the autoscaler give each party its own dimension.
+  printf '\n[CB_Dungeon_TheFacility]\nNumExtraServers=0\nMaxParties=1\n' >> runtime/director/config/director_config.ini
 fi
 
 if [ -s runtime/generated/director-deepdesert-dual.ini ]; then
