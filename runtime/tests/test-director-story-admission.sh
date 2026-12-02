@@ -85,3 +85,32 @@ assert "if has_catalog_map PolarCap_1; then" in script
 assert "PolarCap_1=ClassicalInstancing" in script
 print("PASS: solo story limits, four-player single-party Halloween admission, and shared maps retain their contracts")
 PY
+
+# Host installs have no jq: the catalog check must not depend on it, or the
+# Polar Sink and Facility sections are silently dropped.
+catalog_root="$(mktemp -d)"
+trap 'rm -rf "$catalog_root"' EXIT
+mkdir -p "$catalog_root/runtime/generated"
+printf '[{"map":"PolarCap_1"},{"map":"CB_Dungeon_TheFacility"},{"map":"Survival_1"}]\n' >"$catalog_root/runtime/generated/server-catalog.json"
+python3 - "$repo_root/runtime/scripts/start-director.sh" "$catalog_root/has_catalog_map.sh" <<'PY'
+from pathlib import Path
+import sys
+
+source = Path(sys.argv[1]).read_text()
+start = source.index("has_catalog_map() {")
+end = source.index("\n}\n", start) + 3
+Path(sys.argv[2]).write_text(source[start:end])
+PY
+(
+  cd "$catalog_root"
+  jq() { echo "has_catalog_map must not call jq" >&2; return 99; }
+  source ./has_catalog_map.sh
+  has_catalog_map CB_Dungeon_TheFacility
+  has_catalog_map PolarCap_1
+  ! has_catalog_map CB_Dungeon_Missing
+  printf 'not json\n' >runtime/generated/server-catalog.json
+  ! has_catalog_map PolarCap_1 2>/dev/null
+  : >runtime/generated/server-catalog.json
+  ! has_catalog_map PolarCap_1
+)
+echo "PASS: the catalog check works without jq"
