@@ -63,10 +63,10 @@ for map_name in ["SH_Arrakeen", "SH_HarkoVillage"]:
     assert config.getint(map_name, "PlayerHardCap") == 80
 for map_name in ["CB_Dungeon_Hephaestus", "CB_Dungeon_OldCarthag", "CB_Dungeon_ThePit"]:
     assert not config.has_option(map_name, "PlayerHardCap"), map_name
-# The Facility admits one party per copy (the Director already groups it as
-# ClassicalInstancing); the autoscaler reads MaxParties to give each party its
-# own dimension. Its section is appended only when the catalog has the map, so
-# read the printf line, and make sure no heredoc declares the section twice.
+# The Facility is a dungeon like the three above and must be configured the
+# same way (the Director already groups it as ClassicalInstancing). Its section
+# is appended only when the catalog has the map, so read the printf line, and
+# make sure no heredoc declares the section twice.
 facility = "CB_Dungeon_TheFacility"
 assert not config.has_section(facility), "the Facility section must come from the catalog-gated line only"
 assert not config.has_option("InstancingModes", facility), "the Director groups the Facility itself"
@@ -75,9 +75,11 @@ assert facility_line, "The Facility director section was not found"
 facility_text = facility_line.group(1).replace("\\n", "\n")
 facility_config = configparser.ConfigParser(strict=True)
 facility_config.read_string(facility_text)
-assert facility_config.getint(facility, "MaxParties") == 1, "The Facility must admit one party per copy"
 assert facility_config.getint(facility, "NumExtraServers") == 0, facility
-assert not facility_config.has_option(facility, "PlayerHardCap"), facility
+# Mirror the other CB_Dungeon sections exactly: no cap or party overrides.
+assert set(facility_config.options(facility)) == {"numextraservers"}, facility_config.options(facility)
+for dungeon in ["CB_Dungeon_Hephaestus", "CB_Dungeon_OldCarthag", "CB_Dungeon_ThePit"]:
+    assert set(config.options(dungeon)) == {"numextraservers"}, dungeon
 assert config.get("InstancingModes", "Survival_1") == "Dimension"
 assert config.get("InstancingModes", "DeepDesert_1") == "Dimension"
 assert not config.has_option("InstancingModes", "PolarCap_1"), "Polar Sink needs a catalog entry"
