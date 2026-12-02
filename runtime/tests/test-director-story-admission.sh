@@ -63,6 +63,14 @@ for map_name in ["SH_Arrakeen", "SH_HarkoVillage"]:
     assert config.getint(map_name, "PlayerHardCap") == 80
 for map_name in ["CB_Dungeon_Hephaestus", "CB_Dungeon_OldCarthag", "CB_Dungeon_ThePit"]:
     assert not config.has_option(map_name, "PlayerHardCap"), map_name
+# The Facility admits one party per copy (the Director already groups it as
+# ClassicalInstancing); the autoscaler reads MaxParties to give each party its
+# own dimension. It keeps the global player cap.
+facility = "CB_Dungeon_TheFacility"
+assert config.getint(facility, "MaxParties") == 1, "The Facility must admit one party per copy"
+assert config.getint(facility, "NumExtraServers") == 0, facility
+assert not config.has_option(facility, "PlayerHardCap"), facility
+assert not config.has_option("InstancingModes", facility), "the Director groups the Facility itself"
 assert config.get("InstancingModes", "Survival_1") == "Dimension"
 assert config.get("InstancingModes", "DeepDesert_1") == "Dimension"
 assert not config.has_option("InstancingModes", "PolarCap_1"), "Polar Sink needs a catalog entry"
