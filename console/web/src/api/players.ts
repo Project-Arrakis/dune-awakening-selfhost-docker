@@ -1,12 +1,30 @@
 import { api, post } from "./client";
 import type { Task } from "./setup";
 
-type PlayersListResult = { rows: Record<string, unknown>[]; totalCount: number; totalPlayers: number; capabilities: Record<string, unknown>; reason?: string };
+export type DungeonRun = {
+  completionId: number;
+  dungeonId: string;
+  difficulty: number;
+  durationMs: number;
+  playerCount: number;
+  party: { controllerId: number; actorId: number | null; characterName: string | null }[];
+};
+
+type PlayersListResult = { rows: Record<string, unknown>[]; totalCount: number; totalPlayers: number; onlineCount?: number; capabilities: Record<string, unknown>; reason?: string };
+
+export type PlayerListSettings = {
+  settings: { inactiveWeeks: number | null };
+  defaults: { inactiveWeeks: number | null };
+  limits: { inactiveWeeks: { min: number; max: number } };
+  source: "default" | "console";
+  canConfigure?: boolean;
+  pvpVisible?: boolean;
+};
 
 const PLAYERS_ALL_PAGE_SIZE = 200;
 
 export const playersApi = {
-  list: (params: { q?: string; page?: number; pageSize?: number; status?: "all" | "online" | "offline" | "banned"; sortColumn?: string; sortDirection?: "asc" | "desc" } = {}) => {
+  list: (params: { q?: string; page?: number; pageSize?: number; status?: "all" | "online" | "offline" | "banned"; sortColumn?: string; sortDirection?: "asc" | "desc"; recentOnly?: boolean } = {}) => {
     const search = new URLSearchParams();
     if (params.q) search.set("q", params.q);
     if (params.page !== undefined) search.set("page", String(params.page));
@@ -14,8 +32,9 @@ export const playersApi = {
     if (params.status) search.set("status", params.status);
     if (params.sortColumn) search.set("sortColumn", params.sortColumn);
     if (params.sortDirection) search.set("sortDirection", params.sortDirection);
+    if (params.recentOnly) search.set("recentOnly", "1");
     const qs = search.toString();
-    return api<PlayersListResult>(`/api/players${qs ? `?${qs}` : ""}`);
+    return api<PlayersListResult>(`/api/players${qs ? `?${qs}` : ""}`, { cache: "no-store" });
   },
   // Fetches every matching player (not one UI page) for dropdowns/bulk actions/counts —
   // loops the paginated endpoint since the backend caps a single page at 200 rows.
@@ -35,19 +54,24 @@ export const playersApi = {
   },
   online: () => playersApi.listAll({ status: "online" }),
   onlineCount: async () => {
-    const result = await api<PlayersListResult>("/api/players/online?page=0&pageSize=1");
+    const result = await api<PlayersListResult>("/api/players/online?page=0&pageSize=1", { cache: "no-store" });
+    if (result.capabilities?.statusFilterApplied === false) return 0;
     return Number.isFinite(Number(result.totalCount)) ? Number(result.totalCount) : 0;
   },
+  listSettings: () => api<PlayerListSettings>("/api/players/list-settings", { cache: "no-store" }),
+  saveListSettings: (inactiveWeeks: number | null) => post<PlayerListSettings>("/api/players/list-settings", { inactiveWeeks }),
   profile: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}`),
   inventory: (playerId: string) => api<{ rows: Record<string, unknown>[]; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/inventory`, { cache: "no-store" }),
   currency: (playerId: string) => api<{ rows: Record<string, unknown>[]; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/currency`),
   solarisCoin: (playerId: string) => api<{ total?: number; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/solaris-coin`),
+  processedIce: (playerId: string) => api<{ total?: number; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/processed-ice`),
   factions: (playerId: string) => api<{ rows: Record<string, unknown>[]; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/factions`),
   intel: (playerId: string) => api<{ intel?: number; maxIntel?: number; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/intel`),
   specs: (playerId: string) => api<{ rows: Record<string, unknown>[]; skillModules?: Record<string, unknown>[]; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/specs`),
   position: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}/position`),
   progression: (playerId: string) => api<{ level?: number; xp?: number; totalSkillPoints?: number; unspentSkillPoints?: number; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/progression`),
-  vitals: (playerId: string) => api<{ currentHealth?: number | null; maxHealth?: number; maxHealthEstimated?: boolean; hydration?: number | null; maxHydration?: number; spiceAddictionLevel?: number | null; maxSpiceAddictionLevel?: number; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/vitals`),
+  dungeons: (playerId: string) => api<{ runs?: DungeonRun[]; totalRuns?: number; truncated?: boolean; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/dungeons`),
+  vitals: (playerId: string) => api<{ currentHealth?: number | null; maxHealth?: number; maxHealthEstimated?: boolean; hydration?: number | null; maxHydration?: number; spiceAddictionLevel?: number | null; maxSpiceAddictionLevel?: number; heatExhaustion?: number | null; maxHeatExhaustion?: number; sunstroke?: boolean | null; coldLevel?: number | null; maxColdLevel?: number; maxColdLevelEstimated?: boolean | null; frostbiteThresholds?: number[]; frostbiteStage?: number | null; frostbiteStageName?: string | null; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/vitals`),
   events: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}/events`),
   stats: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}/stats`),
   history: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}/history`),
@@ -82,15 +106,16 @@ export const playersApi = {
   addIntel: (playerId: string, body: { amount: number; confirmation: string }) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/add-intel`, body),
   craftingRecipes: (playerId: string) => api<{ rows: Record<string, unknown>[]; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/crafting-recipes`),
   unlockCraftingRecipe: (playerId: string, body: { recipeId: string; confirmation: string }) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/crafting-recipes/unlock`, body),
-  researchItems: (playerId: string) => api<{ rows: Record<string, unknown>[]; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/research-items`),
+  researchItems: (playerId: string) => api<{ rows: Record<string, unknown>[]; tabInfo?: { name?: string; sections?: string[] }; tabEntries?: Record<string, unknown>[]; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/research-items`),
   unlockResearchItem: (playerId: string, body: { itemKey: string; confirmation: string }) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/research-items/unlock`, body),
+  unlockResearchGroup: (playerId: string, body: { groupKey: string; confirmation: string }) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/research-items/unlock-group`, body),
   buildingUnlocks: (playerId: string) => api<{ rows: Record<string, unknown>[]; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/building-unlocks`, { cache: "no-store" }),
   grantBuildingUnlock: (playerId: string, body: { itemId: string; confirmation: string }) => post<{ ok: boolean; status: string; deliveryVerified?: boolean; ownershipVerified?: boolean; alreadyOwned?: boolean; alreadyPending?: boolean; item?: Record<string, unknown>; result?: Record<string, unknown> }>(`/api/players/${encodeURIComponent(playerId)}/building-unlocks/grant`, body),
   customizations: (playerId: string) => api<{ rows: Record<string, unknown>[]; groups: { id: string; name: string; count: number }[]; capabilities: Record<string, unknown> }>(`/api/players/${encodeURIComponent(playerId)}/customizations`, { cache: "no-store" }),
-  grantCustomizations: (playerId: string, body: { itemId?: string; groupId?: string; confirmation: string }) => post<{ ok: boolean; delivered?: number; granted: number; requested: number; skipped: number; failed: number; ownershipVerified?: boolean; results: Record<string, unknown>[] }>(`/api/players/${encodeURIComponent(playerId)}/customizations/grant`, body),
-  journey: (playerId: string) => api<{ rows: Record<string, unknown>; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/journey`),
-  completeJourneyNode: (playerId: string, body: { nodeId: string; confirmation: string }) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/journey/complete`, body),
-  resetJourneyNode: (playerId: string, body: { nodeId: string; confirmation: string }) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/journey/reset`, body),
+  grantCustomizations: (playerId: string, body: { itemId?: string; groupId?: string; confirmation: string }) => post<{ ok: boolean; delivered?: number; unlocked?: number; granted: number; requested: number; skipped: number; failed: number; ownershipVerified?: boolean; results: Record<string, unknown>[] }>(`/api/players/${encodeURIComponent(playerId)}/customizations/grant`, body),
+  journey: (playerId: string) => api<{ rows: Record<string, unknown>; capabilities: Record<string, unknown>; unverifiedBuild?: string | null; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/journey`),
+  completeJourneyNode: (playerId: string, body: { nodeId: string; confirmation: string; confirmedBuild?: string }) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/journey/complete`, body),
+  resetJourneyNode: (playerId: string, body: { nodeId: string; confirmation: string; confirmedBuild?: string }) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/journey/reset`, body),
   completeTutorial: (playerId: string, body: { tutorialId: string; confirmation: string }) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/tutorials/complete`, body),
   resetTutorial: (playerId: string, body: { tutorialId: string; confirmation: string }) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/tutorials/reset`, body),
   repairGear: (playerId: string, confirmation: string) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/repair-gear`, { confirmation }),

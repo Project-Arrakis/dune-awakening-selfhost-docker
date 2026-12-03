@@ -1,9 +1,10 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { AlertTriangle, ChevronDown, ChevronUp, Download, Grid2X2, Info, List, Lock, MapPin, RotateCcw } from "lucide-react";
-import { mapsApi, type ChoamTransform, type ChoamCaptureBaseline, type ActiveSpicefieldRow, type ChoamCapturedPlacement, type ChoamTerminalOverview, type ChoamTradeCenter, type LiveMapMemoryRow, type MapCombatStateResult, type MapRuntimeSettings, type MemoryBalancerState, type MemorySwapState, type PartitionCombatStateRow, type UserSettingField, type UserSettingsSchema } from "../../api/maps";
+import { mapsApi, type ChoamTransform, type ChoamCaptureBaseline, type ActiveSpicefieldRow, type ChoamCapturedPlacement, type ChoamTerminalOverview, type ChoamTradeCenter, type ChoamSietch, type LiveMapMemoryRow, type MapCombatStateResult, type MapRuntimeSettings, type MemoryBalancerState, type MemorySwapState, type PartitionCombatStateRow, type UserSettingField, type UserSettingsSchema } from "../../api/maps";
+import { CombatSettingsNotice } from "./CombatSettingsNotice";
 import { playersApi } from "../../api/players";
 import { runGatedRestart, type RestartGate, type RestartGateChoice } from "../server/restartQueueGuard";
-import { serverApi, type RestartQueueTarget } from "../../api/server";
+import { serverApi, type RestartHistoryResponse, type RestartHistoryRow, type RestartQueueTarget } from "../../api/server";
 import { setupApi, type Task } from "../../api/setup";
 import { SecretInput } from "../../components/SecretInput";
 import { InfoTooltip, KeyValueGrid, StatusPill, TechnicalDetails } from "../../components/common/DisplayPrimitives";
@@ -50,19 +51,30 @@ function PendingRefillBadge({ counts }: { counts: QueueCounts }) {
   </span>;
 }
 
-type HomeTaskResult = { status: "running" | "succeeded" | "failed" | "stopped"; title: string; message?: string; details?: string; warnings?: string[] };
+type MapStartupTarget = { map: string; partitionId?: string; worldIndex?: number; previousServerId?: string; previousAlive?: boolean; previousReady?: boolean };
+type HomeTaskResult = { status: "running" | "succeeded" | "failed" | "stopped"; title: string; message?: string; details?: string; warnings?: string[]; startupTargets?: MapStartupTarget[]; fading?: boolean };
 type MapsResultScope = "maps" | "modifiers";
-type MapsTaskQueueState = { phase: "queued" | "running"; title: string };
+// Which button started the queued task. Save and Restart share one per-target
+// queue slot (both stay disabled while either runs, so two writes cannot
+// overlap on the same partition), so the label has to be scoped to the button
+// that actually owns the task -- otherwise restarting a Sietch relabelled its
+// "Save Sietch Settings" button too.
+type MapsTaskKind = "save" | "restart" | "other";
+type MapsTaskQueueState = { phase: "queued" | "running"; title: string; kind: MapsTaskKind };
 type MapsTaskResponse = { task?: Task; queued?: boolean; invalidatesInstanceNamesOnSuccess?: boolean };
 type MapsTaskAction = { label: string; run: () => Promise<MapsTaskResponse> };
 type MapsTaskOptions = {
+  startupTargets?: MapStartupTarget[];
   memoryUpdates?: Array<{ map: string; partitionId?: string; memory: string }>;
   resultScope?: MapsResultScope;
   resultTarget?: string;
   restartAcceptedMessage?: string;
   onRestartAccepted?: () => void;
+  taskKind?: MapsTaskKind;
 };
 type MapsTaskSequenceOptions = {
+  startupTargets?: MapStartupTarget[];
+  onSettled?: (succeeded: boolean) => Promise<void>;
   saveAcceptedMessage?: string;
   memoryUpdates?: Array<{ map: string; partitionId?: string; memory: string }>;
   resultScope?: MapsResultScope;
@@ -72,8 +84,9 @@ type MapsTaskSequenceOptions = {
   // discarding pending edits on rows the save never touched. Omit it when the
   // sequence writes no sietch fields at all; then nothing is discarded.
   writtenPartitionIds?: string[];
+  taskKind?: MapsTaskKind;
 };
-type PersistedMapsTask = { taskId?: string; result: HomeTaskResult | null; runningTitle?: string; successTitle?: string; resultScope?: MapsResultScope };
+type PersistedMapsTask = { taskId?: string; result: HomeTaskResult | null; runningTitle?: string; successTitle?: string; resultScope?: MapsResultScope; resultTarget?: string; startupTargets?: MapStartupTarget[] };
 export type MapSortColumn = "map" | "status" | "mode" | "memory";
 type MapSortState = { column: MapSortColumn | null; direction: "asc" | "desc" };
 const MAP_SORT_COLUMNS: Array<[MapSortColumn, string]> = [
@@ -135,7 +148,7 @@ function formatResultMessage(value: unknown) {
 function HomeTaskResultCard({ result }: { result: HomeTaskResult }) {
   const pending = result.status === "running";
   const resultClass = result.status === "succeeded" || result.status === "stopped" ? "ok" : result.status === "failed" ? "fail" : "running";
-  return <div className={`result-panel home-task-result result-${resultClass}`} aria-live="polite">
+  return <div className={`result-panel home-task-result result-${resultClass}${result.fading ? " map-result-fading" : ""}`} aria-live="polite">
     <strong className={pending ? "loading-dots" : ""}>{formatResultTitle(result.title, pending)}</strong>
     {result.message && <p>{formatResultMessage(result.message)}</p>}
     {result.details && <TechnicalDetails title="Technical details" text={result.details} />}
@@ -149,7 +162,8 @@ function HomeTaskResultCard({ result }: { result: HomeTaskResult }) {
 }
 
 function inlineTaskResultClass(result: HomeTaskResult) {
-  return result.status === "succeeded" || result.status === "stopped" ? "ok" : result.status === "failed" ? "fail" : "running";
+  const stateClass = result.status === "succeeded" || result.status === "stopped" ? "ok" : result.status === "failed" ? "fail" : "running";
+  return result.fading ? `${stateClass} map-result-fading` : stateClass;
 }
 
 function isDeepDesertLayoutResult(result: HomeTaskResult | null) {
@@ -179,6 +193,14 @@ function isSietchRestartResult(result: HomeTaskResult | null) {
 
 function mapResultTarget(map: string, partitionId = "") {
   return partitionId ? `map:${map}:${partitionId}` : `map:${map}`;
+}
+
+// A button only reports progress for the task it started. Buttons sharing the
+// target stay disabled (one write at a time per partition) but keep their idle
+// label, so a restart never reads as a save in progress and vice versa.
+function taskQueueButtonLabel(state: MapsTaskQueueState | undefined, kind: MapsTaskKind, runningLabel: string, idleLabel: string) {
+  if (!state || state.kind !== kind) return idleLabel;
+  return state.phase === "queued" ? "Queued" : runningLabel;
 }
 
 // Mirrors server.js's restartPayload: "engine"/"mapEngine"/"partitionEngine"
@@ -223,6 +245,26 @@ function formatBytes(value: number) {
 function formatGiB(value: number) {
   const amount = Number.isFinite(value) && value > 0 ? value / (1024 ** 3) : 0;
   return `${amount.toFixed(1)} GB`;
+}
+
+export function latestSuccessfulMapRestart(history: RestartHistoryResponse | null, map: string, partitionId = "", includeMapWide = false): RestartHistoryRow | null {
+  if (!history) return null;
+  const normalizedMap = String(map || "").trim().toLowerCase();
+  const normalizedPartition = String(partitionId || "").trim();
+  return history.rows.find((row) => row.scope === "map" && row.result === "Succeeded" && (
+    (normalizedPartition && row.partitionId === normalizedPartition)
+    || ((!normalizedPartition || includeMapWide) && !row.partitionId && String(row.map || "").trim().toLowerCase() === normalizedMap)
+  )) || null;
+}
+
+function mapRestartReading(history: RestartHistoryResponse | null, map: string, partitionId = "", includeMapWide = false) {
+  if (!history) return "Loading...";
+  const row = latestSuccessfulMapRestart(history, map, partitionId, includeMapWide);
+  if (!row) return "Not Recorded Yet";
+  const date = new Date(row.finishedAt);
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date)
+    : "Unknown";
 }
 
 function escapeRegExp(value: string) {
@@ -469,6 +511,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
   const [sietchPasswordTouched, setSietchPasswordTouched] = useState<Record<string, boolean>>({});
   const [selectedMapName, setSelectedMapName] = useState("");
   const [selectedPartitionId, setSelectedPartitionId] = useState("");
+  const [restartHistory, setRestartHistory] = useState<RestartHistoryResponse | null>(null);
   const [mapSort, setMapSort] = useState<MapSortState>({ column: null, direction: "asc" });
   const [engineMapName, setEngineMapName] = useState("__global__");
   const [enginePartitionId, setEnginePartitionId] = useState("");
@@ -496,12 +539,15 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
   const [startupSettingsOpen, setStartupSettingsOpen] = useState(false);
   const [memory, setMemory] = useState("8");
   const [modeDraft, setModeDraft] = useState("dynamic");
+  const worldFieldId = useId();
+  const [editedPolarWorldCounts, setPolarWorldDraft] = useState<{ alwaysOn: string; maximum: string } | null>(null);
+  const [polarCombatDraft, setPolarCombatDraft] = useState<Record<number, "pve" | "pvp">>({});
   const [loading, setLoading] = useState(false);
   const [mapsLoaded, setMapsLoaded] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [mapsResult, setMapsResult] = useState<HomeTaskResult | null>(() => loadPersistedMapsResult());
   const [mapsResultScope, setMapsResultScope] = useState<MapsResultScope>(() => loadPersistedMapsResultScope());
-  const [mapsResultTarget, setMapsResultTarget] = useState("");
+  const [mapsResultTarget, setMapsResultTarget] = useState(() => loadPersistedMapsTask()?.resultTarget || "");
   const [mapsTaskQueueStates, setMapsTaskQueueStates] = useState<Record<string, MapsTaskQueueState>>({});
   const pendingQueues = usePendingQueues();
   // Every queue that a map-down window flushes, for one partition or for every
@@ -536,19 +582,19 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     if (!updates.length) return;
     setMemoryText((current) => updateMemoryStatusText(current, updates));
   }
-  async function enqueueMapsTask(resultTarget: string, title: string, action: () => Promise<void>) {
+  async function enqueueMapsTask(resultTarget: string, title: string, kind: MapsTaskKind, action: () => Promise<void>) {
     const trackedTarget = resultTarget.trim();
     if (trackedTarget && mapsQueuedTargetsRef.current.has(trackedTarget)) return;
     const queueId = trackedTarget || `task:${++mapsAnonymousTaskIdRef.current}`;
     mapsQueuedTargetsRef.current.add(queueId);
     if (trackedTarget) {
-      setMapsTaskQueueStates((current) => ({ ...current, [trackedTarget]: { phase: "queued", title } }));
+      setMapsTaskQueueStates((current) => ({ ...current, [trackedTarget]: { phase: "queued", title, kind } }));
     }
     const queuedTask = mapsTaskQueueRef.current
       .catch(() => undefined)
       .then(async () => {
         if (trackedTarget) {
-          setMapsTaskQueueStates((current) => ({ ...current, [trackedTarget]: { phase: "running", title } }));
+          setMapsTaskQueueStates((current) => ({ ...current, [trackedTarget]: { phase: "running", title, kind } }));
         }
         try {
           await action();
@@ -567,16 +613,17 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     await queuedTask;
   }
   async function runTaskAndRefresh(action: () => Promise<{ task?: Task; queued?: boolean }>, runningTitle = "Applying Map Changes", successTitle = "Map Changes Applied", options: MapsTaskOptions = {}) {
-    await enqueueMapsTask(options.resultTarget || "", runningTitle, () => runTaskAndRefreshNow(action, runningTitle, successTitle, options));
+    await enqueueMapsTask(options.resultTarget || "", runningTitle, options.taskKind || "other", () => runTaskAndRefreshNow(action, runningTitle, successTitle, options));
   }
   async function runTaskAndRefreshNow(action: () => Promise<{ task?: Task; queued?: boolean }>, runningTitle: string, successTitle: string, options: MapsTaskOptions) {
     const resultScope = options.resultScope || "maps";
     const resultTarget = options.resultTarget || "";
+    const context = { runningTitle, successTitle, resultScope, resultTarget, startupTargets: options.startupTargets };
     const started: HomeTaskResult = { status: "running", title: runningTitle };
     setMapsResultScope(resultScope);
     setMapsResultTarget(resultTarget);
     setMapsResult(started);
-    persistMapsTask({ result: started, runningTitle, successTitle, resultScope });
+    persistMapsTask({ ...context, result: started });
     let response: { task?: Task; queued?: boolean };
     try {
       response = await action();
@@ -597,28 +644,13 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       await loadMaps();
       return;
     }
-    persistMapsTask({ taskId: response.task.id, result: started, runningTitle, successTitle, resultScope });
-    let restartAcceptedShown = false;
+    persistMapsTask({ ...context, taskId: response.task.id, result: started });
+    let restartAccepted = false;
     const final = await waitForTaskWithUpdates(response.task, (task) => {
-      if (options.restartAcceptedMessage && isSettingsRestartHandoffTask(task)) {
-        if (!restartAcceptedShown) {
-          restartAcceptedShown = true;
-          options.onRestartAccepted?.();
-          mapsDisplayedTerminalTaskRef.current.add(task.id);
-          setMapsResultScope(resultScope);
-          setMapsResultTarget(resultTarget);
-          // The final terminal `next` (below) never actually displays once this
-          // branch has fired -- see the `!restartAcceptedShown || next.status !== "succeeded"`
-          // guard after waitForTaskWithUpdates resolves. warnings must come from
-          // THIS task snapshot instead; safe because the raw-write step (where
-          // usersettings.py prints USERSETTINGS_WARNING lines) always runs before
-          // the restart step this handoff fires on, so task.warnings is already complete.
-          setMapsResult({ status: "succeeded", title: successTitle, message: options.restartAcceptedMessage, warnings: task.warnings });
-          persistMapsTask(null);
-        }
-        return;
+      if (!restartAccepted && options.restartAcceptedMessage && isSettingsRestartHandoffTask(task)) {
+        restartAccepted = true;
+        options.onRestartAccepted?.();
       }
-      if (restartAcceptedShown) return;
       const details = taskTechnicalDetails(task);
       const nextProgress: HomeTaskResult = {
         status: "running",
@@ -628,19 +660,18 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       setMapsResultScope(resultScope);
       setMapsResultTarget(resultTarget);
       setMapsResult(nextProgress);
-      persistMapsTask({ taskId: task.id, result: nextProgress, runningTitle, successTitle, resultScope });
+      persistMapsTask({ ...context, taskId: task.id, result: nextProgress });
     });
     const next: HomeTaskResult = final.status === "succeeded"
-      ? { status: "succeeded", title: successTitle, details: taskTechnicalDetails(final), warnings: final.warnings }
+      ? { status: "succeeded", title: successTitle, message: restartAccepted ? options.restartAcceptedMessage : undefined, details: restartAccepted ? undefined : taskTechnicalDetails(final), warnings: final.warnings }
       : { status: "failed", title: "Map Change Failed", details: taskTechnicalDetails(final) || final.errorMessage || final.progressMessage };
     mapsDisplayedTerminalTaskRef.current.add(final.id);
     if (next.status === "succeeded") applyOptimisticMemoryUpdates(options.memoryUpdates);
-    if (!restartAcceptedShown || next.status !== "succeeded") {
-      setMapsResultScope(resultScope);
-      setMapsResultTarget(resultTarget);
-      setMapsResult(next);
-    }
-    persistMapsTask(null);
+    const result = mapStartupResult(next, runningTitle, options.startupTargets);
+    setMapsResultScope(resultScope);
+    setMapsResultTarget(resultTarget);
+    setMapsResult(result);
+    persistMapsTask(result.startupTargets?.length ? { ...context, result } : null);
     await loadMaps();
     if (next.status === "succeeded") applyOptimisticMemoryUpdates(options.memoryUpdates);
     await loadUserEngine();
@@ -648,108 +679,61 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
   }
   async function runTaskSequenceAndRefresh(actions: MapsTaskAction[], runningTitle = "Applying Map Changes", successTitle = "Map Changes Applied", options: MapsTaskSequenceOptions = {}) {
     if (!actions.length) return;
-    await enqueueMapsTask(options.resultTarget || "", runningTitle, () => runTaskSequenceAndRefreshNow(actions, runningTitle, successTitle, options));
+    await enqueueMapsTask(options.resultTarget || "", runningTitle, options.taskKind || "other", () => runTaskSequenceAndRefreshNow(actions, runningTitle, successTitle, options));
   }
   async function runTaskSequenceAndRefreshNow(actions: MapsTaskAction[], runningTitle: string, successTitle: string, options: MapsTaskSequenceOptions) {
     const resultScope = options.resultScope || "maps";
     const resultTarget = options.resultTarget || "";
-    const savingMessage = "Saving settings.";
+    const context = { runningTitle, successTitle, resultScope, resultTarget, startupTargets: options.startupTargets };
     setMapsResultScope(resultScope);
     setMapsResultTarget(resultTarget);
-    setMapsResult({ status: "running", title: runningTitle, message: savingMessage });
-    persistMapsTask({ result: { status: "running", title: runningTitle, message: savingMessage }, runningTitle, successTitle, resultScope });
-    let final: Task | null = null;
-    let handedOffToWarming = false;
-    let acceptedShown = false;
     const collectedWarnings: string[] = [];
+    let final: Task | null = null;
     for (const [index, action] of actions.entries()) {
-      const progressMessage = `Step ${index + 1} of ${actions.length}: ${action.label}`;
-      if (!handedOffToWarming) {
-        setMapsResultScope(resultScope);
-        setMapsResultTarget(resultTarget);
-        setMapsResult({ status: "running", title: runningTitle, message: progressMessage });
-        persistMapsTask({ result: { status: "running", title: runningTitle, message: progressMessage }, runningTitle, successTitle, resultScope });
+      const progress: HomeTaskResult = {
+        status: "running",
+        title: runningTitle,
+        message: `Step ${index + 1} of ${actions.length}: ${action.label}`
+      };
+      setMapsResult(progress);
+      let response: MapsTaskResponse;
+      try {
+        response = await action.run();
+      } catch (error) {
+        setMapsResult({ status: "failed", title: "Map Change Failed", details: error instanceof Error ? error.message : String(error) });
+        persistMapsTask(null);
+        throw error;
       }
-      const response = await action.run();
       if (!response.task) {
-        // Restart-queue gated (a save-and-restart step captured into a
-        // countdown): the remaining change applies when it fires.
-        setMapsResultScope(resultScope);
-        setMapsResultTarget(resultTarget);
-        setMapsResult({ status: "succeeded", title: successTitle, message: "Restart queued. The remaining changes apply when the countdown completes — manage it under Admin Tools → Restart Queue.", warnings: collectedWarnings.length ? collectedWarnings : undefined });
+        setMapsResult({ status: "succeeded", title: successTitle, message: "Restart queued. The remaining changes apply when the countdown completes — manage it under Admin Tools → Restart Queue.", warnings: collectedWarnings });
         persistMapsTask(null);
         await loadMaps();
         return;
       }
-      if (!handedOffToWarming) {
-        persistMapsTask({ taskId: response.task.id, result: { status: "running", title: runningTitle, message: progressMessage }, runningTitle, successTitle, resultScope });
-      }
+      persistMapsTask({ ...context, taskId: response.task.id, result: progress });
       final = await waitForTaskWithUpdates(response.task, (task) => {
-        if (options.saveAcceptedMessage && isMapRuntimeHandoffTask(task)) {
-          handedOffToWarming = true;
-          mapsDisplayedTerminalTaskRef.current.add(task.id);
-          if (!acceptedShown) {
-            acceptedShown = true;
-            // task.warnings is already complete by handoff time -- same reasoning as
-            // runTaskAndRefreshNow's restart-handoff branch: the raw-write step (where
-            // usersettings.py prints USERSETTINGS_WARNING lines) always runs before the
-            // step this handoff fires on. Fold in whatever earlier actions in this
-            // sequence already collected too.
-            const handoffWarnings = [...collectedWarnings, ...(task.warnings || [])];
-            const accepted: HomeTaskResult = { status: "succeeded", title: successTitle, message: options.saveAcceptedMessage, warnings: handoffWarnings.length ? handoffWarnings : undefined };
-            setMapsResultScope(resultScope);
-            setMapsResultTarget(resultTarget);
-            setMapsResult(accepted);
-            persistMapsTask(null);
-            void refreshMapRuntime().catch(() => undefined);
-            void loadLiveMemory().catch(() => undefined);
-            // Handoff means the writes were accepted, so the written rows can
-            // take the server's values -- but only those rows.
-            void loadSietches({ writtenPartitionIds: options.writtenPartitionIds || [] }).catch(() => undefined);
-          }
-          return;
-        }
-        if (handedOffToWarming) return;
-        const details = taskTechnicalDetails(task);
-        const nextProgress: HomeTaskResult = {
-          status: "running",
-          title: runningTitle,
-          message: progressMessage,
-          details: details || task.progressMessage || task.currentStep
-        };
-        setMapsResultScope(resultScope);
-        setMapsResultTarget(resultTarget);
+        const details = taskTechnicalDetails(task) || task.progressMessage || task.currentStep;
+        const nextProgress = { ...progress, details };
         setMapsResult(nextProgress);
-        persistMapsTask({ taskId: task.id, result: nextProgress, runningTitle, successTitle, resultScope });
+        persistMapsTask({ ...context, taskId: task.id, result: nextProgress });
       });
-      if (final.status === "succeeded" && response.invalidatesInstanceNamesOnSuccess) {
-        // The first invalidation happens when the task is accepted so stale
-        // names are not served during the write. Repeat it after completion:
-        // a lookup made while the task was running may have read the old name.
-        invalidateInstanceNames();
-      }
-      if (final?.warnings?.length) collectedWarnings.push(...final.warnings);
+      if (final.status === "succeeded" && response.invalidatesInstanceNamesOnSuccess) invalidateInstanceNames();
+      if (final.warnings?.length) collectedWarnings.push(...final.warnings);
       if (final.status !== "succeeded") break;
     }
+    const succeeded = final?.status === "succeeded";
     const next: HomeTaskResult = final?.status === "succeeded"
-      ? { status: "succeeded", title: successTitle, message: options.saveAcceptedMessage || undefined, details: options.saveAcceptedMessage ? undefined : taskTechnicalDetails(final), warnings: collectedWarnings.length ? collectedWarnings : undefined }
+      ? { status: "succeeded", title: successTitle, message: options.saveAcceptedMessage, details: options.saveAcceptedMessage ? undefined : taskTechnicalDetails(final), warnings: collectedWarnings }
       : { status: "failed", title: "Map Change Failed", details: final ? taskTechnicalDetails(final) || final.errorMessage || final.progressMessage : "No task result." };
     if (final?.id) mapsDisplayedTerminalTaskRef.current.add(final.id);
-    if (next.status === "succeeded") applyOptimisticMemoryUpdates(options.memoryUpdates);
-    if (!handedOffToWarming || next.status !== "succeeded") {
-      setMapsResultScope(resultScope);
-      setMapsResultTarget(resultTarget);
-      setMapsResult(next);
-    }
-    persistMapsTask(null);
+    const result = mapStartupResult(next, runningTitle, options.startupTargets);
+    setMapsResult(result);
+    persistMapsTask(result.startupTargets?.length ? { ...context, result } : null);
+    if (succeeded) applyOptimisticMemoryUpdates(options.memoryUpdates);
     await loadMaps();
-    if (next.status === "succeeded") applyOptimisticMemoryUpdates(options.memoryUpdates);
-    // This runs after the loop breaks on failure too, so a failed save used to
-    // wipe the drafts along with showing the error. Only a succeeded sequence
-    // may discard anything, and then only the partitions it wrote.
-    await loadSietches({
-      writtenPartitionIds: next.status === "succeeded" ? (options.writtenPartitionIds || []) : []
-    });
+    if (succeeded) applyOptimisticMemoryUpdates(options.memoryUpdates);
+    await loadSietches({ writtenPartitionIds: succeeded ? options.writtenPartitionIds || [] : [] });
+    await options.onSettled?.(succeeded);
   }
   async function loadMaps() {
     if (mapsLoadRef.current) return mapsLoadRef.current;
@@ -783,17 +767,17 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     if (mapsRuntimeRefreshRef.current) return mapsRuntimeRefreshRef.current;
     mapsRuntimeRefreshRef.current = (async () => {
       const [status, memoryStatus] = await Promise.allSettled([
-        withTimeout(mapsApi.status(), 60000, "Refreshing map status timed out."),
-        withTimeout(mapsApi.memory(), 60000, "Refreshing map memory timed out.")
+        withTimeout(mapsApi.status(), 60000, "Refreshing map status timed out.").then((status) => {
+          setMapsText(String(status.maps?.stdout || ""));
+          setServersText(String(status.services?.stdout || ""));
+          setReadinessText(String(status.readiness?.stdout || ""));
+          return status;
+        }),
+        withTimeout(mapsApi.memory(), 60000, "Refreshing map memory timed out.").then((memoryStatus) => {
+          setMemoryText(memoryStatus.stdout);
+          return memoryStatus;
+        })
       ]);
-      if (status.status === "fulfilled") {
-        setMapsText(String(status.value.maps?.stdout || ""));
-        setServersText(String(status.value.services?.stdout || ""));
-        setReadinessText(String(status.value.readiness?.stdout || ""));
-      }
-      if (memoryStatus.status === "fulfilled") {
-        setMemoryText(memoryStatus.value.stdout);
-      }
       if (status.status === "fulfilled" || memoryStatus.status === "fulfilled") {
         setLoadError("");
       }
@@ -1002,17 +986,17 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     setChoamOverview(overview);
     if (!overview.supported) setChoamResult({ status: "failed", title: "CHOAM Terminals Unavailable", message: overview.reason || "This database schema does not support CHOAM terminal placement." });
   }
-  async function installChoamCenter(center: ChoamTradeCenter) {
-    const sietchCount = choamOverview?.sietches.length || 0;
+  async function installChoamCenter(center: ChoamTradeCenter, instance?: ChoamSietch) {
+    const sietchCount = center.instanceCount ?? (choamOverview?.sietches.length || 0);
     if (!(await confirmAction(`Install a CHOAM Exchange terminal at ${center.name}?`, {
       title: `Install at ${center.name}`,
       confirmLabel: "Install Terminals",
-      details: [["Installation Scope", `All ${sietchCount} active Sietches`], ["Reload Required", "Restart Map"]].map(([label, value]) => ({ label, value }))
+      details: [["Installation Scope", instance ? instance.label : `All ${sietchCount} active Sietches`], ["Reload Required", "Restart Map"]].map(([label, value]) => ({ label, value }))
     }))) return;
     setChoamSavingKey(center.key);
     setChoamResult({ status: "running", title: `Installing ${center.name} Terminals...` });
     try {
-      const result = await mapsApi.installChoamTerminals(center.key);
+      const result = await mapsApi.installChoamTerminals(center.key, instance?.dimension_index);
       await loadChoamTerminals();
       const created = result.created.length;
       setChoamResult({
@@ -1026,18 +1010,23 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       setChoamSavingKey("");
     }
   }
-  async function removeChoamCenter(center: ChoamTradeCenter) {
-    const installed = choamOverview?.placements.filter((entry) => entry.trade_center_key === center.key && entry.actor_present).length || 0;
+  async function removeChoamCenter(center: ChoamTradeCenter, instance?: ChoamSietch) {
+    const installed = choamOverview?.placements.filter((entry) => entry.trade_center_key === center.key && entry.actor_present
+      && (!instance || Number(entry.dimension_index) === instance.dimension_index)).length || 0;
     if (!(await confirmAction(`Remove the console-managed CHOAM Exchange terminals from ${center.name}?`, {
       title: `Remove from ${center.name}`,
       confirmLabel: "Remove Terminals",
       danger: true,
-      details: [["Tracked Terminals", String(installed)], ["Reload Required", "Restart Map"]].map(([label, value]) => ({ label, value, tone: label === "Tracked Terminals" ? "danger" as const : undefined }))
+      details: [
+        ...(instance ? [["Installation Scope", instance.label]] : []),
+        ["Tracked Terminals", String(installed)],
+        ["Reload Required", "Restart Map"]
+      ].map(([label, value]) => ({ label, value, tone: label === "Tracked Terminals" ? "danger" as const : undefined }))
     }))) return;
     setChoamSavingKey(center.key);
     setChoamResult({ status: "running", title: `Removing ${center.name} Terminals...` });
     try {
-      const result = await mapsApi.removeChoamTerminals(center.key);
+      const result = await mapsApi.removeChoamTerminals(center.key, instance?.dimension_index);
       await loadChoamTerminals();
       setChoamResult({ status: "succeeded", title: "CHOAM Terminals Removed", message: result.removed ? `${result.removed} terminal${result.removed === 1 ? "" : "s"} removed. Restart the map to unload them in-game.` : "No console-managed terminals were installed at this trade post." });
     } catch (error) {
@@ -1220,8 +1209,16 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     run(loadSpicefields);
     void loadCombatState("DeepDesert_1").catch(() => {});
     void loadCombatState("Survival_1").catch(() => {});
+    void loadCombatState("PolarCap_1");
     void refreshDeferredRestartPending();
   }, []);
+  useEffect(() => {
+    let active = true;
+    serverApi.restartHistory().then((result) => {
+      if (active) setRestartHistory(result);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [mapsResult?.status]);
   useEffect(() => {
     const persisted = loadPersistedMapsTask();
     if (!persisted?.taskId || persisted.result?.status !== "running") return;
@@ -1229,6 +1226,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     const runningTitle = persisted.runningTitle || persisted.result.title || "Applying Map Changes";
     const successTitle = persisted.successTitle || "Map Changes Applied";
     const resultScope = persisted.resultScope || "maps";
+    const resultTarget = persisted.resultTarget || "";
     (async () => {
       let current = (await setupApi.task(persisted.taskId || "")).task;
       while (!cancelled && !isTerminalTask(current.status)) {
@@ -1241,7 +1239,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         };
         setMapsResultScope(resultScope);
         setMapsResult(nextProgress);
-        persistMapsTask({ taskId: current.id, result: nextProgress, runningTitle, successTitle, resultScope });
+        persistMapsTask({ ...persisted, taskId: current.id, result: nextProgress });
         await new Promise((resolvePromise) => window.setTimeout(resolvePromise, 1000));
         current = (await setupApi.task(current.id)).task;
       }
@@ -1253,9 +1251,11 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       const next: HomeTaskResult = current.status === "succeeded"
         ? { status: "succeeded", title: successTitle, details: taskTechnicalDetails(current) }
         : { status: "failed", title: "Map Change Failed", details: taskTechnicalDetails(current) || current.errorMessage || current.progressMessage };
+      const result = mapStartupResult(next, runningTitle, persisted.startupTargets);
       setMapsResultScope(resultScope);
-      setMapsResult(next);
-      persistMapsTask(null);
+      setMapsResultTarget(resultTarget);
+      setMapsResult(result);
+      persistMapsTask(result.startupTargets?.length ? { ...persisted, taskId: undefined, result } : null);
       await loadMaps();
       // A task resumed from a previous mount: the persisted record carries no
       // written-partition set, so there is nothing to reconcile against and a
@@ -1272,8 +1272,8 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     return () => { cancelled = true; };
   }, []);
   useEffect(() => {
-    if (!mapsResult || mapsResult.status === "running") return;
-    const clearDelayMs = mapsResultScope === "modifiers" && mapsResult.status === "succeeded" ? 5000 : 10400;
+    if (!mapsResult || (mapsResult.status === "running" && !mapsResult.fading)) return;
+    const clearDelayMs = mapsResult.fading ? 450 : mapsResultScope === "modifiers" && mapsResult.status === "succeeded" ? 5000 : 10400;
     const id = window.setTimeout(() => {
       setMapsResult(null);
       setMapsResultTarget("");
@@ -1339,6 +1339,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       void loadSietches({ preserveDrafts: true }).catch(() => {});
       void loadCombatState("DeepDesert_1").catch(() => {});
       void loadCombatState("Survival_1").catch(() => {});
+      void loadCombatState("PolarCap_1");
     }, MAP_RUNTIME_REFRESH_MS);
     return () => window.clearInterval(id);
   }, []);
@@ -1350,6 +1351,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       void loadSietches({ preserveDrafts: true }).catch(() => {});
       void loadCombatState("DeepDesert_1").catch(() => {});
       void loadCombatState("Survival_1").catch(() => {});
+      void loadCombatState("PolarCap_1");
     };
     window.addEventListener("focus", refreshVisibleMaps);
     document.addEventListener("visibilitychange", refreshVisibleMaps);
@@ -1358,18 +1360,33 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       document.removeEventListener("visibilitychange", refreshVisibleMaps);
     };
   }, []);
+  const mapsResultInEditor = Boolean(selectedMapName && (
+    mapsResultTarget === mapResultTarget(selectedMapName, selectedPartitionId) ||
+    (mapsResultTarget === mapResultTarget(selectedMapName) && (!selectedPartitionId || !/^(Survival_1|PolarCap_1|DeepDesert_)/i.test(selectedMapName))) ||
+    (selectedMapName === "PolarCap_1" && mapsResultTarget.startsWith("map:PolarCap_1:") && isForceSpawnResult(mapsResult)) ||
+    (/^DeepDesert_/i.test(selectedMapName) && !selectedPartitionId && isDeepDesertLayoutResult(mapsResult))
+  ));
   const mapRows = mergeMapAndMemoryRows(mapsText, memoryText, serversText, readinessText);
   const sortedMapRows = sortMapRows(mapRows, mapSort.column, mapSort.direction, liveMemory);
   const serverPartitionRows = parseServerPartitionRows(serversText);
   const readinessStatusByPartitionId = parseReadinessPartitionStatuses(readinessText);
   const partitionStatusById = new globalThis.Map(serverPartitionRows.map((row) => [String(row.partitionId || ""), String(row.status || "")]));
+  const awaitingMapStartup = Boolean(mapsResult?.startupTargets?.length && !mapsResult.fading);
+  useEffect(() => {
+    if (!mapsResult?.startupTargets?.length || mapsResult.fading) return;
+    const pending = mapsResult.startupTargets.filter((target) => !mapStartupHasBegun(target, serverPartitionRows));
+    if (pending.length === mapsResult.startupTargets.length) return;
+    const result = { ...mapsResult, startupTargets: pending, fading: pending.length === 0 };
+    setMapsResult(result);
+    persistMapsTask(result.fading ? null : { result, resultScope: mapsResultScope, resultTarget: mapsResultTarget });
+  }, [mapsResult, serversText]);
   const mapWarmupActive = mapRows.some((row) => {
     const mode = String(row.mode || "").trim();
     const status = String(row.status || "").trim();
     return /^(Always On|Core Map)$/i.test(mode) && /^(Queued|Starting|Loading|Warming)$/i.test(status);
   });
   useEffect(() => {
-    if (!mapWarmupActive) return;
+    if (!mapWarmupActive && !awaitingMapStartup) return;
     const refreshWarmup = () => {
       if (document.visibilityState !== "visible") return;
       void refreshMapRuntime().catch(() => {});
@@ -1378,7 +1395,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     refreshWarmup();
     const id = window.setInterval(refreshWarmup, 1500);
     return () => window.clearInterval(id);
-  }, [mapWarmupActive]);
+  }, [mapWarmupActive, awaitingMapStartup]);
   const selectedMap = mapRows.find((row) => String(row.map) === selectedMapName) || null;
   const selectedName = String(selectedMap?.map || "");
   const userGameMap = mapRows.find((row) => String(row.map) === userGameMapName) || null;
@@ -1395,6 +1412,19 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
   const primarySurvivalSietch = survivalSietchRows.find((row) => String(row.dimension) === "0") || survivalSietchRows[0] || null;
   const dynamicSurvivalSietchRows = survivalSietchRows.filter((row) => String(row.dimension) !== "0");
   const deepDesertPartitionRows = serverPartitionRows.filter((row) => String(row.map || "") === "DeepDesert_1").sort((a, b) => Number(a.dimension ?? 0) - Number(b.dimension ?? 0));
+  const polarWorldCounts = parsePolarWorldCounts(sietchesText);
+  const polarWorldDraft = editedPolarWorldCounts ?? {
+    alwaysOn: String(polarWorldCounts?.alwaysOn ?? 1),
+    maximum: String(polarWorldCounts?.maximum ?? 1)
+  };
+  const polarPartitionRows = serverPartitionRows.filter((row) => row.map === "PolarCap_1").sort((a, b) => Number(a.dimension ?? 0) - Number(b.dimension ?? 0) || Number(a.partitionId) - Number(b.partitionId));
+  const polarCombatByPartition = new Map(combatStateByMap.PolarCap_1?.partitions.map((partition) => [partition.partitionId, partition]));
+  const polarCombatChanges = Object.entries(polarCombatDraft)
+    .map(([world, mode]) => ({ world: Number(world), mode }))
+    .filter(({ world }) => world <= Number(polarWorldDraft.maximum));
+  const polarWorldsDirty = polarWorldCounts !== null && (polarWorldDraft.maximum !== String(polarWorldCounts.maximum)
+    || (modeDraft === "always-on" && polarWorldDraft.alwaysOn !== String(polarWorldCounts.alwaysOn))
+    || polarCombatChanges.length > 0);
   const userGameDeepDesertPartitionOptions = isUserGameDeepDesert ? deepDesertPartitionRows.filter((row) => row.partitionId) : [];
   const dynamicDeepDesertRows = deepDesertPartitionRows.filter((row) => !isPrimaryDeepDesertPartition(row));
   const deepDesertInstanceCount = Math.max(1, Math.min(3, deepDesertPartitionRows.length || 1));
@@ -1443,6 +1473,9 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
   // flicker the toggle, or worse, pin a draft from data that was never this
   // target's to begin with.
   const gameValuesReady = Boolean(userGameName) && gameValuesTargetKey === userGameTargetKey;
+  const selectedCombatSettings = !isUserGameGlobal && effectiveUserGamePartitionId
+    ? combatStateByMap[userGameName]?.partitions.find(row => row.partitionId === effectiveUserGamePartitionId)
+    : undefined;
   const coriolisHour = useCoriolisMatchRegion(CORIOLIS_CYCLE_START_HOUR_FIELD_ID, CORIOLIS_REGION_HOURS, schema, gameValues, gameDraft, setGameDraft, gameValuesReady, serverRegion, userGameTargetKey);
   const coriolisDay = useCoriolisMatchRegion(CORIOLIS_CYCLE_START_DAY_FIELD_ID, CORIOLIS_REGION_DAYS, schema, gameValues, gameDraft, setGameDraft, gameValuesReady, serverRegion, userGameTargetKey);
   const coriolisHourMatchRegionAvailable = coriolisHour.regionValue !== undefined && userGameFields.some((field) => field.id === CORIOLIS_CYCLE_START_HOUR_FIELD_ID);
@@ -1517,6 +1550,10 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
   const filteredEngineFields = filterSettingsFields(activeEngineFields, modifierFilter);
   const engineDirty = changedKeys(engineValues, engineDraft, engineFields);
   const gameDirty = changedKeys(gameValues, gameDraft, userGameFields);
+  const invalidGameDirty = gameDirty.filter((fieldId) => {
+    const field = userGameFields.find((candidate) => candidate.id === fieldId);
+    return Boolean(field && !settingValueIsValid(field, gameDraft[fieldId] ?? field.default ?? ""));
+  });
   const serverCustomDirty = changedKeys(serverCustomValues, serverCustomDraft, serverCustomFields);
   const invalidServerCustomDirty = serverCustomDirty.filter((fieldId) => {
     const field = serverCustomFields.find((candidate) => candidate.id === fieldId);
@@ -1554,6 +1591,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
   ].filter(Boolean).join(", ");
   function clearMapActionResultForTarget(target: string) {
     if (!mapsResult || mapsResultScope !== "maps" || !mapsResultTarget || mapsResultTarget === target) return;
+    if (mapsResult.status === "running") return;
     if (!isMapSettingsResult(mapsResult) && !isForceDespawnResult(mapsResult) && !isSietchRestartResult(mapsResult)) return;
     setMapsResult(null);
     setMapsResultTarget("");
@@ -1568,29 +1606,33 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     }
     setSelectedMapName(name);
     const rowPartition = String(row.partitionId || row.partition || "").trim();
-    const defaultPartition = name === "Survival_1" || /^DeepDesert_/i.test(name) ? "" : /^Overmap$/i.test(name) ? "2" : rowPartition;
+    const defaultPartition = name === "Survival_1" || name === "PolarCap_1" || /^DeepDesert_/i.test(name) ? "" : /^Overmap$/i.test(name) ? "2" : rowPartition;
     clearMapActionResultForTarget(mapResultTarget(name, defaultPartition));
     setSelectedPartitionId(defaultPartition);
     setSelectedGameCategory("");
     setMemory(memoryInputValue(String(row.memory || "")));
     setModeDraft(modeInputValue(String(row.mode || "")));
+    if (name === "PolarCap_1") {
+      setPolarWorldDraft(null);
+      setPolarCombatDraft({});
+    }
     void loadSelectedSettings(name, defaultPartition || undefined).catch((error) => onError(error instanceof Error ? error.message : String(error)));
   }
-  function selectDeepDesertPartition(row: Record<string, unknown>) {
+  function selectMapPartition(map: string, row: Record<string, unknown>) {
     const partitionId = String(row.partitionId || "").trim();
-    if (selectedMapName === "DeepDesert_1" && selectedPartitionId === partitionId) {
+    if (selectedMapName === map && selectedPartitionId === partitionId) {
       setSelectedMapName("");
       setSelectedPartitionId("");
       return;
     }
-    const parent = mapRows.find((item) => String(item.map || "") === "DeepDesert_1");
-    clearMapActionResultForTarget(mapResultTarget("DeepDesert_1", partitionId));
-    setSelectedMapName("DeepDesert_1");
+    const parent = mapRows.find((item) => String(item.map || "") === map);
+    clearMapActionResultForTarget(mapResultTarget(map, partitionId));
+    setSelectedMapName(map);
     setSelectedPartitionId(partitionId);
     setSelectedGameCategory("");
-    setMemory(memoryInputValue(partitionMemoryValue(memoryText, partitionId, String(parent?.memory || ""), "DeepDesert_1")));
+    setMemory(memoryInputValue(partitionMemoryValue(memoryText, partitionId, String(parent?.memory || ""), map)));
     setModeDraft(modeInputValue(String(parent?.mode || "")));
-    void loadSelectedSettings("DeepDesert_1", partitionId).catch((error) => onError(error instanceof Error ? error.message : String(error)));
+    void loadSelectedSettings(map, partitionId).catch((error) => onError(error instanceof Error ? error.message : String(error)));
   }
   function selectSietch(row: SietchRow) {
     if (selectedMapName === "Survival_1" && selectedPartitionId === row.partitionId) {
@@ -1683,6 +1725,14 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     await waitForTaskWithUpdates(gated.task, () => {});
     await refreshDeferredRestartPending();
   }
+  function modifierStartupTargets(scope: string, map?: string, partitionId?: string) {
+    const restartTarget = settingsRestartTarget(scope, map, partitionId);
+    const targetMap = !restartTarget ? "Survival_1"
+      : (!partitionId || partitionId === "2") && /^(Overmap$|DeepDesert_)/i.test(map || "") ? "Overmap"
+      : map || "Survival_1";
+    const targetPartition = targetMap === "Overmap" ? "2" : !restartTarget ? "1" : partitionId;
+    return [captureMapStartup(serverPartitionRows, { map: targetMap, partitionId: targetPartition })];
+  }
   async function saveEngine() {
     const isGlobal = engineMapName === "__global__";
     const scope = isGlobal ? "engine" : enginePartitionId ? "partitionEngine" : "mapEngine";
@@ -1699,13 +1749,14 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       }),
       "Saving UserEngine changes",
       "UserEngine Saved",
-      { resultScope: "modifiers", restartAcceptedMessage: "Changes saved successfully. The maps are restarting and should be back up soon." }
+      { resultScope: "modifiers", startupTargets: choice === "immediate" ? modifierStartupTargets(scope) : undefined, restartAcceptedMessage: "Changes saved successfully. The maps are restarting and should be back up soon." }
     );
     await loadSelectedEngineSettings(engineMapName, enginePartitionId || undefined);
     await refreshDeferredRestartPending();
   }
   async function saveSelectedMapSettings(row: Record<string, unknown>) {
     const rowName = String(row.map || "");
+    const mapLabel = rowName === "PolarCap_1" ? "Polar Sink" : rowName;
     const originalMode = modeInputValue(String(row.mode || ""));
     const originalMemory = memoryInputValue(String(row.memory || ""));
     const modeChanged = modeDraft !== originalMode && String(row.mode) !== "Core Map";
@@ -1716,7 +1767,8 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     const currentActiveCount = Number(currentActiveSietches) || survivalSietchRows.filter((sietch) => sietch.active).length || survivalSietchRows.length;
     const activeSietchesDecreased = activeChanged && Number.isFinite(requestedActiveSietches) && requestedActiveSietches < currentActiveCount;
     const primaryChanged = rowName === "Survival_1" && primarySietchDirty;
-    if (!modeChanged && !memoryChanged && !activeChanged && !primaryChanged) return;
+    const polarChanged = rowName === "PolarCap_1" && polarWorldsDirty;
+    if (!modeChanged && !memoryChanged && !activeChanged && !primaryChanged && !polarChanged) return;
     // This save carries the primary sietch's name and password alongside the
     // map settings, so it refuses on the same terms as the sietch Save.
     if (rowName === "Survival_1" && primarySurvivalSietch
@@ -1725,6 +1777,28 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     }
     const running = mapRuntimeNeedsLiveApply(row.status);
     const actions: MapsTaskAction[] = [];
+    const polarMaximum = Number(polarWorldDraft.maximum);
+    const polarAlwaysOn = modeDraft === "always-on"
+      ? Number(polarWorldDraft.alwaysOn)
+      : Math.min(polarWorldCounts?.alwaysOn ?? 1, polarMaximum);
+    const addingPolarWorlds = polarChanged && polarWorldCounts !== null && polarMaximum > polarWorldCounts.maximum;
+    if (polarChanged && polarWorldCounts) {
+      if (!Number.isInteger(polarAlwaysOn) || !Number.isInteger(polarMaximum) || polarAlwaysOn < 1 || polarMaximum < polarAlwaysOn || polarMaximum > 64) {
+        return onError("Set Maximum Worlds between 1 and 64, and Always On Worlds between 1 and the maximum.");
+      }
+      // Saving the maximum clamps the stored Always On count if necessary.
+      if (polarMaximum !== polarWorldCounts.maximum || polarCombatChanges.length) actions.push({
+        label: addingPolarWorlds ? "Registering Polar Sink Worlds" : polarCombatChanges.length ? "Applying Polar Sink Combat Modes" : "Saving Maximum Worlds",
+        run: () => updateSietches({
+          action: "set-max", map: rowName, count: polarMaximum, confirmation: "UPDATE SIETCHES",
+          ...(polarCombatChanges.length ? { combatModes: polarCombatChanges } : {})
+        })
+      });
+      if (polarAlwaysOn !== Math.min(polarWorldCounts.alwaysOn, polarMaximum)) actions.push({
+        label: "Saving Always On Worlds",
+        run: () => updateSietches({ action: "set-active", map: rowName, count: polarAlwaysOn, confirmation: "UPDATE SIETCHES" })
+      });
+    }
     if (modeChanged || memoryChanged) {
       actions.push({
         label: `Saving ${rowName}${partitionId ? ` partition ${partitionId}` : ""} map settings`,
@@ -1742,13 +1816,48 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     }
     if (activeChanged) actions.push(...survivalSietchActions({ includeActive: true, includePartitions: false }));
     if (rowName === "Survival_1" && primarySurvivalSietch) actions.push(...survivalSietchActions({ includeActive: false, includePartitions: true, partitionId: primarySurvivalSietch.partitionId }));
-    const confirmed = await confirmAction(`Save map settings for ${rowName}?`);
+    const confirmed = await confirmAction(activeSietchesDecreased
+      ? "Reduce the active Sietches? Extra Sietches will be stopped and removed. The Director and primary Sietch will restart to update the in-game server list, briefly disconnecting primary Sietch players."
+      : polarCombatChanges.length
+        ? "Apply Polar Sink combat modes? The Console will refresh the Director and restart affected running worlds. Players in those worlds and the primary Hagga Basin Sietch may briefly disconnect."
+        : addingPolarWorlds
+          ? "Add more Polar Sink worlds? The Console will refresh the server automatically. Players in the primary Hagga Basin Sietch may briefly disconnect."
+        : `Save map settings for ${mapLabel}?`);
     if (confirmed) {
-      const successMessage = activeChanged
+      const startupTargets: MapStartupTarget[] = [];
+      if (rowName === "PolarCap_1" && (modeChanged || polarChanged) && modeDraft === "always-on") {
+        for (let worldIndex = 0; worldIndex < polarAlwaysOn; worldIndex++) {
+          const world = polarPartitionRows[worldIndex];
+          if (!world || !mapCanForceDespawn(world)) startupTargets.push({ map: rowName, worldIndex });
+        }
+      } else if (modeChanged && modeDraft === "always-on" && !mapCanForceDespawn(row)) {
+        startupTargets.push({ map: rowName });
+      }
+      if (rowName === "PolarCap_1" && modeDraft !== "disabled") {
+        for (const { world } of polarCombatChanges) {
+          const partition = polarPartitionRows[world - 1];
+          if (partition && mapCanForceDespawn(partition)) {
+            startupTargets.push({ map: rowName, partitionId: String(partition.partitionId) });
+          }
+        }
+      }
+      if (rowName === "Survival_1") {
+        if ((primaryChanged || activeSietchesDecreased) && mapCanForceDespawn(row)) {
+          startupTargets.push({ map: rowName, partitionId: primarySurvivalSietch?.partitionId || "1" });
+        }
+        if (activeChanged && !activeSietchesDecreased) {
+          for (let worldIndex = currentActiveCount; worldIndex < requestedActiveSietches; worldIndex++) {
+            startupTargets.push({ map: rowName, worldIndex });
+          }
+        }
+      }
+      const successMessage = polarChanged
+        ? "Polar Sink settings saved. Existing worlds and bases are preserved."
+        : activeChanged
         ? activeSietchesDecreased
           ? primaryChanged
             ? "Sietch changes saved successfully. Extra sietches were despawned, and the main sietch settings were updated. Changes may take a short time to appear in-game."
-            : "Sietch changes saved successfully. Extra sietches were despawned and removed from the active list."
+            : "Sietch changes saved successfully. Extra Sietches were removed. The primary Sietch is restarting; the in-game list will update once it is Ready."
           : primaryChanged
             ? "Sietch changes saved successfully. The new sietch is starting, and the main sietch settings were updated. Changes may take a short time to appear in-game."
             : "Sietch changes saved successfully. The sietch is starting and may take a few minutes to appear in-game after it is running."
@@ -1761,12 +1870,18 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
           : "Memory settings saved successfully.";
       await runTaskSequenceAndRefresh(
         actions,
-        `Saving ${rowName} Settings`,
+        `Saving ${mapLabel} Settings`,
         activeChanged ? "Sietch Changes Saved" : "Map Settings Saved",
         {
           saveAcceptedMessage: successMessage,
+          startupTargets: startupTargets.map((target) => captureMapStartup(serverPartitionRows, target)),
+          taskKind: "save",
           memoryUpdates: memoryChanged ? [{ map: rowName, memory: memoryCliValue(memory) }] : [],
           resultTarget: mapResultTarget(rowName),
+          onSettled: polarChanged ? async (succeeded) => {
+            await loadCombatState(rowName);
+            if (succeeded) setPolarCombatDraft({});
+          } : undefined,
           // This form only carries the primary sietch's fields, so that is the
           // only partition whose draft the refresh may replace.
           writtenPartitionIds: rowName === "Survival_1" && primarySurvivalSietch
@@ -1868,6 +1983,9 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         : "Memory settings saved successfully.";
       await runTaskSequenceAndRefresh(actions, `Saving ${sietchTargetDisplayName(sietch, draft.displayName)} Settings`, "Sietch Saved", {
         saveAcceptedMessage: successMessage,
+        startupTargets: sietchActions.length && serverPartitionRows.some((row) => row.partitionId === sietch.partitionId && mapCanForceDespawn(row))
+          ? [captureMapStartup(serverPartitionRows, { map: "Survival_1", partitionId: sietch.partitionId })] : [],
+        taskKind: "save",
         memoryUpdates: memoryChanged ? [{ map: "Survival_1", partitionId: sietch.partitionId, memory: memoryCliValue(memory) }] : [],
         resultTarget: mapResultTarget("Survival_1", sietch.partitionId),
         // Derived from sietchActions' own source, so a pending edit on any
@@ -1906,7 +2024,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       () => Promise.resolve({ task }),
       `Restarting ${label}`,
       `${label} Restarted`,
-      { resultTarget }
+      { resultTarget, taskKind: "restart", startupTargets: [captureMapStartup(serverPartitionRows, { map: "Survival_1", partitionId: sietch.partitionId })] }
     );
   }
   async function applyDeepDesertLayout() {
@@ -1931,24 +2049,26 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     await runTaskAndRefresh(
       () => mapsApi.updateDeepdesert({ instances, thirdRole: deepDesertThirdRoleDraft, confirmation: "UPDATE DEEP DESERT" }),
       `Applying ${layoutName} Deep Desert Layout`,
-      `${layoutName} Deep Desert Layout Applied`
+      `${layoutName} Deep Desert Layout Applied`,
+      { startupTargets: serverPartitionRows.some((row) => row.map === "Overmap" && mapCanForceDespawn(row))
+        ? modifierStartupTargets("map", "Overmap") : [] }
     );
     await Promise.all([
       loadCombatState("DeepDesert_1"),
       loadSietches({ preserveDrafts: true })
     ]);
   }
-  async function saveDeepDesertPartitionSettings(row: Record<string, unknown>) {
-    const parent = mapRows.find((item) => String(item.map || "") === "DeepDesert_1") || {};
+  async function saveMapPartitionMemory(map: string, row: Record<string, unknown>, label: string) {
+    const parent = mapRows.find((item) => String(item.map || "") === map) || {};
     const partitionId = String(row.partitionId || "").trim();
-    const originalMemory = memoryInputValue(partitionMemoryValue(memoryText, partitionId, String(parent.memory || ""), "DeepDesert_1"));
+    const originalMemory = memoryInputValue(partitionMemoryValue(memoryText, partitionId, String(parent.memory || ""), map));
     const memoryChanged = memory !== originalMemory;
     if (!memoryChanged || !partitionId) return;
     const running = mapRuntimeNeedsLiveApply(row.status || parent.status);
-    if (!(await confirmAction(`Save memory settings for ${deepDesertPartitionName(row)}?`))) return;
+    if (!(await confirmAction(`Save memory settings for ${label}?`))) return;
     await runTaskAndRefresh(
       () => mapsApi.saveMapSettings({
-        map: "DeepDesert_1",
+        map,
         partitionId,
         memory: memoryCliValue(memory),
         modeChanged: false,
@@ -1956,9 +2076,9 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         running,
         confirmation: "SAVE MAP SETTINGS"
       }),
-      `Saving ${deepDesertPartitionName(row)} Settings`,
-      "Deep Desert Saved",
-      { memoryUpdates: [{ map: "DeepDesert_1", partitionId, memory: memoryCliValue(memory) }], resultTarget: mapResultTarget("DeepDesert_1", partitionId) }
+      `Saving ${label} Settings`,
+      map === "DeepDesert_1" ? "Deep Desert Saved" : "Map Settings Saved",
+      { memoryUpdates: [{ map, partitionId, memory: memoryCliValue(memory) }], resultTarget: mapResultTarget(map, partitionId), taskKind: "save" }
     );
   }
   async function forceDespawnMap(row: Record<string, unknown>) {
@@ -1977,57 +2097,78 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       );
       return;
     }
-    if (!(await confirmAction(`Force despawn ${rowName}?`))) return;
+    const polar = rowName === "PolarCap_1";
+    if (!(await confirmAction(polar
+      ? "Force despawn all Polar Sink worlds? Players in every running world will disconnect. Always On worlds will start again automatically."
+      : `Force despawn ${rowName}?`))) return;
     // A map row represents every dimension of that map. Passing its first
     // partition id only removed one dimension and made operators repeat the
     // action. The runtime map-name path intentionally drains all dimensions.
-    await runTaskAndRefresh(() => mapsApi.despawn(rowName, "DESPAWN MAP"), `Despawning ${rowName}`, `${rowName} Despawned`, { resultTarget: mapResultTarget(rowName) });
+    const label = polar ? "All Polar Sink Worlds" : rowName;
+    await runTaskAndRefresh(() => mapsApi.despawn(rowName, "DESPAWN MAP"), `Despawning ${label}`, `${label} Despawned`, { resultTarget: mapResultTarget(rowName) });
   }
   async function forceSpawnMap(row: Record<string, unknown>) {
     const rowName = String(row.map || "").trim();
     if (!rowName || rowName === "Survival_1" || rowName === "Overmap") return;
     const target = String(row.partitionId || row.partition || rowName).trim();
     if (!target || !(await confirmAction(`Force spawn ${rowName}?`, { danger: false, confirmLabel: "Force Spawn" }))) return;
-    await runTaskAndRefresh(() => mapsApi.spawn(target, "SPAWN MAP"), `Spawning ${rowName}`, `${rowName} Spawned`, { resultTarget: mapResultTarget(rowName) });
+    await runTaskAndRefresh(() => mapsApi.spawn(target, "SPAWN MAP"), `Spawning ${rowName}`, `${rowName} Spawned`, {
+      resultTarget: mapResultTarget(rowName),
+      startupTargets: [captureMapStartup(serverPartitionRows, { map: rowName, partitionId: target === rowName ? undefined : target })]
+    });
   }
   // Restart for a map with no managed service: Survival_1 and the Overmap have
   // their own restart paths, everything else only cycles by despawning and
   // respawning its partition. One task so a failed spawn cannot look like a
   // completed restart, and always by partition id -- a map name would let
   // spawn-server.sh pick the first unassigned partition instead.
-  async function respawnMap(row: Record<string, unknown>) {
+  async function respawnMap(row: Record<string, unknown>, worldName?: string) {
     const rowName = String(row.map || "").trim();
     if (!rowName || rowName === "Survival_1" || rowName === "Overmap") return;
+    const allPolarWorlds = rowName === "PolarCap_1" && !worldName;
     const partitionId = String(row.partitionId || row.partition || "").trim();
-    if (!partitionId) return;
-    const gated = await runGatedRestart({ restartGate, label: rowName, target: { partitionId }, dispatch: (opts) => mapsApi.respawn(partitionId, "RESTART MAP", { ...opts, label: rowName }) });
+    if (!partitionId && !allPolarWorlds) return;
+    const label = allPolarWorlds ? "All Polar Sink Worlds" : worldName || rowName;
+    const resultTarget = mapResultTarget(rowName, worldName ? partitionId : "");
+    const gated = await runGatedRestart({
+      restartGate, label,
+      target: allPolarWorlds ? { map: rowName } : { partitionId },
+      note: allPolarWorlds ? "Each running Polar Sink world will restart in order. The next world waits until the previous one is ready." : undefined,
+      dispatch: (opts) => mapsApi.respawn(allPolarWorlds ? rowName : partitionId, "RESTART MAP", { ...opts, label, ...(worldName ? { map: rowName } : {}) })
+    });
     if (gated.outcome === "cancelled") return;
     if (gated.outcome === "queued") {
       setMapsResultScope("maps");
-      setMapsResultTarget(mapResultTarget(rowName));
-      setMapsResult({ status: "succeeded", title: "Restart Queued", message: `${rowName} restart queued — see the Restart Queue panel in Admin Tools.` });
+      setMapsResultTarget(resultTarget);
+      setMapsResult({ status: "succeeded", title: "Restart Queued", message: `${label} restart queued — see the Restart Queue panel in Admin Tools.` });
       return;
     }
     if (!gated.task) return;
     const task = gated.task;
-    await runTaskAndRefresh(() => Promise.resolve({ task }), `Restarting ${rowName}`, `${rowName} Restarted`, { resultTarget: mapResultTarget(rowName) });
+    const startupTargets = allPolarWorlds
+      ? polarPartitionRows.filter(mapCanForceDespawn).map((world) => ({ map: rowName, partitionId: String(world.partitionId) }))
+      : [{ map: rowName, partitionId }];
+    await runTaskAndRefresh(() => Promise.resolve({ task }), `Restarting ${label}`, `${label} Restarted`, {
+      resultTarget, taskKind: "restart", startupTargets: startupTargets.map((target) => captureMapStartup(serverPartitionRows, target))
+    });
   }
-  async function forceDespawnDeepDesertPartition(row: Record<string, unknown>) {
+  async function forceDespawnMapPartition(map: string, row: Record<string, unknown>, label: string) {
     const partitionId = String(row.partitionId || "").trim();
     if (!partitionId) return;
-    const label = deepDesertPartitionName(row);
     if (!(await confirmAction(`Force despawn ${label}?`))) return;
-    await runTaskAndRefresh(() => mapsApi.despawn(partitionId, "DESPAWN MAP"), `Despawning ${label}`, `${label} Despawned`, { resultTarget: mapResultTarget("DeepDesert_1", partitionId) });
+    await runTaskAndRefresh(() => mapsApi.despawn(partitionId, "DESPAWN MAP"), `Despawning ${label}`, `${label} Despawned`, { resultTarget: mapResultTarget(map, partitionId) });
   }
-  async function forceSpawnDeepDesertPartition(row: Record<string, unknown>) {
+  async function forceSpawnMapPartition(map: string, row: Record<string, unknown>, label: string) {
     const partitionId = String(row.partitionId || "").trim();
     if (!partitionId) return;
-    const label = deepDesertPartitionName(row);
     if (!(await confirmAction(`Force spawn ${label}?`, { danger: false, confirmLabel: "Force Spawn" }))) return;
-    await runTaskAndRefresh(() => mapsApi.spawn(partitionId, "SPAWN MAP"), `Spawning ${label}`, `${label} Spawned`, { resultTarget: mapResultTarget("DeepDesert_1", partitionId) });
+    await runTaskAndRefresh(() => mapsApi.spawn(partitionId, "SPAWN MAP"), `Spawning ${label}`, `${label} Spawned`, {
+      resultTarget: mapResultTarget(map, partitionId),
+      startupTargets: [captureMapStartup(serverPartitionRows, { map, partitionId })]
+    });
   }
   async function saveGame() {
-    if (!userGameName) return;
+    if (!userGameName || invalidGameDirty.length) return;
     const scope = isUserGameGlobal ? "global" : effectiveUserGamePartitionId ? "partition" : "map";
     const map = isUserGameGlobal ? "Survival_1" : userGameName;
     const partitionId = isUserGameGlobal ? undefined : effectiveUserGamePartitionId || undefined;
@@ -2037,7 +2178,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       () => mapsApi.saveUserSettings({ scope, map, partitionId, values: valuesForDirtyFields(gameValues, gameDraft, userGameFields), immediate: choice === "immediate", deferRestart: choice === "manual" }),
       `Saving ${isUserGameGlobal ? "Global" : userGameName} UserGame changes`,
       "UserGame Saved",
-      { resultScope: "modifiers", restartAcceptedMessage: "Changes saved successfully. The maps are restarting and should be back up soon." }
+      { resultScope: "modifiers", startupTargets: choice === "immediate" ? modifierStartupTargets(scope, map, partitionId) : undefined, restartAcceptedMessage: "Changes saved successfully. The maps are restarting and should be back up soon." }
     );
     await loadSelectedSettings(userGameName, partitionId);
     await refreshDeferredRestartPending();
@@ -2053,7 +2194,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       () => mapsApi.saveUserSettings({ scope, map, partitionId, values: valuesForDirtyFields(serverCustomValues, serverCustomDraft, serverCustomFields), immediate: choice === "immediate", deferRestart: choice === "manual" }),
       `Saving ${isUserGameGlobal ? "Global" : userGameName} Custom Settings`,
       "Custom Settings Saved",
-      { resultScope: "modifiers", restartAcceptedMessage: "Changes saved successfully. The affected maps are restarting and should be back up soon." }
+      { resultScope: "modifiers", startupTargets: choice === "immediate" ? modifierStartupTargets(scope, map, partitionId) : undefined, restartAcceptedMessage: "Changes saved successfully. The affected maps are restarting and should be back up soon." }
     );
     await loadSelectedServerCustomSettings(userGameName, partitionId);
     await refreshDeferredRestartPending();
@@ -2074,7 +2215,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       () => mapsApi.saveUserSettings({ scope, map, partitionId, values: valuesForDirtyFields(spiceFieldValues, spiceFieldDraft, spiceFieldSettings), immediate: choice === "immediate", deferRestart: choice === "manual" }),
       `Saving ${spiceIsGlobal ? "Global" : userGameName} Spice Field settings`,
       "Spice Fields Saved",
-      { resultScope: "modifiers", restartAcceptedMessage: "Changes saved successfully. The maps are restarting and should be back up soon." }
+      { resultScope: "modifiers", startupTargets: choice === "immediate" ? modifierStartupTargets(scope, map, partitionId) : undefined, restartAcceptedMessage: "Changes saved successfully. The maps are restarting and should be back up soon." }
     );
     await loadSpiceFieldSettings(spiceIsGlobal ? undefined : userGameName, partitionId);
     await refreshDeferredRestartPending();
@@ -2093,6 +2234,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         "UserEngine Saved",
         {
           resultScope: "modifiers",
+          startupTargets: choice === "immediate" ? modifierStartupTargets("engine") : undefined,
           restartAcceptedMessage: "Changes saved successfully. The maps are restarting and should be back up soon.",
           onRestartAccepted: () => setRawEngineOriginal(rawEngine)
         }
@@ -2114,6 +2256,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         "UserGame Saved",
         {
           resultScope: "modifiers",
+          startupTargets: choice === "immediate" ? modifierStartupTargets("global") : undefined,
           restartAcceptedMessage: "Changes saved successfully. The maps are restarting and should be back up soon.",
           onRestartAccepted: () => setRawGameOriginal(rawGame)
         }
@@ -2135,6 +2278,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         "UserGame Defaults Restored",
         {
           resultScope: "modifiers",
+          startupTargets: modifierStartupTargets(scope, map, partitionId),
           restartAcceptedMessage: "Defaults restored successfully. The maps are restarting and should be back up soon.",
           onRestartAccepted: () => setRawGameOriginal(rawGame)
         }
@@ -2155,6 +2299,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       "UserGame Defaults Restored",
       {
         resultScope: "modifiers",
+        startupTargets: modifierStartupTargets("global"),
         restartAcceptedMessage: "Defaults restored successfully. The maps are restarting and should be back up soon.",
         onRestartAccepted: () => setRawGameOriginal(defaultGameProfile)
       }
@@ -2264,7 +2409,10 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       </div>
     </div> : null}
     {memorySwapResult ? <div className="maps-result-slot"><HomeTaskResultCard result={memorySwapResult} /></div> : null}
-    {mapsResult && mapsResultScope === "maps" && !isDeepDesertLayoutResult(mapsResult) && !isForceDespawnResult(mapsResult) && !isForceSpawnResult(mapsResult) && !isMapSettingsResult(mapsResult) && !isSietchRestartResult(mapsResult) ? <div className="maps-result-slot"><HomeTaskResultCard result={mapsResult} /></div> : null}
+    {mapsResult && mapsResultScope === "maps" && (
+      (!isDeepDesertLayoutResult(mapsResult) && !isForceDespawnResult(mapsResult) && !isForceSpawnResult(mapsResult) && !isMapSettingsResult(mapsResult) && !isSietchRestartResult(mapsResult)) ||
+      (mapsResult.status === "running" && !mapsResultInEditor)
+    ) ? <div className="maps-result-slot"><HomeTaskResultCard result={mapsResult} /></div> : null}
     <section className="action-section">
       <h4>Maps Overview</h4>
       <MapModeGuide />
@@ -2307,12 +2455,22 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         const rowName = String(row.map || "");
         const isSurvivalRow = rowName === "Survival_1";
         const isDeepDesertRow = /^DeepDesert_/i.test(rowName);
+        const isPolarRow = rowName === "PolarCap_1";
         const requiresFreshProcess = isFreshProcessMap(rowName);
-        const isSelected = selectedMapName === rowName && (!(isSurvivalRow || isDeepDesertRow) || !selectedPartitionId);
-        const mapSettingsDirty = isSelected && ((modeDraft !== modeInputValue(String(row.mode || "")) && String(row.mode) !== "Core Map") || memory !== memoryInputValue(String(row.memory || "")) || (isSurvivalRow && (activeSietchesDirty || primarySietchDirty)));
+        const isSelected = selectedMapName === rowName && (!(isSurvivalRow || isDeepDesertRow || isPolarRow) || !selectedPartitionId);
+        const mapSettingsDirty = isSelected && ((modeDraft !== modeInputValue(String(row.mode || "")) && String(row.mode) !== "Core Map") || memory !== memoryInputValue(String(row.memory || "")) || (isSurvivalRow && (activeSietchesDirty || primarySietchDirty)) || (isPolarRow && polarWorldsDirty));
         const primaryDraft = primarySurvivalSietch ? sietchDrafts[primarySurvivalSietch.partitionId] || { displayName: primarySurvivalSietch.displayName, password: primarySurvivalSietch.password } : undefined;
         const primaryDeepDesertPartition = isDeepDesertRow ? deepDesertPartitionRows.find(isPrimaryDeepDesertPartition) || deepDesertPartitionRows[0] : undefined;
-        const memoryRow = memoryForDisplayedMap(liveMemory, rowName, row, primaryDeepDesertPartition);
+        const polarWorlds = isPolarRow ? polarPartitionRows.map((world, index) => {
+          const partitionId = String(world.partitionId);
+          const pinned = row.mode === "Always On" && index < (polarWorldCounts?.alwaysOn ?? 1);
+          const measuredMemory = memoryForMap(liveMemory, rowName, { partitionId });
+          const status = statusWithLiveMemory(partitionStatusById.get(partitionId) || String(world.status), measuredMemory, pinned ? "Always On" : "Dynamic");
+          return { world, partitionId, pinned, measuredMemory, status, index, combat: polarCombatByPartition.get(partitionId) };
+        }).filter((world) => world.index < (polarWorldCounts?.maximum ?? polarPartitionRows.length) || mapCanForceDespawn(world)) : [];
+        const primaryPolarWorld = polarWorlds[0];
+        const polarHasChildren = polarWorlds.length > 1;
+        const memoryRow = isPolarRow ? combinePolarWorldMemory(polarWorlds) : memoryForDisplayedMap(liveMemory, rowName, row, primaryDeepDesertPartition);
         const resolvedPrimaryDeepDesertCombatRow = isDeepDesertRow && primaryDeepDesertPartition
           ? combatStateByMap["DeepDesert_1"]?.partitions.find((p) => p.partitionId === String(primaryDeepDesertPartition.partitionId || "")) || null
           : null;
@@ -2325,26 +2483,39 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         const primarySietchCombatRow = isSurvivalRow && primarySurvivalSietch
           ? combatStateByMap["Survival_1"]?.partitions.find((partition) => partition.partitionId === primarySurvivalSietch.partitionId) || null
           : null;
-        const baseStatus = isDeepDesertRow && primaryDeepDesertPartition ? partitionStatusById.get(String(primaryDeepDesertPartition.partitionId || "")) || String(primaryDeepDesertPartition.status || row.status || "Not Available")
+        const primaryPartitionId = isSurvivalRow
+          ? String(primarySurvivalSietch?.partitionId || "")
+          : isDeepDesertRow
+            ? String(primaryDeepDesertPartition?.partitionId || "")
+            : primaryPolarWorld?.partitionId || String(row.partitionId || row.partition || "");
+        const baseStatus = primaryPolarWorld && !polarHasChildren ? primaryPolarWorld.status
+          : isDeepDesertRow && primaryDeepDesertPartition ? partitionStatusById.get(String(primaryDeepDesertPartition.partitionId || "")) || String(primaryDeepDesertPartition.status || row.status || "Not Available")
           : isSurvivalRow && primarySurvivalSietch ? readinessStatusByPartitionId.get(primarySurvivalSietch.partitionId) || partitionStatusById.get(primarySurvivalSietch.partitionId) || String(row.status || "Not Available") : String(row.status || "Not Available");
         const displayStatus = isSurvivalRow && /^Ready$/i.test(baseStatus) ? "Ready" : statusWithLiveMemory(baseStatus, memoryRow, row.mode);
-        const canForceDespawn = isDeepDesertRow && deepDesertMultiEnabled
+        const canForceDespawn = isPolarRow
+          ? polarWorlds.some((world) => mapCanForceDespawn(world))
+          : isDeepDesertRow && deepDesertMultiEnabled
           ? [displayStatus, ...dynamicDeepDesertRows.map((deepRow) => partitionStatusById.get(String(deepRow.partitionId || "")) || String(deepRow.status || ""))].some((status) => mapCanForceDespawn({ status }))
           : mapCanForceDespawn({ ...row, status: displayStatus });
         const canForceSpawn = !canForceDespawn && mapCanForceSpawn({ ...row, status: displayStatus });
         const deepDesertLayoutResultActive = Boolean(mapsResult && mapsResultScope === "maps" && isDeepDesertLayoutResult(mapsResult));
         const rowTarget = mapResultTarget(rowName);
         const rowTaskQueueState = mapsTaskQueueStates[rowTarget];
+        const polarChildBusy = isPolarRow && polarWorlds.some((world) => Boolean(mapsTaskQueueStates[mapResultTarget(rowName, world.partitionId)]));
         const rowResultActive = mapsResultTarget === rowTarget;
         const rowMapSettingsResultActive = Boolean(rowResultActive && mapsResult && mapsResultScope === "maps" && isMapSettingsResult(mapsResult));
         const rowSietchRestartResultActive = Boolean(rowResultActive && mapsResult && mapsResultScope === "maps" && isSietchRestartResult(mapsResult));
-        const rowForceDespawnResultActive = Boolean(rowResultActive && mapsResult && mapsResultScope === "maps" && isForceDespawnResult(mapsResult) && !isDeepDesertLayoutResult(mapsResult));
+        const rowForceDespawnResultActive = Boolean(rowResultActive && mapsResult && mapsResultScope === "maps" && isForceDespawnResult(mapsResult) && !rowMapSettingsResultActive && !isDeepDesertLayoutResult(mapsResult));
         const rowForceSpawnResultActive = Boolean(rowResultActive && mapsResult && mapsResultScope === "maps" && isForceSpawnResult(mapsResult));
-        return <Fragment key={rowName}><tr><td><MapDisplayName mapId={rowName} instanceName={isDeepDesertRow ? primaryDeepDesertName : undefined} sietch={isSurvivalRow ? primarySurvivalSietch : null} draft={isSurvivalRow ? primaryDraft : undefined} combatState={isDeepDesertRow ? primaryDeepDesertCombatRow?.configuredState || "UNKNOWN" : isSurvivalRow ? primarySietchCombatRow?.configuredState || "UNKNOWN" : undefined} combatRestartRequired={Boolean(isDeepDesertRow ? primaryDeepDesertCombatRow?.configurationDrift : primarySietchCombatRow?.configurationDrift)} /></td><td><MapRuntimeStatus value={displayStatus} detail={row.statusDetail} /></td><td>{String(row.mode || "Not Available")}</td><td><MemoryUsageBar row={memoryRow} fallback={liveMemoryFallback(row)} configuredLimit={row.memory} swapEnabled={Boolean(memorySwap?.enabled)} /></td><td className="actions-column"><button className="stable-action-button" onClick={() => selectMap(row)}>{isSelected ? "Close" : "Edit"}</button></td></tr>
+        const primaryCombat = isPolarRow ? primaryPolarWorld?.combat : isDeepDesertRow ? primaryDeepDesertCombatRow : primarySietchCombatRow;
+        const instanceName = primaryDeepDesertPartition
+          ? deepDesertRowName(primaryDeepDesertName, primaryDeepDesertPartition)
+          : isPolarRow && polarHasChildren ? "World 1" : undefined;
+        return <Fragment key={rowName}><tr><td><MapDisplayName mapId={rowName} hideMapId={isPolarRow} instanceName={instanceName} sietch={isSurvivalRow ? primarySurvivalSietch : null} draft={isSurvivalRow ? primaryDraft : undefined} combatState={primaryCombat?.configuredState || (isSurvivalRow || isDeepDesertRow || primaryPolarWorld ? "UNKNOWN" : undefined)} combatRestartRequired={Boolean(primaryCombat?.configurationDrift)} /></td><td><MapRuntimeStatus value={displayStatus} detail={row.statusDetail} /></td><td>{String(row.mode || "Not Available")}</td><td><MemoryUsageBar row={memoryRow} fallback={isPolarRow ? (canForceDespawn ? "Waiting for Sample" : "Unallocated") : liveMemoryFallback(row)} configuredLimit={isPolarRow ? undefined : row.memory} swapEnabled={Boolean(memorySwap?.enabled)} /></td><td className="actions-column"><button className="stable-action-button" onClick={() => selectMap(row)}>{isSelected ? "Close" : "Edit"}</button></td></tr>
           {isSelected && <tr className="inline-edit-row" key={`${rowName}-edit`}><td colSpan={5}>
             <section className="inline-edit-panel">
-              <div className="panel-title"><h4>Edit {isDeepDesertRow && primaryDeepDesertName ? primaryDeepDesertName : rowName}</h4></div>
-              <KeyValueGrid items={[["Status", displayStatus], ["Mode", row.mode], ["Memory", row.memory], ["Dimensions", row.dimensions], ...(isSurvivalRow && primarySurvivalSietch ? [["Password", primarySurvivalSietch.passwordSet ? "Set" : "Not Set"] as [string, unknown]] : [])]} />
+              <div className="panel-title"><h4>Edit {isPolarRow ? "Polar Sink" : isDeepDesertRow && primaryDeepDesertName ? primaryDeepDesertName : rowName}</h4></div>
+              <KeyValueGrid items={[["Status", displayStatus], ["Mode", row.mode], ["Memory", row.memory], ["Dimensions", row.dimensions], ["Last Restart", mapRestartReading(restartHistory, rowName, primaryPartitionId, true)], ...(isSurvivalRow && primarySurvivalSietch ? [["Password", primarySurvivalSietch.passwordSet ? "Set" : "Not Set"] as [string, unknown]] : [])]} />
               {requiresFreshProcess
                 ? <p className="muted">{rowName === "CB_Overland_S_06"
                   ? <>Smuggler&apos;s Run stays Dynamic so its instance is retired as soon as it becomes empty and the next visit starts with fresh vehicle permissions.</>
@@ -2352,25 +2523,39 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
                 : isVehicleDeployMap(rowName) && <p className="muted">Vehicle-deploy Overland maps use Overmap Active instead of Always On by default to avoid vehicle ownership restore races during startup.</p>}
               <div className="action-line">
                 <label className="compact-select">Mode<select value={modeDraft} disabled={String(row.mode) === "Core Map"} onChange={(event) => setModeDraft(event.target.value)}><option value="dynamic">Dynamic</option>{!requiresFreshProcess && <option value="always-on">Always On</option>}{!requiresFreshProcess && <option value="overmap-active">Overmap Active</option>}<option value="disabled">Disabled</option></select></label>
-                <label className="memory-number-field">Memory<input type="number" min="0.01" step="0.01" inputMode="decimal" value={memory} onChange={(event) => setMemory(event.target.value)} placeholder="8" /></label>
+                <label className="memory-number-field">{isPolarRow ? "Memory per World" : "Memory"}<input type="number" min="0.01" step="0.01" inputMode="decimal" value={memory} onChange={(event) => setMemory(event.target.value)} placeholder="8" /></label>
                 <span className="unit-label">GB</span>
                 {isSurvivalRow && <label className="memory-number-field">Active Sietches<input type="number" min="1" max="64" step="1" value={activeSietches} onChange={(event) => setActiveSietches(event.target.value)} /></label>}
+                {isPolarRow && polarWorldCounts && <>
+                  <div className="polar-world-field">
+                    <div className="polar-world-field-heading"><label htmlFor={`${worldFieldId}-maximum`}>Maximum Worlds</label></div>
+                    <input id={`${worldFieldId}-maximum`} type="number" min="1" max="64" step="1" value={polarWorldDraft.maximum} onChange={(event) => setPolarWorldDraft({ ...polarWorldDraft, maximum: event.target.value })} />
+                  </div>
+                  {modeDraft === "always-on" && <div className="polar-world-field">
+                    <div className="polar-world-field-heading">
+                      <label htmlFor={`${worldFieldId}-always-on`}>Always On Worlds</label>
+                      <InfoTooltip id={`${worldFieldId}-help`} label="About Always On Worlds" portal>Always On Worlds stay running. Extra worlds start on demand and stop when idle.</InfoTooltip>
+                    </div>
+                    <input id={`${worldFieldId}-always-on`} type="number" min="1" max={polarWorldDraft.maximum} step="1" value={polarWorldDraft.alwaysOn} onChange={(event) => setPolarWorldDraft({ ...polarWorldDraft, alwaysOn: event.target.value })} />
+                  </div>}
+                </>}
                 {isSurvivalRow && primarySurvivalSietch && primarySietchDraft && <label>Name<input value={primarySietchDraft.displayName} placeholder="Default name" onChange={(event) => setSietchDrafts({ ...sietchDrafts, [primarySurvivalSietch.partitionId]: { ...primarySietchDraft, displayName: event.target.value } })} /></label>}
                 {isSurvivalRow && primarySurvivalSietch && primarySietchDraft && <label>Password<SecretInput value={sietchPasswordInputValue(primarySurvivalSietch, primarySietchDraft, Boolean(sietchPasswordTouched[primarySurvivalSietch.partitionId]))} placeholder={passwordPlaceholder(sietchHasPassword(primarySurvivalSietch, primarySietchDraft))} onFocus={(event) => { if (!sietchPasswordTouched[primarySurvivalSietch.partitionId] && primarySurvivalSietch.passwordSet) event.currentTarget.select(); }} onChange={(event) => { setSietchPasswordTouched({ ...sietchPasswordTouched, [primarySurvivalSietch.partitionId]: true }); setSietchDrafts({ ...sietchDrafts, [primarySurvivalSietch.partitionId]: { ...primarySietchDraft, password: event.target.value } }); }} /></label>}
-                <button disabled={!mapSettingsDirty || Boolean(rowTaskQueueState)} onClick={() => run(() => saveSelectedMapSettings(row))}>{rowTaskQueueState?.phase === "queued" ? "Queued" : rowTaskQueueState?.phase === "running" ? "Saving..." : "Save Map Settings"}</button>
+                <button disabled={!mapSettingsDirty || Boolean(rowTaskQueueState) || polarChildBusy} onClick={() => run(() => saveSelectedMapSettings(row))}>{taskQueueButtonLabel(rowTaskQueueState, "save", "Saving...", "Save Map Settings")}</button>
                 {/* Survival_1 restarts per Sietch, so scope the badge to the
                     primary partition; every other map only respawns whole, so
                     show everything queued anywhere on it. */}
                 {isSurvivalRow && primarySurvivalSietch?.active
                   ? <PendingRefillBadge counts={queueCountsForPartition(Number(primarySurvivalSietch.partitionId))} />
                   : <PendingRefillBadge counts={queueCountsForMap(rowName)} />}
-                {isSurvivalRow && primarySurvivalSietch?.active && <button disabled={Boolean(rowTaskQueueState)} title="Restart only this Sietch" onClick={() => run(() => restartSietch(primarySurvivalSietch, rowTarget))}>{rowTaskQueueState?.phase === "queued" ? "Queued" : rowTaskQueueState?.phase === "running" ? "Restarting..." : "Restart"}</button>}
+                {isSurvivalRow && primarySurvivalSietch?.active && <button disabled={Boolean(rowTaskQueueState)} title="Restart only this Sietch" onClick={() => run(() => restartSietch(primarySurvivalSietch, rowTarget))}>{taskQueueButtonLabel(rowTaskQueueState, "restart", "Restarting...", "Restart")}</button>}
                 {/* Only offered while the map is up -- a stopped map wants Force
                     Spawn, not a despawn+spawn cycle. */}
                 {rowName !== "Survival_1" && rowName !== "Overmap" && canForceDespawn && String(row.partitionId || row.partition || "").trim()
-                  && <button disabled={Boolean(rowTaskQueueState)} title="Restart this map by despawning and respawning its partition" onClick={() => run(() => respawnMap(row))}>{rowTaskQueueState?.phase === "queued" ? "Queued" : rowTaskQueueState?.phase === "running" ? "Restarting..." : "Restart"}</button>}
-                {rowName !== "Survival_1" && rowName !== "Overmap" && canForceSpawn && <button title="Force spawn this stopped map" onClick={() => run(() => forceSpawnMap(row))}>Force Spawn</button>}
-                {rowName !== "Survival_1" && rowName !== "Overmap" && canForceDespawn && <button className="danger" title="Force despawn this running map" onClick={() => run(() => forceDespawnMap(row))}>Force Despawn</button>}
+                  && !isPolarRow && <button disabled={Boolean(rowTaskQueueState)} title="Restart this map by despawning and respawning its partition" onClick={() => run(() => respawnMap(row))}>{taskQueueButtonLabel(rowTaskQueueState, "restart", "Restarting...", "Restart")}</button>}
+                {isPolarRow && canForceDespawn && <button disabled={Boolean(rowTaskQueueState) || polarChildBusy} onClick={() => run(() => respawnMap(row))}>{taskQueueButtonLabel(rowTaskQueueState, "restart", "Restarting...", polarHasChildren ? "Restart All Worlds" : "Restart")}</button>}
+                {rowName !== "Survival_1" && rowName !== "Overmap" && !isPolarRow && canForceSpawn && <button title="Force spawn this stopped map" onClick={() => run(() => forceSpawnMap(row))}>Force Spawn</button>}
+                {rowName !== "Survival_1" && rowName !== "Overmap" && canForceDespawn && <button className="danger" disabled={isPolarRow && (Boolean(rowTaskQueueState) || polarChildBusy)} title={isPolarRow ? undefined : "Force despawn this running map"} onClick={() => run(() => forceDespawnMap(row))}>{isPolarRow ? "Force Despawn All Worlds" : "Force Despawn"}</button>}
                 {rowMapSettingsResultActive && mapsResult ? <span className={`inline-task-result map-action-result result-${inlineTaskResultClass(mapsResult)}`}>
                   <strong className={mapsResult.status === "running" ? "loading-dots" : ""}>{formatResultTitle(mapsResult.title, mapsResult.status === "running")}</strong>
                   {mapsResult.message && <span className="inline-task-message">{formatResultMessage(mapsResult.message)}</span>}
@@ -2388,6 +2573,34 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
                   {mapsResult.message && <span className="inline-task-message">{formatResultMessage(mapsResult.message)}</span>}
                 </span> : null}
               </div>
+              {isPolarRow && polarWorldCounts && <PolarCombatFields
+                maximum={Number(polarWorldDraft.maximum)}
+                partitions={polarPartitionRows}
+                combatByPartition={polarCombatByPartition}
+                draft={polarCombatDraft}
+                disabled={Boolean(rowTaskQueueState) || polarChildBusy}
+                renderAction={(index) => {
+                  const targetWorld = polarWorlds[index];
+                  if (!targetWorld || index >= polarWorldCounts.maximum || row.mode === "Disabled") return null;
+                  const target = mapResultTarget(rowName, targetWorld.partitionId);
+                  const result = mapsResultTarget === target && mapsResultScope === "maps" && isForceSpawnResult(mapsResult) ? mapsResult : null;
+                  const canSpawn = targetWorld.status === "Queued" || mapCanForceSpawn(targetWorld);
+                  const name = `Polar Sink World ${index + 1}`;
+                  return <>
+                    {canSpawn && <button type="button" disabled={Boolean(rowTaskQueueState || mapsTaskQueueStates[target] || polarCombatDraft[index + 1] || modeDraft === "disabled")} aria-label={`Force Spawn World ${index + 1}`} onClick={() => run(() => forceSpawnMapPartition(rowName, targetWorld.world, name))}>Force Spawn</button>}
+                    {result && <span className={`inline-task-result map-action-result result-${inlineTaskResultClass(result)}`}>
+                      <strong className={result.status === "running" ? "loading-dots" : ""}>{formatResultTitle(result.title, result.status === "running")}</strong>
+                      {result.message && <span className="inline-task-message">{formatResultMessage(result.message)}</span>}
+                    </span>}
+                  </>;
+                }}
+                onChange={(world, mode) => setPolarCombatDraft((current) => {
+                  const next = { ...current };
+                  if (mode) next[world] = mode;
+                  else delete next[world];
+                  return next;
+                })}
+              />}
               {isDeepDesert && <section className="action-section nested-action deep-desert-layout-section">
                 <div className="deep-desert-layout-heading">
                   <div><strong>Deep Desert Layout</strong><p>Choose how many independent Deep Desert instances this battlegroup provides.</p></div>
@@ -2409,6 +2622,28 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
               </section>}
             </section>
           </td></tr>}
+          {polarWorlds.slice(1).map(({ world, partitionId, pinned, measuredMemory, status, index, combat }) => {
+            const name = `Polar Sink World ${index + 1}`;
+            const target = mapResultTarget(rowName, partitionId);
+            const task = mapsTaskQueueStates[target];
+            const busy = Boolean(task || rowTaskQueueState);
+            const lastResult = mapsResultTarget === target && mapsResultScope === "maps" ? mapsResult : null;
+            const running = mapCanForceDespawn({ status });
+            return <tr key={partitionId} className="sietch-child-row">
+                <td><span className="map-display-name-primary">{name}<CombatStatusBadge state={combat?.configuredState || "UNKNOWN"} restartRequired={combat?.configurationDrift} /></span><span className="sietch-child-meta">Partition {partitionId}</span></td>
+                <td><MapRuntimeStatus value={status} /></td>
+                <td>{pinned ? "Always On" : row.mode === "Always On" ? "Dynamic" : String(row.mode || "Dynamic")}</td>
+                <td><MemoryUsageBar row={measuredMemory} fallback={running ? "Waiting for Sample" : "Unallocated"} swapEnabled={Boolean(memorySwap?.enabled)} /></td>
+                <td className="actions-column"><div className="action-line">
+                  {running && <button disabled={busy} onClick={() => run(() => respawnMap(world, name))}>{taskQueueButtonLabel(task, "restart", "Restarting...", "Restart")}</button>}
+                  {running && !pinned && <button className="danger" disabled={busy} onClick={() => run(() => forceDespawnMapPartition(rowName, world, name))}>Force Despawn</button>}
+                  {lastResult && isForceDespawnResult(lastResult) && <span className={`inline-task-result map-action-result result-${inlineTaskResultClass(lastResult)}`}>
+                    <strong className={lastResult.status === "running" ? "loading-dots" : ""}>{formatResultTitle(lastResult.title, lastResult.status === "running")}</strong>
+                    {lastResult.message && <span className="inline-task-message">{formatResultMessage(lastResult.message)}</span>}
+                  </span>}
+                </div></td>
+              </tr>;
+          })}
           {isDeepDesertRow && dynamicDeepDesertRows.map((deepRow) => {
             const childSelected = selectedMapName === "DeepDesert_1" && selectedPartitionId === String(deepRow.partitionId || "");
             const deepMemory = partitionMemoryValue(memoryText, String(deepRow.partitionId || ""), String(row.memory || ""), "DeepDesert_1");
@@ -2426,16 +2661,16 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
             const resolvedChildCombatRow = combatStateByMap["DeepDesert_1"]?.partitions.find((p) => p.partitionId === String(deepRow.partitionId || "")) || null;
             const childCombatRow = deepDesertLayoutCombatRow(deepRow, resolvedChildCombatRow, deepDesertLayoutConfiguring, deepDesertThirdRoleDraft);
             const childName = deepDesertPartitionName(deepRow, childCombatRow);
-            return <Fragment key={`deepdesert-${String(deepRow.partitionId || deepRow.dimension || "")}`}><tr className="sietch-child-row"><td><MapDisplayName mapId="DeepDesert_1" instanceName={childName} combatState={childCombatRow?.configuredState || "UNKNOWN"} combatRestartRequired={Boolean(childCombatRow?.configurationDrift)} /><span className="sietch-child-meta">Partition {String(deepRow.partitionId || "Unknown")} / Dimension {String(deepRow.dimension || "Unknown")}{childCombatRow?.configurationDrift ? " / Restart required to apply saved PvP-PvE settings" : ""}</span></td><td><MapRuntimeStatus value={childStatus} /></td><td>{String(row.mode || "Dynamic")}</td><td><MemoryUsageBar row={childMemoryRow} fallback={liveMemoryFallback({ ...row, status: childStatus })} configuredLimit={deepMemory} swapEnabled={Boolean(memorySwap?.enabled)} /></td><td className="actions-column"><button className="stable-action-button" onClick={() => selectDeepDesertPartition(deepRow)}>{childSelected ? "Close" : "Edit"}</button></td></tr>
+            return <Fragment key={`deepdesert-${String(deepRow.partitionId || deepRow.dimension || "")}`}><tr className="sietch-child-row"><td><MapDisplayName mapId="DeepDesert_1" instanceName={deepDesertRowName(childName, deepRow)} combatState={childCombatRow?.configuredState || "UNKNOWN"} combatRestartRequired={Boolean(childCombatRow?.configurationDrift)} /><span className="sietch-child-meta">Partition {String(deepRow.partitionId || "Unknown")} / Dimension {String(deepRow.dimension || "Unknown")}{childCombatRow?.configurationDrift ? " / Restart required to apply saved PvP-PvE settings" : ""}</span></td><td><MapRuntimeStatus value={childStatus} /></td><td>{String(row.mode || "Dynamic")}</td><td><MemoryUsageBar row={childMemoryRow} fallback={liveMemoryFallback({ ...row, status: childStatus })} configuredLimit={deepMemory} swapEnabled={Boolean(memorySwap?.enabled)} /></td><td className="actions-column"><button className="stable-action-button" onClick={() => selectMapPartition("DeepDesert_1", deepRow)}>{childSelected ? "Close" : "Edit"}</button></td></tr>
               {childSelected && <tr className="inline-edit-row"><td colSpan={5}><section className="inline-edit-panel">
                 <div className="panel-title"><h4>Edit {childName}</h4></div>
-                <KeyValueGrid items={[["Name", childName], ["Role", childCombatRow?.configuredState === "PVP" ? "PvP" : childCombatRow?.configuredState === "PVE" ? "PvE" : "Not Available"], ["Partition", deepRow.partitionId], ["Dimension", deepRow.dimension], ["Status", childStatus], ["Memory", deepMemory]]} />
+                <KeyValueGrid items={[["Name", childName], ["Role", childCombatRow?.configuredState === "PVP" ? "PvP" : childCombatRow?.configuredState === "PVE" ? "PvE" : "Not Available"], ["Partition", deepRow.partitionId], ["Dimension", deepRow.dimension], ["Status", childStatus], ["Memory", deepMemory], ["Last Restart", mapRestartReading(restartHistory, "DeepDesert_1", String(deepRow.partitionId || ""))]]} />
                 <div className="action-line">
                   <label className="memory-number-field">Memory<input type="number" min="0.01" step="0.01" inputMode="decimal" value={memory} onChange={(event) => setMemory(event.target.value)} placeholder="8" /></label>
                   <span className="unit-label">GB</span>
-                  <button disabled={!childMemoryDirty || Boolean(childTaskQueueState)} onClick={() => run(() => saveDeepDesertPartitionSettings(deepRow))}>{childTaskQueueState?.phase === "queued" ? "Queued" : childTaskQueueState?.phase === "running" ? "Saving..." : "Save"}</button>
-                  {childCanForceSpawn && <button title="Force spawn this stopped Deep Desert instance" onClick={() => run(() => forceSpawnDeepDesertPartition(deepRow))}>Force Spawn</button>}
-                  {childCanForceDespawn && <button className="danger" title="Force despawn this running Deep Desert instance" onClick={() => run(() => forceDespawnDeepDesertPartition(deepRow))}>Force Despawn</button>}
+                  <button disabled={!childMemoryDirty || Boolean(childTaskQueueState)} onClick={() => run(() => saveMapPartitionMemory("DeepDesert_1", deepRow, deepDesertPartitionName(deepRow)))}>{taskQueueButtonLabel(childTaskQueueState, "save", "Saving...", "Save")}</button>
+                  {childCanForceSpawn && <button title="Force spawn this stopped Deep Desert instance" onClick={() => run(() => forceSpawnMapPartition("DeepDesert_1", deepRow, deepDesertPartitionName(deepRow)))}>Force Spawn</button>}
+                  {childCanForceDespawn && <button className="danger" title="Force despawn this running Deep Desert instance" onClick={() => run(() => forceDespawnMapPartition("DeepDesert_1", deepRow, deepDesertPartitionName(deepRow)))}>Force Despawn</button>}
                   {childMapSettingsResultActive && mapsResult ? <span className={`inline-task-result map-action-result result-${inlineTaskResultClass(mapsResult)}`}>
                     <strong className={mapsResult.status === "running" ? "loading-dots" : ""}>{formatResultTitle(mapsResult.title, mapsResult.status === "running")}</strong>
                     {mapsResult.message && <span className="inline-task-message">{formatResultMessage(mapsResult.message)}</span>}
@@ -2470,15 +2705,15 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
             return <Fragment key={`sietch-${sietch.partitionId}`}><tr className="sietch-child-row"><td><MapDisplayName mapId="Survival_1" sietch={sietch} draft={draft} combatState={childCombatRow?.configuredState || "UNKNOWN"} combatRestartRequired={Boolean(childCombatRow?.configurationDrift)} /><span className="sietch-child-meta">Partition {sietch.partitionId} / Dimension {sietch.dimension}{childCombatRow?.configurationDrift ? " / Restart required to apply saved PvP-PvE settings" : ""}</span></td><td><MapRuntimeStatus value={childStatus} /></td><td>Sietch</td><td>{sietch.active ? <MemoryUsageBar row={childMemoryRow} fallback={liveMemoryFallback(row)} configuredLimit={sietchMemory} swapEnabled={Boolean(memorySwap?.enabled)} /> : <span className="muted">Unallocated</span>}</td><td className="actions-column"><button className="stable-action-button" onClick={() => selectSietch(sietch)}>{childSelected ? "Close" : "Edit"}</button></td></tr>
               {childSelected && <tr className="inline-edit-row"><td colSpan={5}><section className="inline-edit-panel">
                 <div className="panel-title"><h4>Edit {sietch.displayName}</h4></div>
-                <KeyValueGrid items={[["Partition", sietch.partitionId], ["Dimension", sietch.dimension], ["Status", childStatus], ["Memory", sietchMemory], ["Password", sietch.passwordSet ? "Set" : "Not Set"]]} />
+                <KeyValueGrid items={[["Partition", sietch.partitionId], ["Dimension", sietch.dimension], ["Status", childStatus], ["Memory", sietchMemory], ["Last Restart", mapRestartReading(restartHistory, "Survival_1", sietch.partitionId)], ["Password", sietch.passwordSet ? "Set" : "Not Set"]]} />
                 <div className="action-line">
                   <label className="memory-number-field">Memory<input type="number" min="0.01" step="0.01" inputMode="decimal" value={memory} onChange={(event) => setMemory(event.target.value)} placeholder="8" /></label>
                   <span className="unit-label">GB</span>
                   <label>Name<input value={draft.displayName} placeholder="Default name" onChange={(event) => setSietchDrafts({ ...sietchDrafts, [sietch.partitionId]: { ...draft, displayName: event.target.value } })} /></label>
                   <label>Password<SecretInput value={sietchPasswordInputValue(sietch, draft, Boolean(sietchPasswordTouched[sietch.partitionId]))} placeholder={passwordPlaceholder(sietchHasPassword(sietch, draft))} onFocus={(event) => { if (!sietchPasswordTouched[sietch.partitionId] && sietch.passwordSet) event.currentTarget.select(); }} onChange={(event) => { setSietchPasswordTouched({ ...sietchPasswordTouched, [sietch.partitionId]: true }); setSietchDrafts({ ...sietchDrafts, [sietch.partitionId]: { ...draft, password: event.target.value } }); }} /></label>
-                  <button disabled={!childDirty || Boolean(childTaskQueueState)} onClick={() => run(() => saveSietchSettings(sietch))}>{childTaskQueueState?.phase === "queued" ? "Queued" : childTaskQueueState?.phase === "running" ? "Saving..." : "Save Sietch Settings"}</button>
+                  <button disabled={!childDirty || Boolean(childTaskQueueState)} onClick={() => run(() => saveSietchSettings(sietch))}>{taskQueueButtonLabel(childTaskQueueState, "save", "Saving...", "Save Sietch Settings")}</button>
                   {sietch.active && <PendingRefillBadge counts={queueCountsForPartition(Number(sietch.partitionId))} />}
-                  {sietch.active && <button disabled={Boolean(childTaskQueueState)} title="Restart only this Sietch" onClick={() => run(() => restartSietch(sietch, childTarget))}>{childTaskQueueState?.phase === "queued" ? "Queued" : childTaskQueueState?.phase === "running" ? "Restarting..." : "Restart"}</button>}
+                  {sietch.active && <button disabled={Boolean(childTaskQueueState)} title="Restart only this Sietch" onClick={() => run(() => restartSietch(sietch, childTarget))}>{taskQueueButtonLabel(childTaskQueueState, "restart", "Restarting...", "Restart")}</button>}
                   {childMapSettingsResultActive && mapsResult ? <span className={`inline-task-result map-action-result result-${inlineTaskResultClass(mapsResult)}`}>
                     <strong className={mapsResult.status === "running" ? "loading-dots" : ""}>{formatResultTitle(mapsResult.title, mapsResult.status === "running")}</strong>
                     {mapsResult.message && <span className="inline-task-message">{formatResultMessage(mapsResult.message)}</span>}
@@ -2548,11 +2783,13 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
             </div>
           </div>
         </div>
+        {userGameName && filteredGameFields.some(field => ["partition_pvp_enabled", "partition_pve_enabled", "force_pvp_all_partitions", "legacy_pvp_enabled", "server_pve", "security_zones_enabled"].includes(field.id)) && <CombatSettingsNotice row={selectedCombatSettings} hasUnsavedChanges={gameDirty.length > 0} />}
         {userGameName && <SettingsCardGrid fields={filteredGameFields} values={gameDraft} onChange={(id, value) => setGameDraft({ ...gameDraft, [id]: value })} viewMode={modifierViewMode} emptyMessage={modifierEmptyMessage(!!schema, userGameFields.length, modifierFilter, activeGameCategory)} matchRegionControls={[
           { fieldId: CORIOLIS_CYCLE_START_HOUR_FIELD_ID, enabled: coriolisHour.matchesRegion, available: coriolisHourMatchRegionAvailable, regionLabel: serverRegion, regionValueLabel: coriolisHourRegionValueLabel(coriolisHour.regionValue), onToggle: coriolisHour.setManualOverride },
           { fieldId: CORIOLIS_CYCLE_START_DAY_FIELD_ID, enabled: coriolisDay.matchesRegion, available: coriolisDayMatchRegionAvailable, regionLabel: serverRegion, regionValueLabel: coriolisDayRegionValueLabel(coriolisDay.regionValue), onToggle: coriolisDay.setManualOverride }
         ]} />}
-        <div className="action-row"><button disabled={!gameDirty.length || !userGameName} onClick={() => run(saveGame)}>Save</button><button disabled={!gameDirty.length} onClick={() => setGameDraft(gameValues)}>Discard Changes</button><button className="settings-reset-all-button" disabled={!userGameName || !userGameFields.length} title="Set every UserGame setting on this tab back to its default value" onClick={() => run(() => resetAllToDefaults("game"))}>Restore Defaults</button></div>
+        {invalidGameDirty.length > 0 && <p className="error">Enter a supported value within the displayed range before saving.</p>}
+        <div className="action-row"><button disabled={!gameDirty.length || !userGameName || invalidGameDirty.length > 0} onClick={() => run(saveGame)}>Save</button><button disabled={!gameDirty.length} onClick={() => setGameDraft(gameValues)}>Discard Changes</button><button className="settings-reset-all-button" disabled={!userGameName || !userGameFields.length} title="Set every UserGame setting on this tab back to its default value" onClick={() => run(() => resetAllToDefaults("game"))}>Restore Defaults</button></div>
       </> : settingsTab === "serverCustom" ? <>
         <div className="settings-selector-row">
           <label className="compact-select">Target<select value={userGameTargetKey} onChange={(event) => selectUserGameTarget(event.target.value)}><option value="">Select Map Or Partition</option>{userGameTargets.map((target) => <option key={target.key} value={target.key}>{target.label}</option>)}</select></label>
@@ -2565,6 +2802,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
             </div>
           </div>
         </div>
+        {userGameName && filteredServerCustomFields.some(field => field.id === "pvp_mode") && <CombatSettingsNotice row={selectedCombatSettings} hasUnsavedChanges={serverCustomDirty.length > 0} />}
         {userGameName && <><p className="muted">Official Patch 1.5 settings stored in <code>Saved/Config/LinuxServer/ServerCustomSettings.ini</code>. Dune Docker keeps <code>DifficultyLevel=Custom</code> and preserves unmanaged file values.</p><SettingsCardGrid fields={filteredServerCustomFields} values={serverCustomDraft} onChange={(id, value) => setServerCustomDraft({ ...serverCustomDraft, [id]: value })} viewMode={modifierViewMode} emptyMessage={modifierEmptyMessage(!!schema, serverCustomFields.length, modifierFilter, activeServerCustomCategory)} /></>}
         {invalidServerCustomDirty.length > 0 && <p className="error">Enter a supported value within the displayed range before saving.</p>}
         <div className="action-row"><button disabled={!serverCustomDirty.length || !userGameName || invalidServerCustomDirty.length > 0} onClick={() => run(saveServerCustom)}>Save Custom Settings</button><button disabled={!serverCustomDirty.length} onClick={() => setServerCustomDraft(serverCustomValues)}>Discard Custom Settings Changes</button><button className="settings-reset-all-button" disabled={!userGameName || !serverCustomFields.length} title="Set every Server Setting on this tab back to its default value" onClick={() => setServerCustomDraft(Object.fromEntries(serverCustomFields.map((field) => [field.id, field.default ?? ""]))) }>Restore Custom Settings Defaults</button></div>
@@ -2602,8 +2840,8 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
           overview={choamOverview}
           savingKey={choamSavingKey}
           result={choamResult}
-          onInstall={(center) => run(() => installChoamCenter(center))}
-          onRemove={(center) => run(() => removeChoamCenter(center))}
+          onInstall={(center, instance) => run(() => installChoamCenter(center, instance))}
+          onRemove={(center, instance) => run(() => removeChoamCenter(center, instance))}
           onSavePosition={(center, position, playerId) => run(() => saveChoamPosition(center, position, playerId))}
           onResetPosition={(center) => run(() => resetChoamPosition(center))}
         />
@@ -2663,13 +2901,14 @@ export function ChoamTerminalsEditor({
   overview: ChoamTerminalOverview | null;
   savingKey: string;
   result: HomeTaskResult | null;
-  onInstall: (center: ChoamTradeCenter) => void;
-  onRemove: (center: ChoamTradeCenter) => void;
+  onInstall: (center: ChoamTradeCenter, instance?: ChoamSietch) => void;
+  onRemove: (center: ChoamTradeCenter, instance?: ChoamSietch) => void;
   onSavePosition: (center: ChoamTradeCenter, position: { x: number; y: number; z: number; yaw: number }, playerId: string) => void;
   onResetPosition: (center: ChoamTradeCenter) => void;
 }) {
   const [expandedKey, setExpandedKey] = useState("");
-  const activeSietches = overview?.sietches.length || 0;
+  const [partitionsKey, setPartitionsKey] = useState("");
+  const fallbackSietches = overview?.sietches || [];
   return <section className="choam-terminals-editor">
     <div className="choam-terminals-toolbar">
       <p>Restart the map after installing, moving or removing terminals for the changes to appear in-game.</p>
@@ -2682,12 +2921,18 @@ export function ChoamTerminalsEditor({
       <tbody>{overview.tradeCenters.map((center) => {
         const placements = overview.placements.filter((entry) => entry.trade_center_key === center.key && entry.actor_present);
         const installed = placements.length;
+        // Each post covers the partitions of its own map; older APIs only sent
+        // the Hagga Basin list.
+        const instances = center.instances || fallbackSietches;
+        const activeSietches = center.instanceCount ?? instances.length;
+        const installedDimensions = new Set(placements.map((entry) => Number(entry.dimension_index)));
         const complete = activeSietches > 0 && installed >= activeSietches;
         const saving = savingKey === center.key;
         const expanded = expandedKey === center.key;
+        const partitionsOpen = partitionsKey === center.key;
         return <Fragment key={center.key}>
           <tr>
-            <td><strong>{center.name}</strong></td>
+            <td><strong>{center.name}</strong>{center.mapName ? <span className="choam-terminal-map">{center.mapName}</span> : null}</td>
             <td className="choam-terminal-coverage">{installed} / {activeSietches} Sietches</td>
             <td className="choam-terminal-position">
               <span className={`badge ${center.custom ? "badge-warn" : "badge-info"}`}>{center.custom ? "Custom" : "Default"}</span>
@@ -2701,9 +2946,24 @@ export function ChoamTerminalsEditor({
               {installed
                 ? <button className="danger" disabled={saving} onClick={() => onRemove(center)}>{saving ? "Working..." : "Remove"}</button>
                 : <button disabled={saving} onClick={() => onInstall(center)}>{saving ? "Working..." : "Install"}</button>}
+              <button className="choam-partitions-toggle" disabled={saving || !instances.length} title="Install or remove this trade post's terminal in one partition" aria-expanded={partitionsOpen} onClick={() => setPartitionsKey(partitionsOpen ? "" : center.key)}><List size={16} /> {partitionsOpen ? "Close" : "Partitions"}</button>
               <button className="choam-position-toggle" disabled={saving} title="Set the position this trade post's terminals install at" onClick={() => setExpandedKey(expanded ? "" : center.key)}><MapPin size={16} /> {expanded ? "Close" : "Set Position"}</button>
             </div></td>
           </tr>
+          {partitionsOpen ? <tr className="choam-partitions-row"><td colSpan={5}>
+            <ul className="choam-partition-list">
+              {instances.map((instance) => {
+                const here = installedDimensions.has(Number(instance.dimension_index));
+                return <li key={instance.partition_id} className="choam-partition-item">
+                  <span className="choam-partition-label">{instance.label}</span>
+                  <span className={`badge ${here ? "badge-pass" : "badge-info"}`}>{here ? "Installed" : "Not Installed"}</span>
+                  {here
+                    ? <button className="danger" disabled={saving} onClick={() => onRemove(center, instance)}>{saving ? "Working..." : "Remove"}</button>
+                    : <button disabled={saving} onClick={() => onInstall(center, instance)}>{saving ? "Working..." : "Install"}</button>}
+                </li>;
+              })}
+            </ul>
+          </td></tr> : null}
           {expanded ? <tr className="choam-position-editor-row"><td colSpan={5}>
             <ChoamPositionEditor
               center={center}
@@ -3115,7 +3375,7 @@ function SettingInput({ field, value, inputId, onChange, disabled }: { field: Us
     : field.type === "boolean"
     ? <select id={inputId} value={normalizeBooleanText(value)} disabled={disabled} onChange={(event) => onChange(event.target.value)}><option value="True">True</option><option value="False">False</option></select>
     : field.type === "integer" || field.type === "number"
-      ? <input id={inputId} type="number" step={field.type === "integer" ? "1" : "any"} min={field.minimum ?? undefined} max={field.maximum ?? undefined} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
+      ? <input id={inputId} type="number" step={field.type === "integer" ? "1" : "any"} min={field.minimum ?? undefined} max={field.maximum ?? undefined} placeholder={field.allowEmpty ? "Use inherited or game defaults" : undefined} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
       : String(value).length > 72 || value.includes("(")
         ? <textarea id={inputId} rows={3} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
         : <input id={inputId} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />;
@@ -3138,7 +3398,7 @@ function SettingInput({ field, value, inputId, onChange, disabled }: { field: Us
   const aboveRecommendation = recommended && hasNumericValue && field.recommendedMaximum != null && numericValue > field.recommendedMaximum;
   return <>
     {input}
-    {bounded && <small className="muted settings-value-constraint">Allowed: {range}{field.type === "integer" ? " (whole numbers)" : ""}</small>}
+    {bounded && <small className="muted settings-value-constraint">Allowed: {range}{field.type === "integer" ? " (whole numbers)" : ""}{field.allowEmpty ? ". Leave empty to use inherited or game defaults." : ""}</small>}
     {recommended && <small className="muted settings-value-constraint">Recommended: {recommendedRange}</small>}
     {aboveRecommendation && <small className="settings-value-recommendation-warning">Above Funcom&apos;s recommended range. Higher values may increase server and client load.</small>}
     {belowRecommendation && <small className="settings-value-recommendation-warning">Below Funcom&apos;s recommended range. Lower values may produce unsupported gameplay behavior.</small>}
@@ -3197,28 +3457,65 @@ function sietchTargetDisplayName(row: SietchRow, draftDisplayName?: string) {
   return defaultSietchName(row) || row.displayName || `partition ${row.partitionId}`;
 }
 
-export function MapDisplayName({ mapId, instanceName, sietch, draft, combatState, combatRestartRequired = false }: { mapId: string; instanceName?: string; sietch?: SietchRow | null; draft?: { password: string }; combatState?: PartitionCombatStateRow["configuredState"]; combatRestartRequired?: boolean }) {
+function PolarCombatFields({ maximum, partitions, combatByPartition, draft, disabled, renderAction, onChange }: {
+  maximum: number;
+  partitions: Record<string, unknown>[];
+  combatByPartition: Map<string, PartitionCombatStateRow>;
+  draft: Record<number, "pve" | "pvp">;
+  disabled: boolean;
+  renderAction: (index: number) => ReactNode;
+  onChange: (world: number, mode: "pve" | "pvp" | "") => void;
+}) {
+  if (!Number.isInteger(maximum) || maximum < 1 || maximum > 64) return null;
+  return <section className="action-section nested-action" aria-label="Combat Modes">
+    <h4>Combat Modes</h4>
+    <div className="polar-combat-fields">
+      <div className="polar-combat-row polar-combat-heading" aria-hidden="true"><span>World</span><span>Combat Mode</span><span>Action</span></div>
+      {Array.from({ length: maximum }, (_, index) => {
+        const partitionId = String(partitions[index]?.partitionId || "");
+        const state = combatByPartition.get(partitionId)?.configuredState;
+        const savedMode = state === "PVP" ? "pvp" : state === "PVE" ? "pve" : "";
+        return <div className="polar-combat-row" key={index}>
+          <span>{maximum === 1 ? "Polar Sink" : `World ${index + 1}`}</span>
+          <select aria-label={maximum === 1 ? "Combat Mode" : `World ${index + 1} Combat Mode`} value={draft[index + 1] || savedMode} disabled={disabled} onChange={(event) => {
+            const mode = event.target.value === "pvp" ? "pvp" : event.target.value === "pve" ? "pve" : "";
+            onChange(index + 1, mode === savedMode ? "" : mode);
+          }}>
+            {!savedMode && <option value="">{state === "CONFLICT" ? "Conflict" : partitionId ? "Unknown" : "Server Default"}</option>}
+            <option value="pve">PvE</option>
+            <option value="pvp">PvP</option>
+          </select>
+          <div className="polar-combat-action">{renderAction(index)}</div>
+        </div>;
+      })}
+    </div>
+  </section>;
+}
+
+export function MapDisplayName({ mapId, instanceName, sietch, draft, combatState, combatRestartRequired = false, hideMapId = false }: { mapId: string; instanceName?: string; sietch?: SietchRow | null; draft?: { password: string }; combatState?: PartitionCombatStateRow["configuredState"]; combatRestartRequired?: boolean; hideMapId?: boolean }) {
   const passwordSet = sietchHasPassword(sietch, draft);
   const friendlyName = friendlyMapName(mapId);
   const instanceLabel = String(instanceName || sietch?.displayName || "").trim();
-  const rawLabel = instanceLabel ? `${mapId}: ${instanceLabel}` : mapId;
+  const rawLabel = hideMapId ? instanceLabel : instanceLabel ? `${mapId}: ${instanceLabel}` : mapId;
   const combatBadge = combatState ? <CombatStatusBadge state={combatState} restartRequired={combatRestartRequired} /> : null;
+  const showDetails = hasFriendlyMapName(mapId) && Boolean(rawLabel);
   return <span className="map-display-name">
-    <span className="map-display-name-primary">{passwordSet && <Lock size={15} aria-label="Password set" />}<strong>{friendlyName}</strong>{!hasFriendlyMapName(mapId) ? combatBadge : null}</span>
-    {hasFriendlyMapName(mapId) && <span className="map-display-name-details"><small className="map-display-name-id">{rawLabel}</small>{combatBadge}</span>}
+    <span className="map-display-name-primary">{passwordSet && <Lock size={15} aria-label="Password set" />}<strong>{friendlyName}</strong>{!showDetails ? combatBadge : null}</span>
+    {showDetails && <span className="map-display-name-details"><small className="map-display-name-id">{rawLabel}</small>{combatBadge}</span>}
   </span>;
 }
 
 export function CombatStatusBadge({ state, restartRequired = false }: { state: PartitionCombatStateRow["configuredState"]; restartRequired?: boolean }) {
+  const helpId = useId();
   const normalized = state === "PVP" || state === "PVE" || state === "CONFLICT" ? state : "UNKNOWN";
   const label = normalized === "PVP" ? "PvP" : normalized === "PVE" ? "PvE" : normalized === "CONFLICT" ? "Conflict" : "Unknown";
   const detail = normalized === "UNKNOWN"
-    ? "The effective combat setting could not be determined."
+    ? "The saved UserGame combat selection could not be determined."
     : normalized === "CONFLICT"
-      ? "The effective PvP/PvE settings conflict."
-      : `Effective combat setting: ${label}.`;
+      ? "UserGame has overlapping PvP/PvE selections. This is a Console configuration warning, not a verified game error."
+      : `Saved UserGame selection: ${label}. Custom Settings' PVPMode is separate; this badge does not verify combat rules in game.`;
   const title = restartRequired ? `${detail} Restart required to apply the saved setting.` : detail;
-  return <span className={`combat-status-badge combat-status-${normalized.toLowerCase()}`} title={title} aria-label={`${label} combat status`}>{label}</span>;
+  return <span className={`combat-status-badge combat-status-${normalized.toLowerCase()}`}>{label}<InfoTooltip id={helpId} label={`About ${label} combat settings`} portal>{title}</InfoTooltip></span>;
 }
 
 export function MapRuntimeStatus({ value, detail }: { value: unknown; detail?: unknown }) {
@@ -3306,6 +3603,7 @@ function normalizeBooleanText(value: string) {
 
 export function settingValueIsValid(field: UserSettingField, value: string) {
   const candidate = String(value ?? "").trim();
+  if (!candidate && field.allowEmpty) return true;
   if (field.options?.length) return field.options.includes(candidate);
   if (field.type === "boolean") return /^(true|false)$/i.test(candidate);
   if (field.type !== "integer" && field.type !== "number") return true;
@@ -3407,7 +3705,7 @@ function memoryForMap(rows: LiveMapMemoryRow[], map: string, row?: Record<string
     return container.endsWith(`-${partitionId.toLowerCase()}`);
   }) || null : null;
   if (partitionMatch) return partitionMatch;
-  if (partitionId && (normalized === "survival_1" || normalized === "deepdesert_1")) return null;
+  if (partitionId && (normalized === "survival_1" || normalized === "deepdesert_1" || normalized === "polarcap_1")) return null;
   return rows.find((memoryRow) => {
     const memoryMap = normalizeMapKey(memoryRow.map);
     const memoryContainerMap = normalizeContainerMapKey(memoryRow.map);
@@ -3418,6 +3716,24 @@ function memoryForMap(rows: LiveMapMemoryRow[], map: string, row?: Record<string
     if (container.startsWith(`dune-server-${containerMap}-`)) return true;
     return false;
   }) || null;
+}
+
+function combinePolarWorldMemory(worlds: { measuredMemory: LiveMapMemoryRow | null; status: string }[]): LiveMapMemoryRow | null {
+  const running = worlds.filter((world) => world.measuredMemory || mapCanForceDespawn(world));
+  if (running.some((world) => !world.measuredMemory)) return null;
+  const rows = running.flatMap((world) => world.measuredMemory ? [world.measuredMemory] : []);
+  if (!rows.length) return null;
+  return {
+    container: "",
+    map: "PolarCap_1",
+    raw: "",
+    percent: 0,
+    usedBytes: rows.reduce((sum, row) => sum + row.usedBytes, 0),
+    limitBytes: rows.reduce((sum, row) => sum + row.limitBytes, 0),
+    swapUsedBytes: rows.reduce((sum, row) => sum + (row.swapUsedBytes ?? 0), 0),
+    swapLimitBytes: rows.reduce((sum, row) => sum + (row.swapLimitBytes ?? 0), 0),
+    swapSupported: rows.every((row) => row.swapSupported === true)
+  };
 }
 
 export function memoryForDisplayedMap(rows: LiveMapMemoryRow[], map: string, row?: Record<string, unknown>, primaryDeepDesertPartition?: Record<string, unknown>) {
@@ -3516,6 +3832,13 @@ export function deepDesertPartitionName(row: Record<string, unknown>, combatRow?
   return `Deep Desert${suffix || " Instance"}`;
 }
 
+function deepDesertRowName(name: string | undefined, row: Record<string, unknown>) {
+  const label = name?.replace(/\s*\((?:Pv[EP]|Conflicting PvP\/PvE config)\)$/i, "").trim() || "";
+  if (label && !/^Deep Desert Pv[EP](?: \d+)?$/i.test(label)) return label;
+  const dimension = Number(row.dimension ?? row.dimensionIndex);
+  return Number.isInteger(dimension) ? `Deep Desert ${dimension + 1}` : "Deep Desert";
+}
+
 type UserGameTarget = { key: string; map: string; partitionId: string; label: string };
 
 function settingsTargetKey(map: string, partitionId = "") {
@@ -3605,7 +3928,7 @@ function loadPersistedMapsTask(): PersistedMapsTask | null {
     const raw = window.localStorage.getItem(MAPS_RESULT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as PersistedMapsTask;
-    if (parsed?.result?.status !== "running" || !parsed.taskId) {
+    if (parsed?.result?.status !== "running" || (!parsed.taskId && !parsed.result.startupTargets?.length)) {
       window.localStorage.removeItem(MAPS_RESULT_KEY);
       return null;
     }
@@ -3617,7 +3940,7 @@ function loadPersistedMapsTask(): PersistedMapsTask | null {
 
 function persistMapsTask(state: PersistedMapsTask | null) {
   try {
-    if (!state?.result || state.result.status !== "running" || !state.taskId) window.localStorage.removeItem(MAPS_RESULT_KEY);
+    if (state?.result?.status !== "running" || (!state.taskId && !state.result.startupTargets?.length)) window.localStorage.removeItem(MAPS_RESULT_KEY);
     else window.localStorage.setItem(MAPS_RESULT_KEY, JSON.stringify(state));
   } catch {
     // Browser storage can be unavailable in hardened modes.
@@ -3627,6 +3950,12 @@ function persistMapsTask(state: PersistedMapsTask | null) {
 function isMissingPersistedTaskError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error || "");
   return /task not found|404/i.test(message);
+}
+
+export function parsePolarWorldCounts(text: string) {
+  const match = /^\s*PolarCap_1\s+(\d+)\s+(\d+)\s+\S/m.exec(text);
+  if (!match) return null;
+  return { maximum: Number(match[1]), alwaysOn: Number(match[2]) };
 }
 
 export function parseMapRows(text: string): Record<string, unknown>[] {
@@ -3973,16 +4302,28 @@ function formatMemoryValue(value: string) {
   return `${displayValue} ${displayUnit}${isDefault ? " (Default)" : ""}`;
 }
 
-function isMapRuntimeHandoffTask(task: Task) {
-  const text = [
-    task.progressMessage,
-    ...((task.logLines || []).slice(-20).map((line) => line.line))
-  ].filter(Boolean).join("\n");
-  return /\bBound partition\b.+\bto warming server_id\b/i.test(text) ||
-    /\bwarming\b/i.test(text) ||
-    /\bRestarting\b.+\b(Survival_1|sietch|map|server)\b/i.test(text) ||
-    /\bStarting\b.+\b(Survival_1|sietch|map|server)\b/i.test(text) ||
-    /\bSpawned\b.+\bdune-server-/i.test(text);
+function mapStartupResult(result: HomeTaskResult, runningTitle: string, targets?: MapStartupTarget[]): HomeTaskResult {
+  if (result.status !== "succeeded" || !targets?.length) return result;
+  return { status: "running", title: runningTitle, message: "Waiting for map startup.", warnings: result.warnings, startupTargets: targets };
+}
+
+function mapStartupPartition(rows: Record<string, unknown>[], target: MapStartupTarget) {
+  const matching = rows.filter((row) => row.map === target.map);
+  if (target.partitionId) return matching.find((row) => String(row.partitionId) === target.partitionId);
+  return matching.sort((a, b) => Number(a.dimension) - Number(b.dimension) || Number(a.partitionId) - Number(b.partitionId))[target.worldIndex ?? 0];
+}
+
+function captureMapStartup(rows: Record<string, unknown>[], target: MapStartupTarget): MapStartupTarget {
+  const row = mapStartupPartition(rows, target);
+  return { ...target, previousServerId: String(row?.assignedServer || ""), previousAlive: isTruthyDbValue(row?.alive), previousReady: row?.status === "Ready" };
+}
+
+function mapStartupHasBegun(target: MapStartupTarget, rows: Record<string, unknown>[]) {
+  const row = mapStartupPartition(rows, target);
+  const serverId = String(row?.assignedServer || "");
+  return Boolean(serverId && isTruthyDbValue(row?.alive) && (
+    serverId !== target.previousServerId || !target.previousAlive || (target.previousReady && row?.status === "Loading")
+  ));
 }
 
 function isSettingsRestartHandoffTask(task: Task) {

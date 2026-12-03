@@ -9,6 +9,9 @@ import { summarizeMapWriteFlush } from "./services/mapWriteSummary.js";
 import { withTimeout } from "./services/withTimeout.js";
 import { clampInt } from "./jsonStore.js";
 import { redactDbError } from "./db.js";
+import { recordTaskRestart } from "./services/restartHistory.js";
+import { resolveHostIdentity } from "./services/hostIdentity.js";
+import { downloadFailureMessage } from "./services/downloadFailure.js";
 
 // Operations that leave a map down with the database still reachable, so
 // anything queued for that map can be applied before it comes back up. "stop"
@@ -41,6 +44,7 @@ export class TaskManager {
   constructor(config, options = {}) {
     this.config = config;
     this.onMapDown = options.onMapDown || null;
+    this.onSettled = options.onSettled || null;
     this.tasks = new Map();
     // Keyed by task id and held here rather than on the task: publicTask()
     // allowlists what it serializes, and a callback has no business anywhere
@@ -54,6 +58,23 @@ export class TaskManager {
         timeoutMs: taskTimeoutMs(config, "updateCheck")
       })
     });
+    this.consoleUpdateCheckCache = options.consoleUpdateCheckCache || createUpdateCheckCache(config, {
+      cacheMs: 5 * 60 * 1000, errorCacheMs: 5 * 60 * 1000, cacheFile: null,
+      collect: () => runDune(config, buildDuneArgs("selfUpdateCheck"), {
+        allowedExitCodes: [0, 100], timeoutMs: taskTimeoutMs(config, "selfUpdateCheck")
+      })
+    });
+  }
+
+  // For background consumers (webhooks). Both share the caches the Updates
+  // page uses: a cached result is reused, and a live Steam/GitHub check runs
+  // only once the cached one has expired.
+  readGameUpdateCheck() {
+    return this.updateCheckCache.read();
+  }
+
+  readConsoleUpdateCheck() {
+    return this.consoleUpdateCheckCache.read();
   }
 
   list() {
@@ -90,6 +111,8 @@ export class TaskManager {
     let cachedHit = null;
     if (operation === "updateCheck" && payload.fresh !== true) {
       cachedHit = this.updateCheckCache.peek();
+    } else if (operation === "selfUpdateCheck") {
+      cachedHit = this.consoleUpdateCheckCache.peek();
     }
 
     if (cachedHit) {
@@ -131,6 +154,12 @@ export class TaskManager {
 
       const operations = taskOperations(task.operation, payload);
       let lastCode = 0;
+      const runOperation = (operation, operationPayload = payload) => runDune(this.config, buildDuneArgs(operation, operationPayload), {
+        allowedExitCodes: operation === "selfUpdateCheck" ? [0, 100] : [0],
+        env: { ...(operation === "init" ? { DUNE_INIT_ASSUME_YES: "1" } : {}), ...(env || {}) },
+        timeoutMs: taskTimeoutMs(this.config, operation, operationPayload),
+        onLine: (text, stream) => this.append(task, text, stream)
+      });
       for (const operation of operations) {
         task.currentStep = operation;
         this.emit(task, `Running ${operation}`);
@@ -138,14 +167,21 @@ export class TaskManager {
         let result;
         if (operation === "updateCheck") {
           result = await this.readUpdateCheck(task, payload);
+        } else if (operation === "selfUpdateCheck") {
+          result = await this.consoleUpdateCheckCache.read();
+          this.recordUpdateCheckResult(task, result);
+        } else if (operation === "mapsRestartPolarWorlds") {
+          await restartRunningPolarWorlds(runOperation, (target) => this.flushPendingMapWrites(task, "mapsDespawn", target));
+          result = { code: 0 };
         } else {
-          const args = buildDuneArgs(operation, payload);
-          result = await runDune(this.config, args, {
-            allowedExitCodes: operation === "selfUpdateCheck" ? [0, 100] : [0],
-            env: { ...(operation === "init" ? { DUNE_INIT_ASSUME_YES: "1" } : {}), ...(env || {}) },
-            timeoutMs: taskTimeoutMs(this.config, operation),
-            onLine: (text, stream) => this.append(task, text, stream)
-          });
+          result = await runOperation(operation);
+          if (operation === "sietchesSetMax" && payload.combatModes?.length) {
+            const partitions = new Set(Array.from(result.stdout.matchAll(/^POLAR_COMBAT_PARTITION=([1-9]\d*)$/gm), (match) => match[1]));
+            if (partitions.size !== payload.combatModes.length) {
+              throw new Error("Could not verify which Polar Sink partitions need a restart. Retry saving the combat modes.");
+            }
+            await restartRunningPolarWorlds(runOperation, (target) => this.flushPendingMapWrites(task, "mapsDespawn", target), partitions);
+          }
         }
 
         const grantWarning = itemGrantTaskWarning(operation, result);
@@ -157,21 +193,31 @@ export class TaskManager {
         this.updateCheckCache.invalidate();
       }
       this.completeTaskSucceeded(task, lastCode);
+      try { recordTaskRestart(this.config, task, payload); } catch (error) {
+        console.error(`Restart history write failed: ${error?.message || "Unexpected error."}`);
+      }
     } catch (error) {
       task.status = "failed";
       task.exitCode = Number.isInteger(error.code) ? error.code : null;
-      if (task.operation === "updateCheck") {
+      const downloadFailure = downloadFailureMessage([
+        ...task.logLines.map(line => line.line), error.stdout || "", error.stderr || ""
+      ].join("\n"));
+      if (["updateCheck", "selfUpdateCheck"].includes(task.operation)) {
         if (error.stdout) this.append(task, error.stdout, "stdout");
         if (error.stderr) this.append(task, error.stderr, "stderr");
-        task.errorMessage = updateCheckFailureMessage(error);
+        task.errorMessage = downloadFailure || (task.operation === "updateCheck" ? updateCheckFailureMessage(error) : error.message);
       } else {
-        task.errorMessage = error.message;
+        task.errorMessage = downloadFailure || error.message;
       }
       task.currentStep = "Failed";
       task.finishedAt = new Date().toISOString();
       // Dropped, not run: a preview that failed must not authorize an apply.
       this.successHooks.delete(task.id);
+      this.notifySettled(task);
       this.emit(task, task.errorMessage);
+      try { recordTaskRestart(this.config, task, payload); } catch (historyError) {
+        console.error(`Restart history write failed: ${historyError?.message || "Unexpected error."}`);
+      }
     }
   }
 
@@ -187,14 +233,16 @@ export class TaskManager {
     const helperImage = process.env.DUNE_SYSTEMD_HELPER_IMAGE || "redblink-dune-docker-console:dev";
     const hostRepoRoot = process.env.DUNE_HOST_REPO_ROOT || this.config.hostRepoRoot || this.config.repoRoot;
 
+    const { uid: hostUid, gid: hostGid } = resolveHostIdentity(this.config);
+
     this.append(task, "Starting a detached helper to recreate the Console container.", "stdout");
     await this.runDockerCommand(buildSelfUpdateHelperDockerArgs({
       helperName: `dune-console-reload-${Date.now()}`,
       hostRepoRoot,
       composeProjectName,
       helperImage,
-      hostUid: process.env.DUNE_HOST_UID || String(process.getuid?.() ?? 0),
-      hostGid: process.env.DUNE_HOST_GID || String(process.getgid?.() ?? 0),
+      hostUid,
+      hostGid,
       dockerSocketGid: process.env.DOCKER_SOCKET_GID || detectDockerSocketGid(),
       command: "runtime/scripts/dune console reload"
     }), this.config.repoRoot);
@@ -208,14 +256,14 @@ export class TaskManager {
   }
 
   async runSelfUpdateHelperTask(task, payload) {
+    this.consoleUpdateCheckCache.invalidate();
     const args = buildDuneArgs(task.operation, payload);
     const helperName = `dune-web-self-update-${Date.now()}`;
     const composeProjectName = process.env.DUNE_COMPOSE_PROJECT_NAME || process.env.COMPOSE_PROJECT_NAME;
     if (!composeProjectName) throw new Error("Main Dune Compose project name was not provided to the Console.");
     const helperImage = process.env.DUNE_SYSTEMD_HELPER_IMAGE || "redblink-dune-docker-console:dev";
     const hostRepoRoot = process.env.DUNE_HOST_REPO_ROOT || this.config.hostRepoRoot || this.config.repoRoot;
-    const hostUid = process.env.DUNE_HOST_UID || String(process.getuid?.() ?? 0);
-    const hostGid = process.env.DUNE_HOST_GID || String(process.getgid?.() ?? 0);
+    const { uid: hostUid, gid: hostGid } = resolveHostIdentity(this.config);
     const dockerSocketGid = process.env.DOCKER_SOCKET_GID || detectDockerSocketGid();
     const extraEnv = [
       `DUNE_SELF_UPDATE_RUN_ID=${task.id}`,
@@ -319,7 +367,7 @@ export class TaskManager {
     const ageSeconds = Math.max(0, Math.round((Date.now() - result.sampledAtMs) / 1000));
     this.append(task, result.fromCache
       ? `Reusing update check result from ${ageSeconds}s ago (cached).`
-      : "Ran a live Steam update check.", "stdout");
+      : `Ran a live ${task.operation === "selfUpdateCheck" ? "Console" : "Steam"} update check.`, "stdout");
     if (result.stdout) this.append(task, result.stdout, "stdout");
     if (result.stderr) this.append(task, result.stderr, "stderr");
   }
@@ -330,7 +378,19 @@ export class TaskManager {
     task.currentStep = "Finished";
     task.finishedAt = new Date().toISOString();
     this.runSuccessHook(task);
+    this.notifySettled(task);
     this.emit(task, "Task succeeded");
+  }
+
+  // Runs for every terminal state, success or failure. Observers only: a
+  // throwing hook must not change the outcome of the task.
+  notifySettled(task) {
+    if (!this.onSettled) return;
+    try {
+      this.onSettled(task);
+    } catch (error) {
+      console.error(`Task settled hook failed for ${task.operation}: ${error?.message || "Unexpected error."}`);
+    }
   }
 
   // The task has already succeeded by the time this runs, so a throwing hook
@@ -468,7 +528,30 @@ function shellQuote(value) {
   return `'${String(value).replace(/'/g, "'\\''")}'`;
 }
 
-export function taskTimeoutMs(config, operation) {
+export async function restartRunningPolarWorlds(runOperation, flushMapWrites, selectedPartitions) {
+  const { stdout } = await runOperation("mapsRunningPolarWorlds");
+  const partitions = stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => /^[1-9]\d*$/.test(line));
+  for (const partition of partitions) {
+    if (selectedPartitions && !selectedPartitions.has(partition)) continue;
+    const target = { target: partition, map: "PolarCap_1" };
+    await runOperation("mapsDespawn", target);
+    await flushMapWrites(target);
+    await runOperation("mapsSpawnPolarWorld", target);
+    await runOperation("mapsWaitPolarWorld", target);
+  }
+}
+
+export function taskTimeoutMs(config, operation, payload = {}) {
+  if (operation === "mapsWaitPolarWorld") return Math.max(config.commandTimeoutMs, 6 * 60 * 1000);
+  if (operation === "selfUpdateCheck") return Math.min(config.commandTimeoutMs, 120_000);
+  // Fresh-position capture can take two minutes before broker confirmation
+  // and persistence verification begin. Do not kill a successfully published
+  // spawn while its result is being verified.
+  if (operation === "adminSpawnVehicle") return Math.max(config.commandTimeoutMs, 5 * 60 * 1000);
+  if (operation === "experimentalTanksApply") return Math.max(config.commandTimeoutMs, 45 * 60 * 1000);
+  if (operation === "sietchesSetMax" && String(payload.map || "").trim().toLowerCase() === "polarcap_1") {
+    return Math.max(config.commandTimeoutMs, 30 * 60 * 1000);
+  }
   // Depot downloads first: these are not restarts and must not inherit a floor
   // sized for one.
   if (["init", "updateApply", "updateInstallAssets"].includes(operation)) {
@@ -490,7 +573,10 @@ export function taskOperations(operation, payload = {}) {
   // those two have managed services, everything else (Deep Desert, the SH_*
   // hubs) exists only as a spawned partition container. One task so a failed
   // spawn cannot be mistaken for a completed restart.
-  if (operation === "mapsRespawn") return restartOperations({ restartMode: "respawn", target: payload.target });
+  if (operation === "mapsRespawn") {
+    if (String(payload.target || "").trim().toLowerCase() === "polarcap_1") return ["mapsRestartPolarWorlds"];
+    return restartOperations({ restartMode: "respawn", target: payload.target });
+  }
   if (operation === "mapsApplySettings") {
     return [
       ...(payload.memoryChanged ? ["memorySetNoRestart"] : []),

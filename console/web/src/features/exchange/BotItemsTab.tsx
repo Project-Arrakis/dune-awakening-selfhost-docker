@@ -2,10 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { marketBotItemsApi, type MarketBotItemRow, type MarketCatalogPickItem } from "../../api/marketBotItems";
 import { InfoTooltip } from "../../components/common/DisplayPrimitives";
+import type { MarketContentPack } from "../../api/marketBot";
+import { EXCHANGE_CATEGORY_LABELS } from "./display";
 
 type BotItemsTabProps = {
   onError: (text: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  // Changing it reloads the rows; unsaved edits are kept.
+  refreshKey?: number;
 };
 
 const BOT_ITEMS_PAGE_SIZES = [25, 50, 100, 200] as const;
@@ -16,8 +20,10 @@ function qualityLabel(quality: number) {
 }
 
 function categoryLabel(category: string) {
-  return String(category || "")
-    .trim()
+  const raw = String(category || "").trim();
+  const known = EXCHANGE_CATEGORY_LABELS[raw.toLowerCase()];
+  if (known) return known;
+  return raw
     .replace(/[_-]+/g, " ")
     .split(/\s+/)
     .filter(Boolean)
@@ -106,7 +112,7 @@ function ItemPickerOverlay({ onClose, onPick, alreadyAdded }: { onClose: () => v
   );
 }
 
-export function BotItemsTab({ onError, onDirtyChange }: BotItemsTabProps) {
+export function BotItemsTab({ onError, onDirtyChange, refreshKey = 0 }: BotItemsTabProps) {
   const [rows, setRows] = useState<MarketBotItemRow[]>([]);
   const [supported, setSupported] = useState(true);
   const [reason, setReason] = useState("");
@@ -114,6 +120,8 @@ export function BotItemsTab({ onError, onDirtyChange }: BotItemsTabProps) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [qualityFilter, setQualityFilter] = useState("");
+  const [contentPacks, setContentPacks] = useState<MarketContentPack[]>([]);
+  const [contentFilter, setContentFilter] = useState("");
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState<number>(BOT_ITEMS_DEFAULT_PAGE_SIZE);
   const [sortColumn, setSortColumn] = useState<BotItemsSortColumn>("displayName");
@@ -130,6 +138,7 @@ export function BotItemsTab({ onError, onDirtyChange }: BotItemsTabProps) {
     void marketBotItemsApi.list()
       .then((result) => {
         setRows(result.rows || []);
+        setContentPacks(result.contentPacks || []);
         setSupported(result.capabilities?.exchangeMarket !== false);
         setReason(result.reason || "");
         setLoading(false);
@@ -140,7 +149,7 @@ export function BotItemsTab({ onError, onDirtyChange }: BotItemsTabProps) {
       });
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [refreshKey]);
 
   const existingIds = useMemo(() => new Set(rows.map((row) => row.templateId)), [rows]);
   const combinedRows = useMemo(() => {
@@ -167,10 +176,11 @@ export function BotItemsTab({ onError, onDirtyChange }: BotItemsTabProps) {
     return combinedRows.filter((row) => {
       if (category && row.category !== category) return false;
       if (qualityFilter !== "" && row.qualityLevel !== Number(qualityFilter)) return false;
+      if (contentFilter === "base" ? row.content : contentFilter && row.content !== contentFilter) return false;
       if (!term) return true;
       return row.displayName.toLowerCase().includes(term) || row.templateId.toLowerCase().includes(term) || row.category.toLowerCase().includes(term);
     });
-  }, [combinedRows, search, category, qualityFilter]);
+  }, [combinedRows, search, category, qualityFilter, contentFilter]);
 
   function changeSearch(value: string) {
     setSearch(value);
@@ -184,6 +194,11 @@ export function BotItemsTab({ onError, onDirtyChange }: BotItemsTabProps) {
 
   function changeQuality(value: string) {
     setQualityFilter(value);
+    setPage(0);
+  }
+
+  function changeContent(value: string) {
+    setContentFilter(value);
     setPage(0);
   }
 
@@ -408,10 +423,28 @@ export function BotItemsTab({ onError, onDirtyChange }: BotItemsTabProps) {
             {qualityLevels.map((level) => <option key={level} value={level}>{qualityLabel(level)}</option>)}
           </select>
         </label>
+        {contentPacks.length > 0 && (
+          <label className="compact-select exchange-category-select">
+            Content
+            <select value={contentFilter} onChange={(event) => changeContent(event.target.value)}>
+              <option value="">All Content</option>
+              <option value="base">Base Game</option>
+              {contentPacks.map((pack) => <option key={pack.id} value={pack.id}>{pack.label}</option>)}
+            </select>
+          </label>
+        )}
         <button className="bot-items-add-button" onClick={() => setPickerOpen(true)}><Plus size={14} /> Add Item</button>
       </div>
       <div className="panel-title bot-items-summary-row">
-        <p className="action-help-note">Showing {rangeStart}-{rangeEnd} of {filteredRows.length.toLocaleString()} item{filteredRows.length === 1 ? "" : "s"}{filteredRows.length !== combinedRows.length ? ` (${combinedRows.length.toLocaleString()} total)` : ""}.</p>
+        <p className="action-help-note">
+          {filteredRows.length !== combinedRows.length
+            ? (filteredRows.length === 1
+              ? `Showing ${rangeStart}-${rangeEnd} of ${filteredRows.length.toLocaleString()} item (${combinedRows.length.toLocaleString()} total).`
+              : `Showing ${rangeStart}-${rangeEnd} of ${filteredRows.length.toLocaleString()} items (${combinedRows.length.toLocaleString()} total).`)
+            : (filteredRows.length === 1
+              ? `Showing ${rangeStart}-${rangeEnd} of ${filteredRows.length.toLocaleString()} item.`
+              : `Showing ${rangeStart}-${rangeEnd} of ${filteredRows.length.toLocaleString()} items.`)}
+        </p>
         <div className="action-row bot-items-match-actions">
           <button title={`Disable all ${toggleableCount.toLocaleString()} matching items`} onClick={() => setEnabledForFilteredRows(false)} disabled={toggleableCount === 0}>Disable Matches</button>
           <button title={`Enable all ${toggleableCount.toLocaleString()} matching items`} onClick={() => setEnabledForFilteredRows(true)} disabled={toggleableCount === 0}>Enable Matches</button>
@@ -453,6 +486,7 @@ export function BotItemsTab({ onError, onDirtyChange }: BotItemsTabProps) {
               const enabled = fieldValue(row, "enabled") as boolean;
               const dirty = row.isNew ? Boolean(newItemDrafts[row.templateId]) : Boolean(overrideDrafts[draftKey(row.templateId, row.qualityLevel)]);
               const disabled = row.unsafe;
+              const pack = contentPacks.find((entry) => entry.id === row.content);
               return (
                 <tr key={`${row.templateId}:${row.qualityLevel}`} className={dirty ? "bot-item-row-dirty" : undefined}>
                   <td className="bot-items-col-item">
@@ -476,6 +510,7 @@ export function BotItemsTab({ onError, onDirtyChange }: BotItemsTabProps) {
                     <div className="bot-item-badges">
                       {row.unsafe && <span className="bot-item-badge bot-item-badge-unsafe">Unsafe — Excluded</span>}
                       {row.isNew && <span className="bot-item-badge bot-item-badge-new">New</span>}
+                      {pack && <span className={`bot-item-badge ${pack.enabled ? "bot-item-badge-new" : "bot-item-badge-off"}`}>{pack.enabled ? pack.label : `${pack.label} — Off`}</span>}
                     </div>
                   </td>
                   <td className="bot-items-col-category">{row.category ? categoryLabel(row.category) : <span className="muted">—</span>}</td>
@@ -524,7 +559,7 @@ export function BotItemsTab({ onError, onDirtyChange }: BotItemsTabProps) {
         </table>
       </div>
       <div className="panel-title exchange-pagination-footer">
-        <p className="action-help-note">Showing {rangeStart}-{rangeEnd} of {filteredRows.length.toLocaleString()} items.</p>
+        <p className="action-help-note">{`Showing ${rangeStart}-${rangeEnd} of ${filteredRows.length.toLocaleString()} items.`}</p>
         <div className="database-pagination-controls">
           <label className="compact-select">
             Rows

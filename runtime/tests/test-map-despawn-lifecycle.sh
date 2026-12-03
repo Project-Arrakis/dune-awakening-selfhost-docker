@@ -6,8 +6,14 @@ cd "$(dirname "$0")/../.."
 test_root="$(mktemp -d)"
 trap 'rm -rf "$test_root"' EXIT
 
-mkdir -p "$test_root/runtime/scripts" "$test_root/runtime/generated" "$test_root/bin"
+mkdir -p "$test_root/runtime/scripts/lib" "$test_root/runtime/generated" "$test_root/bin"
 cp runtime/scripts/despawn-server.sh "$test_root/runtime/scripts/despawn-server.sh"
+cp runtime/scripts/lib/{ports,postgres,container-lifecycle,polar-worlds}.sh "$test_root/runtime/scripts/lib/"
+
+# The docker mock below stands in for the Postgres container, so pin the query
+# transport to the exec leg rather than letting it depend on whether the
+# machine running the tests happens to have a psql client installed.
+export DUNE_PSQL_TRANSPORT=exec
 cp runtime/scripts/landsraad-instance-cleanup.sh "$test_root/runtime/scripts/landsraad-instance-cleanup.sh"
 printf '#!/usr/bin/env bash\nexit 1\n' >"$test_root/runtime/scripts/map-modes.sh"
 chmod +x "$test_root/runtime/scripts/despawn-server.sh" "$test_root/runtime/scripts/map-modes.sh"
@@ -170,8 +176,10 @@ assert 'delete_actors_and_respawns_on_server' not in spawn
 
 scan = source.split("scan_idle_servers() {", 1)[1].split("# Hyper-V scales", 1)[0]
 assert "wp.partition_id" in scan
-assert "join dune.actors pawn on pawn.id = ps.player_pawn_id" in scan
-assert "pawn.partition_id = wp.partition_id" in scan
+assert 'dune_game_player_count_sql "$IDLE_SECONDS"' in scan
+presence = Path("runtime/scripts/lib/game-presence.sh").read_text()
+assert "join dune.actors pawn on pawn.id = ps.player_pawn_id" in presence
+assert "pawn.partition_id = wp.partition_id" in presence
 assert "read -r map partition_id server_id" in scan
 PY
 
@@ -206,6 +214,8 @@ get_idle_since() { [ -n "${idle_state[$1]+x}" ] && echo "${idle_state[$1]}"; }
 set_idle_since() { idle_state[$1]="$2"; }
 map_is_dynamic() { [ "$MODE" = "dynamic" ]; }
 map_is_overmap_active() { [ "$MODE" = "overmap-active" ]; }
+map_is_always_on() { [ "$MODE" = "always-on" ]; }
+polar_world_is_pinned() { [ "$1" = 70 ]; }
 map_requires_fresh_process() { return 1; }
 map_has_recent_demand() { return 1; }
 map_dynamic_grace_remaining() { echo "$REMAINING"; }
@@ -230,6 +240,15 @@ NOW=1300
 REMAINING=0
 handle_idle_row CB_Overland_S_08 29 server-29 0 0 true true
 [ "$(cat "$AUTOSCALER_DESPAWN_LOG")" = "29" ]
+
+: >"$AUTOSCALER_DESPAWN_LOG"
+MODE="always-on"
+handle_idle_row PolarCap_1 70 primary-polar 0 0 true true
+handle_idle_row PolarCap_1 71 overflow-polar 0 0 true true
+NOW=1600
+handle_idle_row PolarCap_1 70 primary-polar 0 0 true true
+handle_idle_row PolarCap_1 71 overflow-polar 0 0 true true
+[ "$(cat "$AUTOSCALER_DESPAWN_LOG")" = "71" ]
 SH
 
 echo "map despawn drains every requested dimension and idle cleanup stays partition-scoped"

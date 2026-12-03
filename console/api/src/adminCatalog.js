@@ -1,9 +1,47 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
+import { supportsBloodAndIce } from "./services/installedGameBuild.js";
+
+const adminItemsCache = new Map();
+
+function loadAdminItemsCatalog(repoRoot) {
+  const file = resolve(repoRoot, "runtime/data/admin-items.json");
+  let stat;
+  try {
+    stat = statSync(file, { bigint: true });
+  } catch {
+    const items = JSON.parse(readFileSync(file, "utf8"));
+    const byId = new Map(items.map((item) => [String(item?.id || ""), item]));
+    return { items, byId };
+  }
+  const stamp = `${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`;
+  const cached = adminItemsCache.get(file);
+  if (cached && cached.stamp === stamp) return cached;
+  const items = JSON.parse(readFileSync(file, "utf8"));
+  const byId = new Map();
+  for (const item of items) {
+    const id = String(item?.id || "");
+    if (id && !byId.has(id)) byId.set(id, item);
+  }
+  const entry = { stamp, items, byId };
+  if (adminItemsCache.size > 16) adminItemsCache.clear();
+  adminItemsCache.set(file, entry);
+  return entry;
+}
 
 const FILLABLE_GROUPS = new Set(["refined_resource", "component", "raw_resource"]);
 
+// These are actor customization IDs, not inventory token templates (#270).
+const DIRECT_CUSTOMIZATION_IDS = new Set([
+  "Halloween2026_Radsuit_Variant", "Halloween2026_PlagueDoctorMask_Hood",
+  "Halloween2026_PlagueDoctorMask_NoHood", "Swatch_Halloween2026"
+]);
+export function isDirectCustomizationUnlock(item = {}) {
+  return DIRECT_CUSTOMIZATION_IDS.has(String(item.itemId || item.id || ""));
+}
+
 const CUSTOMIZATION_GROUPS = Object.freeze([
+  { id: "halloween-2026", name: "Halloween 2026", matches: (itemId) => DIRECT_CUSTOMIZATION_IDS.has(itemId) },
   { id: "atreides", name: "Atreides", matches: (itemId) => /^B1C3_Atre/i.test(itemId) },
   { id: "harkonnen", name: "Harkonnen", matches: (itemId) => /^B1C3_Hark/i.test(itemId) },
   { id: "smuggler", name: "Smuggler", matches: (itemId) => /^(?:MTX_)?B1C3_Smug/i.test(itemId) },
@@ -19,25 +57,56 @@ const KNOWN_DLC_REQUIREMENTS = Object.freeze([
   }
 ]);
 
+// A display name can match more than one catalog row. This rule decides which
+// row wins, and runtime/scripts/admin-tools.sh (resolve_item, used by
+// "dune admin grant-item") applies the same four steps, so the console and the
+// command line agree:
+//   1. Rows with the same id are one item (the catalog lists a few ids under
+//      two categories); the first row wins, like an id lookup.
+//   2. Of several different ids, the one that is exactly the text typed wins.
+//   3. Otherwise the only row that is not a schematic wins.
+//   4. Otherwise the name is ambiguous and the caller must pick by id.
+// Old names are not aliased: a name that no catalog row carries resolves only
+// if it is an exact id.
+function nameMatchIds(rows) {
+  return [...new Set(rows.map((item) => String(item.id || "")))];
+}
+
+function pickNameMatch(rows, typed) {
+  const firstById = new Map();
+  for (const item of rows) {
+    const id = String(item.id || "");
+    if (!firstById.has(id)) firstById.set(id, item);
+  }
+  const unique = [...firstById.values()];
+  if (unique.length === 1) return unique[0];
+  const sameId = unique.filter((item) => String(item.id || "") === typed);
+  if (sameId.length === 1) return sameId[0];
+  const nonSchematics = unique.filter((item) => String(item.category || "").toLowerCase() !== "schematics");
+  if (nonSchematics.length === 1) return nonSchematics[0];
+  return null;
+}
+
 export function resolveCatalogItem(repoRoot, { itemName = "", itemId = "" } = {}) {
   const value = String(itemId || itemName || "").trim();
   if (!value || value.length > 240 || /[\r\n]/.test(value)) throw new Error("Item name or id is required");
 
-  const items = JSON.parse(readFileSync(resolve(repoRoot, "runtime/data/admin-items.json"), "utf8"));
+  const { items, byId } = loadAdminItemsCatalog(repoRoot);
   const mode = itemId ? "id" : "name";
   if (mode === "id") {
-    const exact = items.find((item) => String(item.id || "") === value);
+    const exact = byId.get(value);
     return normalizeItem(exact || { id: value, name: value, category: "manual", source: "manual" }, repoRoot);
   }
 
   const folded = value.toLowerCase();
   const exactNames = items.filter((item) => String(item.name || "").toLowerCase() === folded);
-  if (exactNames.length === 1) return normalizeItem(exactNames[0], repoRoot);
-  if (exactNames.length > 1) {
-    throw new Error(`Ambiguous item name: ${value}. Select the item by its exact catalog ID.`);
+  if (exactNames.length > 0) {
+    const winner = pickNameMatch(exactNames, value);
+    if (winner) return normalizeItem(winner, repoRoot);
+    throw new Error(`Ambiguous item name: ${value}. Select the item by its exact catalog ID: ${nameMatchIds(exactNames).join(", ")}.`);
   }
 
-  const exactId = items.find((item) => String(item.id || "") === value);
+  const exactId = byId.get(value);
   if (exactId) return normalizeItem(exactId, repoRoot);
   throw new Error(`No item found for: ${value}`);
 }
@@ -81,8 +150,8 @@ export function isFillableItem(item = {}) {
 }
 
 export function resolveItemVolume(repoRoot, templateId) {
-  const items = JSON.parse(readFileSync(resolve(repoRoot, "runtime/data/admin-items.json"), "utf8"));
-  const match = items.find((item) => String(item.id || "") === templateId);
+  const { byId } = loadAdminItemsCatalog(repoRoot);
+  const match = byId.get(String(templateId || ""));
   return Number(match?.volume) || 0;
 }
 
@@ -94,8 +163,8 @@ export function resolveItemVolume(repoRoot, templateId) {
 // docs/console/base-inventory.md's curation note) -- a wrong value silently
 // mis-splits or over-clamps every grant of that item.
 export function resolveItemStackSize(repoRoot, templateId) {
-  const items = JSON.parse(readFileSync(resolve(repoRoot, "runtime/data/admin-items.json"), "utf8"));
-  const match = items.find((item) => String(item.id || "") === templateId);
+  const { byId } = loadAdminItemsCatalog(repoRoot);
+  const match = byId.get(String(templateId || ""));
   return isValidStackSize(match?.stackSize) ? match.stackSize : 0;
 }
 
@@ -109,7 +178,7 @@ function isValidStackSize(value) {
 }
 
 export function listCatalogItems(repoRoot, { q = "", limit = 500 } = {}) {
-  const items = JSON.parse(readFileSync(resolve(repoRoot, "runtime/data/admin-items.json"), "utf8"));
+  const { items } = loadAdminItemsCatalog(repoRoot);
   const term = String(q || "").trim().toLowerCase();
   const max = Math.max(1, Math.min(Number(limit) || 500, 10000));
   return items
@@ -119,12 +188,15 @@ export function listCatalogItems(repoRoot, { q = "", limit = 500 } = {}) {
     // Developer Storage Container is the exception: admins also use its token
     // as a grantable utility item in Give Items and Care Packages.
     .filter((item) => !isBuildingUnlockItem(item) || isSharedCatalogBuildingItem(item))
+    .filter((item) => !isDirectCustomizationUnlock(item))
     .filter((item) => {
       if (!term) return true;
       return String(item.id || "").toLowerCase().includes(term) ||
         String(item.name || "").toLowerCase().includes(term) ||
         String(item.category || "").toLowerCase().includes(term);
     })
+    // Array.prototype.sort is stable, so named items keep catalog order.
+    .sort((a, b) => Number(hasPlaceholderName(a)) - Number(hasPlaceholderName(b)))
     .slice(0, max)
     .map((item) => normalizeItem(item, repoRoot));
 }
@@ -139,7 +211,7 @@ export function isBuildingUnlockItem(item = {}) {
 }
 
 export function listBuildingUnlockItems(repoRoot) {
-  const items = JSON.parse(readFileSync(resolve(repoRoot, "runtime/data/admin-items.json"), "utf8"));
+  const { items } = loadAdminItemsCatalog(repoRoot);
   return items
     .filter(isBuildingUnlockItem)
     .map((item) => ({
@@ -156,7 +228,7 @@ export function isCustomizationGrantItem(item = {}) {
 }
 
 export function listCustomizationGrantItems(repoRoot) {
-  const items = JSON.parse(readFileSync(resolve(repoRoot, "runtime/data/admin-items.json"), "utf8"));
+  const { items } = loadAdminItemsCatalog(repoRoot);
   return CUSTOMIZATION_GROUPS.flatMap((group) => items
     .filter(isCustomizationGrantItem)
     .filter((item) => group.matches(String(item.id || "")))
@@ -173,7 +245,8 @@ export function customizationGrantGroups(repoRoot) {
   }));
 }
 
-export function customizationGrantStatus(itemId, { pending = [] } = {}) {
+export function customizationGrantStatus(itemId, { pending = [], owned = [] } = {}) {
+  if (isDirectCustomizationUnlock({ itemId }) && owned.includes(itemId)) return "Unlocked";
   const pendingIds = new Set((pending || []).map((value) => String(value).toLowerCase()));
   return pendingIds.has(String(itemId || "").toLowerCase()) ? "Pending" : "Available";
 }
@@ -199,7 +272,7 @@ function buildingUnlockIsExperimental(item) {
   const value = `${item.id || ""} ${item.name || ""}`;
   return /(?:^|[_\s])(Developer|Polar|Test|Placeholder|Debug)(?:$|[_\s])/i.test(value) ||
     /^(?:IceRefinery|WaterTower)_Patent$/i.test(String(item.id || "")) ||
-    /^(?:PH_|XX|BUILDING_SET_)/i.test(String(item.name || "")) ||
+    hasPlaceholderName(item) ||
     String(item.id || "") === String(item.name || "");
 }
 
@@ -242,9 +315,38 @@ export function itemIsRankedSchematic(item = {}, grade = 0) {
   return itemIsSchematic(item) && Number.isInteger(value) && value > 0 && value <= 5;
 }
 
+// Funcom ships some rows with an unfinished name. They stay in the catalog so an
+// admin can still grant them by id, but they are flagged and sorted after the
+// named items so a search shows the real ones first. One rule, also used to put
+// building sets under "Experimental". A name is unfinished when it is:
+//   - a PH_, XX_, NA_ or NOTUSED_ prefix (cut or placeholder text), or BUILDING_SET_,
+//   - an untranslated string key such as CONTRACT_CONTRACTRAMIATONEMENTDETONATOR_NAME,
+//   - the text EMPTY_TEXT,
+//   - the row's own id with no spaces, when that id has an underscore, ends in a
+//     digit or runs several words together (RocketLauncher_1, SmugDmrParaNPC).
+// A single-word name that happens to equal its id ("Dew", "Literjon") is a real name.
+const UNFINISHED_NAME_PREFIX = /^(?:PH_|XX_|NA_|NOTUSED_|BUILDING_SET_)/i;
+const UNTRANSLATED_NAME_KEY = /^[A-Z][A-Z0-9_]*_NAME$/;
+
+export function hasPlaceholderName(item = {}) {
+  const name = String(item.name || "").trim();
+  if (!name) return false;
+  if (UNFINISHED_NAME_PREFIX.test(name) || UNTRANSLATED_NAME_KEY.test(name) || name === "EMPTY_TEXT") return true;
+  return name === String(item.id || "") && !/\s/.test(name) && (/_/.test(name) || /\d$/.test(name) || /[a-z][A-Z]/.test(name));
+}
+
+// Blood and Ice still lists this emote in its item table after removing
+// GA_Emote_Chestpump. Keep the item selectable for existing saves.
+const BLOOD_AND_ICE_REMOVED_ABILITIES = new Set(["Emote_Chestpump"]);
+
+export function hasRemovedAbility(item = {}, repoRoot = "") {
+  const id = String(item.itemId || item.id || "").trim();
+  return BLOOD_AND_ICE_REMOVED_ABILITIES.has(id) && Boolean(repoRoot) && supportsBloodAndIce(repoRoot);
+}
+
 function normalizeItem(item, repoRoot = "") {
   const id = String(item.id || "").trim();
-  if (!/^[A-Za-z0-9_./:-]{1,240}$/.test(id)) throw new Error("Invalid resolved item id");
+  if (!/^[A-Za-z0-9_./:&-]{1,240}$/.test(id)) throw new Error("Invalid resolved item id");
   const image = itemImagePath(repoRoot, id);
   const result = {
     id,
@@ -255,6 +357,9 @@ function normalizeItem(item, repoRoot = "") {
     image
   };
   if (item.group) result.group = String(item.group);
+  if (hasPlaceholderName(item)) result.placeholderName = true;
+  if (hasRemovedAbility(item, repoRoot)) result.abilityRemoved = true;
+  if (isDirectCustomizationUnlock(item)) result.directUnlock = true;
   if (item.volume !== undefined && item.volume !== null) result.volume = Number(item.volume);
   if (isValidStackSize(item.stackSize)) result.stackSize = item.stackSize;
   const knownRequirement = KNOWN_DLC_REQUIREMENTS.find((entry) => entry.matches(id));
