@@ -9498,12 +9498,22 @@ export async function playerLandsraad(db, id) {
     }
   }
 
-  // One-time house swatches already held by this character, keyed by house.
+  // One-time house swatches. Two sources, because the game does not use them the
+  // same way on every install (on the operator's server
+  // landsraad_player_one_time_house_rewards stays empty while the swatch shows up
+  // in landsraad_house_rewards):
+  //  - landsraad_player_one_time_house_rewards: a row per (character, house) once awarded.
+  //  - landsraad_house_rewards: the row whose template is the house's swatch template in
+  //    landsraad_one_time_house_rewards; amount > 0 is delivered but not collected, 0 is collected.
   const swatchByHouse = new Map();
+  const swatchConfigByHouse = new Map();
+  const swatchStateByHouse = new Map();
+  let swatchTableUsable = false;
+  let swatchStateUsable = false;
   if (await tableExists(db, "landsraad_player_one_time_house_rewards")) {
     const columns = await columnsFor(db, "landsraad_player_one_time_house_rewards");
     if (["player_id", "house_name"].every((column) => columns.has(column))) {
-      capabilities.oneTimeRewards = true;
+      swatchTableUsable = true;
       if (controllerId > 0) {
         const rows = (await db.query(`
           select coalesce(house_name, '') as house_name,
@@ -9515,6 +9525,40 @@ export async function playerLandsraad(db, id) {
       }
     }
   }
+  if (await tableExists(db, "landsraad_one_time_house_rewards")) {
+    const configColumns = await columnsFor(db, "landsraad_one_time_house_rewards");
+    if (["house_name", "template_id", "threshold", "amount"].every((column) => configColumns.has(column))) {
+      const rows = (await db.query(`
+        select coalesce(house_name, '') as house_name,
+               coalesce(template_id, '') as template_id,
+               coalesce(threshold, 0)::int as threshold,
+               coalesce(amount, 0)::int as amount
+        from dune.landsraad_one_time_house_rewards`)).rows;
+      for (const row of rows) {
+        swatchConfigByHouse.set(String(row.house_name), { templateId: String(row.template_id), threshold: Number(row.threshold) || 0, amount: Number(row.amount) || 0 });
+      }
+      // capabilities.pendingRewards already proved landsraad_house_rewards has the columns used below.
+      if (capabilities.pendingRewards) {
+        swatchStateUsable = true;
+        if (controllerId > 0) {
+          const states = (await db.query(`
+            select coalesce(hr.house_name, '') as house_name,
+                   coalesce(hr.amount, 0)::int as amount
+            from dune.landsraad_house_rewards hr
+            join dune.landsraad_one_time_house_rewards o
+              on o.house_name = hr.house_name and o.template_id = hr.template_id
+            where hr.player_id = $1`, [controllerId])).rows;
+          for (const row of states) {
+            const house = String(row.house_name);
+            // A pending row wins over a collected one if the house ever has both.
+            if ((Number(row.amount) || 0) > 0) swatchStateByHouse.set(house, "pending");
+            else if (!swatchStateByHouse.has(house)) swatchStateByHouse.set(house, "collected");
+          }
+        }
+      }
+    }
+  }
+  capabilities.oneTimeRewards = swatchTableUsable || swatchStateUsable;
 
   result.tasks = taskRows.map((task) => {
     const taskId = String(task.task_id);
@@ -9531,8 +9575,14 @@ export async function playerLandsraad(db, id) {
       contribution,
       tiers: (tiersByTask.get(taskId) || []).map((tier) => ({ ...tier, reached: contribution >= tier.threshold })),
       pendingRewards: pendingByHouse.get(houseName) || [],
-      oneTimeSwatchHeld: capabilities.oneTimeRewards ? swatchByHouse.has(houseName) : null,
-      oneTimeSwatchTermId: capabilities.oneTimeRewards ? (swatchByHouse.get(houseName) ?? null) : null
+      oneTimeSwatch: swatchConfigByHouse.get(houseName) || null,
+      // "pending" (delivered, not collected), "collected", or "none"; null when the
+      // swatch config or the reward table is missing on this build.
+      oneTimeSwatchStatus: swatchStateUsable ? (swatchStateByHouse.get(houseName) || "none") : null,
+      // Awarded to this character: a one-time row exists or the swatch row is
+      // pending/collected. null when neither source exists.
+      oneTimeSwatchHeld: capabilities.oneTimeRewards ? (swatchByHouse.has(houseName) || swatchStateByHouse.has(houseName)) : null,
+      oneTimeSwatchTermId: swatchTableUsable ? (swatchByHouse.get(houseName) ?? null) : null
     };
   });
   return result;

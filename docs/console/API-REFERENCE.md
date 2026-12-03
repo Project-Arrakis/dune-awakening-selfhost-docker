@@ -303,7 +303,8 @@ Player rows include `total_playtime_seconds`. The console samples `player_state.
       "contribution": 3500.5,
       "tiers": [ { "threshold": 1000, "templateId": "TierA", "amount": 1, "reached": true } ],
       "pendingRewards": [ { "templateId": "Pending", "amount": 4, "lastUpdated": "2026-12-01 ..." } ],
-      "oneTimeSwatchHeld": true, "oneTimeSwatchTermId": "6"
+      "oneTimeSwatch": { "templateId": "Alexin_Placeables_Swatch", "threshold": 14000, "amount": 1 },
+      "oneTimeSwatchStatus": "pending", "oneTimeSwatchHeld": true, "oneTimeSwatchTermId": null
     }
   ]
 }
@@ -312,7 +313,11 @@ Player rows include `total_playtime_seconds`. The console samples `player_state.
 - `term` is the newest row of `dune.landsraad_decree_term` (`null` between terms, with `tasks: []`); `termId` is a string; `startTime`/`endTime` are Postgres timestamp text or `null`.
 - `contribution` is a number, `0` when the character has no row for the task. `tiers` lists the task's reward tiers from `dune.landsraad_task_rewards` in ascending `threshold` order; `reached` is `contribution >= threshold`.
 - `pendingRewards` are the character's `dune.landsraad_house_rewards` rows for the task's house with `amount > 0` (the game sets 0 once collected), so it is `[]` when nothing waits. They are keyed by house, and a term has exactly one task per house (`UNIQUE(term_id, house_name)`), so each task lists its own house's rows. Not read (`capabilities.pendingRewards: false`) when the table has no `player_id` column.
-- `oneTimeSwatchHeld` is `true` when the character has a one-time house reward for the task's house in any term, `oneTimeSwatchTermId` the newest such term id (string) or `null`. Both are `null` when `capabilities.oneTimeRewards` is `false`.
+- The one-time house swatch is read from two places, because installs differ: `dune.landsraad_player_one_time_house_rewards` (a row per character and house once awarded) and the character's `dune.landsraad_house_rewards` row whose template is the house's swatch template in `dune.landsraad_one_time_house_rewards`. On the operator's server the first table stays empty while the second shows the swatch, so the second is the reliable one.
+  - `oneTimeSwatch` is the house's swatch definition `{ templateId: string, threshold: number, amount: number }` or `null`.
+  - `oneTimeSwatchStatus` is `"pending"` (delivered, not yet collected), `"collected"` or `"none"`; `null` when the swatch definition or reward table is missing. A pending row wins over a collected one.
+  - `oneTimeSwatchHeld` is `true` when the swatch was awarded to the character (a one-time row exists, or the status is `pending` or `collected`). `null` when neither source exists.
+  - `oneTimeSwatchTermId` is the newest term id (string) from the one-time table, or `null` (always `null` where that table is empty).
 - The `player` console tier gets a 404 for this route; it is not an own-character sub-resource.
 
 ### Player Mutations (Item/XP/Skills)

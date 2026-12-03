@@ -12,10 +12,11 @@ const COLUMNS = {
   landsraad_decree_term: ["term_id", "start_time", "end_time"],
   landsraad_tasks: ["id", "term_id", "board_index", "house_name", "goal_amount", "completed", "winning_faction_id"],
   landsraad_house_rewards: ["player_id", "house_name", "template_id", "amount", "last_updated"],
-  landsraad_player_one_time_house_rewards: ["player_id", "house_name", "template_id", "term_id"]
+  landsraad_player_one_time_house_rewards: ["player_id", "house_name", "template_id", "term_id"],
+  landsraad_one_time_house_rewards: ["house_name", "threshold", "template_id", "amount"]
 };
 
-function fakeDb({ missing = [], columns = COLUMNS } = {}) {
+function fakeDb({ missing = [], columns = COLUMNS, oneTimeRows = [{ house_name: "DA_HouseAlexin", term_id: "6" }], swatchStates = [{ house_name: "DA_HouseAlexin", amount: 1 }] } = {}) {
   const calls = [];
   return {
     calls,
@@ -52,10 +53,14 @@ function fakeDb({ missing = [], columns = COLUMNS } = {}) {
           ]
         };
       }
+      if (text.includes("join dune.landsraad_one_time_house_rewards")) return { rows: swatchStates };
+      if (text.includes("from dune.landsraad_one_time_house_rewards")) {
+        return { rows: [{ house_name: "DA_HouseAlexin", template_id: "Alexin_Placeables_Swatch", threshold: 14000, amount: 1 }] };
+      }
       if (text.includes("from dune.landsraad_house_rewards")) {
         return { rows: [{ house_name: "DA_HouseAlexin", template_id: "Pending", amount: 4, last_updated: "2026-12-01" }] };
       }
-      if (text.includes("from dune.landsraad_player_one_time_house_rewards")) return { rows: [{ house_name: "DA_HouseAlexin", term_id: "6" }] };
+      if (text.includes("from dune.landsraad_player_one_time_house_rewards")) return { rows: oneTimeRows };
       return { rows: [] };
     }
   };
@@ -77,6 +82,8 @@ test("player landsraad reports contribution, reached tiers, pending rewards and 
   assert.deepEqual(alexin.pendingRewards, [{ templateId: "Pending", amount: 4, lastUpdated: "2026-12-01" }]);
   assert.equal(alexin.oneTimeSwatchHeld, true);
   assert.equal(alexin.oneTimeSwatchTermId, "6");
+  assert.deepEqual(alexin.oneTimeSwatch, { templateId: "Alexin_Placeables_Swatch", threshold: 14000, amount: 1 });
+  assert.equal(alexin.oneTimeSwatchStatus, "pending");
 
   // Task with no contribution row: 0, no tier reached, nothing pending, no swatch.
   assert.equal(vernius.contribution, 0);
@@ -84,6 +91,22 @@ test("player landsraad reports contribution, reached tiers, pending rewards and 
   assert.deepEqual(vernius.pendingRewards, []);
   assert.equal(vernius.oneTimeSwatchHeld, false);
   assert.equal(vernius.oneTimeSwatchTermId, null);
+  assert.equal(vernius.oneTimeSwatch, null);
+  assert.equal(vernius.oneTimeSwatchStatus, "none");
+});
+
+test("player landsraad reads the swatch from the house reward rows when the one-time table is empty (as on the live server)", async () => {
+  const collected = await playerLandsraad(fakeDb({ oneTimeRows: [], swatchStates: [{ house_name: "DA_HouseAlexin", amount: 0 }] }), "1001");
+  assert.equal(collected.tasks[0].oneTimeSwatchStatus, "collected");
+  assert.equal(collected.tasks[0].oneTimeSwatchHeld, true);
+  assert.equal(collected.tasks[0].oneTimeSwatchTermId, null);
+  // A pending row beats a collected one for the same house.
+  const both = await playerLandsraad(fakeDb({ oneTimeRows: [], swatchStates: [{ house_name: "DA_HouseAlexin", amount: 0 }, { house_name: "DA_HouseAlexin", amount: 2 }] }), "1001");
+  assert.equal(both.tasks[0].oneTimeSwatchStatus, "pending");
+  const none = await playerLandsraad(fakeDb({ oneTimeRows: [], swatchStates: [] }), "1001");
+  assert.equal(none.tasks[0].oneTimeSwatchStatus, "none");
+  assert.equal(none.tasks[0].oneTimeSwatchHeld, false);
+  assert.equal(none.capabilities.oneTimeRewards, true);
 });
 
 test("player landsraad queries are read-only, parameterised and keyed by the controller id", async () => {
@@ -92,7 +115,7 @@ test("player landsraad queries are read-only, parameterised and keyed by the con
   const sql = db.calls.map((call) => call.text);
   assert.ok(sql.every((text) => !/\b(insert|update|delete|alter|drop|truncate|create)\b/i.test(text.replace(/dune\.landsraad_[a-z_]*updated/gi, ""))), "no write statement");
   const playerQueries = db.calls.filter((call) => /player_id = \$1/.test(call.text));
-  assert.equal(playerQueries.length, 3);
+  assert.equal(playerQueries.length, 4);
   for (const call of playerQueries) assert.equal(call.values[0], 55, "controller id, not actor id");
   // The answer never carries the controller id or any other player's id.
   assert.ok(!JSON.stringify(result).includes("controller"));
@@ -100,7 +123,7 @@ test("player landsraad queries are read-only, parameterised and keyed by the con
 });
 
 test("player landsraad degrades per table when the build lacks it", async () => {
-  const db = fakeDb({ missing: ["landsraad_house_rewards", "landsraad_player_one_time_house_rewards", "landsraad_task_player_contributions"] });
+  const db = fakeDb({ missing: ["landsraad_house_rewards", "landsraad_player_one_time_house_rewards", "landsraad_one_time_house_rewards", "landsraad_task_player_contributions"] });
   const result = await playerLandsraad(db, "1001");
   assert.equal(result.capabilities.landsraad, true);
   assert.equal(result.capabilities.playerContributions, false);
@@ -108,6 +131,7 @@ test("player landsraad degrades per table when the build lacks it", async () => 
   assert.equal(result.capabilities.oneTimeRewards, false);
   assert.equal(result.tasks[0].contribution, 0);
   assert.equal(result.tasks[0].oneTimeSwatchHeld, null);
+  assert.equal(result.tasks[0].oneTimeSwatchStatus, null);
   assert.deepEqual(result.tasks[0].pendingRewards, []);
   assert.equal(result.tasks[0].tiers[0].reached, false);
 
