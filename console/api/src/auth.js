@@ -4,6 +4,7 @@ import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:z
 import { writeJsonAtomic } from "./jsonStore.js";
 import { verifyPassword } from "./passwordHash.js";
 import { preferredContentEncoding } from "./http/contentEncoding.js";
+import { bodyForViewer } from "./errorDisclosure.js";
 
 const MIN_JSON_COMPRESSION_BYTES = 1024;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -34,6 +35,17 @@ export function parseCookies(header = "") {
 export function createAuth(config) {
   const sessions = new Map();
   const now = config.now || (() => Date.now());
+
+  // Finding #1355: a Discord-derived session (userId set) carries a tier that was
+  // resolved ONCE at sign-in, and the idle expiry slides on every request, so a
+  // role removed or a member who left the guild would keep that tier forever. An
+  // ABSOLUTE expiry (never extended by activity) bounds that lag: after it, the
+  // user signs in again and the roles are re-resolved from Discord. 0 disables it.
+  const DISCORD_SESSION_MAX_AGE_MS = Math.max(0, Number(config.discordSessionMaxAgeMs ?? 60 * 60 * 1000) || 0);
+  function absoluteExpiryFor(userId, scope) {
+    return userId && !scope && DISCORD_SESSION_MAX_AGE_MS > 0 ? now() + DISCORD_SESSION_MAX_AGE_MS : null;
+  }
+  const pastAbsoluteExpiry = (session) => Number.isFinite(session.absoluteExpiresAt) && session.absoluteExpiresAt < now();
   const sessionStoreFile = config.sessionStoreFile ? String(config.sessionStoreFile) : "";
   let lastPersistAt = 0;
   let persistenceCredential, persistenceSecret, persistenceKey;
@@ -69,7 +81,7 @@ export function createAuth(config) {
   }
 
   function sessionMac(entry) {
-    return createHmac("sha256", sessionPersistenceKey()).update(JSON.stringify([entry.id, entry.csrf, entry.expiresAt, entry.tier || "owner", entry.userId || "", entry.username || "", entry.guildId || "", Boolean(config.adminPasswordEnvManaged)])).digest("base64url");
+    return createHmac("sha256", sessionPersistenceKey()).update(JSON.stringify([entry.id, entry.csrf, entry.expiresAt, entry.tier || "owner", entry.userId || "", entry.username || "", entry.guildId || "", Boolean(config.adminPasswordEnvManaged), ...(entry.displayName ? [String(entry.displayName)] : []), ...(entry.absoluteExpiresAt ? ["abs", Number(entry.absoluteExpiresAt)] : [])])).digest("base64url");
   }
 
   function qaGrantKey() {
@@ -125,6 +137,11 @@ export function createAuth(config) {
         const expiresAt = Number(entry.expiresAt);
         if (!Number.isFinite(expiresAt) || expiresAt < currentNow) continue;
         if (!entry.mac || !constantTimeStringEqual(sessionMac(entry), entry.mac)) continue;
+        // A Discord-derived session written before the absolute cap existed has no
+        // cap to enforce: drop it so the user re-signs in once and gets one (#1355).
+        const absoluteExpiresAt = Number(entry.absoluteExpiresAt);
+        if (entry.userId && DISCORD_SESSION_MAX_AGE_MS > 0 && !Number.isFinite(absoluteExpiresAt)) continue;
+        if (Number.isFinite(absoluteExpiresAt) && absoluteExpiresAt < currentNow) continue;
         sessions.set(entry.id, {
           id: entry.id,
           csrf: entry.csrf,
@@ -132,8 +149,10 @@ export function createAuth(config) {
           tier: entry.tier || "owner",
           userId: entry.userId || "",
           username: entry.username || "",
+          displayName: entry.displayName || entry.username || "",
           guildId: entry.guildId || "",
-          qaGrant: typeof entry.qaGrant === "string" && entry.qaGrant.length <= 512 ? entry.qaGrant : undefined
+          qaGrant: typeof entry.qaGrant === "string" && entry.qaGrant.length <= 512 ? entry.qaGrant : undefined,
+          ...(Number.isFinite(absoluteExpiresAt) ? { absoluteExpiresAt } : {})
         });
       }
     } catch {
@@ -149,7 +168,7 @@ export function createAuth(config) {
     try {
       const active = [];
       for (const [id, session] of sessions) {
-        if (!session || session.expiresAt < currentNow) {
+        if (!session || session.expiresAt < currentNow || pastAbsoluteExpiry(session)) {
           sessions.delete(id);
           continue;
         }
@@ -164,7 +183,9 @@ export function createAuth(config) {
           tier: session.tier || "owner",
           userId: session.userId || "",
           username: session.username || "",
+          ...(session.displayName ? { displayName: session.displayName } : {}),
           guildId: session.guildId || "",
+          ...(session.absoluteExpiresAt ? { absoluteExpiresAt: session.absoluteExpiresAt } : {}),
           qaGrant: session.qaGrant,
           mac: sessionMac(session)
         });
@@ -189,11 +210,14 @@ export function createAuth(config) {
   // re-checked by commit() at confirm time so a stale/concurrent resetup
   // session can't overwrite an authenticator a different session already
   // replaced (review finding, upstream PR #201, 2026-09-06).
-  function makeSession({ tier = "owner", userId = "", username = "", guildId = "", scope = null, ttlMs = DEFAULT_TTL_MS, renewable = true, expectedFactorVersion = null } = {}) {
+  // absoluteExpiresAt: given when an existing session is re-issued under a new
+  // id (leaving 2FA setup), so that its cap carries over instead of restarting.
+  function makeSession({ tier = "owner", userId = "", username = "", displayName = "", guildId = "", scope = null, ttlMs = DEFAULT_TTL_MS, renewable = true, expectedFactorVersion = null, absoluteExpiresAt: carriedAbsoluteExpiresAt = null } = {}) {
     const id = randomBytes(32).toString("base64url");
     const csrf = randomBytes(24).toString("base64url");
     const expiresAt = now() + ttlMs;
-    const session = { id, csrf, expiresAt, tier, userId, username, guildId, scope, renewable, expectedFactorVersion };
+    const absoluteExpiresAt = carriedAbsoluteExpiresAt || absoluteExpiryFor(userId, scope);
+    const session = { id, csrf, expiresAt, tier, userId, username, displayName, guildId, scope, renewable, expectedFactorVersion, ...(absoluteExpiresAt ? { absoluteExpiresAt } : {}) };
     sessions.set(id, session);
     if (!scope) persistSessions(true);
     return { ...session, cookie: `${id}.${sign(id)}` };
@@ -206,13 +230,41 @@ export function createAuth(config) {
     const [id, sig] = raw.split(".");
     if (!id || !sig || !constantTimeStringEqual(sign(id), sig)) return null;
     const session = sessions.get(id);
-    if (!session || session.expiresAt < now()) {
+    if (!session || session.expiresAt < now() || pastAbsoluteExpiry(session)) {
       if (sessions.delete(id)) persistSessions(true);
       return null;
     }
     if (session.renewable !== false) session.expiresAt = now() + DEFAULT_TTL_MS;
     if (!session.scope) persistSessions(false);
     return session;
+  }
+
+  // Server-side lookup by session id, for a flow that must hand data back to
+  // a specific live session it did not receive a cookie for (the Discord setup
+  // callback). Expiry is honored exactly as readSession does.
+  function readSessionById(id) {
+    const session = sessions.get(id);
+    if (!session || session.expiresAt < now() || pastAbsoluteExpiry(session)) return null;
+    return session;
+  }
+
+  // #1355 live re-validation support. Copies only: callers never receive the live object.
+  function listSessions() {
+    const out = [];
+    for (const session of sessions.values()) {
+      if (session.expiresAt < now() || pastAbsoluteExpiry(session)) continue; // dead entries are pruned lazily; never re-check them
+      out.push({ id: session.id, userId: session.userId || "", tier: session.tier, scope: session.scope || null });
+    }
+    return out;
+  }
+
+  // Changes the tier of a live session in place (a role was added or removed in Discord).
+  function setSessionTier(id, tier) {
+    const session = sessions.get(id);
+    if (!session || session.tier === tier) return false;
+    session.tier = tier;
+    if (!session.scope) persistSessions(true);
+    return true;
   }
 
   function revokeSession(req) {
@@ -232,18 +284,10 @@ export function createAuth(config) {
     const [id, sig] = raw.split(".");
     if (!id || !sig || !constantTimeStringEqual(sign(id), sig)) return null;
     const session = sessions.get(id);
-    return session && session.expiresAt >= now() ? session : null;
+    return session && session.expiresAt >= now() && !pastAbsoluteExpiry(session) ? session : null;
   }
 
-  function readSessionById(id) {
-    const session = sessions.get(id);
-    if (!session || session.expiresAt < now()) {
-      sessions.delete(id);
-      return null;
-    }
-    return session;
-  }
-
+  // Invalidate one session by id (enrollment completion, logout, rotation).
   function invalidateSession(id) {
     const session = sessions.get(id);
     const removed = sessions.delete(id);
@@ -271,6 +315,18 @@ export function createAuth(config) {
   // "a second enrollment that loses the race gets 409" test going red on the
   // very first version of that fix. Returns the number of sessions
   // invalidated.
+  // Discord sign-in was disabled or forgotten: every Discord-derived session ends with it.
+  function invalidateDiscordSessions() {
+    let count = 0;
+    for (const [id, session] of sessions) {
+      if (!session.userId || session.scope) continue;
+      sessions.delete(id);
+      count++;
+    }
+    if (count) persistSessions(true);
+    return count;
+  }
+
   function invalidatePasswordSessions(exceptId) {
     let count = 0;
     for (const [id, session] of sessions) {
@@ -300,6 +356,7 @@ export function createAuth(config) {
       sessions.delete(id);
       count++;
     }
+    if (count) persistSessions(true);
     return count;
   }
 
@@ -337,7 +394,7 @@ export function createAuth(config) {
     return session;
   }
 
-  return { makeSession, readSession, revokeSession, peekSession, readSessionById, passwordMatches, requireAuth, invalidateSession, invalidatePasswordSessions, invalidateResetupSessions, readQaGrant, writeQaGrant };
+  return { makeSession, readSession, readSessionById, revokeSession, peekSession, listSessions, setSessionTier, invalidateDiscordSessions, passwordMatches, requireAuth, invalidateSession, invalidatePasswordSessions, invalidateResetupSessions, readQaGrant, writeQaGrant };
 }
 
 export function setSessionCookie(res, session, config = {}, { maxAgeSeconds = 43200 } = {}) {
@@ -351,7 +408,7 @@ export function clearSessionCookie(res, config = {}) {
 }
 
 export function json(res, status, body, headers = {}) {
-  const payload = serializeJsonResponse(body);
+  const payload = serializeJsonResponse(bodyForViewer(res?.req?.authSession, status, body));
   const acceptEncoding = String(res?.req?.headers?.["accept-encoding"] || "").toLowerCase();
   const rawBuffer = acceptEncoding ? Buffer.from(payload, "utf8") : null;
   const encoding = preferredContentEncoding(acceptEncoding);
