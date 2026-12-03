@@ -24,11 +24,11 @@ function tempRepo(t, catalog, gameData) {
 // (runtime/data/item-game-data.PROVENANCE.md).
 test("the shipped game data has a volume and a stack limit for every item", () => {
   const ids = Object.keys(shipped.volume);
-  assert.equal(ids.length, 4227);
+  assert.equal(ids.length, 4744);
   assert.deepEqual(Object.keys(shipped.maxStack), ids);
   assert.ok(Object.values(shipped.volume).every((value) => Number.isFinite(value) && value >= 0));
   assert.ok(Object.values(shipped.maxStack).every((value) => Number.isInteger(value) && value >= 1));
-  assert.equal(Object.values(shipped.maxStack).filter((value) => value > 1).length, 221);
+  assert.equal(Object.values(shipped.maxStack).filter((value) => value > 1).length, 254);
   assert.match(shipped.source.gameBuild, /^\d+$/);
   assert.equal(shipped.source.tables.length, 20);
 });
@@ -40,20 +40,24 @@ test("an id two tables list takes the later table's row", () => {
 });
 
 // The ids left without data have no row in the game's tables. admin-items.json has
-// 46 of them; one is a building patent, which the item list leaves out.
+// one: a building patent, which the item list leaves out.
 test("only the catalog ids the game does not define have no volume", () => {
   const unknown = [...new Set(listCatalogItems(repoRoot, { limit: 10000 }).filter((row) => row.volume === undefined).map((row) => row.itemId))];
-  assert.equal(unknown.length, 45, unknown.join(", "));
+  assert.equal(unknown.length, 0, unknown.join(", "));
   assert.ok(!unknown.includes("MTX_Neut_DesertMechanicSet02_Patent"));
   assert.ok(!Object.hasOwn(shipped.volume, "MTX_Neut_DesertMechanicSet02_Patent"));
   assert.ok(unknown.every((id) => !Object.hasOwn(shipped.volume, id)));
 });
 
-test("a curated catalog value wins over the game data", () => {
-  // Curated at volume 1; the game table says 0.1.
-  assert.equal(shipped.volume.T2MuaddibComponent, 0.1);
-  assert.equal(resolveItemVolume(repoRoot, "T2MuaddibComponent"), 1);
-  assert.equal(resolveItemStackSize(repoRoot, "T2MuaddibComponent"), 1);
+// The shipped catalog agrees with the game for T2MuaddibComponent, so a catalog that curates it differently is built here.
+const CORPSE = { id: "T2MuaddibComponent", name: "Muad'Dib Corpse", category: "resources", group: "component", volume: 1, stackSize: 1 };
+const CORPSE_GAME_DATA = { volume: { T2MuaddibComponent: 0.1 }, maxStack: { T2MuaddibComponent: 500 } };
+
+test("a curated catalog value wins over the game data", (t) => {
+  // Curated at volume 1 and one per slot; the game table says 0.1 and 500.
+  const root = tempRepo(t, [CORPSE], CORPSE_GAME_DATA);
+  assert.equal(resolveItemVolume(root, "T2MuaddibComponent"), 1);
+  assert.equal(resolveItemStackSize(root, "T2MuaddibComponent"), 1);
 });
 
 test("the game data fills the gaps the catalog leaves", () => {
@@ -66,9 +70,10 @@ test("the game data fills the gaps the catalog leaves", () => {
 
 // Storage give stores this value in volume_override, so it must never come from
 // the game data.
-test("the volume to store is the catalog's own, never the game data's", () => {
+test("the volume to store is the catalog's own, never the game data's", (t) => {
+  const root = tempRepo(t, [CORPSE], CORPSE_GAME_DATA);
   assert.equal(curatedItemVolume(repoRoot, "AzuriteOre"), 0.2);
-  assert.equal(curatedItemVolume(repoRoot, "T2MuaddibComponent"), 1);
+  assert.equal(curatedItemVolume(root, "T2MuaddibComponent"), 1);
   assert.equal(curatedItemVolume(repoRoot, "Combat_Light_Unique_BeneGeserit_Top"), 0);
   assert.equal(curatedItemVolume(repoRoot, "D_AccessCard_Vehicle_Atre"), 0);
 });

@@ -1,6 +1,6 @@
 # Where `item-game-data.json` comes from
 
-Unit volume (`volume`) and stack limit (`maxStack`, the most of an item one slot holds) for 4,227 item template
+Unit volume (`volume`) and stack limit (`maxStack`, the most of an item one slot holds) for 4,744 item template
 ids: every item in the game's item tables. The file holds the game's identifiers and numbers only: no names, text,
 images or code. It is read by `console/api/src/itemGameData.js`. A value curated in `admin-items.json` always wins
 over this file.
@@ -10,8 +10,8 @@ over this file.
 | | |
 |---|---|
 | Source | The installed game's content files, read-only. Nothing in the game or in a save is changed |
-| Game build | `26592269` (the Steam manifest `appmanifest_1172710.acf`) |
-| Read | 2026-11-27 |
+| Game build | `26983797` (the Steam manifest `appmanifest_1172710.acf`) |
+| Read | 2026-12-02 (first read 2026-11-27, build `26592269`, 4,227 ids) |
 | Tables | The 20 `DT_BaseItems_*` tables listed by the composite table `CDT_BaseItems` |
 | Volume | `StaticData.ItemSize` (`ItemSizeOverride` when it is 0 or more; no row had one) |
 | Stack limit | `StackAndDurability.MaxStackSize` |
@@ -25,13 +25,14 @@ As a check, the 4,210 ids that <https://github.com/Project-Arrakis/tabr-tau> had
 
 ## Known limits
 
-- 46 ids listed in `admin-items.json` have no row in these tables, so they have no volume or stack limit: one
-  building-set patent (`MTX_Neut_DesertMechanicSet02_Patent`) and 45 clothing rows whose catalog names are
-  placeholders or belong to unreleased sets.
-- Curated values in `admin-items.json` differ from the file in five places and still win: the volume of
-  `T2MuaddibComponent`, `T4ShieldWallComponent` and `ExperimentalWindTurbineComponent` (catalog 1, game 0.1), the
-  stack limit of `T2MuaddibComponent` (catalog 1, game 500), and the volume of `FuelCanister_Medium` (catalog
-  3.3333333, file 3.3333). The last one is rounding only: the build script rounds every volume to 4 decimals.
+- One id listed in `admin-items.json` has no row in these tables, so it has no volume or stack limit: the
+  building-set patent `MTX_Neut_DesertMechanicSet02_Patent`, which the game spells with an underscore before the
+  02 and which the item list leaves out. The 1.6.0 read gave the 45 clothing rows that had none before.
+- Curated values in `admin-items.json` differ from the file in one place and still win: the volume of
+  `FuelCanister_Medium` (catalog 3.3333333, file 3.3333). That is rounding only: the build script rounds every
+  volume to 4 decimals. The catalog's own values for `T2MuaddibComponent`, `T4ShieldWallComponent` and
+  `ExperimentalWindTurbineComponent` now match the game.
+- The file lists every id in the game's item tables, retired items included. It is no list of items to offer.
 - A game update can change the tables. Items added later are unknown until the file is refreshed.
 - No licence or terms-of-service position on these numbers is recorded. The game and its data belong to Funcom;
   this project is unofficial. The operator of this fork accepted using the numbers (2026-11-27). The file is not

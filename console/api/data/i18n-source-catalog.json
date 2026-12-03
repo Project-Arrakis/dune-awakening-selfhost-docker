@@ -5869,7 +5869,7 @@
     "Action completed after creating a database backup.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1716,
+        "line": 1714,
         "nearby": [
           "Unset",
           "Action completed.",
@@ -5880,7 +5880,7 @@
     "Action completed.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1708,
+        "line": 1706,
         "nearby": [
           "Loading Settings",
           "Unset",
@@ -5889,7 +5889,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1717,
+        "line": 1715,
         "nearby": [
           "Action completed after creating a database backup.",
           "Not Installed"
@@ -7383,7 +7383,7 @@
     "All Categories ({count0})": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 77,
+        "line": 89,
         "nearby": [
           "Choose Category",
           "Filter Items",
@@ -8310,7 +8310,7 @@
     "Apply Fills (Restart Survival)": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
           "Storage",
           "Refresh Storage",
@@ -12367,7 +12367,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 90,
+        "line": 102,
         "nearby": [
           "Item Name",
           "Item ID",
@@ -13579,6 +13579,18 @@
         ]
       }
     ],
+    "Choose an item from the list first.": [
+      {
+        "file": "console/web/src/features/storage/StoragePanel.tsx",
+        "line": 171,
+        "nearby": [
+          "Quantity",
+          "Storage give-item schema not detected",
+          "Give Item",
+          "Storage fill-item schema not detected"
+        ]
+      }
+    ],
     "Choose at least one permission to continue.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
@@ -13604,7 +13616,7 @@
     "Choose Category": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 75,
+        "line": 87,
         "nearby": [
           "All Categories ({count0})",
           "Filter Items"
@@ -13719,7 +13731,7 @@
     "Claimed Listing": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1492,
+        "line": 1490,
         "nearby": [
           "Community links",
           "Open Public Server Listing",
@@ -14430,7 +14442,7 @@
     "Close navigation": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1422,
+        "line": 1420,
         "nearby": [
           "Loading Updates",
           "Open Home",
@@ -15272,7 +15284,7 @@
     "Community links": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1484,
+        "line": 1482,
         "nearby": [
           "Report Issues",
           "Get Help",
@@ -15841,7 +15853,7 @@
     "Console Language": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1496,
+        "line": 1494,
         "nearby": [
           "Claimed Listing",
           "Unclaimed Listing",
@@ -15850,7 +15862,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1497,
+        "line": 1495,
         "nearby": [
           "Unclaimed Listing",
           "Join Discord"
@@ -21173,7 +21185,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1143,
+        "line": 1141,
         "nearby": [
           "Update setup values and redeploy your Dune server.",
           "Run and manage your self-hosted Dune server from the browser.",
@@ -23437,12 +23449,11 @@
     "Export JSON": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
           "Loading storage containers...",
           "Storage",
-          "Item name or ID",
-          "Qty"
+          "Item name or ID"
         ]
       }
     ],
@@ -23839,11 +23850,11 @@
     "Fill Container": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
-          "Give Item",
           "Storage fill-item schema not detected",
-          "Fill Container accepts refined resources and components only, respecting slot and volume limits."
+          "Choose an item from the list first.",
+          "The console does not know this item's volume. While it is in a container, items with a known volume cannot be given into that container."
         ]
       },
       {
@@ -23859,10 +23870,10 @@
     "Fill Container accepts refined resources and components only, respecting slot and volume limits.": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
-          "Storage fill-item schema not detected",
-          "Fill Container"
+          "Choose an item from the list first.",
+          "The console does not know this item's volume. While it is in a container, items with a known volume cannot be given into that container."
         ]
       }
     ],
@@ -23901,7 +23912,7 @@
     "Fills become visible in-game after the Survival server restarts; the restart disconnects players for a few minutes.": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
           "Refresh Storage",
           "Apply Fills (Restart Survival)",
@@ -24159,7 +24170,7 @@
     "Filter Items": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 81,
+        "line": 93,
         "nearby": [
           "Choose Category",
           "All Categories ({count0})",
@@ -25895,7 +25906,7 @@
     "Get Help": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1465,
+        "line": 1463,
         "nearby": [
           "Requests",
           "Report Issues",
@@ -26019,12 +26030,11 @@
       },
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
-          "Qty",
           "Storage give-item schema not detected",
-          "Storage fill-item schema not detected",
-          "Fill Container"
+          "Choose an item from the list first.",
+          "Storage fill-item schema not detected"
         ]
       },
       {
@@ -26843,7 +26853,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 83,
+        "line": 95,
         "nearby": [
           "Filter Items",
           "Item catalog view",
@@ -29091,7 +29101,7 @@
     "Item catalog view": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 82,
+        "line": 94,
         "nearby": [
           "All Categories ({count0})",
           "Filter Items",
@@ -29152,7 +29162,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 90,
+        "line": 102,
         "nearby": [
           "Preview",
           "Item Name",
@@ -29252,7 +29262,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 90,
+        "line": 102,
         "nearby": [
           "Loading Items...",
           "Preview",
@@ -29264,12 +29274,11 @@
     "Item name or ID": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
           "Storage",
           "Export JSON",
-          "Qty",
-          "Storage give-item schema not detected"
+          "Item to give or fill"
         ]
       }
     ],
@@ -29294,6 +29303,17 @@
           "Given and filled items are not visible in-game until the Survival server restarts. Restart it from Server Control or Bases when convenient — all connected players will be disconnected for a few minutes.",
           "Item to fill",
           "Type to search items…"
+        ]
+      }
+    ],
+    "Item to give or fill": [
+      {
+        "file": "console/web/src/features/storage/StoragePanel.tsx",
+        "line": 171,
+        "nearby": [
+          "Item name or ID",
+          "Qty",
+          "Quantity"
         ]
       }
     ],
@@ -29474,7 +29494,7 @@
     "Join Discord": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1507,
+        "line": 1505,
         "nearby": [
           "Console Language",
           "Support Project"
@@ -30592,7 +30612,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 84,
+        "line": 96,
         "nearby": [
           "Grid view",
           "Loading Items..."
@@ -30872,7 +30892,7 @@
     "Loading Addons": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1377,
+        "line": 1375,
         "nearby": [
           "Loading Maps",
           "Loading Care Package",
@@ -30882,7 +30902,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1551,
+        "line": 1549,
         "nearby": [
           "Loading Maps",
           "Loading Care Package",
@@ -30894,7 +30914,7 @@
     "Loading Admin Tools": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1259,
+        "line": 1257,
         "nearby": [
           "Dune Docker Console",
           "Loading Settings",
@@ -30904,7 +30924,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1547,
+        "line": 1545,
         "nearby": [
           "Loading Market Board",
           "Loading Landsraad",
@@ -30928,7 +30948,7 @@
     "Loading Backups": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1268,
+        "line": 1266,
         "nearby": [
           "Loading Settings",
           "Loading Admin Tools",
@@ -30938,7 +30958,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1556,
+        "line": 1554,
         "nearby": [
           "Loading Database",
           "Loading Storage",
@@ -30998,7 +31018,7 @@
     "Loading Bases": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1337,
+        "line": 1335,
         "nearby": [
           "Loading Player Details",
           "Loading Guilds",
@@ -31008,7 +31028,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1542,
+        "line": 1540,
         "nearby": [
           "Loading Player Details",
           "Loading Guilds",
@@ -31074,7 +31094,7 @@
     "Loading Care Package": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1374,
+        "line": 1372,
         "nearby": [
           "Loading Live Map",
           "Loading Maps",
@@ -31084,7 +31104,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1550,
+        "line": 1548,
         "nearby": [
           "Loading Live Map",
           "Loading Maps",
@@ -31096,7 +31116,7 @@
     "Loading Chat": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1383,
+        "line": 1381,
         "nearby": [
           "Loading Addons",
           "Loading Logs",
@@ -31106,7 +31126,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1576,
+        "line": 1574,
         "nearby": [
           "Loading Backups",
           "Loading Logs",
@@ -31212,7 +31232,7 @@
     "Loading Database": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1299,
+        "line": 1297,
         "nearby": [
           "Loading Admin Tools",
           "Loading Backups",
@@ -31222,7 +31242,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1553,
+        "line": 1551,
         "nearby": [
           "Loading Addons",
           "Loading Language",
@@ -31320,7 +31340,7 @@
     "Loading Guilds": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1334,
+        "line": 1332,
         "nearby": [
           "Loading Players",
           "Loading Player Details",
@@ -31330,7 +31350,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1540,
+        "line": 1538,
         "nearby": [
           "Loading Players",
           "Loading Player Details",
@@ -31339,10 +31359,22 @@
         ]
       }
     ],
+    "Loading items…": [
+      {
+        "file": "console/web/src/components/common/ItemCatalog.tsx",
+        "line": 439,
+        "nearby": [
+          "The game has not given this item a final name. It is listed after the named items and can still be selected.",
+          "Unfinished Name",
+          "The item list could not be loaded.",
+          "No matching items."
+        ]
+      }
+    ],
     "Loading Items...": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 89,
+        "line": 101,
         "nearby": [
           "List view",
           "Preview",
@@ -31377,7 +31409,7 @@
     "Loading Landsraad": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1346,
+        "line": 1344,
         "nearby": [
           "Loading Vehicles",
           "Loading Market Board",
@@ -31387,7 +31419,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1546,
+        "line": 1544,
         "nearby": [
           "Loading Vehicles",
           "Loading Market Board",
@@ -31411,7 +31443,7 @@
     "Loading Language": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1552,
+        "line": 1550,
         "nearby": [
           "Loading Care Package",
           "Loading Addons",
@@ -31445,7 +31477,7 @@
     "Loading Live Map": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1350,
+        "line": 1348,
         "nearby": [
           "Loading Market Board",
           "Loading Landsraad",
@@ -31455,7 +31487,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1548,
+        "line": 1546,
         "nearby": [
           "Loading Landsraad",
           "Loading Admin Tools",
@@ -31467,7 +31499,7 @@
     "Loading Logs": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1380,
+        "line": 1378,
         "nearby": [
           "Loading Care Package",
           "Loading Addons",
@@ -31477,7 +31509,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1575,
+        "line": 1573,
         "nearby": [
           "Loading Storage",
           "Loading Backups",
@@ -31513,7 +31545,7 @@
     "Loading Maps": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1371,
+        "line": 1369,
         "nearby": [
           "Loading Landsraad",
           "Loading Live Map",
@@ -31523,7 +31555,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1549,
+        "line": 1547,
         "nearby": [
           "Loading Admin Tools",
           "Loading Live Map",
@@ -31545,7 +31577,7 @@
     "Loading Market Board": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1343,
+        "line": 1341,
         "nearby": [
           "Loading Bases",
           "Loading Vehicles",
@@ -31555,7 +31587,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1545,
+        "line": 1543,
         "nearby": [
           "Loading Bases",
           "Loading Vehicles",
@@ -31622,7 +31654,7 @@
     "Loading Player Details": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1318,
+        "line": 1316,
         "nearby": [
           "Loading Database",
           "Loading Players",
@@ -31632,7 +31664,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1539,
+        "line": 1537,
         "nearby": [
           "Loading Services",
           "Loading Players",
@@ -31644,7 +31676,7 @@
     "Loading Players": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1307,
+        "line": 1305,
         "nearby": [
           "Loading Backups",
           "Loading Database",
@@ -31654,7 +31686,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1539,
+        "line": 1537,
         "nearby": [
           "Support Project",
           "Loading Services",
@@ -31726,7 +31758,7 @@
     "Loading Services": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1538,
+        "line": 1536,
         "nearby": [
           "Support Project",
           "Loading Players",
@@ -31749,7 +31781,7 @@
     "Loading Settings": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1246,
+        "line": 1244,
         "nearby": [
           "Run and manage your self-hosted Dune server from the browser.",
           "Dune Docker Console",
@@ -31759,7 +31791,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1591,
+        "line": 1589,
         "nearby": [
           "Loading Chat",
           "Loading Updates",
@@ -31817,7 +31849,7 @@
     "Loading Storage": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1555,
+        "line": 1553,
         "nearby": [
           "Loading Language",
           "Loading Database",
@@ -31829,7 +31861,7 @@
     "Loading storage containers...": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
           "Apply Fills (Restart Survival)",
           "Fills become visible in-game after the Survival server restarts; the restart disconnects players for a few minutes.",
@@ -31898,7 +31930,7 @@
     "Loading Updates": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1387,
+        "line": 1385,
         "nearby": [
           "Loading Logs",
           "Loading Chat",
@@ -31908,7 +31940,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1577,
+        "line": 1575,
         "nearby": [
           "Loading Logs",
           "Loading Chat",
@@ -31920,7 +31952,7 @@
     "Loading Vehicles": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1340,
+        "line": 1338,
         "nearby": [
           "Loading Guilds",
           "Loading Bases",
@@ -31930,7 +31962,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1544,
+        "line": 1542,
         "nearby": [
           "Loading Guilds",
           "Loading Bases",
@@ -35554,7 +35586,7 @@
     "No items match your filters.": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 115,
+        "line": 127,
         "nearby": [
           "Source",
           "Requires",
@@ -35655,12 +35687,12 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 278,
+        "line": 439,
         "nearby": [
-          "The game has not given this item a final name. It is listed after the named items and can still be selected.",
-          "Unfinished Name",
+          "Loading items…",
+          "The item list could not be loaded.",
           "Start typing to search…",
-          "Unknown"
+          "Showing {count0} of {count1} matches. Type more to narrow the list."
         ]
       }
     ],
@@ -36700,7 +36732,7 @@
     "Not Installed": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1723,
+        "line": 1721,
         "nearby": [
           "Action completed after creating a database backup.",
           "Action completed."
@@ -37782,7 +37814,7 @@
     "Open Home": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1413,
+        "line": 1411,
         "nearby": [
           "Loading Chat",
           "Loading Updates",
@@ -37830,7 +37862,7 @@
     "Open navigation": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1422,
+        "line": 1420,
         "nearby": [
           "Open Home",
           "Close navigation",
@@ -37842,7 +37874,7 @@
     "Open Public Server Listing": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1491,
+        "line": 1489,
         "nearby": [
           "Get Help",
           "Community links",
@@ -41026,7 +41058,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 90,
+        "line": 102,
         "nearby": [
           "List view",
           "Loading Items...",
@@ -41769,12 +41801,12 @@
     "Qty": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
-          "Export JSON",
           "Item name or ID",
-          "Storage give-item schema not detected",
-          "Give Item"
+          "Item to give or fill",
+          "Quantity",
+          "Storage give-item schema not detected"
         ]
       },
       {
@@ -41897,6 +41929,16 @@
           "Item ID",
           "Actions",
           "Save"
+        ]
+      },
+      {
+        "file": "console/web/src/features/storage/StoragePanel.tsx",
+        "line": 171,
+        "nearby": [
+          "Item to give or fill",
+          "Qty",
+          "Storage give-item schema not detected",
+          "Choose an item from the list first."
         ]
       },
       {
@@ -42965,7 +43007,7 @@
     "Redeploy": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1137,
+        "line": 1135,
         "nearby": [
           "Setup",
           "Finish the first-time setup to unlock the console.",
@@ -43642,7 +43684,7 @@
     "Refresh Storage": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
           "Restart Survival",
           "Storage",
@@ -44922,7 +44964,7 @@
     "Report Issues": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1464,
+        "line": 1462,
         "nearby": [
           "Open navigation",
           "Requests",
@@ -44952,7 +44994,7 @@
     "Requests": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1463,
+        "line": 1461,
         "nearby": [
           "Close navigation",
           "Open navigation",
@@ -44988,7 +45030,7 @@
     "Requires": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 111,
+        "line": 123,
         "nearby": [
           "Category",
           "Source",
@@ -45422,9 +45464,9 @@
     "Resolved on grant": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 361,
+        "line": 524,
         "nearby": [
-          "Start typing to search…",
+          "Try again",
           "Unknown"
         ]
       }
@@ -45934,8 +45976,9 @@
     "Restart Survival": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 98,
+        "line": 130,
         "nearby": [
+          "The console does not know this item's volume. While it is in a container, the console cannot give or fill items with a known volume into that container, and the Storage tab cannot remove it.",
           "Restart Survival Server",
           "Storage",
           "Refresh Storage"
@@ -45945,8 +45988,9 @@
     "Restart Survival Server": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 98,
+        "line": 130,
         "nearby": [
+          "The console does not know this item's volume. While it is in a container, the console cannot give or fill items with a known volume into that container, and the Storage tab cannot remove it.",
           "Restart Survival",
           "Storage"
         ]
@@ -47582,7 +47626,7 @@
     "Run and manage your self-hosted Dune server from the browser.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1142,
+        "line": 1140,
         "nearby": [
           "Redeploy",
           "Update setup values and redeploy your Dune server.",
@@ -52390,6 +52434,18 @@
         ]
       }
     ],
+    "Showing {count0} of {count1} matches. Type more to narrow the list.": [
+      {
+        "file": "console/web/src/components/common/ItemCatalog.tsx",
+        "line": 439,
+        "nearby": [
+          "No matching items.",
+          "Start typing to search…",
+          "Try again",
+          "Unknown"
+        ]
+      }
+    ],
     "Showing {count0}-{count1} of {count2} item ({count3} total).": [
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
@@ -53267,7 +53323,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 90,
+        "line": 102,
         "nearby": [
           "Item ID",
           "Category",
@@ -53655,12 +53711,12 @@
     "Start typing to search…": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 278,
+        "line": 439,
         "nearby": [
-          "Unfinished Name",
+          "The item list could not be loaded.",
           "No matching items.",
-          "Unknown",
-          "Resolved on grant"
+          "Showing {count0} of {count1} matches. Type more to narrow the list.",
+          "Try again"
         ]
       }
     ],
@@ -54306,7 +54362,7 @@
       },
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
           "Restart Survival Server",
           "Restart Survival",
@@ -54318,24 +54374,23 @@
     "Storage fill-item schema not detected": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
-          "Storage give-item schema not detected",
+          "Choose an item from the list first.",
           "Give Item",
-          "Fill Container",
-          "Fill Container accepts refined resources and components only, respecting slot and volume limits."
+          "Fill Container"
         ]
       }
     ],
     "Storage give-item schema not detected": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 139,
+        "line": 171,
         "nearby": [
-          "Item name or ID",
           "Qty",
-          "Give Item",
-          "Storage fill-item schema not detected"
+          "Quantity",
+          "Choose an item from the list first.",
+          "Give Item"
         ]
       }
     ],
@@ -54638,7 +54693,7 @@
     "Support Project": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1508,
+        "line": 1506,
         "nearby": [
           "Join Discord",
           "Loading Services"
@@ -55984,6 +56039,27 @@
         ]
       }
     ],
+    "The console does not know this item's volume. While it is in a container, items with a known volume cannot be given into that container.": [
+      {
+        "file": "console/web/src/features/storage/StoragePanel.tsx",
+        "line": 171,
+        "nearby": [
+          "Fill Container",
+          "Choose an item from the list first.",
+          "Fill Container accepts refined resources and components only, respecting slot and volume limits."
+        ]
+      }
+    ],
+    "The console does not know this item's volume. While it is in a container, the console cannot give or fill items with a known volume into that container, and the Storage tab cannot remove it.": [
+      {
+        "file": "console/web/src/features/storage/StoragePanel.tsx",
+        "line": 97,
+        "nearby": [
+          "Restart Survival Server",
+          "Restart Survival"
+        ]
+      }
+    ],
     "The console found invalid saved data for this page. Refresh the page and try again.": [
       {
         "file": "console/web/src/api/client.ts",
@@ -56254,12 +56330,12 @@
     "The game has not given this item a final name. It is listed after the named items and can still be selected.": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 128,
+        "line": 140,
         "nearby": [
           "Requires",
           "No items match your filters.",
           "Unfinished Name",
-          "No matching items."
+          "Loading items…"
         ]
       }
     ],
@@ -56426,6 +56502,18 @@
           "Docker Setup",
           "Runtime Location",
           "The backend is using the repository path configured by"
+        ]
+      }
+    ],
+    "The item list could not be loaded.": [
+      {
+        "file": "console/web/src/components/common/ItemCatalog.tsx",
+        "line": 439,
+        "nearby": [
+          "Unfinished Name",
+          "Loading items…",
+          "No matching items.",
+          "Start typing to search…"
         ]
       }
     ],
@@ -58693,6 +58781,16 @@
     ],
     "Try again": [
       {
+        "file": "console/web/src/components/common/ItemCatalog.tsx",
+        "line": 441,
+        "nearby": [
+          "Start typing to search…",
+          "Showing {count0} of {count1} matches. Type more to narrow the list.",
+          "Unknown",
+          "Resolved on grant"
+        ]
+      },
+      {
         "file": "console/web/src/features/bases/AutoRefillSettingsOverlay.tsx",
         "line": 210,
         "nearby": [
@@ -59095,7 +59193,7 @@
     "Unclaimed Listing": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1492,
+        "line": 1490,
         "nearby": [
           "Open Public Server Listing",
           "Claimed Listing",
@@ -59118,12 +59216,12 @@
     "Unfinished Name": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 128,
+        "line": 140,
         "nearby": [
           "No items match your filters.",
           "The game has not given this item a final name. It is listed after the named items and can still be selected.",
-          "No matching items.",
-          "Start typing to search…"
+          "Loading items…",
+          "The item list could not be loaded."
         ]
       }
     ],
@@ -59740,7 +59838,7 @@
     "Unset": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1672,
+        "line": 1670,
         "nearby": [
           "Loading Updates",
           "Loading Settings",
@@ -60052,7 +60150,7 @@
     "Update setup values and redeploy your Dune server.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1139,
+        "line": 1137,
         "nearby": [
           "Finish the first-time setup to unlock the console.",
           "Redeploy",

@@ -642,7 +642,7 @@ schematics) are deliberately left without a `stackSize`. Giving several of them 
 quantity; giving each its own row was left as a separate decision, which has since been taken (next paragraph).
 
 **Game data for every item (2026-11-27).** `runtime/data/item-game-data.json` holds the unit volume and stack
-limit of all 4,227 items in the game's item tables, read from the installed game (build, method and known limits
+limit of all 4,744 items in the game's item tables, read from the installed game (game build 26983797, 1.6.0; build, method and known limits
 in [`item-game-data.PROVENANCE.md`](../../runtime/data/item-game-data.PROVENANCE.md)). It only fills gaps: a
 `volume` or `stackSize` curated in `admin-items.json` always wins. This changes behaviour:
 
@@ -656,8 +656,9 @@ in [`item-game-data.PROVENANCE.md`](../../runtime/data/item-game-data.PROVENANCE
 - Cosmetic tokens, contracts, consumables and emotes never get weapon, clothing or durability stats, whatever
   their names say.
 
-The 46 catalog ids that have no row in the game's tables keep no volume and no stack limit. While one of them is
-in a container, items with a known volume cannot be given into it. If the file is missing or invalid the console
+The one catalog id that has no row in the game's tables (`MTX_Neut_DesertMechanicSet02_Patent`, which the item
+list leaves out) keeps no volume and no stack limit. While one is in a container, items with a known volume cannot
+be given into it. If the file is missing or invalid the console
 logs one warning and uses `admin-items.json` alone.
 
 Both readers, the routes (`adminCatalog.js`) and the stack and volume accounting (`duneDb.js`), use one catalog

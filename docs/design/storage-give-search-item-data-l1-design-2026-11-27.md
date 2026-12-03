@@ -33,11 +33,11 @@ width rule, so the global `input { width: 100% }` took the row (operator report 
 
 ```
 { "source":   { "gameBuild", "read", "compositeTable", "tables": [...] },
-  "volume":   { "<templateId>": <number >= 0> },    // 4,227 ids
-  "maxStack": { "<templateId>": <integer >= 1> } }  // the same 4,227 ids
+  "volume":   { "<templateId>": <number >= 0> },    // 4,744 ids
+  "maxStack": { "<templateId>": <integer >= 1> } }  // the same 4,744 ids
 ```
 
-- Read from the installed game's item tables (build 26592269), merged in the order of the game's composite table.
+- Read from the installed game's item tables (build 26983797, 1.6.0; first read on build 26592269 with 4,227 ids), merged in the order of the game's composite table.
   Built by `console/api/scripts/build-item-game-data.mjs` from table dumps. This replaces the copy from
   `tabr-tau`, which covered 4,210 ids; those values are identical.
 - A separate file, not edits to `admin-items.json`: that file is shared with upstream and a 2,500-row edit would
@@ -117,7 +117,7 @@ No migration, no new setting. Existing rows are untouched.
 
 ## 6. Out of scope and follow-ups
 
-Opening up Base Inventory Give; grade and augment controls on the Storage tab; the 46 catalog ids the game does
+Opening up Base Inventory Give; grade and augment controls on the Storage tab; the one catalog id the game does
 not define; up to 1,000 single-row inserts under one lock; Container Add skipping the volume cap and able to write
 outside the slot grid (existing). NPC and developer items stay unmarked in pickers (section 7, #1368).
 
@@ -145,7 +145,7 @@ remain:
 | MED | Many single-row inserts under one lock; Container Add volume and slot gaps | Follow-ups, 6 |
 | MED | Fake-database tests hide stacking changes | Real-PostgreSQL test added |
 | MED | Older stack data could over-stack | Closed: both values now come from the current build |
-| LOW | Unknown-volume items still block volume checks | Documented; 46 ids |
+| LOW | Unknown-volume items still block volume checks | Documented; 1 id (45 more before the 1.6.0 read) |
 
 Findings about the new permission, the container Give rules and the Bases picker states no longer apply.
 

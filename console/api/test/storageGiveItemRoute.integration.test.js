@@ -115,6 +115,12 @@ async function withConsole(t, fn) {
     try {
       mkdirSync(join(repoRoot, "console/web/dist"), { recursive: true });
       cpSync(join(REPO_ROOT, "runtime/data"), join(repoRoot, "runtime/data"), { recursive: true });
+      // The shipped catalog agrees with the game for T2MuaddibComponent (0.1 each, 500 a slot). Curate it
+      // differently here, volume 1 and one per slot, to test that a curated value wins.
+      const catalogFile = join(repoRoot, "runtime/data/admin-items.json");
+      const catalog = JSON.parse(readFileSync(catalogFile, "utf8"));
+      for (const row of catalog) if (row.id === "T2MuaddibComponent") Object.assign(row, { volume: 1, stackSize: 1 });
+      writeFileSync(catalogFile, JSON.stringify(catalog));
       writeFileSync(join(repoRoot, "VERSION"), "test\n");
       server = await startServer(repoRoot, database);
 
