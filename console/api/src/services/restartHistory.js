@@ -1,5 +1,6 @@
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { readJournalRows, readJournalRowsSince } from "./jsonlJournal.js";
 
 const MAX_ROWS = 500;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -10,6 +11,9 @@ export function restartDescriptor(operation, payload = {}) {
   }
   if (operation === "sietchesRestart") {
     return { scope: "map", target: payload.restartLabel || payload.mapLabel || `Sietch Partition ${payload.partitionId}`, map: "Survival_1", partitionId: String(payload.partitionId || ""), reason: "Sietch restart" };
+  }
+  if (operation === "mapsRespawn" && String(payload.target || "").trim().toLowerCase() === "polarcap_1") {
+    return { scope: "map", target: "All Polar Sink Worlds", map: "PolarCap_1", partitionId: "", reason: restartReason(operation) };
   }
   if (operation === "mapsRespawn" || payload.restartMode === "respawn") {
     return { scope: "map", target: payload.restartLabel || payload.map || `Partition ${payload.target}`, map: String(payload.map || ""), partitionId: String(payload.partitionId || payload.target || ""), reason: restartReason(operation) };
@@ -60,20 +64,21 @@ export function readRestartHistory(config, { limit = 100 } = {}) {
   };
 }
 
+function restartRowKey(row) {
+  return `${row.id}|${row.finishedAt}`;
+}
+
+// Incremental reader for webhooks; see readJournalRowsSince (jsonlJournal.js).
+export function readRestartRowsSince(file, cursor = {}, { maxRows = 20 } = {}) {
+  return readJournalRowsSince(file, cursor, { normalize: normalizeRow, keyOf: restartRowKey, timeOf: (row) => row.finishedAt, maxRows });
+}
+
+// strict: a failed read throws instead of reading as empty. The history page
+// wants the lenient default (an unreadable file, e.g. left root-owned by a
+// root-run console, must not turn GET /api/server/restart-history into a 500);
+// the rotation rewrite must not replace the history with nothing.
 function readRows(file, { strict = false } = {}) {
-  if (!existsSync(file)) return [];
-  let text;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (error) {
-    if (strict) throw error;
-    // An unreadable history file (for example left root-owned by a root-run console)
-    // must not turn every GET /api/server/restart-history into a 500.
-    return [];
-  }
-  return text.split(/\r?\n/).filter(Boolean).flatMap((line) => {
-    try { return [normalizeRow(JSON.parse(line))]; } catch { return []; }
-  });
+  return readJournalRows(file, normalizeRow, { strict });
 }
 
 function normalizeRow(row = {}) {

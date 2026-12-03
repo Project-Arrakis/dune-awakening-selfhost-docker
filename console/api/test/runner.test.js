@@ -9,6 +9,14 @@ import { CURRENT_GAME_LOG_SCRIPT, appendBoundedOutput, buildDuneArgs, dockerCont
 import { redact } from "../src/redact.js";
 import { taskOperations } from "../src/tasks.js";
 
+test("validates Polar Sink combat configuration before dispatching it", () => {
+  const payload = { map: "PolarCap_1", count: 2, combatModes: [{ world: 2, mode: "pvp" }] };
+  assert.deepEqual(buildDuneArgs("sietchesSetMax", payload), ["sietches", "set-max", "PolarCap_1", "2", "2:pvp"]);
+  assert.throws(() => buildDuneArgs("sietchesSetMax", { ...payload, map: "Survival_1" }), /Invalid Polar Sink/);
+  assert.throws(() => buildDuneArgs("sietchesSetMax", { ...payload, count: 1 }), /one combat mode/);
+  assert.throws(() => buildDuneArgs("sietchesSetMax", { ...payload, combatModes: [...payload.combatModes, ...payload.combatModes] }), /one combat mode/);
+});
+
 test("validates known service names and aliases", () => {
   assert.equal(validateServiceName("gateway"), "gateway");
   assert.equal(validateServiceName("sgw"), "gateway");
@@ -184,6 +192,11 @@ test("builds allowlisted command arguments without shell interpolation", () => {
   assert.deepEqual(buildDuneArgs("adminGiveItem", { playerId: "FLS_TEST", itemName: "Water", quantity: 2, quality: 3 }), ["admin", "grant-item", "FLS_TEST", "Water", "2", "1", "3"]);
   assert.deepEqual(buildDuneArgs("adminGiveItemId", { playerId: "FLS_TEST", itemId: "WaterBottle_1", quantity: 2, quality: 0 }), ["admin", "grant-item-id", "FLS_TEST", "WaterBottle_1", "2", "1", "0"]);
   assert.deepEqual(buildDuneArgs("adminGiveItemId", { playerId: "FLS_TEST", itemId: "WaterBottle_1", quantity: 2, durability: 0.5, quality: 5 }), ["admin", "grant-item-id", "FLS_TEST", "WaterBottle_1", "2", "1", "5"]);
+  // Some 1.6.0 Building Sets ids contain "&"; argv and JSON carry it as plain text.
+  assert.deepEqual(buildDuneArgs("adminGiveItemId", { playerId: "FLS_TEST", itemId: "MTX_Leto_Chair_&_Desk_pack_Patent", quantity: 1 }), ["admin", "grant-item-id", "FLS_TEST", "MTX_Leto_Chair_&_Desk_pack_Patent", "1", "1", "0"]);
+  for (const itemId of ["Water;id", "Water|id", "Water$(id)", "Water`id`", "Water id", "Water\nid"]) {
+    assert.throws(() => buildDuneArgs("adminGiveItemId", { playerId: "FLS_TEST", itemId, quantity: 1 }), /Invalid item id/);
+  }
   assert.deepEqual(buildDuneArgs("adminGiveItems", { playerId: "FLS_TEST", template: "scout-ornithopter-mk6" }), ["admin", "grant-template", "FLS_TEST", "scout-ornithopter-mk6"]);
   assert.deepEqual(buildDuneArgs("adminSetSkillPoints", { playerId: "FLS_TEST", points: 12 }), ["admin", "skill-points", "FLS_TEST", "12"]);
   assert.deepEqual(buildDuneArgs("adminSetSkillModule", { playerId: "FLS_TEST", module: "Training_Test", level: 2 }), ["admin", "skill-module", "FLS_TEST", "Training_Test", "2"]);

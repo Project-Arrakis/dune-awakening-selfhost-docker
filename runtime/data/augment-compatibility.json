@@ -1,4 +1,71 @@
 {
+  "equipmentSlots": {
+    "HoltzmanShieldActiveDrain_Unique_01": {
+      "kind": "shield",
+      "slots": 1,
+      "tag": "Items.Holsters.UtilityTools.Shield"
+    },
+    "D_HoltzmanShield_Unique_Dashcost": {
+      "kind": "shield",
+      "slots": 1,
+      "tag": "Items.Holsters.UtilityTools.Shield"
+    },
+    "PowerPack_Unique_Capacity_06": {
+      "kind": "powerPack",
+      "slots": 1,
+      "tag": "Items.Holsters.UtilityTools.Power"
+    },
+    "PowerPack_Unique_PoisRadMitigation_06": {
+      "kind": "powerPack",
+      "slots": 1,
+      "tag": "Items.Holsters.UtilityTools.Power"
+    },
+    "PowerPack_Unique_Regen_06": {
+      "kind": "powerPack",
+      "slots": 1,
+      "tag": "Items.Holsters.UtilityTools.Power"
+    },
+    "PowerPack_Unique_CompactorYield_06": {
+      "kind": "powerPack",
+      "slots": 1,
+      "tag": "Items.Holsters.UtilityTools.Power"
+    },
+    "BuggyGenerator_PolarCap_6_Unique": {
+      "kind": "vehiclePsu",
+      "slots": 2,
+      "tag": "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU"
+    },
+    "OrnithopterLightGenerator_PolarCap_6_Unique": {
+      "kind": "vehiclePsu",
+      "slots": 2,
+      "tag": "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU"
+    },
+    "OrnithopterMediumGenerator_PolarCap_6_Unique": {
+      "kind": "vehiclePsu",
+      "slots": 2,
+      "tag": "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU"
+    },
+    "OrnithopterTransportGenerator_PolarCap_6_Unique": {
+      "kind": "vehiclePsu",
+      "slots": 2,
+      "tag": "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU"
+    },
+    "SandbikeGenerator_PolarCap_6_Unique": {
+      "kind": "vehiclePsu",
+      "slots": 2,
+      "tag": "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU"
+    },
+    "SandcrawlerGenerator_PolarCap_6_Unique": {
+      "kind": "vehiclePsu",
+      "slots": 2,
+      "tag": "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU"
+    },
+    "TreadwheelGenerator_PolarCap_6_Unique": {
+      "kind": "vehiclePsu",
+      "slots": 2,
+      "tag": "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+    }
+  },
   "source": "https://www.method.gg/dune-awakening/augmentations-database",
   "generatedFrom": "Method augmentation compatibility and effect data, July 2026",
   "matchRule": "An augment is compatible when any item tag starts with any augment tag.",
@@ -766,7 +833,7 @@
       "effectSummary": "Accuracy -30% - -50%; Ranged Damage +48% - +70%; Power Consumption Per Shot +30%; Rate of Fire -10%"
     },
     "T6_Augment_Ch5_LMG1": {
-      "name": "VULCAN GAU-92 Accelerator",
+      "name": "Vulcan GAU-92 Accelerator",
       "category": "weapons",
       "source": "Augments",
       "tags": [
@@ -1012,7 +1079,7 @@
       "effectSummary": "Headshot Damage +34% - +50%; Rate of Fire +27% - +34%; Effective Range -10%; Recoil +5%; Shield Damage -5%"
     },
     "T6_Augment_Ch5_Spitdart1": {
-      "name": "JABAL Spitdart Ranger",
+      "name": "JABAL Spitdart Focuser",
       "category": "weapons",
       "source": "Augments",
       "tags": [
@@ -1610,7 +1677,7 @@
       "effectSummary": "Ranged Damage +48% - +70%; Volume Reduction -65% - -70%; Effective Range -10%; Recoil +5%"
     },
     "T6_Augment_Lmg1": {
-      "name": "VULCAN GAU-92 Expander",
+      "name": "Vulcan GAU-92 Expander",
       "category": "weapons",
       "source": "Augments",
       "tags": [
@@ -1654,7 +1721,7 @@
       "effectSummary": "Clip Size +150% - +200%; Power Consumption Per Shot -50% - -60%; Reload Speed -10%; Accuracy -10%; Ranged Damage -5%; Volume (Weight) +50%"
     },
     "T6_Augment_Lmg4": {
-      "name": "VULCAN GAU-92 Focuser",
+      "name": "Vulcan GAU-92 Focuser",
       "category": "weapons",
       "source": "Augments",
       "tags": [
@@ -1690,7 +1757,7 @@
       "effectSummary": "Accuracy +21% - +25%; Effective Range +22% - +25%; Recoil Reduction -44% - -50%; Rate of Fire -10%"
     },
     "T6_Augment_Lmg5": {
-      "name": "VULCAN GAU-92 Disruptive Coating",
+      "name": "Vulcan GAU-92 Disruptive Coating",
       "category": "weapons",
       "source": "Augments",
       "tags": [
@@ -1723,7 +1790,7 @@
       "effectSummary": "Ranged Damage +48% - +70%; Shield Damage +30% - +40%; Accuracy -10%; Recoil +5%; Reload Speed +10%"
     },
     "T6_Augment_Lmg6": {
-      "name": "VULCAN GAU-92 Sprayer",
+      "name": "Vulcan GAU-92 Sprayer",
       "category": "weapons",
       "source": "Augments",
       "tags": [
@@ -3181,6 +3248,623 @@
         ]
       },
       "effectSummary": "Poison Damage +200%; Shield Damage -5%"
+    },
+    "T6_Augment_Ch5_ColdProtection1": {
+      "name": "Thermal Layer",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Clothes.Utility",
+        "Items.Clothes.Stillsuit",
+        "Items.Clothes.ScoutArmor",
+        "Items.Clothes.HeavyArmor"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Ch5_Armor1": {
+      "name": "Fur-Filled Layer",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Clothes.Utility",
+        "Items.Clothes.Stillsuit",
+        "Items.Clothes.ScoutArmor",
+        "Items.Clothes.HeavyArmor"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Ch5_Armor2": {
+      "name": "Conductive Thermal Plates",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Clothes.Utility",
+        "Items.Clothes.Stillsuit",
+        "Items.Clothes.ScoutArmor",
+        "Items.Clothes.HeavyArmor"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Ch5_Armor3": {
+      "name": "Slitted Fabrics",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Clothes.Utility",
+        "Items.Clothes.Stillsuit",
+        "Items.Clothes.ScoutArmor",
+        "Items.Clothes.HeavyArmor"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Ch5_Armor4": {
+      "name": "Flammable Thermal Plates",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Clothes.Utility",
+        "Items.Clothes.Stillsuit",
+        "Items.Clothes.ScoutArmor",
+        "Items.Clothes.HeavyArmor"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Ch5_Armor5": {
+      "name": "Quilted Lining",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Clothes.Utility",
+        "Items.Clothes.Stillsuit",
+        "Items.Clothes.ScoutArmor",
+        "Items.Clothes.HeavyArmor"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Ch5_Armor6": {
+      "name": "Open-Weave Joints",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Clothes.Utility",
+        "Items.Clothes.Stillsuit",
+        "Items.Clothes.ScoutArmor",
+        "Items.Clothes.HeavyArmor"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Ch5_Volume1": {
+      "name": "Compression Weave",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Clothes.Utility",
+        "Items.Clothes.Stillsuit",
+        "Items.Clothes.ScoutArmor",
+        "Items.Clothes.HeavyArmor"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Ch5_Melee2": {
+      "name": "Skeletonized Hilt",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.MeleeWeapons"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Ch5_Melee4": {
+      "name": "Heavy Crossguard",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.MeleeWeapons"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Ch5_Melee5": {
+      "name": "Forward-Weighted Balance",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.MeleeWeapons"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Ch5_Melee6": {
+      "name": "Hilt-Weighted Balance",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.MeleeWeapons"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Ch5_BR2": {
+      "name": "Karpov 38 Fragmenting Darts",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.RangedWeapons.Light.Rifle.BattleRifle"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Ch5_SMG2": {
+      "name": "Disruptor M11 Dense-Tip Magazine",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.RangedWeapons.Light.SMG"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Ch5_Shotgun2": {
+      "name": "Drillshot FK7 Rapid Auger Feed",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.RangedWeapons.Heavy.Shotgun"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Ch5_Scattergun2": {
+      "name": "GRDA 44 Heavy Pellet Load",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.RangedWeapons.Light.Shotgun"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Ch5_Maulapistol2": {
+      "name": "Maula Pistol Close-Quarters Spring",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.RangedWeapons.Light.Pistol"
+      ],
+      "rollCount": 4
+    },
+    "T6_Augment_Ch5_Lasgun2": {
+      "name": "Lasgun Low-Draw Emitter",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.RangedWeapons.Heavy.Lasgun"
+      ],
+      "rollCount": 4
+    },
+    "T6_Augment_Ch5_Melee7": {
+      "name": "Overlong Edge",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.MeleeWeapons"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Ch5_Melee8": {
+      "name": "Weighted Core",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.MeleeWeapons"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Ch5_Spitdart2": {
+      "name": "JABAL Spitdart Gravity-Fed Breech",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.RangedWeapons.Light.Rifle.SpitDart"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Ch5_Heavypistol2": {
+      "name": "Rafiq Snubnose Extended Magazine",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.RangedWeapons.Heavy.Pistol"
+      ],
+      "rollCount": 4
+    },
+    "T6_Augment_Ch5_Maulapistol3": {
+      "name": "Maula Pistol Weighted Spring Housing",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.RangedWeapons.Light.Pistol"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Ch5_LMG2": {
+      "name": "Vulcan GAU-92 Overclocked Feed",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.RangedWeapons.Heavy.LMG"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Vehicle_Armor1": {
+      "name": "Hardcase Plating",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Vehicle_ColdProtection1": {
+      "name": "Wintercoat Plating",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Vehicle_InventoryVolume1": {
+      "name": "Longhaul Cargo Expansion",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Vehicle_DurabilityRecovery1": {
+      "name": "Fieldmaster Overhaul",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 4
+    },
+    "T6_Augment_Vehicle_MaxDurability1": {
+      "name": "Ironclad Overhaul",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 5
+    },
+    "T6_Augment_Vehicle_GroundHandling1": {
+      "name": "Terrainmaster Handling Kit",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Vehicle_AirHandling1": {
+      "name": "Slipstream Handling Kit",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Vehicle_DurabilityRecovery2": {
+      "name": "Dreadnaught Reinforcement",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 4
+    },
+    "T6_Augment_Vehicle_ScanningRange1": {
+      "name": "Longsight Scanner Array",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Vehicle_WaterStorage1": {
+      "name": "Tanker Module",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Vehicle_SandWormDetection1": {
+      "name": "Rhythm Breaker System",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Vehicle_InventorySlots1": {
+      "name": "Freightmaster Cargo Rack",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 4
+    },
+    "T6_Augment_Vehicle_TransportOrniSpeed1": {
+      "name": "Velox Lift Package",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Vehicle_MiningYield1": {
+      "name": "Fullbore Mining Package",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU"
+      ],
+      "rollCount": 4
+    },
+    "T6_Augment_Vehicle_IceYield1": {
+      "name": "Overcut Harvester",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Vehicle_IceYield2": {
+      "name": "Icehound Mining Package",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Vehicle_MiningYield2": {
+      "name": "Rockhound Mining Package",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Vehicle_CrawlerHarvest1": {
+      "name": "Heavycut Harvester",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Vehicle_Crawler_Wormthreat1": {
+      "name": "Silent Harvest Package",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Vehicle_MaxHeat1": {
+      "name": "Heatbank System",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Vehicle_HeatReduction1": {
+      "name": "Heat Exchange System",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 4
+    },
+    "T6_Augment_Vehicle_OverheatCooldown1": {
+      "name": "Quickcool System",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 4
+    },
+    "T6_Augment_Vehicle_OverheatCooldown2": {
+      "name": "Deepcool System",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 4
+    },
+    "T6_Augment_Vehicle_MaxHeat2": {
+      "name": "Deepheat System",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.Deployables.VehicleBase.BuggyChoam.PSU",
+        "Items.Holsters.Deployables.VehicleBase.LightOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.MediumOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Sandbike.PSU",
+        "Items.Holsters.Deployables.VehicleBase.SandcrawlerCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.TransportOrniCHOAM.PSU",
+        "Items.Holsters.Deployables.VehicleBase.Treadwheel.PSU"
+      ],
+      "rollCount": 3
+    },
+    "T6_Augment_Powerpack1": {
+      "name": "Rapid-Cycle Regulator",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.UtilityTools.Power"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Powerpack2": {
+      "name": "Deep-Reserve Capacitor",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.UtilityTools.Power"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Powerpack3": {
+      "name": "Auxiliary Power Bank",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.UtilityTools.Power"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Powerpack4": {
+      "name": "High-Capacity Regulator",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.UtilityTools.Power"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Shield1": {
+      "name": "Field Reinforcement Module",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.UtilityTools.Shield"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Shield2": {
+      "name": "Field Recovery Regulator",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.UtilityTools.Shield"
+      ],
+      "rollCount": 1
+    },
+    "T6_Augment_Shield3": {
+      "name": "Steadfast Field Regulator",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.UtilityTools.Shield"
+      ],
+      "rollCount": 2
+    },
+    "T6_Augment_Shield4": {
+      "name": "Rapid-Recovery Field Module",
+      "category": "weapons",
+      "source": "Augments",
+      "tags": [
+        "Items.Holsters.UtilityTools.Shield"
+      ],
+      "rollCount": 2
     }
   },
   "methodItems": {

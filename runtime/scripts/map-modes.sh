@@ -3,12 +3,19 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+# Journal source for map starts/stops (map-instance-history.sh); a caller
+# that already set one (the autoscaler) keeps it.
+export DUNE_MAP_EVENT_SOURCE="${DUNE_MAP_EVENT_SOURCE:-Map modes}"
+
 set -a
 [ -f .env ] && . ./.env
 set +a
 
 # shellcheck source=runtime/scripts/lib/postgres.sh
 source runtime/scripts/lib/postgres.sh
+
+# shellcheck source=runtime/scripts/lib/polar-worlds.sh
+source runtime/scripts/lib/polar-worlds.sh
 
 STATE_FILE="${DUNE_MAP_MODES_FILE:-runtime/generated/map-runtime-modes.json}"
 STATE_VERSION=3
@@ -560,15 +567,18 @@ assigned_server_for_partition() {
 
 reconcile_map() {
   local map="$1"
-  local rows assigned running container age adopted spawned=0
+  local rows assigned running container age adopted spawned=0 order_clause="partition_id"
 
   require_postgres
+  if [ "$map" = "PolarCap_1" ]; then
+    order_clause="dimension_index, partition_id limit $(polar_world_count active_dimensions)"
+  fi
   rows="$(dune_psql -At -F '|' -c "
     select partition_id, coalesce(server_id, '')
     from dune.world_partition
     where map = '${map//\'/\'\'}'
       and coalesce(blocked, false) = false
-    order by partition_id;
+    order by $order_clause;
   ")"
 
   if [ -z "$rows" ]; then
@@ -819,6 +829,42 @@ dynamic_grace_remaining() {
   fi
 }
 
+running_polar_worlds() {
+  docker ps --format '{{.Names}}' | sed -n 's/^dune-server-polarcap-1-\([0-9][0-9]*\)$/\1/p' | sort -n
+}
+
+spawn_polar_world() {
+  local partition="$1"
+  [[ "$partition" =~ ^[1-9][0-9]*$ ]] || return 2
+  if runtime/scripts/spawn-server.sh "$partition"; then
+    return 0
+  fi
+  # The Autoscaler may have already started this world since it was stopped.
+  [ "$(docker inspect --format '{{.State.Running}}' "dune-server-polarcap-1-$partition" 2>/dev/null)" = "true" ]
+}
+
+wait_for_polar_world() {
+  local partition="$1" attempt ready
+  [[ "$partition" =~ ^[1-9][0-9]*$ ]] || return 2
+  require_postgres
+  for attempt in {1..60}; do
+    ready="$(dune_psql -At -c "
+      select exists (
+        select 1 from dune.world_partition wp
+        join dune.farm_state fs on fs.server_id = wp.server_id and fs.map = wp.map
+        where wp.partition_id = $partition and wp.map = 'PolarCap_1' and fs.alive and fs.ready
+      );
+    " 2>/dev/null)" || ready=""
+    if [ "$ready" = "t" ] && [ "$(docker inspect --format '{{.State.Running}}' "dune-server-polarcap-1-$partition" 2>/dev/null)" = "true" ]; then
+      echo "Polar Sink partition $partition is ready."
+      return 0
+    fi
+    sleep 5
+  done
+  echo "Polar Sink partition $partition did not become ready. Remaining worlds were left running." >&2
+  return 1
+}
+
 cmd="${1:-help}"
 case "$cmd" in
   list) list_maps ;;
@@ -828,6 +874,9 @@ case "$cmd" in
     set_mode "$2" "$3"
     ;;
   reconcile) shift || true; with_reconcile_lock "$@" ;;
+  running-polar-worlds) running_polar_worlds ;;
+  spawn-polar-world) [ "$#" -eq 2 ] || exit 2; spawn_polar_world "$2" ;;
+  wait-polar-world) [ "$#" -eq 2 ] || exit 2; wait_for_polar_world "$2" ;;
   is-always-on)
     map="$(canonical_map "${2:-}")"
     [ "$(effective_mode_for_map "$map")" = "always-on" ]

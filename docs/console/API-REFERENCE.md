@@ -268,15 +268,16 @@ Player rows include `total_playtime_seconds`. The console samples `player_state.
 | GET | `/api/players/{playerId}/bases` | List the bases the player holds a roster rank on (one request, capped at 5,000 rows), with the player's access relationship. Optional `?access=owner\|coowner` narrows to rank 1 / rank 2 (default and any other value: all roster ranks; guild/public access is per-piece, so it is not listed here), and the totals follow the filter. Also accepts `q`, `sortColumn`, `sortDirection` | `playerId`, `q?`, `access?` (`owner` or `coowner`), `sortColumn?`, `sortDirection?` |
 | GET | `/api/players/{playerId}/currency` | Get player currency totals | `playerId` |
 | GET | `/api/players/{playerId}/solaris-coin` | Get Solaris Coin total | `playerId` |
+| GET | `/api/players/{playerId}/processed-ice` | Get Processed Ice total (game 1.6.0 item currency, stacks held in the player's inventories) | `playerId` |
 | GET | `/api/players/{playerId}/factions` | Get faction reputation | `playerId` |
 | GET | `/api/players/{playerId}/intel` | Get intel data | `playerId` |
 | GET | `/api/players/{playerId}/specs` | Get skill specializations. Each `skillModules` row carries the raw `skill_points_spent` (the game stores a cumulative point *cost*, not a rank) plus `max_level` from the catalog and the `level` resolved against that module's `pointLadder` in `runtime/data/admin-skill-modules.json` — read `level` for the rank | `playerId` |
 | GET | `/api/players/{playerId}/position` | Get player position on map | `playerId` |
 | GET | `/api/players/{playerId}/progression` | Get level and progression | `playerId` |
-| GET | `/api/players/{playerId}/vitals` | Get health/hydration/addiction | `playerId` |
+| GET | `/api/players/{playerId}/vitals` | Get health, hydration, addiction, Sunstroke (`heatExhaustion` of `maxHeatExhaustion`, `sunstroke` flag) and Frostbite (`coldLevel` of `maxColdLevel`, `frostbiteStage` 0 to 3 with `frostbiteStageName`, `frostbiteThresholds` 0.33 and 0.7 of the bar). The cold values are `null` when the save holds none (it is not yet confirmed that the game saves the cold bar at all), and then the maximum is `null` too. With a value, `maxColdLevel` is 100 and `maxColdLevelEstimated` is true when the save has no maximum. `frostbiteStage` is derived from the current bar, not read from saved state. Stages 1 and 2 are the game's two debuff tiers; stage 3 (health loss) is taken to start at a full bar (inferred) | `playerId` |
 | GET | `/api/players/{playerId}/dungeons` | List the dungeon runs the player took part in, from `dune.dungeon_completion` and `dune.dungeon_completion_players` (whose `player_id` is the Player Controller id). Returns `{ totalRuns, truncated, runs: [{ completionId, dungeonId, difficulty, durationMs, playerCount, party: [{ controllerId, actorId, characterName }] }] }`, newest first, at most 500 runs (`truncated` is true when there are more). The game stores no completion time, so order is by `completionId`. `difficulty` is the raw game integer. When either table is missing it returns `{ capabilities: { dungeons: false }, rows: [], reason }` instead. For every run on the server, see [Dungeons](#dungeons) | `playerId` |
 | GET | `/api/players/{playerId}/crafting-recipes` | Get unlocked recipes | `playerId` |
-| GET | `/api/players/{playerId}/research-items` | Get research progress | `playerId` |
+| GET | `/api/players/{playerId}/research-items` | Get research progress: `rows` (one per research entry the character has), `tabInfo` and `tabEntries` (the Water Discipline tab, see [Research and the Water Discipline tab](#research-and-the-water-discipline-tab)) and `capabilities`. Each row carries `itemKey`, `displayName`, `category`, `productGroup`, `type` (`Recipe`, `Building` or `Group`), `tab`, `stackOf`, `unlockedState`, `unlocked`, `researchPurchased`, `unlockKind`, `unlockId`, `unlockMaterialized`, `needsUnlockRepair`, `locked` (the game keeps the entry locked, on this character or on any other, or through its group) and `actionable` | `playerId` |
 | GET | `/api/players/{playerId}/journey` | Get journey progress, read-only contract rows and the detected server build when it differs from the catalog | `playerId` |
 | GET | `/api/players/{playerId}/events` | Get player events | `playerId` (unsupported) |
 | GET | `/api/players/{playerId}/stats` | Get player stats | `playerId` (unsupported) |
@@ -299,6 +300,15 @@ Player rows include `total_playtime_seconds`. The console samples `player_state.
 | GET | `/api/players/{playerId}/customizations` | Cosmetic catalog and current status | `playerId` |
 | POST | `/api/players/{playerId}/customizations/grant` | Grant a cosmetic or set | `itemId` or `groupId` (`all` grants every group), `confirmation: "GRANT CUSTOMIZATIONS"` |
 
+Name lookup (`itemName`, here and in the other give-item routes and in
+`runtime/scripts/dune admin grant-item`) matches the catalog display name,
+ignoring case. When several catalog rows carry the name, the lookup picks the
+one that is the same item listed twice, then the row whose id is exactly the
+text sent, then the only row that is not a schematic. Otherwise the request
+fails with `Ambiguous item name`, listing the matching ids, and the caller
+repeats it with `itemId`. Names are not aliased: after the game renames an item,
+the old name stops resolving. Scripts should send `itemId`.
+
 The Halloween 2026 set contains the Derelict Recovery Suit, both plague doctor
 mask variants, and the Halloween swatch. These four entries unlock directly in
 the character's customization list and require the player to be fully offline.
@@ -307,6 +317,32 @@ duplicates. Other sets retain their inventory-token delivery and entitlement
 requirements. The response separates `unlocked` from `delivered` and
 `requested`; per-entry `ownershipVerified` applies only to direct event unlocks.
 These customization IDs are excluded from the general inventory catalog.
+
+### Research and the Water Discipline tab
+
+The game's Research screen has a tab named Water Discipline (game 1.6.0). The research listing describes it so a client keeps no copy:
+
+- `tabInfo`: `{ name, sections }`, the tab's name (`Water Discipline`) and its five sections in the game's order (Water Discipline, Combat, Construction, Exploration, Vehicles).
+- `tabEntries`: the 64 entries of the tab as the table has them, whether or not the character has a row for them yet (the game writes research rows lazily): `{ itemKey, displayName, category, type, stackOf }`. A `Group` entry (`DA_GRP_*`) is one card of the tab and the recipes that name it in `stackOf` are the stack on it.
+- On a row, `tab` is the tab's name for those 64 entries and empty for every other entry, and `stackOf` is the group a piece belongs to.
+
+The meaning of two existing fields changes for those 64 entries. `category` is the section the entry is drawn under on the tab (it was a keyword guess from the key); `productGroup` is the same section name (it was a material tier such as `Steel Products`; the game's own group label for the tab is not known). Every other entry keeps its category and product group. Clients that filter by category should leave out rows whose `tab` is not empty, or they count the tab's entries twice.
+
+A card has four states: purchased, not purchased, locked by the game, and needs repair. Needs repair means the entry is purchased but the recipe or building it gives is missing from the character; the single and the group unlock repair it by writing that recipe or building, which changes the character's save, so the character must be offline.
+
+#### The game lock (409)
+
+The game marks entries it keeps closed as `ManuallyLocked`. The console treats an entry as locked when the target character's row, the entry's alias (`BLD_X` and `BLD_X_Patent` are the same unlock), or a group the entry belongs to is `ManuallyLocked`. A purchased entry on this character is not treated as locked, so a damaged purchase can still be repaired. The check runs inside the write transaction, after the character's row is locked, for the single unlock, the group unlock, the crafting recipe unlock and for the recipes and groups a journey completion gives. The Building Sets grant and reward delivery also check the target character before sending a live grant. For a journey completion, one the game keeps locked for the character is left out of the journey change and counted in `recipesSkippedLocked` of the response, and the rest of the change goes ahead.
+
+A refusal answers `409 Conflict` (before this change a locked refusal answered `400`) with the usual `error` and `reason` text and a machine-readable code:
+
+```json
+{ "supported": false, "error": "Research entry BLD_AmmoContainer_Patent is locked by the game (ManuallyLocked) and cannot be unlocked here. Nothing was changed.", "reason": "...", "code": "research_locked_by_game" }
+```
+
+The building-set grant route answers `{ "ok": false, "error": "...", "code": "research_locked_by_game" }` with the same status. Every other validation failure still answers `400`.
+
+The bulk routes (`research-items/unlock-all`, `crafting-recipes/unlock-all`, `building-unlocks/grant-all`) use the same rule but do not refuse as a whole: an entry the game keeps locked is left out of the batch and named in the result (`skippedUnsupported`, `skippedLocked` and `lockedSkipped`), and the rest is written.
 
 ### Player Actions (Kick/Teleport/Vehicles)
 
@@ -340,16 +376,17 @@ These customization IDs are excluded from the general inventory catalog.
 | POST | `/api/players/{playerId}/specializations/reset` | Reset specialization | `trackType` (as add-xp), `confirmation: "RESET SPECIALIZATION"` |
 | POST | `/api/players/{playerId}/specializations/keystones/grant-all` | Grant all keystones | `confirmation: "GRANT ALL KEYSTONES"` |
 | POST | `/api/players/{playerId}/specializations/keystones/reset-all` | Reset all keystones | `confirmation: "RESET ALL KEYSTONES"` |
-| POST | `/api/players/{playerId}/crafting-recipes/unlock` | Unlock recipe | `recipeId`, `confirmation: "UNLOCK CRAFTING RECIPE"` |
-| POST | `/api/players/{playerId}/crafting-recipes/unlock-all` | Unlock every catalogued recipe (offline player only; takes a backup first) | `confirmation` (`UNLOCK ALL CRAFTING RECIPES`) |
-| POST | `/api/players/{playerId}/research-items/unlock` | Unlock research | `itemKey`, `confirmation: "UNLOCK RESEARCH ITEM"` |
-| POST | `/api/players/{playerId}/research-items/unlock-all` | Unlock all research and its linked recipes/building sets; group markers and building keys without progression are skipped and named in the result (offline player only; takes a backup first) | `confirmation` (`UNLOCK ALL RESEARCH`) |
+| POST | `/api/players/{playerId}/crafting-recipes/unlock` | Unlock recipe. A recipe whose research entry the game keeps locked is refused with `409` and `code: "research_locked_by_game"` | `recipeId`, `confirmation: "UNLOCK CRAFTING RECIPE"` |
+| POST | `/api/players/{playerId}/crafting-recipes/unlock-all` | Unlock every catalogued recipe (offline player only; takes a backup first). Recipes whose research entry the game keeps locked are skipped and named in `skippedLocked`, never written | `confirmation` (`UNLOCK ALL CRAFTING RECIPES`) |
+| POST | `/api/players/{playerId}/research-items/unlock` | Unlock one research entry and write the recipe or building it gives. The player must be offline. An entry the game keeps locked is refused with `409` and `code: "research_locked_by_game"` (see [the game lock](#the-game-lock-409)) | `itemKey`, `confirmation: "UNLOCK RESEARCH ITEM"` |
+| POST | `/api/players/{playerId}/research-items/unlock-all` | Unlock all research and its linked recipes/building sets; group markers, building keys without progression and entries the game keeps locked (see [the game lock](#the-game-lock-409)) are skipped and named in the result, never unlocked (offline player only; takes a backup first) | `confirmation` (`UNLOCK ALL RESEARCH`) |
+| POST | `/api/players/{playerId}/research-items/unlock-group` | Unlock the pieces of one group card of the Water Discipline tab in one transaction (all or nothing), and mark the group entry purchased when every piece is done. Needs the same permission as the single unlock (`players:grant`), the player must be offline, and the request counts as one mutation for the rate limit. Pieces that are purchased and written already are left alone; pieces the game keeps locked, or that the character has no entry for yet, are skipped and counted. A group the game keeps locked is refused with `409` and `code: "research_locked_by_game"`. Returns `{ ok, player, groupKey, changed, unlocked, repaired, alreadyUnlocked, skippedLocked, skippedMissing, leftOut, groupMarked }` (`unlocked` and `repaired` list the keys written; `leftOut` counts the skipped ones) | `groupKey` (a `DA_GRP_*` key of the tab), `confirmation: "UNLOCK RESEARCH GROUP"` |
 | POST | `/api/players/{playerId}/journey/complete` | Complete an offline player's selected journey and update known dependencies, tags and schematic unlocks | `nodeId` (max 500 characters), `confirmation: "COMPLETE JOURNEY NODE"`, `confirmedBuild` when the Journey response supplies an `unverifiedBuild` |
 | POST | `/api/players/{playerId}/journey/reset` | Clear journey progress and cooldowns and reconcile dependent steps. Existing XP, inventory and recipes are retained | `nodeId`, `confirmation: "RESET JOURNEY NODE"`, `confirmedBuild` when the Journey response supplies an `unverifiedBuild` |
 | POST | `/api/players/{playerId}/tutorials/complete` | Complete tutorial | `tutorialId` (integer 1-32767), `confirmation: "COMPLETE TUTORIAL"` |
 | POST | `/api/players/{playerId}/tutorials/reset` | Reset tutorial | `tutorialId` (integer 1-32767), `confirmation: "RESET TUTORIAL"` |
-| POST | `/api/players/{playerId}/building-unlocks/grant` | Grant one Building Set. No-op if already owned or pending; `status` is `Delivered` (online) or `Pending` | `itemId`, `confirmation: "GRANT BUILDING UNLOCK"` |
-| POST | `/api/players/{playerId}/building-unlocks/grant-all` | Deliver every non-experimental building set the player does not own or have pending (offline player only); per-item failures are reported, not fatal | `confirmation` (`GRANT ALL BUILDING UNLOCKS`) |
+| POST | `/api/players/{playerId}/building-unlocks/grant` | Grant one Building Set. No-op if already owned or pending; `status` is `Delivered` (online) or `Pending`. A set whose research entry the game keeps locked is refused with `409` and `code: "research_locked_by_game"` | `itemId`, `confirmation: "GRANT BUILDING UNLOCK"` |
+| POST | `/api/players/{playerId}/building-unlocks/grant-all` | Deliver every non-experimental building set the player does not own or have pending (offline player only); sets whose research entry the game keeps locked are skipped and counted in `lockedSkipped` (see [the game lock](#the-game-lock-409)); per-item failures are reported, not fatal | `confirmation` (`GRANT ALL BUILDING UNLOCKS`) |
 | POST | `/api/players/{playerId}/repair-faction-reputation` | Resynchronise faction reputation and vendor access. The player must be offline | `confirmation: "REPAIR FACTION REPUTATION"` |
 | POST | `/api/players/{playerId}/repair-landsraad-quests` | Repair stuck Landsraad quests. Diagnoses first and takes a full-database backup only when a repair is needed. The player must be offline | `confirmation: "REPAIR LANDSRAAD QUESTS"` |
 | POST | `/api/players/{playerId}/character-recovery` | Recover a replaced (deleted) character: takes a safety backup, stops the Survival partition, restores, then restarts it (`mapRestarted`, `restartError`). The player must be offline | `candidateId`, `confirmation: "RECOVER DELETED CHARACTER"` |
@@ -639,8 +676,8 @@ from account ownership and permission rank: `Owner`, `Co-Owner`, `Associate`, or
 `Rank N` for a future/unknown nonstandard rank.
 
 Each row also carries a `region` sub-region name where the map has a region table
-(`runtime/data/hagga-regions.json`, extracted from the game paks; Hagga Basin is
-covered). It is resolved from the nearest `dune.markers.area_id` and is best-effort
+(`runtime/data/hagga-regions.json`, extracted from the game paks; Hagga Basin and
+Polar Sink are covered). It is resolved from the nearest `dune.markers.area_id` and is best-effort
 — absent when marker data is unavailable. Deep Desert instead exposes its A–I/1–9
 sector grid as the `sector` field, derived from each row's coordinates.
 `partition_id` remains null when Funcom has not deployed the vehicle into a
@@ -723,12 +760,12 @@ blacklist behaves.
 | POST | `/api/exchange/market/buyback/run` | Run a buyback sweep now with the saved schedule (probe → backup → sweep) | None |
 | POST | `/api/exchange/market/seed/run` | Run a market reseed now with the saved schedule (backup → clear bot listings → seed) | None |
 | POST | `/api/exchange/market/seed/clear` | Remove the bot's NPC listings from one exchange without reseeding (probe → backup → clear; no backup when the bot has none). Player listings and pending seller payments are never touched. Requires `exchange:market-write`. Rate-limited. | body: `exchangeId?` (defaults to the saved seed schedule's exchange) |
-| POST | `/api/exchange/market/settings` | Save bot-wide Market Bot settings. `safetyBackups: false` skips the pre-write backup for buyback, reseed, and clear runs (scheduled and manual) and requires `confirmation: "DISABLE MARKET BOT BACKUPS"`; re-enabling needs no phrase. Current settings are returned as `settings` by `GET /api/exchange/market`. Requires `exchange:market-write`. Audited, rate-limited. | body: `safetyBackups?` (boolean; omitted keeps the current value), `confirmation?` (`DISABLE MARKET BOT BACKUPS`, required only when turning backups off) |
+| POST | `/api/exchange/market/settings` | Save bot-wide Market Bot settings. `safetyBackups: false` skips the pre-write backup for buyback, reseed, and clear runs (scheduled and manual) and requires `confirmation: "DISABLE MARKET BOT BACKUPS"`; re-enabling needs no phrase. `contentPacks` lists the optional content packs to include (default none). Current settings are returned as `settings` by `GET /api/exchange/market`, which also lists the packs as `contentPacks` (`id`, `label`, `items`, `enabled`). Requires `exchange:market-write`. Audited, rate-limited. | body: `safetyBackups?` (boolean; omitted keeps the current value), `contentPacks?` (array of known pack ids, currently `1.6.0`; replaces the list, omitted keeps it), `confirmation?` (`DISABLE MARKET BOT BACKUPS`, required only when turning backups off) |
 | GET | `/api/exchange/market/plans/csv` | Download the selected (or active) seed plan as CSV | query: `planId?` |
 | POST | `/api/exchange/market/plans/csv` | Upload a UTF-8 CSV as the current seeding list: creates or replaces a named custom plan and makes it active. Only the documented seed-plan columns (names and numbers) are accepted; extra columns, SQL/JSON/HTML, formulas, and non-numeric cells are rejected. The bundled plan is never overwritten. Requires `exchange:market-write`. Rate-limited. | multipart: `file` (`.csv`), `name?` (friendly name; required when creating a plan), `planId?` (existing custom plan to replace) |
 | POST | `/api/exchange/market/plans/active` | Set the active seed plan used by reseed and buyback | body: `planId` (`bundled` or a custom plan id) |
 | POST | `/api/exchange/market/plans/name` | Rename a custom seed plan | body: `planId`, `name` |
-| GET | `/api/exchange/market/items` | Merged, display-ready bot item catalog (bundled plan rows + admin-added new items), annotated with `overridden`/`isNew`/`unsafe` per row | None |
+| GET | `/api/exchange/market/items` | Merged, display-ready bot item catalog (bundled plan rows + admin-added new items), annotated with `overridden`/`isNew`/`unsafe`/`content` per row, plus `contentPacks` | None |
 | GET | `/api/exchange/market/items/catalog` | Item picker for "add item": `admin-items.json` filtered to allowed categories and unsafe-id-free | query: `q?`, `category?` |
 | POST | `/api/exchange/market/items` | Save per-item overrides/new items/removals in one batch (audited, rate-limited). Requires `exchange:market-write`. | body: `overrides?` (object of templateId → qualityLevel `0`-`5` → `{enabled?, price? (1-999999999), listings? (integer 1-99)}`; an empty patch removes the override), `newItems?` (object of templateId → `{name?, price (1-999999999), listings (integer 1-99), enabled?, qualityLevel? (0-5), stackSize?}`; ids already in the bundled plan are rejected), `removedNewItems?` (array of templateId) |
 
@@ -853,11 +890,16 @@ The existing `maps`, `services`, `readiness`, and `autoscaler` command result ob
 | GET | `/api/maps/spicefields` | List spicefields | None |
 | PATCH | `/api/maps/spicefields/{typeId}` | Update spicefield config | `typeId` (path, positive integer); at least one of `max_globally_active?`, `max_globally_primed?` (integers 0-10000), `is_spawning_active?` (boolean), `global_spawn_weight?` (number 0-100000) |
 | GET | `/api/maps/choam-terminals` | Get CHOAM terminal overview | None |
-| POST | `/api/maps/choam-terminals` | Install CHOAM terminals | `tradeCenterKey` |
-| DELETE | `/api/maps/choam-terminals` | Remove CHOAM terminals | `tradeCenterKey` |
+| POST | `/api/maps/choam-terminals` | Install CHOAM terminals in every active partition of the trade post's map, or only in `dimensionIndex` | `tradeCenterKey`, `dimensionIndex?` |
+| DELETE | `/api/maps/choam-terminals` | Remove CHOAM terminals from every partition, or only from `dimensionIndex` | `tradeCenterKey`, `dimensionIndex?` |
 | GET | `/api/maps/choam-terminals/capture` | Preview where a terminal would sit if placed at a character's position (saves nothing). Polled — see below | `tradeCenterKey`, `playerId`, and on follow-up polls `afterSerial`, `afterX`, `afterY`, `afterZ`, `afterYaw` (query params) |
 | POST | `/api/maps/choam-terminals/position` | Save a custom terminal position for a trade post | `tradeCenterKey`, `x`, `y`, `z`, `yaw`, `sourcePlayerId?`, `applyNow?` |
 | DELETE | `/api/maps/choam-terminals/position` | Clear a custom position and fall back to the shipped default | `tradeCenterKey` |
+
+Trade posts live on more than one map: four in Hagga Basin and the Polar Cap Trade Post. Each
+post carries `mapName` and, in the overview, `instances` — the active partitions of its own map —
+so coverage and per-partition install/remove are counted against that map, not Hagga Basin.
+Moving an installed terminal (`applyNow`) reinstalls only in partitions that already had one.
 
 A custom position is bounded to its trade post: `CHOAM_POSITION_RADIUS_UU` (default 5000 uu / 50 m)
 horizontally and `CHOAM_POSITION_VERTICAL_UU` (default 2000 uu) vertically, measured from the
@@ -1180,7 +1222,6 @@ semantics.
 | POST | `/api/settings` | Write config | Config object |
 | GET | `/api/settings` | Get setup state | None |
 | GET | `/api/public-directory/status` | Get public directory status | None |
-| POST | `/api/settings/server-startup` | Choose whether the Battlegroup starts automatically after the host boots (the Console always starts with Docker) | `autoStartBattlegroup` (boolean, required) |
 | GET | `/api/settings/experimental-tanks` | Read the Experimental Tanks status as reported by `dune experimental-tanks status` | None |
 | POST | `/api/settings/experimental-tanks` | Enable or disable Experimental Tanks; starts a long-running task that restarts Hagga | `enabled` (boolean), `confirmRestart: true` (required) |
 | POST | `/api/settings/public-directory` | Save public directory and anonymous-count settings | `enabled?`, `anonymousCountEnabled?`, `discordInvite?` |
@@ -1197,6 +1238,10 @@ semantics.
 | GET | `/api/settings/encrypted-api` | Status of the optional Encrypted API front door (`runtime/tls-front`): enabled state, port, and the pinned key fingerprint (`sha256/<base64url>`) API clients compare against. Reads only the public certificate; the private key is never read. | — |
 | POST | `/api/settings/encrypted-api` | Turn the Encrypted API front door on or off. The front door forwards only `GET /api/*` requests that carry an API key. Audited as `settings.encrypted-api-enable` / `-disable`. Returns the new status. | `enabled` (boolean) |
 | POST | `/api/settings/console-access/confirm` | Confirm a pending `ADMIN_ALLOWED_IPS` change after reviewing it in Settings. Until confirmed, the previously active restriction is preserved. Returns `409` with the reason when `confirmed` is not `true`, the fingerprint does not match, or nothing is pending. Audited as `settings.console-access-confirm`. | `confirmed` (must be `true`), `fingerprint` (the pending change's fingerprint, as reported by `consoleAccess` in the settings status) |
+| POST | `/api/settings/server-startup` | Choose whether the Battlegroup starts automatically when the Console boots | `autoStartBattlegroup` (boolean, required) |
+| GET | `/api/settings/webhooks` | Webhook notification settings, limits, map types (`mapCategories`) and the last delivery per webhook. URLs and signing secrets are never returned (`hasUrl`, `urlHint`, `hasSigningSecret`). Requires `settings:read`; unavailable to API keys. See [webhooks](../integrations/webhooks/README.md) | None |
+| POST | `/api/settings/webhooks` | Replace all webhooks (max 5). Omitting `url` / `signingSecret` for an existing `id` keeps the stored value; `signingSecret: ""` removes it. Invalid input returns 400. Requires `settings:write`; audited without URLs | `updateCheckMinutes` (30–1440), `webhooks[]`: `id`?, `name`, `type` (`discord`/`generic`), `url`?, `signingSecret`?, `enabled`, `events` (`serverRestart`, `mapStarted`, `mapStopped`, `gameUpdate`, `consoleUpdate`), `restartScopes` (`battlegroup`/`map`/`service`), `restartTriggers` / `mapTriggers` (`manual`/`automatic`), `restartFailuresOnly`, `mapCategories`, `discordMentionRoleId`, `discordMentionOn` (`never`/`failures`/`always`) |
+| POST | `/api/settings/webhooks/test` | Send a test message to a saved webhook; returns `{ ok, status, error }`. 404 for an unknown id. Requires `settings:write`; rate-limited and audited | `id` |
 | GET | `/api/settings/experimental-tanks` | Experimental Tanks state, plus `queuedEntryId` and `queuedEnabled` when a change is queued behind the restart queue | None |
 | POST | `/api/settings/experimental-tanks` | Enable or disable Experimental Tanks (restarts Hagga) as a task | `enabled` (boolean), `confirmRestart: true` |
 | GET | `/api/settings/realtime-agent` | Optional position-agent status (`available`, `installed`, `running`, `state`, `reachable`, `reason`, `busy`). Requires `settings:read`; unavailable to API keys | None |

@@ -98,7 +98,6 @@ No route, permission, audit record or schema changes.
 | Storage tab Give | gear now has a volume: the container's volume limit applies, one slot per unit, and a container holding an item of unknown volume rejects it |
 | Player Give (database path), Care Package and add-on database grants | a quantity above 1 of a non-stackable item becomes one row per unit, limited by free slots; a short delivery is reported |
 | Container Add | quantity of a non-stackable item is clamped to 1 |
-| `HealthPack_Channeled_2`/`_3`/`_4`, `SurveyProbe_1` (no curated stack) | split at the game's limit (20, 20, 20, 10) |
 | Slot collision with in-game moves and pickups | more likely when one operation writes many rows; see `docs/console/base-inventory.md` |
 | Storage and Bases volume totals | gear now counts; a container already over its limit reports no room |
 | Cosmetics, contracts, consumables, emotes | no weapon, clothing or durability stats |

@@ -133,8 +133,19 @@ export type MapCombatStateResult = {
 };
 
 export type ChoamTransform = { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number };
-export type ChoamTradeCenter = { key: string; name: string; transform: ChoamTransform; defaultTransform: ChoamTransform; custom: boolean; updatedAt?: string };
 export type ChoamSietch = { partition_id: string; dimension_index: number; label: string };
+export type ChoamTradeCenter = {
+  key: string;
+  name: string;
+  mapName?: string;
+  transform: ChoamTransform;
+  defaultTransform: ChoamTransform;
+  custom: boolean;
+  updatedAt?: string;
+  // Active partitions of this post's own map. Older APIs omit both fields.
+  instances?: ChoamSietch[];
+  instanceCount?: number;
+};
 export type ChoamTerminalPlacement = {
   trade_center_key: string;
   trade_center_name: string;
@@ -201,10 +212,8 @@ export const mapsApi = {
   saveRuntimeSettings: (body: { alwaysOnStartupParallelism: number; hostMemoryProtectionEnabled: boolean; hostMemoryReserveGiB: number | null }) => post<MapRuntimeSettings>("/api/maps/runtime-settings", body),
   spawn: (target: string, confirmation: string) => post<{ task: Task }>("/api/maps/spawn", { target, confirmation }),
   despawn: (target: string, confirmation: string) => post<{ task: Task }>("/api/maps/despawn", { target, confirmation }),
-  // Restart for a map with no managed service (Deep Desert, the SH_* hubs):
-  // despawn then spawn as one task. Always pass a partition id, never a map name
-  // -- spawn-server.sh given a name picks the first unassigned partition.
-  respawn: (partitionId: string, confirmation: string, opts?: { immediate?: boolean; label?: string }) => post<RestartDispatchResponse>(`/api/maps/respawn${opts?.immediate ? "?restartQueue=immediate" : ""}`, { target: partitionId, confirmation, restartLabel: opts?.label }),
+  // Use a partition ID for one world, or PolarCap_1 for a rolling restart.
+  respawn: (target: string, confirmation: string, opts?: { immediate?: boolean; label?: string; map?: string }) => post<RestartDispatchResponse>(`/api/maps/respawn${opts?.immediate ? "?restartQueue=immediate" : ""}`, { target, confirmation, restartLabel: opts?.label, map: opts?.map }),
   autoscaler: () => api<{ stdout: string }>("/api/maps/autoscaler"),
   memory: () => api<{ stdout: string }>("/api/maps/memory"),
   liveMemory: () => api<{ rows: LiveMapMemoryRow[]; sampledAt: string; error?: string }>("/api/maps/memory/live"),
@@ -213,14 +222,16 @@ export const mapsApi = {
   memorySwap: () => api<MemorySwapState>("/api/maps/memory/swap"),
   setMemorySwap: (body: { enabled: boolean; perServerGiB?: number; poolGiB?: number; swappiness?: number; confirmation: string }) => post<{ task: Task }>("/api/maps/memory/swap", body),
   setMemory: (body: { map: string; memory: string; confirmation: string }) => post<{ task: Task }>("/api/maps/memory", { ...body, action: "set" }),
+  unsetMemory: (map: string) => post<{ task: Task }>("/api/maps/memory", { map, action: "unset", confirmation: "UNSET MAP MEMORY" }),
   spicefields: () => api<{ capabilities?: Record<string, boolean>; mode?: "legacy" | "resourcefields"; rows: SpicefieldTypeRow[]; activeFields?: ActiveSpicefieldRow[]; reason?: string }>("/api/maps/spicefields"),
   updateSpicefield: (typeId: number | string, body: { max_globally_active: number; max_globally_primed: number; is_spawning_active: boolean; global_spawn_weight: number }) =>
     api<{ ok: boolean; updatedRows: number; row: SpicefieldTypeRow }>(`/api/maps/spicefields/${encodeURIComponent(String(typeId))}`, { method: "PATCH", body: JSON.stringify(body) }),
   choamTerminals: () => api<ChoamTerminalOverview>("/api/maps/choam-terminals"),
-  installChoamTerminals: (tradeCenterKey: string) =>
-    post<{ ok: boolean; created: { dimensionIndex: number; partitionId: string; actorId: string; label: string }[]; unchanged: number; restartRequired: boolean }>("/api/maps/choam-terminals", { tradeCenterKey }),
-  removeChoamTerminals: (tradeCenterKey: string) =>
-    api<{ ok: boolean; removed: number; restartRequired: boolean }>("/api/maps/choam-terminals", { method: "DELETE", body: JSON.stringify({ tradeCenterKey }) }),
+  // dimensionIndex limits the call to one partition; omitted means all of them.
+  installChoamTerminals: (tradeCenterKey: string, dimensionIndex?: number) =>
+    post<{ ok: boolean; created: { dimensionIndex: number; partitionId: string; actorId: string; label: string }[]; unchanged: number; restartRequired: boolean }>("/api/maps/choam-terminals", { tradeCenterKey, dimensionIndex }),
+  removeChoamTerminals: (tradeCenterKey: string, dimensionIndex?: number) =>
+    api<{ ok: boolean; removed: number; restartRequired: boolean }>("/api/maps/choam-terminals", { method: "DELETE", body: JSON.stringify({ tradeCenterKey, dimensionIndex }) }),
   // Polled rather than awaited: the caller passes back the baseline from its
   // first call and keeps calling until `ready`, because waiting for the game's
   // row heartbeat can take up to ~2 minutes.

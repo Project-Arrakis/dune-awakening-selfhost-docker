@@ -21,6 +21,16 @@ Classification is an explicit `building_type` allowlist in `BASE_INVENTORY_TYPES
 
 All suffixed `_placeable`. † marks a type not present in any database seen so far — it is in the allowlist because the game ships it, not because it has been observed in use.
 
+**Game update 1.6.0 (Polar Cap)** adds nine more types, all † and all taken from the public test client. Each is listed twice, because its asset is `DA_BLD_C4<Name>_Placeable` while its placement-data row drops the `C4`; one spelling will be inert.
+
+| Group | `building_type` (lowercased, with and without `c4`) → label |
+|---|---|
+| Storage | `ammocontainer` → Ammunition Chest · `componentscontainer` → Salvage Locker · `medicalcontainer` → Medical Storage Bin · `orecontainer` → Mineral Vault · `sandcontainer` → Sand Silo · `schematiccontainer` → Schematic Archive |
+| Refining | `icerefinery` → Ice Refinery · `fastrefinery` → Rapid Refinery |
+| Crafting | `polarfabricator` → Polar Fabricator |
+
+The Isotope Generator and Water Tower are on the Power and Water tabs instead, like the other generators and cisterns (see [generator-refill-caps.md](generator-refill-caps.md)). The Industrial Cooling System (`SuperCooler_Placeable`) burns Processed Ice from a 5-slot inventory, so it is on the Power tab too, though it uses power rather than making it.
+
 `totem_small_placeable` and `totem_placeable` are the base's own claim structure — the totem, not a building placed inside the base. It carries a real 5-slot `dune.inventories` row like everything else here, reached through the same `placeables.owner_entity_id` join with no special-casing. Confirmed directly against a live restore of `kovalt_test.backup` rather than the paks grep below (the paks extraction is known-lossy, see below): 17 `totem_placeable` and 2 `totem_small_placeable` rows, each backed by a 5-slot inventory; base 3438's `totem_placeable` held 1 item (qty 83) and came back through the production `baseInventory` query unmodified. Display names are the catalog patent's, matching every other label in this table: `Totem_Small_Patent` is "Sub-Fief Console", `Totem_Patent` is "Advanced Sub-Fief".
 
 Every string was verified against the shipped server paks, where each building carries a `DA_BLD_<building_type>.uasset`:
@@ -31,7 +41,9 @@ docker exec dune-server-survival-1 bash -c 'cat /home/dune/server/DuneSandbox/Co
 
 That is what established the plural `VehiclesFabricator_Placeable`. The pak asset names for the Advanced Survival and Vehicles fabricators do not match the instantiated `building_type` (real placements carry `Advanced_SurvivalFabricator_Placeable` and `Advanced_VehiclesFabricator_Placeable`), so pak presence proves an asset exists, not the exact instantiated string. The reverse does not hold: the extraction is lossy — `SpiceSilo_Placeable`, `SmallOreRefinery_Placeable` and `Fabricator_Placeable` all fail to appear despite being live on the same server, and a handful of results come back truncated at compression boundaries (`MediumorageContainer_Placeable`, `RepairSta_Placeable`). Presence is proof; absence is not.
 
-`Developer_StorageContainer_Placeable` was verified from a live server database (9 placements). It is included explicitly in the Storage page, Live Map storage markers, and this base inventory allowlist; it is not inferred from `inventory_type`.
+`Developer_StorageContainer_Placeable` was verified from a live server database (9 placements). It is included explicitly in this allowlist; it is not inferred from `inventory_type`.
+
+The Storage page and the Live Map storage markers use this same Storage group as their list: both queries match `lower(p.building_type)` against its keys (passed as one bound text array), so a container added here appears in all three places. Before 1.6.0 those two queries kept their own list and compared the exact spelling of each type; matching now ignores letter case, as the base-inventory queries already do. A container nobody has named is shown with the label from this table (for example "Mineral Vault") instead of its raw `building_type`.
 
 `SpiceSilo_Placeable` and `SmallStorageContainer_Placeable` are both listed and both labelled "Small Storage Container": the former is the legacy name every live placement still carries (48 on production against 0 of the latter), the latter is the asset name shipped in the paks. Anything not listed is omitted rather than bucketed, matching the allowlist reasoning in `portalGeneratorFuel`'s `generator_spec` CTE — an unrecognised placeable must not acquire a group and report an invented fill level.
 
@@ -617,17 +629,17 @@ already-live, already-tested system is its own separately-verified decision, not
 Current provenance of the five seeded items, all confirmed against dune.gaming.tools's `maxStackSize` field
 as of 2026-08-20: `MelangeSpice` 500, `Oil` 500, `SpicedFuelCell` 500, both lubricants 100.
 
-**Stackable items without a `stackSize` (issue #1217, 2026-10-17):** 55 more items now carry one: every item
-with a game limit above 1 that had none. The source is the game's own item data, the `DT_BaseItems_*` tables
-(`StackAndDurability.MaxStackSize` of each row), read from a running game. It was checked against the 104
-values already curated: 103 are identical, and the one difference, `T2MuaddibComponent` (operator-stated 1,
-the table says 500), is left as it was. The additions include `SolarisCoin` 50000, `WeldingMaterial` and its two
-variants 500, `HeavyAmmo` and `Ammo` 1000, the `SpiceAddictionConsumable` foods and drinks 200, the healkit and
-heat packs 20, and the Landsraad contract items 3 to 6; `T4ShieldWallComponent` and
-`ExperimentalWindTurbineComponent`, which 404ed against the earlier external source, are 500. **Items whose game
-limit is 1** (about 2,000 weapons, clothing, vehicles and schematics) were deliberately left without a
-`stackSize`: at the time, giving several of them made one row with the whole quantity, and giving each its own
-row was left as a separate decision. That decision has since been taken — see the next paragraph.
+**Stackable items without a `stackSize`:** every item whose game limit is above 1 carries one. The source
+is the game's own item data, the `DT_BaseItems_*` tables (`StackAndDurability.MaxStackSize` of each row), so a
+value is checked by comparing it with its row. When this rule was applied to the catalog, 61 items that had no
+`stackSize` gained one and `T2MuaddibComponent` changed from 1 to 500; of the 134 values the catalog already
+carried, 133 were identical to the table and that one was the only difference. Examples: `SolarisCoin` 50000,
+`WeldingMaterial` and its two variants 500, `HeavyAmmo` and `Ammo` 1000, the `SpiceAddictionConsumable`
+foods and drinks 200, the healkits and heat packs 20, and the Landsraad contract items 3 to 6.
+`T4ShieldWallComponent` and `ExperimentalWindTurbineComponent`, which could not be checked against the earlier
+external source, are 500. **Items whose game limit is 1** (about 2,000 weapons, clothing, vehicles and
+schematics) are deliberately left without a `stackSize`. Giving several of them used to make one row with the whole
+quantity; giving each its own row was left as a separate decision, which has since been taken (next paragraph).
 
 **Game data for every item (2026-11-27).** `runtime/data/item-game-data.json` holds the unit volume and stack
 limit of all 4,227 items in the game's item tables, read from the installed game (build, method and known limits
@@ -643,8 +655,6 @@ in [`item-game-data.PROVENANCE.md`](../../runtime/data/item-game-data.PROVENANCE
   rejects it.
 - Cosmetic tokens, contracts, consumables and emotes never get weapon, clothing or durability stats, whatever
   their names say.
-- Four catalog items had no curated `stackSize` but stack above 1 in the game (`HealthPack_Channeled_2`, `_3` and
-  `_4` at 20, `SurveyProbe_1` at 10). A larger quantity is now split into several rows.
 
 The 46 catalog ids that have no row in the game's tables keep no volume and no stack limit. While one of them is
 in a container, items with a known volume cannot be given into it. If the file is missing or invalid the console
@@ -664,15 +674,15 @@ tested 2026-08-20 by externally resolving all 96 (of 99) `raw_resource`/`refined
 catalog items against the same source. **500 is the default for 82/96 (85%)**, spanning raw ore, refined
 ingots, and components uniformly — no per-category split. The outliers, all semantically coherent: 1 for
 non-stackable corpse/bulky-canister items (`Mouse_Corpse`, `Corpse`, all 3 `FuelCanister` sizes, and
-`T2MuaddibComponent` — "Muad'Dib Corpse", Muad'Dib being Fremen for kangaroo mouse, operator-stated
-2026-08-20 after the item 404'd against the external source), 5 for all 4 `WindTrapFilter` tiers, 100 for
+`T2MuaddibComponent` — "Muad'Dib Corpse", Muad'Dib being Fremen for kangaroo mouse — which was 1 until the game's
+own table, which says 500, became the source), 5 for all 4 `WindTrapFilter` tiers, 100 for
 the two lubricants, and 1000–2500 for bulk sand/residue raw materials (`FlourSand`, `SpiceResidue`,
-`SpiceSand`). Three items (`T4ShieldWallComponent`, `ExperimentalWindTurbineComponent`, and originally
-`T2MuaddibComponent` before the operator statement above) 404 against the external source and were never
-individually verified further (issue #441, closed 2026-08-20 per explicit operator direction — not pursued).
+`SpiceSand`). Three items (`T4ShieldWallComponent`, `ExperimentalWindTurbineComponent` and `T2MuaddibComponent`) 404 against
+the external source and were not verified further at the time (issue yacketrj/dune-awakening-selfhost-docker#441,
+closed 2026-08-20); the game's own item tables, described above, settle all three at 500.
 This made bulk curation cheap: all 91 remaining externally-resolved items were curated 2026-08-20 (issue
-#431), so **every `raw_resource`/`refined_resource`/`component` item now has a `stackSize` except those two**
-— 97 of 99 items resolved.
+yacketrj/dune-awakening-selfhost-docker#431), so **every `raw_resource`/`refined_resource`/`component` item now has a `stackSize`**
+— 99 of 99 items resolved.
 
 **The same external check found `volume`, not just `stackSize`, was systematically wrong for most
 `refined_resource`/`component` items** (issue #440, fixed 2026-08-20): every one of 70 items whose in-repo
@@ -681,7 +691,16 @@ measurement — except `T6RefinedResourceA` (genuinely 1.0). `raw_resource` item
 mismatched; all were individually measured from the start). Corroboration for trusting the external source
 on volume, not just stack size: those 19 raw-resource values, several with non-round fractional volumes
 (0.08, 0.4, …), matched the external source exactly. All 70 were bulk-corrected; real values range from 0.1
-(most components, a 10x understatement at the old 1.0) up to 5 (large fuel canisters).
+(most components, a 10x understatement at the old 1.0) up to 5 (large fuel canisters). The three items that 404ed against the external source
+(`T2MuaddibComponent`, `T4ShieldWallComponent`, `ExperimentalWindTurbineComponent`) still carried the 1.0
+placeholder for that reason; the game's own item table (`StaticData.ItemSize`) gives each of them 0.1, like
+the other components, and the catalog now carries 0.1 for all three.
+
+**Existing stacks keep the volume they were given.** A give or fill stores the catalog's per-unit volume in the
+row's `volume_override` when it inserts. Stacks of those three items inserted by the console before the
+correction hold 1 per unit, ten times the game's 0.1, so they still count ten times too much in the game and in
+the console's capacity numbers until the row is corrected; only new gives and fills use 0.1. Correct them once
+with the repair script below.
 
 **Give Multiple's batch-clamping design is deliberately left-to-right, not best-effort.** Once one item in
 the batch does not fully fit (clamped, or reduced all the way to zero), the batch **stops there** —
@@ -738,7 +757,18 @@ console-side convention, and that the engine's own real convention for it is per
 
 **Existing data repair:** `console/api/scripts/repair-volume-override.mjs` recomputes every already-affected
 row's `volume_override` from the current `runtime/data/admin-items.json` catalog (dry-run by default,
-`--apply` to write). An operator who used Give/Fill before this fix should run it once after updating.
+`--apply` to write). On an installed server run it inside the console container:
+
+```
+docker exec redblink-dune-docker-console node /repo/console/api/scripts/repair-volume-override.mjs
+docker exec redblink-dune-docker-console node /repo/console/api/scripts/repair-volume-override.mjs --apply
+```
+
+The checkout is bind-mounted at `/repo` without `node_modules`, so the script loads the console's own copy of
+`src/db.js` from `/app` when `../src/db.js` cannot be loaded. Run the first command and read the list before the
+second: it also corrects any other row whose stored volume differs from the catalog, and it writes straight to the
+database, so take a backup first (`dune db backup`). An operator who used
+Give/Fill before a volume or convention fix (the three components above are the latest) should run it once after updating.
 
 **Give and Fill use a compact type-to-search item picker (`ItemCatalogCombobox`), not a raw "item name or
 ID" text field.** Found during manual UI review of #347: the original plain text input required already

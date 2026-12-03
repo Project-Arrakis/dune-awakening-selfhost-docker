@@ -266,11 +266,17 @@ export function buildDuneArgs(operation, payload = {}) {
     case "mapsReconcile":
       return ["maps", "reconcile"];
     case "mapsRespawn":
-      // Composite: taskOperations expands this into mapsDespawn + mapsSpawn, so
+      // Composite: taskOperations expands this into the restart steps, so
       // these argv never run. The validate call is the point -- it lets the route
       // reject a bad target before a task is created.
       validateMapOrPartition(payload.target);
       return ["true"];
+    case "mapsRunningPolarWorlds":
+      return ["maps", "running-polar-worlds"];
+    case "mapsSpawnPolarWorld":
+      return ["maps", "spawn-polar-world", validatePartitionId(payload.target)];
+    case "mapsWaitPolarWorld":
+      return ["maps", "wait-polar-world", validatePartitionId(payload.target)];
     case "mapsSpawn":
       return ["spawn", validateMapOrPartition(payload.target)];
     case "mapsDespawn":
@@ -305,8 +311,24 @@ export function buildDuneArgs(operation, payload = {}) {
       return ["sietches", "dimensions", validateMapName(payload.map), "--active-only"];
     case "sietchesDimensionIds":
       return ["sietches", "dimensions", validateMapName(payload.map), "--active-only", "--ids"];
-    case "sietchesSetMax":
-      return ["sietches", "set-max", validateMapName(payload.map), String(validateInteger(payload.count, 1, 64))];
+    case "sietchesSetMax": {
+      const map = validateMapName(payload.map);
+      const count = validateInteger(payload.count, 1, 64);
+      const args = ["sietches", "set-max", map, String(count)];
+      if (payload.combatModes === undefined) return args;
+      if (map !== "PolarCap_1" || !Array.isArray(payload.combatModes) || payload.combatModes.length > count) {
+        throw new Error("Invalid Polar Sink combat modes.");
+      }
+      const worlds = new Set();
+      for (const { world, mode } of payload.combatModes) {
+        if (!Number.isInteger(world) || world < 1 || world > count || worlds.has(world) || !["pve", "pvp"].includes(mode)) {
+          throw new Error("Select one combat mode per Polar Sink world.");
+        }
+        worlds.add(world);
+        args.push(`${world}:${mode}`);
+      }
+      return args;
+    }
     case "sietchesSetActive":
       return ["sietches", "set-active", validateMapName(payload.map), String(validateInteger(payload.count, 1, 64))];
     case "sietchesSetDisplay":
@@ -453,7 +475,9 @@ export function runDune(config, args, options = {}) {
       cwd: config.repoRoot,
       shell: false,
       detached: true,
-      env: { ...process.env, ...(options.env || {}), DUNE_ADMIN_ASSUME_YES: "1", DUNE_DB_ASSUME_YES: "1", DUNE_MEMORY_ASSUME_YES: "1" }
+      // DUNE_MAP_EVENT_SOURCE: map starts/stops caused by a Console action are
+      // journaled as "Console" for webhooks (runtime/scripts/map-instance-history.sh).
+      env: { ...process.env, DUNE_MAP_EVENT_SOURCE: "Console", ...(options.env || {}), DUNE_ADMIN_ASSUME_YES: "1", DUNE_DB_ASSUME_YES: "1", DUNE_MEMORY_ASSUME_YES: "1" }
     });
     const timeout = setTimeout(() => killProcessTree(child), options.timeoutMs || config.commandTimeoutMs);
     let stdout = "";
@@ -707,7 +731,7 @@ function validateItemName(value) {
 
 function validateItemId(value) {
   const raw = String(value || "").trim();
-  if (/^[A-Za-z0-9_./:-]{1,240}$/.test(raw)) return raw;
+  if (/^[A-Za-z0-9_./:&-]{1,240}$/.test(raw)) return raw;
   throw new Error("Invalid item id");
 }
 
@@ -741,7 +765,8 @@ function validateVehicleId(value) {
   throw new Error("Invalid vehicle id");
 }
 
-function validateVehicleTemplate(value) {
+// Exported so the vehicle catalog test checks every template against this rule itself.
+export function validateVehicleTemplate(value) {
   const raw = String(value || "").trim();
   if (/^[A-Za-z0-9_./:-]{1,160}$/.test(raw)) return raw;
   throw new Error("Invalid vehicle template");

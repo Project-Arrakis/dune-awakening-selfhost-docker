@@ -60,6 +60,8 @@ import { parseMemorySwapStatus } from "./services/memorySwap.js";
 import { createDeathPoller } from "./deathPoller.js";
 import { createCombatHistory, combatScope } from "./services/combatHistory.js";
 import { createChatHistory } from "./services/chatHistory.js";
+import { loadChatContextNames } from "./services/chatContextNames.js";
+import { mapChatRegionForServerMap } from "./services/mapChatRegions.js";
 import { createCombatAvailability } from "./services/combatAvailability.js";
 import { updateEnvFileValue as updateEnvValue } from "./services/envFile.js";
 import { funcomAuthMismatchDetected, matchingFuncomAuthLines, saveFuncomTokenValue as writeFuncomToken, validDockerSince } from "./services/funcomAuth.js";
@@ -97,6 +99,7 @@ import { deliverMapChatToRecipients } from "./services/mapChatDelivery.js";
 import { applySavedLandsraadMilestonePreset, createLandsraadMilestoneReconciler, readLandsraadMilestonePreset, saveLandsraadMilestonePreset } from "./services/landsraadMilestones.js";
 import { exportBlueprint, importBlueprint, listBlueprints, deleteBlueprint } from "./blueprints.js";
 import { BaseBackupError, baseBackupHttpError, checkBaseBackupDeletable, deleteBaseBackup, exportBaseBackup, exportLiveBase, importBaseBackup, listBaseBackups, updateBaseBackup } from "./baseBackups.js";
+import { loadJourneyTagsData } from "./services/journeyTags.js";
 import { readSteamBuildId } from "./services/steamBuild.js";
 import { getCommunityBlueprint, getCommunityBlueprintPreview, listCommunityBlueprints } from "./services/blueprintCatalog.js";
 import { createZipArchive } from "./services/zipArchive.js";
@@ -112,7 +115,7 @@ import { ensureExchangeHistory, listExchangeTransactions } from "./services/exch
 import { listMarketExchanges, marketBotStatus, saveMarketBuybackSchedule, saveMarketSeedSchedule, decodeSeedPlanCsvUpload, exportMarketSeedPlanCsv, importMarketSeedPlanFromCsv, renameMarketSeedPlan, setActiveMarketSeedPlan } from "./services/exchangeMarket.js";
 import { saveMarketBotSettings } from "./services/marketBotSettings.js";
 import { loadMarketSeedPlan } from "./addonSeedJob.js";
-import { readMarketItemOverrides, saveMarketItemOverrides, readUnsafeTemplateIds, listBotItemCatalogPickerItems, getOverrideRow } from "./services/marketItemOverrides.js";
+import { readMarketItemOverrides, saveMarketItemOverrides, readUnsafeTemplateIds, readContentByTemplate, marketContentPackStatus, listBotItemCatalogPickerItems, getOverrideRow } from "./services/marketItemOverrides.js";
 import { autoRefillPublicState, clampAutoRefillNextRun, createAutoRefillScheduler, setBaseAutoRefill } from "./services/autoRefill.js";
 import { autoRefillWaterPublicState, clampAutoRefillWaterNextRun, createAutoRefillWaterScheduler, setBaseAutoRefillWater } from "./services/autoRefillWater.js";
 import { autoRefillSettingsView, saveAutoRefillSettings } from "./services/autoRefillSettings.js";
@@ -129,6 +132,7 @@ import { findPlayerForLiveAction, playerIsOnlineForLiveAction } from "./playerLi
 import { retireLegacyEdaExchangeBot } from "./services/marketBotRetirement.js";
 import { readSelfUpdateStatus } from "./services/selfUpdateStatus.js";
 import { validateDiscordRoleIds, readDiscordBotSettingsState, applyDiscordBotEnableRequest, discordAdminRoleIdsChanged, updateDiscordBotRoleIds, regenerateDiscordBotToken, persistHostedBotConnectedGuild, disableDiscordBotAdapter, setDeploymentChoice } from "./integrations/discord/adapterSettings.js";
+import { createWebhookNotifier } from "./services/webhookNotifier.js";
 import { createScheduledMapMessageScheduler } from "./services/scheduledMapMessages.js";
 import { createQaUpdates } from "./services/qaUpdates.js";
 import { SETUP_CONFIG_KEYS, validHostDatacenterId } from "./services/setupConfig.js";
@@ -351,7 +355,7 @@ async function requireFreshTier3Proof(req, res, body, { auditUrl, action, actor 
   return { ok: true, rateKey };
 }
 
-const qaUpdates = createQaUpdates(config);
+const qaUpdates = createQaUpdates(config, { auth });
 const loginRateLimiter = createLoginRateLimiter();
 // Separate bucket for re-proving the Tier 3 credential from an ALREADY
 // AUTHENTICATED session (password rotation, recovery-code regeneration).
@@ -499,6 +503,16 @@ const tasks = new TaskManager(config, {
     });
   }
 });
+
+// Restarts are followed in the restart journal; update checks share the
+// Updates page's caches (see TaskManager.readGameUpdateCheck).
+const webhookNotifier = createWebhookNotifier({
+  repoRoot: config.repoRoot,
+  restartHistoryFile: config.restartHistoryFile,
+  version: config.version,
+  readGameUpdate: () => tasks.readGameUpdateCheck(),
+  readConsoleUpdate: () => tasks.readConsoleUpdateCheck()
+});
 installAuditShutdownHooks();
 let db = createDb(config);
 const addonDeliveryService = createAddonDeliveryService(config, {
@@ -531,11 +545,10 @@ let playerAnnouncementsAutoLastRun = 0;
 let playerAnnouncementsAutoNextAllowedRun = 0;
 let restartQueueAutoRunning = false;
 let restartQueueAutoLastRun = 0;
-const journeyTagsData = loadJourneyTagsData();
 const memoryBalancer = createMemoryBalancer(config);
 const deathPoller = createDeathPoller(config);
 const combatHistory = createCombatHistory(db, { mockMode: config.mockMode });
-const chatHistory = createChatHistory(config);
+const chatHistory = createChatHistory(config, { loadNames: () => loadChatContextNames(db) });
 const combatAvailability = createCombatAvailability(config, db);
 const POSTGRES_UNAVAILABLE_MESSAGE = "Postgres is not running or is restarting. Wait for the database service to come back online, then refresh.";
 const DEFAULT_ALWAYS_ON_STARTUP_PARALLELISM = 1;
@@ -763,7 +776,7 @@ async function requestHandler(req, res, opts = {}) {
   }
 }
 
-createServer((req, res) => {
+const server = createServer((req, res) => {
   // [Layer 3 integration audit fix, HIGH, issue #1036] Defense in depth
   // alongside requestHandler's own now-complete try/catch coverage above:
   // if a future change reintroduces a code path that throws/rejects before
@@ -779,7 +792,7 @@ createServer((req, res) => {
     }
   });
 }).listen(config.port, config.host, () => {
-  console.log(`${config.appName} API listening on http://${config.host}:${config.port}`);
+  console.log(`${config.appName} API listening on http://${config.host}:${server.address().port}`);
   if (config.host === "0.0.0.0") {
     console.warn("Warning: ADMIN_BIND_HOST is 0.0.0.0 — the Web Console is reachable on all network interfaces.");
     console.warn("Set ADMIN_BIND_HOST to a specific LAN IP and/or set ADMIN_ALLOWED_IPS to restrict access.");
@@ -899,6 +912,10 @@ setInterval(() => {
   runBackgroundTick("Bases water auto-refill", () => autoRefillWaterScheduler.tick());
   runBackgroundTick("Restart queue", restartQueueAutoTick);
 }, 10000).unref?.();
+
+setInterval(() => {
+  runBackgroundTick("Webhook notifications", () => webhookNotifier.tick());
+}, 15_000).unref?.();
 
 setInterval(() => {
   if (!memoryBalancer.publicState().enabled) return;
@@ -1029,10 +1046,10 @@ function scheduleBootAutoStart() {
 }
 
 // Dedicated server Steam build paired with the card export's Windows build
-// 26592269. The two Steam apps have different build IDs for NetCL 2181988.
+// 26983797. The two Steam apps have different build IDs for server image 2194562.
 async function unverifiedJourneyBuild() {
   const build = await readSteamBuildId({ repoRoot: config.repoRoot });
-  return build && build !== "26591491" ? build : null;
+  return build && build !== "27044536" ? build : null;
 }
 
 async function editPlayerJourney(playerId, body, edit) {
@@ -1040,23 +1057,7 @@ async function editPlayerJourney(playerId, body, edit) {
   if (build && body.confirmedBuild !== build) {
     throw new Error(`The journey catalog has not been verified for server build ${build}. Reload the Journey tab and confirm this build before applying the change.`);
   }
-  return edit(db, playerId, body, journeyTagsData);
-}
-
-let journeyTagsDataCache = null;
-function loadJourneyTagsData() {
-  const file = join(config.repoRoot, "runtime", "data", "journey-tags.json");
-  try {
-    const mtimeMs = statSync(file).mtimeMs;
-    if (journeyTagsDataCache && journeyTagsDataCache.file === file && journeyTagsDataCache.mtimeMs === mtimeMs) {
-      return journeyTagsDataCache.data;
-    }
-    const data = JSON.parse(readFileSync(file, "utf8"));
-    journeyTagsDataCache = { file, mtimeMs, data };
-    return data;
-  } catch {
-    return { journey_node_tags: {} };
-  }
+  return edit(db, playerId, body, loadJourneyTagsData(config.repoRoot));
 }
 
 async function maybeAutoStartStackOnBoot() {
@@ -1349,6 +1350,7 @@ async function handleApi(req, res, path) {
   if (path === "/api/auth/logout" && req.method === "POST") {
     const session = auth.requireAuth(req, res);
     if (!session) return;
+    void qaUpdates.logout(session.id);
     auth.invalidateSession(session.id); // destroy server-side, not just the cookie
     clearSessionCookie(res, config);
     audit(config, req, "auth.logout");
@@ -1902,6 +1904,7 @@ async function handleApi(req, res, path) {
   }
 
   if (path === "/api/chat/history" && req.method === "GET") {
+    await chatHistory.refreshNames();
     return json(res, 200, { ...chatHistory.read(Object.fromEntries(url.searchParams)),
       canConfigure: evaluate(session, "chat:configure") && (!bearer || apiKeys.allows(bearer.key, "chat:configure")) });
   }
@@ -1947,14 +1950,14 @@ async function handleApi(req, res, path) {
       bannedFlsIds: bannedFlsIds(config.repoRoot),
       controllerIds
     });
-  });
+  }, { "cache-control": "no-store" });
   if (path === "/api/players/online") return dbJson(res, async () => duneDb.listPlayers(db, {
     status: "online",
     page: url.searchParams.get("page") || 0,
     pageSize: url.searchParams.get("pageSize") || 200,
     bannedFlsIds: bannedFlsIds(config.repoRoot),
     controllerIds: await playerScopeIds(session, db)
-  }));
+  }), { "cache-control": "no-store" });
   if (path === "/api/players/search") return dbJson(res, async () => duneDb.listPlayers(db, {
     q: url.searchParams.get("q") || "",
     bannedFlsIds: bannedFlsIds(config.repoRoot),
@@ -2080,7 +2083,7 @@ async function handleApi(req, res, path) {
   if (path === "/api/admin/broadcast" && req.method === "POST") return broadcastRoute(req, res);
   if (path === "/api/admin/map-chat" && req.method === "POST") return mapChatRoute(req, res);
   if (path === "/api/admin/broadcast-shutdown" && req.method === "POST") return shutdownBroadcastRoute(req, res);
-  if (path === "/api/addons/community") return json(res, 200, await fetchCommunityAddons());
+  if (path === "/api/addons/community") return json(res, 200, await fetchCommunityAddons(undefined, undefined, { refresh: url.searchParams.get("refresh") === "1" }));
   if (path === "/api/addons/installed") return json(res, 200, await installedAddonsRoute());
   if (path === "/api/addons/community/install" && req.method === "POST") {
     const body = await readJson(req);
@@ -2135,8 +2138,8 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/players\/[^/]+\/clean-inventory$/) && req.method === "POST") return playerTask(req, res, path, "adminCleanInventory", "CLEAN INVENTORY");
   if (path.match(/^\/api\/players\/[^/]+\/reset-progression$/) && req.method === "POST") return playerTask(req, res, path, "adminResetProgression", "RESET PROGRESSION");
   if (path.match(/^\/api\/players\/[^/]+\/add-currency$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.add-currency", "ADD CURRENCY", (playerId, body) => duneDb.addCurrency(db, playerId, body));
-  if (path.match(/^\/api\/players\/[^/]+\/add-faction-reputation$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.add-faction-reputation", "ADD FACTION REPUTATION", (playerId, body) => duneDb.addFactionReputation(db, playerId, body, journeyTagsData));
-  if (path.match(/^\/api\/players\/[^/]+\/repair-faction-reputation$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.repair-faction-reputation", "REPAIR FACTION REPUTATION", (playerId) => duneDb.repairFactionReputation(db, playerId, journeyTagsData));
+  if (path.match(/^\/api\/players\/[^/]+\/add-faction-reputation$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.add-faction-reputation", "ADD FACTION REPUTATION", (playerId, body) => duneDb.addFactionReputation(db, playerId, body, loadJourneyTagsData(config.repoRoot)));
+  if (path.match(/^\/api\/players\/[^/]+\/repair-faction-reputation$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.repair-faction-reputation", "REPAIR FACTION REPUTATION", (playerId) => duneDb.repairFactionReputation(db, playerId, loadJourneyTagsData(config.repoRoot)));
   if (path.match(/^\/api\/players\/[^/]+\/repair-landsraad-quests$/) && req.method === "POST") return playerLandsraadQuestRepairRoute(req, res, path);
   if (path.match(/^\/api\/players\/[^/]+\/character-recovery$/) && req.method === "POST") return playerCharacterRecoveryRoute(req, res, path);
   if (path.match(/^\/api\/players\/[^/]+\/character-recovery$/) && req.method === "GET") return dbPlayerRoute(res, path, duneDb.inspectDeletedCharacterRecovery);
@@ -2151,6 +2154,7 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/players\/[^/]+\/research-items\/unlock$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.research-items.unlock", "UNLOCK RESEARCH ITEM", (playerId, body) => duneDb.unlockResearchItem(db, playerId, body));
   if (path.match(/^\/api\/players\/[^/]+\/research-items\/unlock-all$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.research-items.unlock-all", "UNLOCK ALL RESEARCH", (playerId) => bulkPlayerUnlock(playerId, "Research unlocks", duneDb.unlockAllResearchItems, "research"));
   if (path.match(/^\/api\/players\/[^/]+\/crafting-recipes\/unlock-all$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.crafting-recipes.unlock-all", "UNLOCK ALL CRAFTING RECIPES", (playerId) => bulkPlayerUnlock(playerId, "Crafting recipe unlocks", duneDb.unlockAllCraftingRecipes, "crafting"));
+  if (path.match(/^\/api\/players\/[^/]+\/research-items\/unlock-group$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.research-items.unlock-group", "UNLOCK RESEARCH GROUP", (playerId, body) => duneDb.unlockResearchGroup(db, playerId, body));
   if (path.match(/^\/api\/players\/[^/]+\/journey\/complete$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.journey.complete", "COMPLETE JOURNEY NODE", (playerId, body) => editPlayerJourney(playerId, body, duneDb.completeJourneyNode));
   if (path.match(/^\/api\/players\/[^/]+\/journey\/reset$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.journey.reset", "RESET JOURNEY NODE", (playerId, body) => editPlayerJourney(playerId, body, duneDb.resetJourneyNode));
   if (path.match(/^\/api\/players\/[^/]+\/tutorials\/complete$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.tutorials.complete", "COMPLETE TUTORIAL", (playerId, body) => duneDb.completeTutorial(db, playerId, body));
@@ -2173,7 +2177,7 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/players\/[^/]+\/building-unlocks$/) && req.method === "GET") return buildingUnlocksRoute(res, path);
   if (path.match(/^\/api\/players\/[^/]+\/customizations$/) && req.method === "GET") return customizationGrantsRoute(res, path);
   if (path.match(/^\/api\/players\/[^/]+\/journey$/)) return dbPlayerRoute(res, path, async (database, playerId) => ({
-    ...await duneDb.playerJourney(database, playerId, journeyTagsData), unverifiedBuild: await unverifiedJourneyBuild()
+    ...await duneDb.playerJourney(database, playerId, loadJourneyTagsData(config.repoRoot)), unverifiedBuild: await unverifiedJourneyBuild()
   }));
   if (path.match(/^\/api\/players\/[^/]+\/inventory$/)) return dbPlayerRoute(res, path, duneDb.playerInventoryAll);
   if (path.match(/^\/api\/players\/[^/]+\/vehicles$/) && req.method === "GET") return dbPlayerRoute(res, path, async (database, playerId) => ownedViewForSession(session, await duneDb.listVehicles(database, { playerId, pageSize: 200, access: effectiveAccess(session, playerAccessParam(url)), rankOneOnly: resolveSessionTier(session) === "player" })));
@@ -2188,7 +2192,8 @@ async function handleApi(req, res, path) {
   })));
   if (path.match(/^\/api\/players\/[^/]+\/currency$/)) return dbPlayerRoute(res, path, duneDb.playerCurrency);
   if (path.match(/^\/api\/players\/[^/]+\/solaris-coin$/)) return dbPlayerRoute(res, path, duneDb.playerSolarisCoinTotal);
-  if (path.match(/^\/api\/players\/[^/]+\/factions$/)) return dbPlayerRoute(res, path, (database, playerId) => duneDb.playerFactions(database, playerId, journeyTagsData));
+  if (path.match(/^\/api\/players\/[^/]+\/processed-ice$/)) return dbPlayerRoute(res, path, duneDb.playerProcessedIceTotal);
+  if (path.match(/^\/api\/players\/[^/]+\/factions$/)) return dbPlayerRoute(res, path, (database, playerId) => duneDb.playerFactions(database, playerId, loadJourneyTagsData(config.repoRoot)));
   if (path.match(/^\/api\/players\/[^/]+\/intel$/)) return dbPlayerRoute(res, path, duneDb.playerIntel);
   if (path.match(/^\/api\/players\/[^/]+\/specs$/)) return dbPlayerRoute(res, path, duneDb.playerSpecs);
   if (path.match(/^\/api\/players\/[^/]+\/position$/)) return dbPlayerRoute(res, path, duneDb.playerPosition);
@@ -3165,6 +3170,9 @@ async function handleApi(req, res, path) {
   }
 
   if (path === "/api/settings/server-startup" && req.method === "POST") return serverStartupSettingsRoute(req, res);
+  if (path === "/api/settings/webhooks" && req.method === "GET") return json(res, 200, webhookNotifier.view());
+  if (path === "/api/settings/webhooks" && req.method === "POST") return webhookSettingsRoute(req, res);
+  if (path === "/api/settings/webhooks/test" && req.method === "POST") return webhookTestRoute(req, res);
   if (path === "/api/settings/experimental-tanks" && req.method === "GET") {
     const result = await runDune(config, buildDuneArgs("experimentalTanksStatus"));
     if (result.code !== 0) return json(res, 503, { error: result.stderr || "Experimental Tank settings could not be read." });
@@ -3278,7 +3286,7 @@ async function dispatchAddonBridgeAction(req, res, id, body, action) {
     const addon = assertInstalledAddonPermission(config, id, "players:read");
     const playerId = String(body.playerId || "").trim();
     if (!playerId) return json(res, 400, { error: "playerId is required." });
-    const result = await duneDb.addonPlayerProgression(db, playerId, journeyTagsData);
+    const result = await duneDb.addonPlayerProgression(db, playerId, loadJourneyTagsData(config.repoRoot));
     audit(config, req, "addons.bridge", { id: addon.id, action, permission: addon.permission, playerId, ok: true });
     return json(res, 200, { ok: true, result });
   }
@@ -4329,7 +4337,7 @@ async function mapsSpicefieldUpdateRoute(req, res, path) {
 async function mapsChoamTerminalInstallRoute(req, res) {
   const body = await readJson(req);
   if (!applyMutationRateLimit(req, res, "maps.choam-terminals.install")) return;
-  audit(config, req, "maps.choam-terminals.install", { tradeCenterKey: body.tradeCenterKey });
+  audit(config, req, "maps.choam-terminals.install", { tradeCenterKey: body.tradeCenterKey, dimensionIndex: body.dimensionIndex ?? null });
   return dbJson(res, () => installChoamTerminals(db, body));
 }
 
@@ -4383,7 +4391,7 @@ async function mapsChoamTerminalPositionClearRoute(req, res) {
 async function mapsChoamTerminalRemoveRoute(req, res) {
   const body = await readJson(req);
   if (!applyMutationRateLimit(req, res, "maps.choam-terminals.remove")) return;
-  audit(config, req, "maps.choam-terminals.remove", { tradeCenterKey: body.tradeCenterKey });
+  audit(config, req, "maps.choam-terminals.remove", { tradeCenterKey: body.tradeCenterKey, dimensionIndex: body.dimensionIndex ?? null });
   return dbJson(res, () => removeChoamTerminals(db, body));
 }
 
@@ -4505,14 +4513,14 @@ async function marketUnseedRoute(req, res) {
   }
 }
 
-// Bot-wide settings (safety backups). Turning backups off requires the
+// Bot-wide settings (safety backups, content packs). Turning backups off requires the
 // confirmation phrase, checked server-side in saveMarketBotSettings.
 async function marketSettingsSaveRoute(req, res) {
   const body = await readJson(req);
   if (!applyMutationRateLimit(req, res, "exchange.market.settings")) return;
   try {
     const result = saveMarketBotSettings(config, body || {});
-    audit(config, req, "exchange.market", { op: "settings", safetyBackups: result.safetyBackups, ok: true });
+    audit(config, req, "exchange.market", { op: "settings", safetyBackups: result.safetyBackups, contentPacks: result.contentPacks, ok: true });
     return json(res, 200, result);
   } catch (error) {
     audit(config, req, "exchange.market", { op: "settings", ok: false, error: redact(error?.message || "Unexpected error.") });
@@ -4637,8 +4645,10 @@ async function marketItemsListRoute(res) {
     const plan = loadMarketSeedPlan(config);
     const overrides = readMarketItemOverrides(config.repoRoot);
     const unsafeIds = readUnsafeTemplateIds(config.repoRoot);
-    const rows = buildBotItemRows(plan, overrides, unsafeIds, duneDb.adminItemMetadata());
-    return json(res, 200, { capabilities: { exchangeMarket: true }, rows });
+    const contentByTemplate = readContentByTemplate(config.repoRoot);
+    const rows = buildBotItemRows(plan, overrides, unsafeIds, duneDb.adminItemMetadata())
+      .map((row) => ({ ...row, content: contentByTemplate.get(row.templateId) || "" }));
+    return json(res, 200, { capabilities: { exchangeMarket: true }, rows, contentPacks: marketContentPackStatus(config) });
   } catch (error) {
     const payload = apiErrorPayload(error, 400);
     return json(res, payload.status, payload.body);
@@ -4967,6 +4977,37 @@ function realtimeStreamRoute(req, res) {
   });
 }
 
+async function webhookSettingsRoute(req, res) {
+  try {
+    const result = webhookNotifier.save(await readJson(req));
+    audit(config, req, "settings.webhooks-updated", {
+      count: result.webhooks.length,
+      webhooks: result.webhooks.map((hook) => ({ id: hook.id, name: hook.name, type: hook.type, enabled: hook.enabled, events: hook.events }))
+    });
+    return json(res, 200, result);
+  } catch (error) {
+    return json(res, webhookErrorStatus(error), { error: redact(error?.message || "Webhook settings could not be saved.") });
+  }
+}
+
+// readJson throws a bare SyntaxError for a malformed body: that is the
+// client's mistake (400), not a server fault.
+function webhookErrorStatus(error) {
+  return error instanceof SyntaxError ? 400 : error?.statusCode || 500;
+}
+
+async function webhookTestRoute(req, res) {
+  if (!applyMutationRateLimit(req, res, "settings.webhook-test")) return;
+  try {
+    const body = await readJson(req);
+    const result = await webhookNotifier.sendTest(String(body?.id || ""));
+    audit(config, req, "settings.webhook-test", { id: String(body?.id || ""), ok: result.ok, status: result.status });
+    return json(res, 200, result);
+  } catch (error) {
+    return json(res, webhookErrorStatus(error), { error: redact(error?.message || "Test message could not be sent.") });
+  }
+}
+
 async function realtimeAgentRoute(res, action) {
   try {
     return json(res, 200, await action(), { "cache-control": "no-store" });
@@ -5174,12 +5215,12 @@ function updateEnvFileValue(key, value) {
   return updateEnvValue(config.repoRoot, key, value);
 }
 
-async function dbJson(res, fn) {
+async function dbJson(res, fn, headers) {
   try {
-    return json(res, 200, await fn());
+    return json(res, 200, await fn(), headers);
   } catch (error) {
     const payload = apiErrorPayload(error, error.unsupported ? 501 : 500);
-    return json(res, payload.status, { supported: false, ...payload.body });
+    return json(res, payload.status, { supported: false, ...payload.body }, headers);
   }
 }
 
@@ -5763,6 +5804,9 @@ async function mapSettingsRoute(req, res) {
   const memoryChanged = Boolean(body.memoryChanged);
   const modeChanged = Boolean(body.modeChanged);
   if (!map) return json(res, 400, { error: "Map is required." });
+  if (memoryChanged && partitionId && map.trim().toLowerCase() === "polarcap_1") {
+    return json(res, 400, { error: "Set Memory per World on Polar Sink to update all its worlds." });
+  }
   if (!memoryChanged && !modeChanged) return json(res, 400, { error: "No map setting changes were submitted." });
   const restart = false;
   const payload = {
@@ -6002,7 +6046,8 @@ async function sietchesUpdateRoute(req, res) {
   if (operation === "sietchesRestart" && body.confirmation !== "RESTART SIETCH") {
     return json(res, 400, { error: "Confirmation phrase required: RESTART SIETCH" });
   }
-  const dangerous = ["sietchesSetActive", "sietchesSetDisplay", "sietchesSetPassword", "sietchesSetSettings", "sietchesReconcile"].includes(operation);
+  const polarMaximum = operation === "sietchesSetMax" && String(body.map || "").trim().toLowerCase() === "polarcap_1";
+  const dangerous = polarMaximum || ["sietchesSetActive", "sietchesSetDisplay", "sietchesSetPassword", "sietchesSetSettings", "sietchesReconcile"].includes(operation);
   if (dangerous && body.confirmation !== "UPDATE SIETCHES") return json(res, 400, { error: "Confirmation phrase required: UPDATE SIETCHES" });
   return task(req, res, "maps", operation, body);
 }
@@ -6295,6 +6340,8 @@ async function deliverAddonPayload(payload, { addonId, requestId } = {}) {
     const resolved = resolveCatalogItem(config.repoRoot, { itemId: payload.itemId });
     if (!isBuildingUnlockItem(resolved)) throw new Error("The requested reward is not a verified Building Sets unlock.");
     if (target.actorId) {
+      // The game's lock on the matching research entry holds for this delivery too (see duneDb/researchLock.js).
+      await duneDb.assertResearchUnlockNotGameLocked(db, target.actorId, resolved.itemId);
       const state = await duneDb.playerBuildingUnlockState(db, target.actorId);
       if (!state.capabilities?.buildingUnlockOwnership) throw new Error("This game database cannot verify building-set ownership.");
       const status = buildingUnlockStatus(resolved.itemId, { ...state, supported: true });
@@ -8120,6 +8167,11 @@ async function blueprintsDeleteRoute(req, res, path) {
   }
 }
 
+// The machine-readable code of a conflict error (for example research_locked_by_game), or nothing for any other error.
+function conflictCode(error) {
+  return error?.conflict && error.code ? { code: String(error.code) } : {};
+}
+
 async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
   const body = await readJson(req);
   if (phrase && body.confirmation !== phrase) {
@@ -8133,9 +8185,11 @@ async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
     // this defaults to false exactly as it did when the field was hardcoded.
     return json(res, 200, { supported: true, backupCreated: Boolean(result?.backupCreated), result });
   } catch (error) {
-    const status = error.unsupported ? 501 : 400;
-    audit(config, req, action, { ...meta, supported: false, error: redact(error?.message || "Unexpected error.") });
-    return json(res, status, { supported: false, error: redact(error?.message || "Unexpected error."), reason: redact(error?.message || "Unexpected error.") });
+    // A refusal because the game keeps the entry locked is a conflict with the game's own state (409 with a machine-readable
+    // code), not a malformed request (400).
+    const status = error.unsupported ? 501 : error.conflict ? 409 : 400;
+    audit(config, req, action, { ...meta, supported: false, error: redact(error?.message || "Unexpected error."), ...conflictCode(error) });
+    return json(res, status, { supported: false, error: redact(error?.message || "Unexpected error."), reason: redact(error?.message || "Unexpected error."), ...conflictCode(error) });
   }
 }
 
@@ -8234,6 +8288,8 @@ async function buildingUnlockGrantRoute(req, res, path) {
     if (!config.mockMode && !target.actorId) throw new Error("A database actor ID is required to verify building-set ownership.");
 
     if (target.actorId) {
+      // The game's lock on the matching research entry holds for this grant too (see duneDb/researchLock.js).
+      await duneDb.assertResearchUnlockNotGameLocked(db, target.actorId, resolved.itemId);
       const state = await duneDb.playerBuildingUnlockState(db, target.actorId);
       if (!state.capabilities?.buildingUnlockOwnership) {
         throw new Error("This game database cannot verify building-set ownership, so the grant was not attempted.");
@@ -8255,8 +8311,8 @@ async function buildingUnlockGrantRoute(req, res, path) {
     audit(config, req, "players.building-unlocks.grant", { playerId, itemId: resolved.itemId, status, deliveryVerified: result.ok, ownershipVerified, ok: result.ok });
     return json(res, result.ok ? 200 : 207, { ok: result.ok, status, deliveryVerified: result.ok, ownershipVerified, item: resolved, result });
   } catch (error) {
-    audit(config, req, "players.building-unlocks.grant", { playerId, itemId: body.itemId, ok: false, error: redact(error?.message || "Unexpected error.") });
-    return json(res, 400, { ok: false, error: redact(error?.message || "Unexpected error.") });
+    audit(config, req, "players.building-unlocks.grant", { playerId, itemId: body.itemId, ok: false, error: redact(error?.message || "Unexpected error."), ...conflictCode(error) });
+    return json(res, error.conflict ? 409 : 400, { ok: false, error: redact(error?.message || "Unexpected error."), ...conflictCode(error) });
   }
 }
 
@@ -8291,8 +8347,21 @@ async function buildingUnlockGrantAllRoute(req, res, path) {
       ...plan.alreadyHave.map(({ item, status }) => ({ itemId: item.itemId, name: item.name, ok: true, status, skipped: true })),
       ...plan.experimental.map((item) => ({ itemId: item.itemId, name: item.name, ok: true, status: "Experimental", skipped: true, experimental: true }))
     ];
+    let lockedSkipped = 0;
     for (const item of plan.toGrant) {
       try {
+        if (target.actorId) {
+          // The single grant refuses a set whose research entry the game keeps locked (see duneDb/researchLock.js); the bulk
+          // grant leaves such a set out and names it instead of delivering it.
+          try {
+            await duneDb.assertResearchUnlockNotGameLocked(db, target.actorId, item.itemId);
+          } catch (lockError) {
+            if (lockError?.code !== "research_locked_by_game") throw lockError;
+            lockedSkipped += 1;
+            results.push({ itemId: item.itemId, name: item.name, ok: true, status: "Locked", skipped: true, lockedByGame: true });
+            continue;
+          }
+        }
         const result = await grantPlayerItem(playerId, { itemId: item.itemId, quantity: 1 }, target);
         results.push({ itemId: item.itemId, name: item.name, ok: Boolean(result.ok), status: result.ok ? (target.online ? "Delivered" : "Pending") : "Available", ...(result.ok ? {} : { error: redact(result.warning || result.error || "Delivery was not accepted.") }) });
       } catch (error) {
@@ -8302,10 +8371,10 @@ async function buildingUnlockGrantAllRoute(req, res, path) {
     const experimentalSkipped = plan.experimental.length;
     const skipped = plan.alreadyHave.length;
     const failed = results.filter((entry) => !entry.ok).length;
-    const granted = plan.toGrant.length - failed;
+    const granted = plan.toGrant.length - failed - lockedSkipped;
     const ok = failed === 0;
-    audit(config, req, "players.building-unlocks.grant-all", { playerId, requested: catalog.length, granted, skipped, experimentalSkipped, failed, ok, failures: results.filter((entry) => !entry.ok).map((entry) => ({ itemId: entry.itemId, error: entry.error })) });
-    return json(res, ok ? 200 : 207, { ok, requested: catalog.length, granted, skipped, experimentalSkipped, failed, ownershipVerified: false, results });
+    audit(config, req, "players.building-unlocks.grant-all", { playerId, requested: catalog.length, granted, skipped, experimentalSkipped, lockedSkipped, failed, ok, failures: results.filter((entry) => !entry.ok).map((entry) => ({ itemId: entry.itemId, error: entry.error })) });
+    return json(res, ok ? 200 : 207, { ok, requested: catalog.length, granted, skipped, experimentalSkipped, lockedSkipped, failed, ownershipVerified: false, results });
   } catch (error) {
     audit(config, req, "players.building-unlocks.grant-all", { playerId, ok: false, error: redact(error?.message || "Unexpected error.") });
     return json(res, 400, { ok: false, error: redact(error?.message || "Unexpected error.") });
@@ -8573,12 +8642,6 @@ async function deliverScheduledMapMessage(schedule) {
   }
   if (!recipients) throw new Error("No online players are currently subscribed to any map.");
   return { code: 0, stdout: output.join("\n"), stderr: "", recipients };
-}
-
-function mapChatRegionForServerMap(map) {
-  const value = String(map || "").trim();
-  const aliases = { Survival_1: "HaggaBasin", Overmap: "Overland", DeepDesert_1: "DeepDesert", SH_Arrakeen: "Arrakeen", SH_HarkoVillage: "HarkoVillage" };
-  return aliases[value] || value.replace(/^SH_/, "").replace(/^CB_Story_/, "").replace(/^CB_Dungeon_/, "").replace(/^DLC_Story_/, "");
 }
 
 async function scheduledMapMessagesRoute(req, res) {
