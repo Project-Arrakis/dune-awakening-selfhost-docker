@@ -261,7 +261,7 @@ test("a changed, deleted or restored game data file reaches the item list and th
       renameSync(`${file}.next`, file);
     };
     // No curated volume or stack limit: both come from the game data.
-    const item = "HealthPack_Channeled_2";
+    const item = "Combat_Light_Unique_BeneGeserit_Top";
     const observe = async () => {
       const listed = await catalogRow(item);
       const storage = await box({ volume: 10 });
@@ -272,7 +272,7 @@ test("a changed, deleted or restored game data file reaches the item list and th
         stacks: stacksOf(await written(storage))
       };
     };
-    const shipped = { listed: [0.05, 20], given: 25, stacks: [20, 5] };
+    const shipped = { listed: [2, 1], given: 5, stacks: [1, 1, 1, 1, 1] };
     assert.deepEqual(await observe(), shipped);
 
     const edited = JSON.parse(original);

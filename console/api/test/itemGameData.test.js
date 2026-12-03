@@ -94,8 +94,8 @@ test("a fillable item without a curated volume is refused although the game data
 });
 
 test("an item neither file knows keeps no volume and no stack limit", () => {
-  assert.equal(resolveItemVolume(repoRoot, "Combat_Light_B1C4_Unique_Top1"), 0);
-  assert.equal(resolveItemStackSize(repoRoot, "Combat_Light_B1C4_Unique_Top1"), 0);
+  assert.equal(resolveItemVolume(repoRoot, "Not_An_Item_In_Any_File"), 0);
+  assert.equal(resolveItemStackSize(repoRoot, "Not_An_Item_In_Any_File"), 0);
 });
 
 test("lookup ignores case unless two ids differ only by case", (t) => {
