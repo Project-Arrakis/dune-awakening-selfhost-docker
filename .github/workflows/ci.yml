@@ -428,7 +428,12 @@ jobs:
       # live via direct curl both times) -- excluded as a known-flaky
       # external domain rather than a real dead link. man7.org times out
       # the same way (main's CI went red on it 2026-10-10, #1206).
-      exclude: 'github\.com/Project-Arrakis/(mentat|mentat-link|meta)(/|$)|www\.gnu\.org|man7\.org'
+      # dune.gaming.tools sits behind a Cloudflare challenge (responses carry
+      # `Cf-Mitigated: challenge`) and answers every automated request with
+      # 403, whatever the User-Agent, so the checker can never verify it. The
+      # link in docs/console/base-inventory.md is correct and opens in a normal
+      # browser; it is not checked mechanically, so recheck it by hand there.
+      exclude: 'github\.com/Project-Arrakis/(mentat|mentat-link|meta)(/|$)|www\.gnu\.org|man7\.org|dune\.gaming\.tools'
 
   docs-review:
     if: github.event_name == 'pull_request'
