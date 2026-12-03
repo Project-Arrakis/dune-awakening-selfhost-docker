@@ -311,7 +311,7 @@ Player rows include `total_playtime_seconds`. The console samples `player_state.
 
 - `term` is the newest row of `dune.landsraad_decree_term` (`null` between terms, with `tasks: []`); `termId` is a string; `startTime`/`endTime` are Postgres timestamp text or `null`.
 - `contribution` is a number, `0` when the character has no row for the task. `tiers` lists the task's reward tiers from `dune.landsraad_task_rewards` in ascending `threshold` order; `reached` is `contribution >= threshold`.
-- `pendingRewards` are the character's `dune.landsraad_house_rewards` rows for the task's house with `amount > 0` (the game sets 0 once collected), so it is `[]` when nothing waits. They are per house, so two tasks of the same house list the same rows. Omitted (`capabilities.pendingRewards: false`) when the table has no `player_id` column.
+- `pendingRewards` are the character's `dune.landsraad_house_rewards` rows for the task's house with `amount > 0` (the game sets 0 once collected), so it is `[]` when nothing waits. They are keyed by house, and a term has exactly one task per house (`UNIQUE(term_id, house_name)`), so each task lists its own house's rows. Not read (`capabilities.pendingRewards: false`) when the table has no `player_id` column.
 - `oneTimeSwatchHeld` is `true` when the character has a one-time house reward for the task's house in any term, `oneTimeSwatchTermId` the newest such term id (string) or `null`. Both are `null` when `capabilities.oneTimeRewards` is `false`.
 - The `player` console tier gets a 404 for this route; it is not an own-character sub-resource.
 
