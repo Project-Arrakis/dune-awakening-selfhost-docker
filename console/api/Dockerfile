@@ -71,6 +71,9 @@ ENV NODE_ENV=production
 # libzstd1 is targeted the same way (2026-11-27, trivy-image-scan: trixie-security
 # has 1.5.7+dfsg-1+deb13u1, DSA-6657-1, CVE-2026-124851; the base image still
 # carries 1.5.7+dfsg-1).
+# libssl3t64, openssl and openssl-provider-legacy are targeted the same way (2026-12-05, renewal of
+# the .trivyignore entries for CVE-2026-107494 and CVE-2026-124709: the Debian tracker lists
+# openssl 3.5.10-1~deb13u1 in trixie-security as fixed, DSA-6682-1; the base image carries 3.5.9-1~deb13u1).
 # Deliberately NOT a blanket `apt-get
 # upgrade` (hadolint DL3005, and see .hadolint.yaml's own note on why
 # OS-package freshness is handled via targeted fixes/base-image bumps, not
@@ -80,6 +83,9 @@ RUN apt-get update \
         libpcre2-8-0 \
         zlib1g \
         libzstd1 \
+        libssl3t64 \
+        openssl \
+        openssl-provider-legacy \
     && apt-get install -y --no-install-recommends \
         iproute2 \
         ca-certificates \
