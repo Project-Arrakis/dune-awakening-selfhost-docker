@@ -400,3 +400,14 @@ CVE-2026-115506 exp:2026-12-08  # libexpat1 -- entity amplification detected too
 # so this is strong evidence, not proof. The entry matches by CVE ID only, so it would also hide this CVE
 # in the docker CLI binary, which reported no finding on 2026-11-27.
 CVE-2026-78661 exp:2026-12-08  # golang.org/x/net/html quadratic parse (DoS) in docker-compose; no Compose release has the fix
+
+# CVE-2026-115791, Python 3.13.5-2+deb13u5 from Debian trixie, reported in four packages of the image
+# (python3.13, python3.13-minimal, libpython3.13-minimal, libpython3.13-stdlib). Trivy 2026-12-06:
+# status affected, no fixed version. The flaw is in the command line interfaces of the standard
+# library modules (python -m tarfile, python -m zipfile, python -m gzip): they put the working
+# directory on sys.path, so an archive that unpacks a file named like a standard library module
+# (traceback.py) can have it run when a later member fails to unpack. Nothing in the repository runs
+# any of those three command lines (searched all files for "-m tarfile", "-m zipfile", "-m gzip");
+# the one script that imports tarfile (runtime/scripts/verify-game-images.py) uses the library
+# interface, which is not affected. Not checked: anything an operator runs by hand inside the container.
+CVE-2026-115791 exp:2026-12-19  # python3.13 and libpython3.13 -- tarfile/zipfile/gzip CLI module shadowing; no trixie fix yet
