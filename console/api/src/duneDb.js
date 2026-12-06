@@ -10016,6 +10016,7 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
   // on recovered_vehicles / backup_vehicles (character_id -> player_state.id).
   // Probed by column so an older schema omits the fallback.
   const storedOwnerSql = [];
+  const storedOwnerTables = [];
   let storedDetailSql = "null::timestamptz as stored_at, null::text as stored_reason";
   if ((await columnsFor(db, "player_state")).has("id")) {
     for (const table of ["recovered_vehicles", "backup_vehicles"]) {
@@ -10026,6 +10027,7 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
           (select sv.reason::text from dune.recovered_vehicles sv where sv.vehicle_id=vc.id limit 1) as stored_reason`;
       }
       if (!columns.has("vehicle_id") || !columns.has("character_id")) continue;
+      storedOwnerTables.push(table);
       storedOwnerSql.push(`,
             (select ps.character_name
                from dune.${table} sv
@@ -10059,16 +10061,32 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
           from dune.permission_actor_rank par
           where par.permission_actor_id=vc.id and par.player_id=$${controllerParam}
         ) viewer on true`;
+    // A vehicle in Vehicle Backup or Stored for Recovery has its roster cleared by the
+    // game; its owner lives only in recovered_vehicles / backup_vehicles (character_id ->
+    // player_state.id), and actors.owner_account_id can be null too. Without this match
+    // the player's own stored vehicles never reach the player-scoped list. Not applied to
+    // rankOneOnly (the player tier keeps its "rank 1 right now" contract).
+    let storedMatch = "";
+    if (!rankOneOnly && player.playerStateId > 0 && storedOwnerTables.length) {
+      values.push(player.playerStateId);
+      const stateParam = values.length;
+      storedMatch = storedOwnerTables
+        .map((table) => `exists (select 1 from dune.${table} sv where sv.vehicle_id=vc.id and sv.character_id=$${stateParam})`)
+        .join(" or ");
+    }
     // rankOneOnly (player tier, #1276): the contract is "vehicles I hold rank 1 on". The
     // account that originally owned a vehicle whose rank 1 was reassigned is not that
     // player any more and must not see the new holder's position.
     // (The account parameter stays referenced so Postgres can type it.)
-    const ownerMatch = rankOneOnly ? `(viewer.rank=1 and $${accountParam}::bigint is not null)` : `(vc.owner_account_id=$${accountParam} or viewer.rank=1)`;
+    const storedOr = storedMatch ? ` or ${storedMatch}` : "";
+    const ownerMatch = rankOneOnly
+      ? `(viewer.rank=1 and $${accountParam}::bigint is not null)`
+      : `(vc.owner_account_id=$${accountParam} or viewer.rank=1${storedOr})`;
     filters.push(access === "owner"
       ? ownerMatch
       : access === "coowner"
         ? `(vc.owner_account_id is distinct from $${accountParam} and viewer.rank=2)`
-        : `(vc.owner_account_id=$${accountParam} or viewer.rank is not null)`);
+        : `(vc.owner_account_id=$${accountParam} or viewer.rank is not null${storedOr})`);
     relationshipSql = `case
             when ${ownerMatch} then 'Owner'
             when viewer.rank=2 then 'Co-Owner'
