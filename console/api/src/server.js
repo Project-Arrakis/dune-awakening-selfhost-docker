@@ -77,6 +77,7 @@ import { resolvePlayerScope } from "./playerScope.js";
 import { evaluate, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
 import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, ownedAccountHashFrom, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
+import { createPlatformLookupRoute } from "./playerPlatformLookup.js";
 import { discordAdapterEnabled, discordWritesEnabled } from "./integrations/discord/adapter.js";
 // [Layer 3 integration audit fix, LOW, issue #1043] The 5 header constants
 // and getWriteBridgeToken previously imported here became dead once
@@ -402,6 +403,14 @@ function shouldNoteApiKeyAuthThrottle(failureKey, at = Date.now()) {
   return true;
 }
 const apiKeys = createApiKeyStore({ file: config.apiKeysFile });
+// GET /api/players/by-platform: its own per-key limiter and one audit row per lookup (playerPlatformLookup.js).
+const playerByPlatformRoute = createPlatformLookupRoute({
+  duneDb,
+  getDb: () => db,
+  audit: (auditReq, action, detail) => audit(config, auditReq, action, detail),
+  send: json,
+  errorPayload: apiErrorPayload
+});
 const realtime = createRealtime();
 const realtimeAgent = createRealtimeAgent({ repoRoot: config.repoRoot, health: () => realtime.health() });
 const encryptedApi = createEncryptedApi({ repoRoot: config.repoRoot });
@@ -1963,6 +1972,10 @@ async function handleApi(req, res, path) {
     bannedFlsIds: bannedFlsIds(config.repoRoot),
     controllerIds: await playerScopeIds(session, db)
   }));
+  // One platform id in, one character out (actor id and name only). Above the /api/players/<id>
+  // routes, which would otherwise read "by-platform" as a player id. The id is read from a header
+  // and never appears in a URL, an error text or a log row (see playerPlatformLookup.js).
+  if (path === "/api/players/by-platform") return playerByPlatformRoute(req, res, url);
   // Must stay above the /api/players/<id>/... routes further down, which would
   // otherwise capture "deleted-characters" as a player id.
   if (path === "/api/players/deleted-characters") return dbJson(res, () => duneDb.listDeletedCharacterAssets(db));

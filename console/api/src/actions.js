@@ -322,6 +322,7 @@ export const ROUTE_ACTIONS = {
   "GET /api/players/combat":                   "players:read",
   "GET /api/players/online":                   "players:read",
   "GET /api/players/search":                   "players:read",
+  "GET /api/players/by-platform":              "players:read",
   "GET /api/players/deleted-characters":       "players:read",
   "GET /api/dungeons/runs":                    "players:read",
   "GET /api/dungeons/leaderboard":             "players:read",
