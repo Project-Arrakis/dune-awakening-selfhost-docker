@@ -157,7 +157,18 @@ export function ownedMapPoints(kind, rows) {
   return out;
 }
 
-// Body of GET /api/map/owned?accountHash=<sha256 of the Steam id>. `found:false` for a hash
+// The account for GET /api/map/owned comes in the `x-account-hash` header (64 hex, the SHA-256
+// of the SteamID64), never in the URL: URLs reach proxy and access logs. A hash in the query
+// is refused, so a client that still sends it cannot leave hashes in a log.
+export function ownedAccountHashFrom(headers, searchParams) {
+  if (searchParams?.has("accountHash")) return { error: "Send the account hash in the x-account-hash header, not the URL." };
+  const raw = headers?.["x-account-hash"];
+  const hash = String(Array.isArray(raw) ? raw[0] : raw || "").toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(hash)) return { error: "x-account-hash must be 64 hex characters (SHA-256 of the SteamID64)." };
+  return { hash };
+}
+
+// Body of GET /api/map/owned (the hash is read by ownedAccountHashFrom). `found:false` for a hash
 // that matches no character or one that has not entered the world, with no hint which.
 export async function ownedMapBody({ duneDb, db, accountHash }) {
   const linked = await duneDb.pawnForAccountHash(db, accountHash);

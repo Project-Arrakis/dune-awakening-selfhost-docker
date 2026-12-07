@@ -76,7 +76,7 @@ import { actionForRoute, ROUTE_ACTIONS, NAMESPACES } from "./actions.js";
 import { resolvePlayerScope } from "./playerScope.js";
 import { evaluate, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
-import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
+import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, ownedAccountHashFrom, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
 import { discordAdapterEnabled, discordWritesEnabled } from "./integrations/discord/adapter.js";
 // [Layer 3 integration audit fix, LOW, issue #1043] The 5 header constants
 // and getWriteBridgeToken previously imported here became dead once
@@ -2252,9 +2252,9 @@ async function handleApi(req, res, path) {
   if (path === "/api/map/spice") return dbJson(res, () => liveMapSpice(db, config, url.searchParams.get("map") || "", { partitionId: url.searchParams.get("partitionId") || "" }));
   if (path === "/api/map/poi") return dbJson(res, () => liveMapPoi(db, url.searchParams.get("map") || ""));
   if (path === "/api/map/owned") {
-    const accountHash = String(url.searchParams.get("accountHash") || "").toLowerCase();
-    if (!/^[0-9a-f]{64}$/.test(accountHash)) return json(res, 400, { error: "accountHash must be 64 hex characters (SHA-256 of the SteamID64)." });
-    return dbJson(res, () => ownedMapBody({ duneDb, db, accountHash }));
+    const asked = ownedAccountHashFrom(req.headers, url.searchParams);
+    if (asked.error) return json(res, 400, { error: asked.error });
+    return dbJson(res, () => ownedMapBody({ duneDb, db, accountHash: asked.hash }));
   }
   if (path === "/api/map/overlays") return dbJson(res, () => duneDb.liveMapMarkers(db, url.searchParams.get("map") || ""));
   if (path === "/api/maps/mode" && req.method === "POST") return confirmedTask(req, res, "maps", "mapsSetMode", {}, "SET MAP MODE");

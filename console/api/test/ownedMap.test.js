@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { ownedMapPoints, ownedMapBody } from "../src/playerOwnedScope.js";
+import { ownedMapPoints, ownedMapBody, ownedAccountHashFrom } from "../src/playerOwnedScope.js";
 import { pawnForAccountHash } from "../src/duneDb.js";
 import { ROUTE_ACTIONS } from "../src/actions.js";
 
@@ -80,4 +80,14 @@ test("a key at the maps read level does not reach the owned-assets route; ownedm
   assert.equal(keyAllows({ scopes: { ownedmap: "read" } }, "ownedmap:read"), true);
   assert.equal(keyAllows({ scopes: { ownedmap: "read" } }, "maps:read"), false);
   assert.equal(keyAllows({ scopes: { ownedmap: "read" } }, "players:read"), false);
+});
+
+test("the account hash is read from the x-account-hash header only; a hash in the URL is refused", () => {
+  const h = sha("76561198000000001");
+  assert.deepEqual(ownedAccountHashFrom({ "x-account-hash": h }, new URLSearchParams()), { hash: h });
+  assert.deepEqual(ownedAccountHashFrom({ "x-account-hash": h.toUpperCase() }, new URLSearchParams()), { hash: h }, "case does not matter");
+  assert.match(ownedAccountHashFrom({ "x-account-hash": h }, new URLSearchParams({ accountHash: h })).error, /not the URL/);
+  assert.match(ownedAccountHashFrom({}, new URLSearchParams()).error, /64 hex/);
+  assert.match(ownedAccountHashFrom({ "x-account-hash": "short" }, new URLSearchParams()).error, /64 hex/);
+  assert.match(ownedAccountHashFrom({}, new URLSearchParams({ accountHash: h })).error, /not the URL/, "a query-only client is refused, not served");
 });
