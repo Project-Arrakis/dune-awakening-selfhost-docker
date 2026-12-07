@@ -242,6 +242,12 @@ Full matrix (generated):
 |---|:-:|:-:|:-:|:-:|
 | `realtime:read` | ✅ | ✅ | — | — |
 
+**ownedmap**
+
+| Action | Owner | Admin | Moderator | Player |
+|---|:-:|:-:|:-:|:-:|
+| `ownedmap:read` | ✅ | ✅ | — | — |
+
 **server**
 
 | Action | Owner | Admin | Moderator | Player |
