@@ -504,6 +504,7 @@ export const DEFAULT_POLICIES = {
         "addons:*",
         "carepackage:*",
         "realtime:*",
+        "ownedmap:*",
       ]},
       { Effect: "Deny", Action: [
         "settings:*",

@@ -18535,6 +18535,30 @@ export async function characterHasSteamId(db, playerControllerId) {
   return result.rows.length > 0;
 }
 
+// pawnForAccountHash: the active character of the Steam account whose SHA-256 of the
+// 17-digit platform id is `accountHash`, as { player_controller_id, player_pawn_id }, or
+// null. Same hashing as playerServerMemberships(): the raw platform id never leaves
+// this function, and nothing else about the character is returned.
+export async function pawnForAccountHash(db, accountHash) {
+  const wanted = String(accountHash || "").toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(wanted)) return null;
+  const result = await db.query(`
+    select ac.platform_id,
+           ps.player_controller_id::text as player_controller_id,
+           ps.player_pawn_id::text as player_pawn_id
+    from dune.accounts ac
+    join dune.player_state ps on ps.account_id = ac.id
+    where lower(coalesce(ac.platform_name, '')) = 'steam'
+      and ac.platform_id ~ '^[0-9]{17}$'
+      and ps.player_pawn_id is not null`);
+  for (const row of result.rows || []) {
+    if (createHash("sha256").update(String(row.platform_id)).digest("hex") === wanted) {
+      return { player_controller_id: row.player_controller_id, player_pawn_id: row.player_pawn_id };
+    }
+  }
+  return null;
+}
+
 // matchSteamIdForCharacter: read-only check used by the Discord bot's
 // Steam-connections-based linking flow (see
 // Project-Arrakis/sentinel:docs/steam-link-architecture.md). Given

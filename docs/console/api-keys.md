@@ -105,6 +105,7 @@ namespace" rule, so Create stays disabled until something is selected.
 | `exchange` | `exchange:market`, `exchange:read` | `market-write`, `write-config` |
 | `maps` | `maps:read` | `despawn`, `reconcile`, `restart`, `spawn`, `teleport`, `write-config` |
 | `realtime` | `realtime:read` | *nothing — Realtime Data is read-only* |
+| `ownedmap` | `ownedmap:read` | *nothing — read-only* |
 | `sietches` | `sietches:read` | `write` |
 | `deepdesert` | `deepdesert:read` | `write` |
 | `landsraad` | `landsraad:read` | `write` |
@@ -120,8 +121,8 @@ namespace" rule, so Create stays disabled until something is selected.
 Private whispers are never collected and have no history endpoint or permission.
 Collection settings and history deletion require `chat:configure`.
 
-`logs`, `realtime`, `updates` and `addons` render a two-segment control (None / Read), not
-three. `logs` and `realtime` have no write action at all; the other two have several, but they
+`logs`, `realtime`, `ownedmap`, `updates` and `addons` render a two-segment control (None / Read), not
+three. `logs`, `realtime` and `ownedmap` have no write action at all; the other two have several, but they
 are denied to keys — see below. The controls are read from the action catalog rather than hardcoded, so a future `logs`
 write action makes the third segment appear on its own.
 
