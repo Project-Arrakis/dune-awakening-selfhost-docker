@@ -77,6 +77,7 @@ import { resolvePlayerScope } from "./playerScope.js";
 import { evaluate, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
 import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, ownedAccountHashFrom, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
+import { platformLookupInputFrom, platformLookupResult } from "./playerPlatformLookup.js";
 import { discordAdapterEnabled, discordWritesEnabled } from "./integrations/discord/adapter.js";
 // [Layer 3 integration audit fix, LOW, issue #1043] The 5 header constants
 // and getWriteBridgeToken previously imported here became dead once
@@ -1963,6 +1964,10 @@ async function handleApi(req, res, path) {
     bannedFlsIds: bannedFlsIds(config.repoRoot),
     controllerIds: await playerScopeIds(session, db)
   }));
+  // One platform id in, one character out (actor id and name only). Above the /api/players/<id>
+  // routes, which would otherwise read "by-platform" as a player id. The id is read from a header
+  // and never appears in a URL, an error text or a log row (see playerPlatformLookup.js).
+  if (path === "/api/players/by-platform") return playerByPlatformRoute(req, res, url);
   // Must stay above the /api/players/<id>/... routes further down, which would
   // otherwise capture "deleted-characters" as a player id.
   if (path === "/api/players/deleted-characters") return dbJson(res, () => duneDb.listDeletedCharacterAssets(db));
@@ -6115,6 +6120,22 @@ async function playerIdentityForBan(playerId) {
   if (!player) throw Object.assign(new Error("Player not found."), { statusCode: 404 });
   if (!player.fls_id) throw Object.assign(new Error("This player has no stable FLS account ID yet. Ask them to connect once before banning them."), { statusCode: 409 });
   return player;
+}
+
+async function playerByPlatformRoute(req, res, url) {
+  const headers = { "cache-control": "no-store" };
+  if (req.method !== "GET") return json(res, 405, { error: "Method not allowed" }, headers);
+  const asked = platformLookupInputFrom(req.headers, url.searchParams);
+  if (asked.error) return json(res, 400, { error: asked.error }, headers);
+  try {
+    const result = await platformLookupResult({ duneDb, db, platform: asked.platform, id: asked.id });
+    return json(res, result.status, result.body, headers);
+  } catch (error) {
+    const payload = apiErrorPayload(error, error.unsupported ? 501 : 500);
+    // The id is only ever a bound parameter, but an error text is never allowed to carry it.
+    const message = String(payload.body.error || "").split(asked.id).join("[id]");
+    return json(res, payload.status, { supported: false, error: message, reason: message }, headers);
+  }
 }
 
 async function playerProfileRoute(res, path) {

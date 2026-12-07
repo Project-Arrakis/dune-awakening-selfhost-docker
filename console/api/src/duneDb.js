@@ -18559,6 +18559,32 @@ export async function pawnForAccountHash(db, accountHash) {
   return null;
 }
 
+// characterForPlatformId: how many active characters belong to the account with this platform id,
+// and, when it is exactly one, that character's actor id and name -- { matches, actor_id,
+// character_name }. One parameterized equality lookup on the account's platform id (no list is
+// read and nothing is filtered in JavaScript). `count(*) over ()` is computed before LIMIT, so
+// `matches` is exact while at most one row travels. The id is validated by the caller; it is only
+// ever a bound parameter here, and the row carries neither it nor a position. The pawn must be a
+// player-character actor, the same condition playerProfile() uses, so the returned actor id
+// resolves in the profile route.
+export async function characterForPlatformId(db, platform, platformId) {
+  if (platform !== "steam" || !/^[0-9]{17}$/.test(String(platformId))) return { matches: 0 };
+  const result = await db.query(`
+    select ps.player_pawn_id::text as actor_id,
+           coalesce(ps.character_name, '') as character_name,
+           count(*) over () as matches
+    from dune.accounts ac
+    join dune.player_state ps on ps.account_id = ac.id
+    join dune.actors a on a.id = ps.player_pawn_id and a.class ilike '%PlayerCharacter%'
+    where ac.platform_id = $1
+      and lower(coalesce(ac.platform_name, '')) = 'steam'
+    order by ps.id desc
+    limit 1`, [String(platformId)]);
+  const row = result.rows?.[0];
+  if (!row) return { matches: 0 };
+  return { matches: Number(row.matches) || 0, actor_id: row.actor_id, character_name: row.character_name };
+}
+
 // matchSteamIdForCharacter: read-only check used by the Discord bot's
 // Steam-connections-based linking flow (see
 // Project-Arrakis/sentinel:docs/steam-link-architecture.md). Given
