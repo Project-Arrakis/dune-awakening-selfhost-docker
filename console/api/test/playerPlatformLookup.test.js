@@ -126,9 +126,9 @@ test("it can only be called with GET: write methods are not players:read, and th
   }
   // PUT and the rest fall to the method-agnostic /api/players/ prefix (players:read), as they do for
   // every other players route, so the handler's own method check is what refuses them (asserted below).
-  assert.match(source, /async function playerByPlatformRoute(req, res, url) {s*const headers = [^
-]*
-s*if (req.method !== "GET") return json(res, 405/);
+  const head = source.slice(source.indexOf("async function playerByPlatformRoute("));
+  assert.ok(head.indexOf('if (req.method !== "GET") return json(res, 405') > 0);
+  assert.ok(head.indexOf('if (req.method !== "GET") return json(res, 405') < head.indexOf("platformLookupInputFrom("), "the method check comes before anything else");
 });
 
 test("player-tier sessions never reach it: the tier gate denies the path for every method", () => {
