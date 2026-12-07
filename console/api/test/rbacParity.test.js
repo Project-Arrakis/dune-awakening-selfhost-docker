@@ -145,7 +145,7 @@ test("parity: all IAM actions reference known namespaces", () => {
     "setup", "server", "logs", "backups", "database", "updates", "settings",
     "players", "guilds", "bases", "maps", "sietches", "deepdesert", "admin",
     "landsraad", "addons", "carepackage", "storage", "blueprints", "vehicles",
-    "exchange", "realtime", "community", "chat"
+    "exchange", "realtime", "ownedmap", "community", "chat"
   ]);
   for (const action of Object.values(ROUTE_ACTIONS)) {
     if (typeof action !== "string") continue;

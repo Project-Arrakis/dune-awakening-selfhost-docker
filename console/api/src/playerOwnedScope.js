@@ -140,6 +140,36 @@ export async function playerOwnedAssetsBody({ duneDb, db, session, path, query, 
   return redactSharedWith(result);
 }
 
+// What the public map may draw for ONE verified account: where its own bases and
+// vehicles are, nothing else. Rank 1 only (the same contract as the player tier, #1276).
+// Fields are picked one by one, so a column added to the lists later cannot ride along.
+const finiteNumber = (v) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Math.round(Number(v)) : null);
+export function ownedMapPoints(kind, rows) {
+  const out = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const x = finiteNumber(row?.x);
+    const y = finiteNumber(row?.y);
+    const id = row?.base_id ?? row?.id;
+    if (x === null || y === null || id === undefined || id === null) continue;
+    const name = String(row.name ?? row.custom_name ?? row.type ?? "").slice(0, 80);
+    out.push({ kind, id: String(id).slice(0, 32), name, map: String(row.map || row.actor_map || "").slice(0, 32), x, y, z: finiteNumber(row.z) ?? 0 });
+  }
+  return out;
+}
+
+// Body of GET /api/map/owned?accountHash=<sha256 of the Steam id>. `found:false` for a hash
+// that matches no character or one that has not entered the world, with no hint which.
+export async function ownedMapBody({ duneDb, db, accountHash }) {
+  const linked = await duneDb.pawnForAccountHash(db, accountHash);
+  const options = ownedListOptions(linked, { pageSize: 200 });
+  if (!options) return { found: false, points: [] };
+  const [bases, vehicles] = await Promise.all([
+    duneDb.listBases(db, { ...options, includeGenerators: false }),
+    duneDb.listVehicles(db, options),
+  ]);
+  return { found: true, points: [...ownedMapPoints("base", bases?.rows), ...ownedMapPoints("vehicle", vehicles?.rows)] };
+}
+
 // A player may not order bases by `shared_with`: the order alone would reveal how many
 // other players have access to each base.
 export function effectiveSortColumn(session, requested) {
