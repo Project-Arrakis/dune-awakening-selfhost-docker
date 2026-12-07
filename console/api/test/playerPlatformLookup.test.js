@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { platformLookupInputFrom, platformLookupResult } from "../src/playerPlatformLookup.js";
+import {
+  platformLookupInputFrom, platformLookupResult, createPlatformLookupRoute, createPlatformLookupLimiter,
+  PLATFORM_LOOKUP_LIMIT_PER_MINUTE, PLATFORM_LOOKUP_LIMITED_MESSAGE, PLATFORM_LOOKUP_AUDIT_ACTION
+} from "../src/playerPlatformLookup.js";
 import { characterForPlatformId } from "../src/duneDb.js";
 import { ROUTE_ACTIONS, actionForRoute } from "../src/actions.js";
 import { keyAllows } from "../src/apiKeys.js";
@@ -55,6 +58,28 @@ test("no refusal text carries the id that was sent", () => {
     assert.ok(!out.includes(eighteen) && !out.includes(STEAM), out);
   }
 });
+
+// The route with fake dependencies. `audits` holds what would reach audit(): the request audit() is
+// given (it writes method, url and remote address verbatim) and the action and detail.
+function harness({ found, throwError, limit, limiter } = {}) {
+  const sent = [];
+  const audits = [];
+  const route = createPlatformLookupRoute({
+    duneDb: { characterForPlatformId: async () => { if (throwError) throw throwError; return found; } },
+    getDb: () => ({}),
+    audit: (auditReq, action, detail) => audits.push({ auditReq, action, detail }),
+    send: (res, status, body, headers) => { sent.push({ status, body, headers }); },
+    errorPayload: (error, status) => ({ status, body: { error: String(error.message) } }),
+    limiter: limiter || createPlatformLookupLimiter(),
+    ...(limit ? { limitPerMinute: limit } : {})
+  });
+  return { route, sent, audits };
+}
+function fakeReq({ method = "GET", id = STEAM, key = { id: "k1", name: "portal" }, url = "/api/players/by-platform" } = {}) {
+  const headers = id === null ? {} : { "x-platform-id": id };
+  return { method, headers, url, socket: { remoteAddress: "10.0.0.5" }, authApiKey: key, authSession: key ? { apiKeyId: key.id, tier: "owner" } : { id: "s1", tier: "owner" } };
+}
+const lookupUrl = (query = "") => new URL(`http://x/api/players/by-platform${query}`);
 
 function fakeDb(rows, seen = []) {
   return { query: async (sql, params) => { seen.push({ sql, params }); return { rows }; } };
@@ -120,15 +145,18 @@ test("scope: a key needs players:read; maps, ownedmap, guilds, players-less and 
   assert.equal(keyAllows({ scopes: { players: "read" } }, "ownedmap:read"), false, "the reverse grant does not follow");
 });
 
-test("it can only be called with GET: write methods are not players:read, and the handler answers 405 to any other method", () => {
+test("it can only be called with GET: write methods are not players:read, and the handler answers 405 to any other method", async () => {
   for (const method of ["POST", "PATCH", "DELETE"]) {
     assert.notEqual(actionForRoute("/api/players/by-platform", method), "players:read", method);
   }
   // PUT and the rest fall to the method-agnostic /api/players/ prefix (players:read), as they do for
-  // every other players route, so the handler's own method check is what refuses them (asserted below).
-  const head = source.slice(source.indexOf("async function playerByPlatformRoute("));
-  assert.ok(head.indexOf('if (req.method !== "GET") return json(res, 405') > 0);
-  assert.ok(head.indexOf('if (req.method !== "GET") return json(res, 405') < head.indexOf("platformLookupInputFrom("), "the method check comes before anything else");
+  // every other players route, so the handler's own method check is what refuses them.
+  const { route, sent, audits } = harness({ found: { matches: 1, actor_id: "1", character_name: "A" } });
+  for (const method of ["PUT", "POST", "DELETE", "PATCH", "HEAD"]) {
+    await route(fakeReq({ method }), {}, new URL("http://x/api/players/by-platform"));
+  }
+  assert.deepEqual(sent.map((r) => r.status), [405, 405, 405, 405, 405]);
+  assert.equal(audits.length, 0);
 });
 
 test("player-tier sessions never reach it: the tier gate denies the path for every method", () => {
@@ -140,31 +168,6 @@ test("player-tier sessions never reach it: the tier gate denies the path for eve
   // The default policy still lets the tier hold players:read, so the gate is what closes it.
   assert.equal(PLAYER_TIER_ACTIONS.has("players:read"), true);
   assert.equal(evaluate({ tier: "player" }, "players:read"), true);
-});
-
-// server.js starts a listener on import, so its handler is checked as text (the precedent is
-// apiKeyAuthWiring.test.js).
-function routeBody() {
-  const start = source.indexOf("async function playerByPlatformRoute(");
-  assert.ok(start >= 0, "playerByPlatformRoute not found");
-  const end = source.indexOf("\nasync function ", start + 10);
-  return source.slice(start, end);
-}
-
-test("the route sits above the /api/players/<id> profile route that would read by-platform as an id", () => {
-  const route = source.indexOf('path === "/api/players/by-platform"');
-  const profile = source.indexOf("path.match(/^\\/api\\/players\\/[^/]+$/)) return playerProfileRoute");
-  assert.ok(route >= 0 && profile >= 0);
-  assert.ok(route < profile);
-});
-
-test("the handler is GET only, validates before any lookup, and never audits, logs or caches the id", () => {
-  const body = routeBody();
-  assert.match(body, /req\.method !== "GET"\) return json\(res, 405/);
-  assert.ok(body.indexOf("platformLookupInputFrom(") < body.indexOf("platformLookupResult("), "validation comes first");
-  assert.doesNotMatch(body, /\baudit\(|console\.|logger|metric|recordAdminHistory/);
-  assert.match(body, /"cache-control": "no-store"/);
-  assert.match(body, /split\(asked\.id\)/, "an error text is scrubbed of the id");
 });
 
 test("nothing in the lookup path writes the id to a log, stdout, stderr or an error", async () => {
@@ -197,4 +200,158 @@ test("the API reference documents the route, the header and the three answers", 
   const row = doc.split("\n").find((line) => line.includes("/api/players/by-platform"));
   assert.ok(row, "row present");
   for (const needle of ["x-platform-id", "404", "409", "ambiguous", "players:read"]) assert.ok(row.includes(needle), needle);
+});
+
+test("the limit is per key: the default is 30 a minute, the 31st is 429 with a fixed message and Retry-After, and no output holds the id", async () => {
+  assert.equal(PLATFORM_LOOKUP_LIMIT_PER_MINUTE, 30);
+  const { route, sent, audits } = harness({ found: { matches: 0 } });
+  const written = [];
+  const patched = [];
+  for (const [obj, name] of [[console, "log"], [console, "warn"], [console, "error"], [process.stdout, "write"], [process.stderr, "write"]]) {
+    const original = obj[name];
+    patched.push([obj, name, original]);
+    obj[name] = (...args) => { written.push(args.map(String).join(" ")); return true; };
+  }
+  try {
+    for (let i = 0; i < 31; i += 1) await route(fakeReq(), {}, lookupUrl());
+  } finally {
+    for (const [obj, name, original] of patched) obj[name] = original;
+  }
+  assert.deepEqual(sent.slice(0, 30).map((r) => r.status), Array(30).fill(404));
+  const limited = sent[30];
+  assert.equal(limited.status, 429);
+  assert.deepEqual(limited.body, { error: PLATFORM_LOOKUP_LIMITED_MESSAGE });
+  assert.match(limited.headers["retry-after"], /^[1-9][0-9]*$/);
+  assert.equal(limited.headers["cache-control"], "no-store");
+  for (const out of [JSON.stringify(sent), JSON.stringify(audits), written.join("\n")]) assert.ok(!out.includes(STEAM));
+  assert.equal(audits.at(-1).detail.result, "limited");
+});
+
+test("a refused (429) lookup does not query the database", async () => {
+  let queries = 0;
+  const sent = [];
+  const route = createPlatformLookupRoute({
+    duneDb: { characterForPlatformId: async () => { queries += 1; return { matches: 0 }; } }, getDb: () => ({}), audit() {},
+    send: (res, status, body) => sent.push(status), errorPayload: () => ({ status: 500, body: {} }), limitPerMinute: 2
+  });
+  for (let i = 0; i < 5; i += 1) await route(fakeReq(), {}, lookupUrl());
+  assert.equal(queries, 2);
+  assert.deepEqual(sent, [404, 404, 429, 429, 429]);
+});
+
+test("a key with a different id and name is limited separately, and a session is its own bucket", async () => {
+  const { route, sent } = harness({ found: { matches: 0 }, limit: 3 });
+  const a = { id: "keyA", name: "alpha" };
+  const b = { id: "keyB", name: "beta" };
+  for (let i = 0; i < 4; i += 1) await route(fakeReq({ key: a }), {}, lookupUrl());
+  assert.deepEqual(sent.map((r) => r.status), [404, 404, 404, 429]);
+  await route(fakeReq({ key: b }), {}, lookupUrl());
+  await route(fakeReq({ key: null }), {}, lookupUrl());
+  assert.deepEqual(sent.slice(4).map((r) => r.status), [404, 404]);
+  await route(fakeReq({ key: a }), {}, lookupUrl());
+  assert.equal(sent.at(-1).status, 429, "key A stays limited");
+});
+
+test("the window resets: after a minute the key may look up again", async () => {
+  let now = 1_000_000;
+  const limiter = createPlatformLookupLimiter({ now: () => now });
+  const { route, sent } = harness({ found: { matches: 0 }, limit: 2, limiter });
+  for (let i = 0; i < 3; i += 1) await route(fakeReq(), {}, lookupUrl());
+  assert.equal(sent.at(-1).status, 429);
+  now += 61_000;
+  await route(fakeReq(), {}, lookupUrl());
+  assert.equal(sent.at(-1).status, 404);
+});
+
+test("malformed requests are refused before the limiter or the database and write no audit row", async () => {
+  const { route, sent, audits } = harness({ found: { matches: 1, actor_id: "1", character_name: "A" }, limit: 1 });
+  for (let i = 0; i < 4; i += 1) await route(fakeReq({ id: "123" }), {}, lookupUrl());
+  await route(fakeReq({ id: STEAM }), {}, lookupUrl(`?platformId=${STEAM}`));
+  assert.deepEqual(sent.map((r) => r.status), [400, 400, 400, 400, 400]);
+  assert.equal(audits.length, 0);
+  await route(fakeReq(), {}, lookupUrl());
+  assert.equal(sent.at(-1).status, 200, "the single allowed lookup was not spent by the refused ones");
+});
+
+test("one audit row per lookup names the key and the result class only", async () => {
+  const cases = [
+    [{ matches: 1, actor_id: "4242", character_name: "Alia" }, "found", 200],
+    [{ matches: 0 }, "none", 404],
+    [{ matches: 2, actor_id: "7", character_name: "Alia" }, "ambiguous", 409],
+  ];
+  for (const [found, result, status] of cases) {
+    const { route, sent, audits } = harness({ found });
+    await route(fakeReq({ key: { id: "k9", name: "portal-reader" } }), {}, lookupUrl("?platform=steam"));
+    assert.equal(sent[0].status, status);
+    assert.equal(audits.length, 1, result);
+    const row = audits[0];
+    assert.equal(row.action, PLATFORM_LOOKUP_AUDIT_ACTION);
+    assert.deepEqual(row.detail, { result, keyName: "portal-reader" });
+    assert.equal(row.auditReq.authSession.apiKeyId, "k9", "the principal audit() records is the key");
+    // audit() writes method, url and remote address; no headers, and a path with no query
+    assert.deepEqual(Object.keys(row.auditReq).sort(), ["authSession", "method", "socket", "url"]);
+    assert.equal(row.auditReq.url, "/api/players/by-platform");
+    const text = JSON.stringify(row);
+    for (const secret of [STEAM, "4242", "Alia"]) assert.ok(!text.includes(secret), secret);
+  }
+});
+
+test("a limited lookup is audited as limited, even when the client put the id in the URL, which is never written", async () => {
+  const { route, audits } = harness({ found: { matches: 0 }, limit: 1 });
+  const req = fakeReq({ url: `/api/players/by-platform?platformId=${STEAM}` });
+  await route(req, {}, lookupUrl());
+  await route(req, {}, lookupUrl());
+  assert.deepEqual(audits.map((a) => a.detail.result), ["none", "limited"]);
+  assert.ok(!JSON.stringify(audits).includes(STEAM));
+});
+
+test("the audit action is written by the real audit(): the row has the key id, name and result, and not the id or headers", async () => {
+  const { mkdtempSync, readFileSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { audit } = await import("../src/audit.js");
+  const dir = mkdtempSync(join(tmpdir(), "platlk-audit-"));
+  try {
+    const config = { auditLog: join(dir, "audit.log") };
+    const route = createPlatformLookupRoute({
+      duneDb: { characterForPlatformId: async () => ({ matches: 1, actor_id: "4242", character_name: "Alia" }) }, getDb: () => ({}),
+      audit: (auditReq, action, detail) => audit(config, auditReq, action, detail), send() {}, errorPayload: () => ({ status: 500, body: {} })
+    });
+    const req = fakeReq({ key: { id: "k9", name: "portal-reader" }, url: `/api/players/by-platform?platformId=${STEAM}` });
+    await route(req, {}, lookupUrl());
+    const line = readFileSync(config.auditLog, "utf8");
+    const row = JSON.parse(line.trim());
+    assert.equal(row.action, "players.platform-lookup");
+    assert.equal(row.path, "/api/players/by-platform");
+    assert.deepEqual(row.principal, { type: "api-key", id: "k9" });
+    assert.deepEqual(row.detail, { result: "found", keyName: "portal-reader" });
+    for (const secret of [STEAM, "4242", "Alia"]) assert.ok(!line.includes(secret), secret);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a database failure answers with the id scrubbed from the error text and writes no audit row", async () => {
+  const { route, sent, audits } = harness({ throwError: new Error(`bad value ${STEAM} here`) });
+  await route(fakeReq(), {}, lookupUrl());
+  assert.equal(sent[0].status, 500);
+  assert.ok(!JSON.stringify(sent).includes(STEAM));
+  assert.ok(sent[0].body.error.includes("[id]"));
+  assert.equal(audits.length, 0);
+});
+
+// server.js starts a listener on import, so its wiring is checked as text (the precedent is
+// apiKeyAuthWiring.test.js).
+test("the route sits above the /api/players/<id> profile route that would read by-platform as an id, and uses the shared route factory", () => {
+  const route = source.indexOf('path === "/api/players/by-platform"');
+  const profile = source.indexOf("path.match(/^\\/api\\/players\\/[^/]+$/)) return playerProfileRoute");
+  assert.ok(route >= 0 && profile >= 0);
+  assert.ok(route < profile);
+  assert.match(source, /const playerByPlatformRoute = createPlatformLookupRoute\(/);
+  assert.match(source, /audit: \(auditReq, action, detail\) => audit\(config, auditReq, action, detail\)/);
+});
+
+test("the lookup module never logs, and holds no console, metric or header-writing call", () => {
+  const moduleSource = readFileSync(new URL("../src/playerPlatformLookup.js", import.meta.url), "utf8");
+  assert.doesNotMatch(moduleSource, /console\.|logger|metric|recordAdminHistory/);
 });
