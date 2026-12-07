@@ -12,6 +12,7 @@ import { playerMayCall } from "../src/playerOwnedScope.js";
 // GET /api/players/by-platform: one Steam id (request header) in, one character's actor id and
 // name out. Narrower than the profile route a players:read key can already call.
 
+const source = readFileSync(new URL("../src/server.js", import.meta.url), "utf8");
 const STEAM = "76561198000000001";
 const noParams = () => new URLSearchParams();
 
@@ -119,10 +120,15 @@ test("scope: a key needs players:read; maps, ownedmap, guilds, players-less and 
   assert.equal(keyAllows({ scopes: { players: "read" } }, "ownedmap:read"), false, "the reverse grant does not follow");
 });
 
-test("it can only be called with GET: other methods are not players:read", () => {
-  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+test("it can only be called with GET: write methods are not players:read, and the handler answers 405 to any other method", () => {
+  for (const method of ["POST", "PATCH", "DELETE"]) {
     assert.notEqual(actionForRoute("/api/players/by-platform", method), "players:read", method);
   }
+  // PUT and the rest fall to the method-agnostic /api/players/ prefix (players:read), as they do for
+  // every other players route, so the handler's own method check is what refuses them (asserted below).
+  assert.match(source, /async function playerByPlatformRoute(req, res, url) {s*const headers = [^
+]*
+s*if (req.method !== "GET") return json(res, 405/);
 });
 
 test("player-tier sessions never reach it: the tier gate denies the path for every method", () => {
@@ -138,7 +144,6 @@ test("player-tier sessions never reach it: the tier gate denies the path for eve
 
 // server.js starts a listener on import, so its handler is checked as text (the precedent is
 // apiKeyAuthWiring.test.js).
-const source = readFileSync(new URL("../src/server.js", import.meta.url), "utf8");
 function routeBody() {
   const start = source.indexOf("async function playerByPlatformRoute(");
   assert.ok(start >= 0, "playerByPlatformRoute not found");
