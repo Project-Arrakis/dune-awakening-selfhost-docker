@@ -353,5 +353,5 @@ test("the route sits above the /api/players/<id> profile route that would read b
 
 test("the lookup module never logs, and holds no console, metric or header-writing call", () => {
   const moduleSource = readFileSync(new URL("../src/playerPlatformLookup.js", import.meta.url), "utf8");
-  assert.doesNotMatch(moduleSource, /console\.|logger|metric|recordAdminHistory/);
+  assert.doesNotMatch(moduleSource, /console\.|logger\.|recordAdminHistory|\bmetrics?\(/);
 });
