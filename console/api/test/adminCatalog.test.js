@@ -532,7 +532,8 @@ test("bulk-curated catalog carries the verified stack size for a representative 
 // stackSize curation being remembered. (The two items that 404ed against
 // the external source, T4ShieldWallComponent and
 // ExperimentalWindTurbineComponent, were resolved from the game's own item
-// tables -- see the next test -- so no exception remains.)
+// tables; both were later dropped from the catalog on purpose, see the
+// absence test below, so no exception remains.)
 test("every fillable-group item has a curated stackSize", () => {
   const items = JSON.parse(readFileSync(join(REAL_REPO_ROOT, "runtime/data/admin-items.json"), "utf8"));
   const missing = items
@@ -556,7 +557,7 @@ test("stackable items that had no stackSize carry the game's own limit", () => {
   assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "Ammo"), 1000);
   assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "Dew"), 1000);
   assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "WeldingMaterial"), 500);
-  assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "T4ShieldWallComponent"), 500);
+  // T4ShieldWallComponent (500) was dropped from the catalog on purpose in build 1.6.0.1.
   assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "RocketAmmo"), 250);
   assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "SpiceAddictionConsumable_01"), 200);
   assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "HealthPack_Channeled"), 20);
@@ -565,7 +566,7 @@ test("stackable items that had no stackSize carry the game's own limit", () => {
   assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "SaphoJuice"), 5);
   assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "JourneyElaccaShipment"), 3);
   // game 1.6.0 items, and three healkits the first pass missed
-  assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "Polarcap_ColdProtection_Consumable_T2"), 20);
+  // (Polarcap_ColdProtection_Consumable_T2 (20) was dropped from the catalog on purpose in build 1.6.0.1.)
   assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "HealthPack_Channeled_2"), 20);
   assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "HealthPack_Channeled_3"), 20);
   assert.equal(resolveItemStackSize(REAL_REPO_ROOT, "HealthPack_Channeled_4"), 20);
@@ -606,12 +607,26 @@ test("real catalog carries corrected volumes for previously-placeholder refined/
 // the external source, see #441) still carried the 1.0 placeholder. The game's
 // own item table (StaticData.ItemSize) gives all three 0.1, like the other
 // components. Pinned so reverting the data change fails here, not in game.
-test("the three components that kept the 1.0 placeholder carry the game's 0.1 volume", () => {
-  for (const id of ["T2MuaddibComponent", "T4ShieldWallComponent", "ExperimentalWindTurbineComponent"]) {
+// T4ShieldWallComponent and ExperimentalWindTurbineComponent were dropped from
+// the catalog on purpose in build 1.6.0.1, so only
+// T2MuaddibComponent is still checked; the absence test below covers the other two.
+test("the component that kept the 1.0 placeholder carries the game's 0.1 volume", () => {
+  for (const id of ["T2MuaddibComponent"]) {
     assert.equal(resolveItemVolume(REAL_REPO_ROOT, id), 0.1, id);
     assert.equal(resolveCatalogItem(REAL_REPO_ROOT, { itemId: id }).volume, 0.1, id);
     assert.equal(resolveFillableCatalogItem(REAL_REPO_ROOT, { itemId: id }).volume, 0.1, id);
   }
+});
+
+// Dropped from the catalog on purpose in build 1.6.0.1 (operator decision: a
+// superseded twin, or an item whose only consumer is on the game removal
+// list). Pinned so a catalog regeneration cannot bring them back unnoticed.
+test("items dropped from the catalog on purpose in build 1.6.0.1 are absent", () => {
+  const ids = new Set(JSON.parse(readFileSync(join(REAL_REPO_ROOT, "runtime/data/admin-items.json"), "utf8")).map((item) => item.id));
+  for (const id of ["T4ShieldWallComponent", "ExperimentalWindTurbineComponent", "Polarcap_ColdProtection_Consumable_T2"]) {
+    assert.equal(ids.has(id), false, id);
+  }
+  assert.equal(ids.has("T2MuaddibComponent"), true);
 });
 
 // Coverage sentinel: no raw_resource/refined_resource/component item may
