@@ -156,6 +156,7 @@ much of it shipped; none is a description of current behavior.
 - [rfc-command-discovery.md](rfc-command-discovery.md) — Historical record. Discord command discovery from Core; Phase 1 shipped.
 - [rw-architecture.md](rw-architecture.md) — Historical record. Discord write-command design that was never built.
 - [spice-fields-per-map-scoping-l1-design-2026-09-21.md](design/spice-fields-per-map-scoping-l1-design-2026-09-21.md) — Historical record. Per-map scoping design for spice field settings.
+- [hagga-terrain-and-base-fly-mode-research-2026-12-08.md](design/hagga-terrain-and-base-fly-mode-research-2026-12-08.md) — Research, not built. Rendering Hagga Basin terrain from game files, drawing a base on it, and a fly mode.
 - [l1-l2-container-health-2026-08-10.md](audit/l1-l2-container-health-2026-08-10.md) — Historical record. Design and implementation audit of the `ops.health.containers` bridge.
 
 ## Archive
