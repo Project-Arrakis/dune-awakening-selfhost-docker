@@ -23,10 +23,29 @@
       "T4_Boost",
       "T5_Mining",
       "T6_Combat",
-      "T6_Polar"
+      "T6_Polar",
+      "T6_Polar_Breakrunner"
     ],
     "template_min_build": {
-      "T6_Polar": 2194562
+      "T6_Polar": 2194562,
+      "T6_Polar_Breakrunner": 2194562
+    },
+    "variants": {
+      "T6_Polar_Breakrunner": {
+        "base": "T6_Polar",
+        "swaps": [
+          {
+            "slot": "Engine",
+            "remove": "BuggyEngine_6",
+            "add": "BuggyEngine_Unique_Topspeed_6"
+          },
+          {
+            "slot": "UtilitySlot1",
+            "remove": "BuggyInventory_5",
+            "add": "BuggyInventory_Unique_Capacity_06"
+          }
+        ]
+      }
     }
   },
   {
@@ -51,10 +70,24 @@
       "T4_Inventory",
       "T5_Boost",
       "T6_Combat",
-      "T6_Polar"
+      "T6_Polar",
+      "T6_Polar_Stormrider"
     ],
     "template_min_build": {
-      "T6_Polar": 2194562
+      "T6_Polar": 2194562,
+      "T6_Polar_Stormrider": 2194562
+    },
+    "variants": {
+      "T6_Polar_Stormrider": {
+        "base": "T6_Polar",
+        "swaps": [
+          {
+            "slot": "UtilitySlot1",
+            "remove": "OrnithopterLightLauncher_6",
+            "add": "OrnithopterLightBoost_Unique_LessHeat_6"
+          }
+        ]
+      }
     }
   },
   {
@@ -63,10 +96,24 @@
     "templates": [
       "T5_Inventory",
       "T6_Combat",
-      "T6_Polar"
+      "T6_Polar",
+      "T6_Polar_Storage"
     ],
     "template_min_build": {
-      "T6_Polar": 2194562
+      "T6_Polar": 2194562,
+      "T6_Polar_Storage": 2194562
+    },
+    "variants": {
+      "T6_Polar_Storage": {
+        "base": "T6_Polar",
+        "swaps": [
+          {
+            "slot": "UtilitySlot2",
+            "remove": "OrnithopterMediumLauncher_6",
+            "add": "OrnithopterMediumInventory_5"
+          }
+        ]
+      }
     }
   },
   {

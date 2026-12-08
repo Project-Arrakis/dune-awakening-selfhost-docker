@@ -586,10 +586,22 @@ for vehicle in vehicles:
         template_name = matched
     elif templates:
         template_name = templates[0]
+    # A variant is a catalogue name that spawns its base game template, then swaps parts.
+    variant = (vehicle.get("variants") or {}).get(template_name)
+    spawn_template = template_name
+    swaps = []
+    if variant:
+        spawn_template = str(variant.get("base") or "")
+        swaps = list(variant.get("swaps") or [])
+        if spawn_template not in templates or not swaps:
+            print(f"Variant '{template_name}' of '{vehicle.get('id')}' needs a base template from the list and at least one swap.", file=sys.stderr)
+            raise SystemExit(1)
     print(json.dumps({
         "id": vehicle.get("id"),
         "actor_class": vehicle.get("actor_class") or "",
         "template": template_name,
+        "spawn_template": spawn_template,
+        "swaps": swaps,
         "templates": templates,
     }, separators=(",", ":")))
     raise SystemExit(0)
@@ -2042,6 +2054,7 @@ repair_spawned_vehicle_permissions() {
       returning permission_actor_id;
     " 2>/dev/null | tr -d '\r' | awk '/^[0-9]+$/ { print; exit }' || true)"
     if [ -n "$updated_id" ]; then
+      SPAWNED_VEHICLE_ID="$updated_id"
       echo "Vehicle permissions repaired: actor_id=$updated_id"
       return 0
     fi
@@ -2151,9 +2164,53 @@ guard_tank_spawn() {
   runtime/scripts/experimental-tanks.sh guard "$map" "$container" "$partition" "$server"
 }
 
+# Part swaps for catalogue variants such as T6_Polar_Stormrider. The game's module commands
+# are not documented, so their argument set comes from runtime/data/vehicle-module-commands.json
+# and is meant to be corrected from the engine log after a live run.
+MODULE_COMMANDS_FILE="runtime/data/vehicle-module-commands.json"
+apply_vehicle_swaps() {
+  local player="$1" vehicle_id="$2" swaps_json="$3"
+  local plan line command_id settle=3
+  local -a step
+  require_catalog_file "$MODULE_COMMANDS_FILE" "vehicle module command"
+  plan="$(python3 - "$MODULE_COMMANDS_FILE" "$vehicle_id" "$swaps_json" <<'PY'
+import json, re, sys
+cfg = json.load(open(sys.argv[1]))
+vehicle_id, swaps = sys.argv[2], json.loads(sys.argv[3])
+ident = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
+print("settle\t" + str(int(cfg.get("settleSeconds", 3))))
+for swap in swaps:
+    slot = str(swap.get("slot") or "")
+    for step in ("remove", "add"):
+        part = str(swap.get(step) or "")
+        if not ident.match(part) or not ident.match(slot):
+            print("Invalid part swap entry in the vehicle catalog.", file=sys.stderr)
+            raise SystemExit(1)
+        spec = cfg[step]
+        values = {"vehicle_id": vehicle_id, "module": part, "slot": slot}
+        args = []
+        for key, template in spec["args"].items():
+            value = template
+            for name, replacement in values.items():
+                value = value.replace("{" + name + "}", replacement)
+            args.append(f"{key}={value}=string")
+        print("\t".join([step, spec["command"], part] + args))
+PY
+)" || return 1
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    IFS=$'\t' read -r -a step <<< "$line"
+    if [ "${step[0]}" = "settle" ]; then settle="${step[1]}"; continue; fi
+    command_id="${step[1]}"
+    echo "Part swap: ${step[0]} ${step[2]} (vehicle $vehicle_id)"
+    publish_player_command "$command_id" "$player" 0 "${step[@]:3}"
+    if [ "${DUNE_ADMIN_DRY_RUN:-0}" != "1" ]; then sleep "$settle"; fi
+  done <<< "$plan"
+}
+
 spawn_vehicle_at_command() {
   local player="${1:-}" class_name="${2:-}" template="${3:-}" x="${4:-}" y="${5:-}" z="${6:-}" rotation="${7:-0}"
-  local resolved_player vehicle_json vehicle_id actor_class before_vehicle_id
+  local resolved_player vehicle_json vehicle_id actor_class before_vehicle_id spawn_template swaps_json
   [ -n "$player" ] && [ -n "$class_name" ] && [ -n "$template" ] && [ -n "$x" ] && [ -n "$y" ] && [ -n "$z" ] || {
     echo "Usage: dune admin spawn-vehicle-at <player-id> <vehicle-id> <template-name> <x> <y> <z> [rotation]" >&2
     exit 2
@@ -2165,19 +2222,33 @@ spawn_vehicle_at_command() {
   vehicle_id="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$vehicle_json")"
   actor_class="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["actor_class"])' "$vehicle_json")"
   template="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["template"])' "$vehicle_json")"
+  spawn_template="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["spawn_template"])' "$vehicle_json")"
+  swaps_json="$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1])["swaps"]))' "$vehicle_json")"
   if [ "$vehicle_id" = "Tank" ]; then guard_tank_spawn "$resolved_player"; fi
   echo "Vehicle: $vehicle_id"
   echo "Actor class: $actor_class"
   echo "Template: $template"
+  if [ "$spawn_template" != "$template" ]; then echo "Game template: $spawn_template (parts are swapped after the spawn)"; fi
+  SPAWNED_VEHICLE_ID=""
   before_vehicle_id=0
   if [ "${DUNE_ADMIN_DRY_RUN:-0}" != "1" ]; then
     before_vehicle_id="$(vehicle_max_id)"
   fi
   publish_player_command "SpawnVehicleAt" "$resolved_player" 0 \
-    "ClassName=$vehicle_id=string" "TemplateName=$template=string" \
+    "ClassName=$vehicle_id=string" "TemplateName=$spawn_template=string" \
     "X=$x=float" "Y=$y=float" "Z=$z=float" "Rotation=$rotation=float" "Persistent=1.0=float"
   if [ "${DUNE_ADMIN_DRY_RUN:-0}" != "1" ]; then
     repair_spawned_vehicle_permissions "$resolved_player" "$actor_class" "$x" "$y" "$z" "$before_vehicle_id"
+  fi
+  if [ "$swaps_json" != "[]" ]; then
+    if [ "${DUNE_ADMIN_DRY_RUN:-0}" = "1" ]; then
+      apply_vehicle_swaps "$resolved_player" "<new-vehicle-id>" "$swaps_json"
+    elif [ -n "$SPAWNED_VEHICLE_ID" ]; then
+      apply_vehicle_swaps "$resolved_player" "$SPAWNED_VEHICLE_ID" "$swaps_json"
+    else
+      echo "WARNING: the vehicle spawned as $spawn_template but was not found, so its parts were not swapped." >&2
+      exit 1
+    fi
   fi
 }
 

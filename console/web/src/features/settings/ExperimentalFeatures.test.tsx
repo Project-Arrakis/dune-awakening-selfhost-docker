@@ -165,3 +165,9 @@ test("prevents another apply while the server reports an operation in progress",
   expect(await screen.findByRole("button", { name: "Enabling..." })).toBeDisabled();
   expect(screen.getByText("Applying Changes").closest(".experimental-feature-status")).toBeVisible();
 });
+
+test("Polar spawn variants get plain tier names in the Spawn Vehicle list", () => {
+  expect(["T6_Polar", "T6_Polar_Stormrider", "T6_Polar_Storage", "T6_Polar_Breakrunner"].map((template) => friendlyVehicleTemplateName(template))).toEqual([
+    "Tier 6 Polar", "Tier 6 Polar Stormrider", "Tier 6 Polar Storage", "Tier 6 Polar Breakrunner"
+  ]);
+});

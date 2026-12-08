@@ -1,0 +1,12 @@
+{
+  "_note": "PROBE. The argument names of the game's module commands are not documented. Every key below is sent; names the game does not know are ignored by the engine, so the engine log shows which ones it used. Correct this file from that log. Placeholders: {vehicle_id} {module} {slot}.",
+  "settleSeconds": 3,
+  "remove": {
+    "command": "RemoveModuleFromVehicle",
+    "args": { "VehicleId": "{vehicle_id}", "ModuleName": "{module}", "ModuleId": "{module}", "TemplateName": "{module}", "SlotName": "{slot}" }
+  },
+  "add": {
+    "command": "AddModuleToVehicle",
+    "args": { "VehicleId": "{vehicle_id}", "ModuleName": "{module}", "ModuleId": "{module}", "TemplateName": "{module}", "SlotName": "{slot}" }
+  }
+}
