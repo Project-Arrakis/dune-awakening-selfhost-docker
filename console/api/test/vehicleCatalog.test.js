@@ -60,7 +60,7 @@ test("spawn variants point at a listed base template and real parts", () => {
       }
     }
   }
-  assert.deepEqual(names.sort(), ["T6_Polar_Breakrunner", "T6_Polar_Stormrider", "T6_Polar_Storage"]);
+  assert.deepEqual(names.sort(), ["T6_Polar_Breakrunner", "T6_Polar_Storage", "T6_Polar_Stormrider"]);
 });
 
 test("the module command file names both commands and only known placeholders", () => {
