@@ -38,3 +38,40 @@ test("the tread wheel does not list the mistyped T&_Polar template", () => {
   assert.ok(!treadWheel.templates.some((template) => template.includes("&")));
   assert.throws(() => validateVehicleTemplate("T&_Polar"), /Invalid vehicle template/);
 });
+
+// Variants are catalogue names that spawn their base game template and then swap parts.
+// Every part must be a real item in the item catalog, and the module commands file must
+// hold both commands the swap uses.
+test("spawn variants point at a listed base template and real parts", () => {
+  const items = new Set(JSON.parse(readFileSync(resolve(here, "../../../runtime/data/admin-items.json"), "utf8")).map((item) => item.id));
+  const names = [];
+  for (const vehicle of vehicles) {
+    for (const [name, variant] of Object.entries(vehicle.variants || {})) {
+      names.push(name);
+      assert.ok(vehicle.templates.includes(name), `${vehicle.id}: ${name} is not listed as a template`);
+      assert.ok(vehicle.templates.includes(variant.base), `${vehicle.id}: ${name} base ${variant.base} is not listed`);
+      assert.ok(variant.swaps.length > 0, `${vehicle.id}: ${name} has no swaps`);
+      for (const swap of variant.swaps) {
+        for (const part of [swap.remove, swap.add]) {
+          assert.ok(items.has(part), `${vehicle.id}: ${name} uses unknown part ${part}`);
+          assert.equal(validateVehicleTemplate(part), part);
+        }
+        assert.match(swap.slot, /^[A-Za-z0-9]+$/);
+      }
+    }
+  }
+  assert.deepEqual(names.sort(), ["T6_Polar_Breakrunner", "T6_Polar_Stormrider", "T6_Polar_Storage"]);
+});
+
+test("the module command file names both commands and only known placeholders", () => {
+  const config = JSON.parse(readFileSync(resolve(here, "../../../runtime/data/vehicle-module-commands.json"), "utf8"));
+  assert.equal(config.remove.command, "RemoveModuleFromVehicle");
+  assert.equal(config.add.command, "AddModuleToVehicle");
+  for (const step of [config.remove, config.add]) {
+    for (const value of Object.values(step.args)) {
+      for (const placeholder of String(value).match(/\{[^}]*\}/g) || []) {
+        assert.ok(["{vehicle_id}", "{module}", "{slot}"].includes(placeholder), placeholder);
+      }
+    }
+  }
+});
