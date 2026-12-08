@@ -678,7 +678,8 @@ test("the real Building Sets catalog plans without losing or duplicating an item
 // a change to the matcher shows exactly which rows moved. Emote_SillySalute
 // (name "XX_Silly Salute") is left out: the game retired it and it leaves the
 // catalog separately. Regenerated for build 1.6.0.1: the rows that left the catalog
-// are gone, and the new ids and the 1.6.0.1 names that are placeholders are in.
+// are gone, and the new ids and the 1.6.0.1 names that are placeholders are in. The
+// second 1.6.0.1 catalog gave 20 more rows real names, so they are out.
 const UNFINISHED_NAME_IDS = [
   "B1C4_CryoAmmo", "B1C6_Unique_Kindjal1", "ContractRewardItem",
   "Contract_LandsraadPhaseDancersSolidoDissembler_Schematic", "Contract_LandsraadPowerGenerator_Schematic", "DLC_B1C2_EF_Heavy_Armor_Set",
@@ -686,22 +687,15 @@ const UNFINISHED_NAME_IDS = [
   "DLC_B1C2_Harkonnen_Pilot_Helmet", "DLC_B1C2_MovieProps_Swatch", "DLC_B1C2_Movie_Fremen_Heavy_Set",
   "Halloween_Week1Funnel", "Insulated_Combat_Choam_Heavy06_Schematic", "Insulated_Combat_Choam_Light06_Schematic",
   "LandsraadTriangulator", "MTX_Atre_BreakfastRoomSet_Patent", "MTX_Atre_TeaSet_Patent",
-  "MTX_Atreides_MovieGlowglobe_Patent", "MTX_B1C4_WaterS_HeavyArmor_SetVariant_Boots", "MTX_B1C4_WaterS_HeavyArmor_SetVariant_Bottom",
-  "MTX_B1C4_WaterS_HeavyArmor_SetVariant_Gloves", "MTX_B1C4_WaterS_HeavyArmor_SetVariant_Headwear", "MTX_B1C4_WaterS_HeavyArmor_SetVariant_Top",
-  "MTX_B1C4_WaterS_Stillsuit_SetVariant", "MTX_ChoamExtention_Column_Patent", "MTX_ChoamExtention_Floor_01_Patent",
+  "MTX_Atreides_MovieGlowglobe_Patent", "MTX_ChoamExtention_Column_Patent", "MTX_ChoamExtention_Floor_01_Patent",
   "MTX_ChoamExtention_Passageway_01_Patent", "MTX_ChoamExtention_Roof_01_Patent", "MTX_ChoamExtention_WallRoundCorner_Patent",
   "MTX_ChoamExtention_Wall_01_Patent", "MTX_ChoamExtention_Wall_02_Patent", "MTX_ChoamExtention_Wall_03_Patent",
-  "MTX_Combat_Heavy_Watershippers_Boots", "MTX_Combat_Heavy_Watershippers_Bottom", "MTX_Combat_Heavy_Watershippers_Gloves",
-  "MTX_Combat_Heavy_Watershippers_Helmet", "MTX_Combat_Heavy_Watershippers_Top", "MTX_EF_Lasgun",
-  "MTX_EF_Sword", "MTX_Fremen_Drillshot", "MTX_Fremen_Rifle_Variant",
-  "MTX_Hoyts_Sword", "MTX_JailBuildingSet_Patent", "MTX_Metal_Freemen_Dual_Daggers",
-  "MTX_MovieTeaser_Patent", "MTX_Movie_Props_Patent", "MTX_Painting_Pack_1_Patent",
-  "MTX_ReverendMotherRoom_Banner_Patent", "MTX_ReverendMotherRoom_Carpet_Patent", "MTX_ReverendMotherRoom_Chair_01_Patent",
-  "MTX_ReverendMotherRoom_Chair_02_Patent", "MTX_ReverendMotherRoom_TableRound_Patent", "MTX_ReverendMotherRoom_Table_Patent",
-  "MTX_Sardaukar_BuildingSet_Patent", "MTX_SmugFormalSetVariant_Bottom", "MTX_SmugFormalSetVariant_Footwear",
-  "MTX_SmugFormalSetVariant_Gloves", "MTX_SmugFormalSetVariant_Top", "MTX_Stillsuit_Watershippers_Boots",
-  "MTX_Stillsuit_Watershippers_Gloves", "MTX_Stillsuit_Watershippers_Helmet", "MTX_Stillsuit_Watershippers_Top",
-  "Polarcap_Legendary_Light", "SmugglersReputation"
+  "MTX_EF_Lasgun", "MTX_EF_Sword", "MTX_Fremen_Drillshot",
+  "MTX_Fremen_Rifle_Variant", "MTX_Hoyts_Sword", "MTX_JailBuildingSet_Patent",
+  "MTX_Metal_Freemen_Dual_Daggers", "MTX_MovieTeaser_Patent", "MTX_Movie_Props_Patent",
+  "MTX_Painting_Pack_1_Patent", "MTX_ReverendMotherRoom_Banner_Patent", "MTX_ReverendMotherRoom_Carpet_Patent",
+  "MTX_ReverendMotherRoom_Chair_01_Patent", "MTX_ReverendMotherRoom_Chair_02_Patent", "MTX_ReverendMotherRoom_TableRound_Patent",
+  "MTX_ReverendMotherRoom_Table_Patent", "Polarcap_Legendary_Light", "SmugglersReputation"
 ];
 
 test("hasPlaceholderName tells unfinished names from real ones, on a fixed list", () => {
