@@ -677,33 +677,31 @@ test("the real Building Sets catalog plans without losing or duplicating an item
 // Every catalog row whose name the matcher calls unfinished. Pinned as a list so
 // a change to the matcher shows exactly which rows moved. Emote_SillySalute
 // (name "XX_Silly Salute") is left out: the game retired it and it leaves the
-// catalog separately.
+// catalog separately. Regenerated for build 1.6.0.1: the rows that left the catalog
+// are gone, and the new ids and the 1.6.0.1 names that are placeholders are in.
 const UNFINISHED_NAME_IDS = [
-  "MTX_Atreides_MovieGlowglobe_Patent", "MTX_Atre_BreakfastRoomSet_Patent", "Combat_Heavy_B1C4_Unique_Top1",
-  "Combat_Light_B1C4_Unique_Top1", "Combat_Light_B1C4_Unique_Helmet1", "ContractItem",
-  "ContractRewardItem", "ContractSeronVarlinGinazWrit", "JourneyElaccaShipmentInfoMap",
-  "LandsraadPoisonResearchData4", "LandsraadDarknessMedicalEquipment2", "PCContractLuvennesBody",
-  "LandsraadEnvironmentalControlStimBlueprint", "LandsraadTriangulator", "Polarcap_Legendary_Light",
-  "SmugglersReputation", "HoltzmanShieldActiveDrainNPC", "QualityLevelTest_Schematic",
-  "Contract_LandsraadPowerGenerator_Schematic", "T6SchematicFragmentQL2_Schematic", "T6SchematicFragmentQL3_Schematic",
-  "T6SchematicFragmentQL4_Schematic", "T6SchematicFragmentQL5_Schematic", "Contract_LandsraadPhaseDancersSolidoDissembler_Schematic",
-  "BoostAbility", "BoostOneShotAbility", "MOrnithopterLasgunAbility",
-  "MOrnithopterRocketsAbility", "OrnithopterDashAbility", "OrnithopterHarnessAbility",
-  "OrnithopterLasgunAbility", "OrnithopterRocketsAbility", "OrnithopterScannerDirectionalAbility",
-  "OrnithopterScannerOmniAbility", "OrnithopterTransportBoostAbility", "OrnithopterVultureAbility",
-  "SandbikeScannerDirectionalAbility", "SeekerDashAbility", "ThrusterAbility",
-  "VehicleHarvestingAbility", "Rifle_Long_T3_NPC", "HarkAr1",
-  "AtreSmg1", "ChoamFlameThrower_T4", "Rifle_Long_T4_Explosive_NPC",
-  "Hark_AR_T4_Poison", "HandHeldTorch_Story_TheBloodline_NPC", "RocketLauncher_1",
-  "Sandflies_Flamethrower_NPC", "Fireballer_NPC", "AtreLMGRadiationNPC",
-  "Scattergun_Prototype_RadiationNPC", "UniqueAr_Burst_RadiationNPC", "HarkHeavyPistolNPC",
-  "SmugDmrParaNPC", "ScattergunEliteNPC", "SmugShotEliteNPC",
-  "HarkArEliteNPC", "B1C4_NPCweapon_Cryo_Karpov", "B1C4_NPCweapon_Cryo_Spitdart",
-  "B1C4_NPCweapon_Cryo_MaulaPistol", "B1C4_NPCweapon_Cryo_HeavyPistol", "B1C4_NPCweapon_Cryo_SMG",
-  "B1C4_NPCweapon_Cryo_LMG", "B1C4_NPCweapon_Cryo_Shotgun", "B1C4_NPCweapon_Cryo_Scattergun",
-  "ContractRamiAtonementDetonator", "ContractRamiAtonementExplosives", "ContractRamiAtonementWSComms",
-  "B1C6_Unique_Kindjal1_Schematic", "B1C6_Unique_LMG1_Schematic", "B1C6_Unique_Sword1_Schematic",
-  "B1C6_Unique_Kindjal1", "B1C6_Unique_LMG1", "B1C6_Unique_Sword1"
+  "B1C4_CryoAmmo", "B1C6_Unique_Kindjal1", "ContractRewardItem",
+  "Contract_LandsraadPhaseDancersSolidoDissembler_Schematic", "Contract_LandsraadPowerGenerator_Schematic", "DLC_B1C2_EF_Heavy_Armor_Set",
+  "DLC_B1C2_EF_Light_Armor_Set", "DLC_B1C2_EF_Swatch", "DLC_B1C2_Fremen_Light_Armor_Set",
+  "DLC_B1C2_Harkonnen_Pilot_Helmet", "DLC_B1C2_MovieProps_Swatch", "DLC_B1C2_Movie_Fremen_Heavy_Set",
+  "Halloween_Week1Funnel", "Insulated_Combat_Choam_Heavy06_Schematic", "Insulated_Combat_Choam_Light06_Schematic",
+  "LandsraadTriangulator", "MTX_Atre_BreakfastRoomSet_Patent", "MTX_Atre_TeaSet_Patent",
+  "MTX_Atreides_MovieGlowglobe_Patent", "MTX_B1C4_WaterS_HeavyArmor_SetVariant_Boots", "MTX_B1C4_WaterS_HeavyArmor_SetVariant_Bottom",
+  "MTX_B1C4_WaterS_HeavyArmor_SetVariant_Gloves", "MTX_B1C4_WaterS_HeavyArmor_SetVariant_Headwear", "MTX_B1C4_WaterS_HeavyArmor_SetVariant_Top",
+  "MTX_B1C4_WaterS_Stillsuit_SetVariant", "MTX_ChoamExtention_Column_Patent", "MTX_ChoamExtention_Floor_01_Patent",
+  "MTX_ChoamExtention_Passageway_01_Patent", "MTX_ChoamExtention_Roof_01_Patent", "MTX_ChoamExtention_WallRoundCorner_Patent",
+  "MTX_ChoamExtention_Wall_01_Patent", "MTX_ChoamExtention_Wall_02_Patent", "MTX_ChoamExtention_Wall_03_Patent",
+  "MTX_Combat_Heavy_Watershippers_Boots", "MTX_Combat_Heavy_Watershippers_Bottom", "MTX_Combat_Heavy_Watershippers_Gloves",
+  "MTX_Combat_Heavy_Watershippers_Helmet", "MTX_Combat_Heavy_Watershippers_Top", "MTX_EF_Lasgun",
+  "MTX_EF_Sword", "MTX_Fremen_Drillshot", "MTX_Fremen_Rifle_Variant",
+  "MTX_Hoyts_Sword", "MTX_JailBuildingSet_Patent", "MTX_Metal_Freemen_Dual_Daggers",
+  "MTX_MovieTeaser_Patent", "MTX_Movie_Props_Patent", "MTX_Painting_Pack_1_Patent",
+  "MTX_ReverendMotherRoom_Banner_Patent", "MTX_ReverendMotherRoom_Carpet_Patent", "MTX_ReverendMotherRoom_Chair_01_Patent",
+  "MTX_ReverendMotherRoom_Chair_02_Patent", "MTX_ReverendMotherRoom_TableRound_Patent", "MTX_ReverendMotherRoom_Table_Patent",
+  "MTX_Sardaukar_BuildingSet_Patent", "MTX_SmugFormalSetVariant_Bottom", "MTX_SmugFormalSetVariant_Footwear",
+  "MTX_SmugFormalSetVariant_Gloves", "MTX_SmugFormalSetVariant_Top", "MTX_Stillsuit_Watershippers_Boots",
+  "MTX_Stillsuit_Watershippers_Gloves", "MTX_Stillsuit_Watershippers_Helmet", "MTX_Stillsuit_Watershippers_Top",
+  "Polarcap_Legendary_Light", "SmugglersReputation"
 ];
 
 test("hasPlaceholderName tells unfinished names from real ones, on a fixed list", () => {
@@ -956,7 +954,7 @@ const RELEASE_NAMES = new Map([
   ["T6_Augment_Lmg6_Schematic", "Vulcan GAU-92 Sprayer"],
   ["T6_Augment_Ch5_LMG1_Schematic", "Vulcan GAU-92 Accelerator"],
   ["T6_Augment_Ch5_Spitdart1_Schematic", "JABAL Spitdart Focuser"],
-  ["BuggyGenerator_7", "Chromium Buggy PSU"],
+  // BuggyGenerator_7 (Chromium Buggy PSU) was dropped from the catalog on purpose in build 1.6.0.1 (removed by the game).
   ["MTX_Fremen_FedaykinArmor_SetVariant", "Aegis of an Unwalked Path"],
   ["MTX_Atre_CaladanTrenchcoat_SetVariant", "Caladan Stormcoat Ensemble"],
   ["Halloween2026_PlagueDoctorMask_Hood", "Contagion Cowl"],
@@ -966,7 +964,7 @@ const RELEASE_NAMES = new Map([
 
 test("the catalog carries the release names for the renamed items", () => {
   const items = JSON.parse(readFileSync(join(REAL_REPO_ROOT, "runtime/data/admin-items.json"), "utf8"));
-  assert.equal(RELEASE_NAMES.size, 50);
+  assert.equal(RELEASE_NAMES.size, 49);
   for (const [id, name] of RELEASE_NAMES) {
     const rows = items.filter((item) => item.id === id);
     assert.ok(rows.length >= 1, `${id} is missing from the catalog`);
