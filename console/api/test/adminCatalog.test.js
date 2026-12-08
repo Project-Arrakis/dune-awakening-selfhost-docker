@@ -91,16 +91,16 @@ test("catalog identifies Lost Harvest and other entitlement-controlled MTX grant
   assert.equal(ordinary.entitlementControlled, undefined);
 });
 
-test("real catalog uses the corrected Dune Man Set 2 patent ID", () => {
+test("real catalog uses the game's own Desert Mechanic Set 2 patent ID", () => {
   const unlocks = listBuildingUnlockItems(REAL_REPO_ROOT);
-  const duneManSets = unlocks.filter((item) => ["MTX_Neut_DesertMechanicSet_Patent", "MTX_Neut_DesertMechanicSet02_Patent"].includes(item.itemId));
+  const duneManSets = unlocks.filter((item) => ["MTX_Neut_DesertMechanicSet_Patent", "MTX_Neut_DesertMechanicSet_02_Patent"].includes(item.itemId));
   assert.equal(duneManSets.length, 2);
   for (const item of duneManSets) {
     assert.equal(item.requiredDlc, "Lost Harvest");
     assert.equal(item.requiredSteamDlc, "3596900");
     assert.equal(item.entitlementControlled, true);
   }
-  assert.equal(unlocks.some((item) => item.itemId === "MTX_Neut_DesertMechanicSet_02_Patent"), false);
+  assert.equal(unlocks.some((item) => item.itemId === "MTX_Neut_DesertMechanicSet02_Patent"), false);
   assert.equal(unlocks.find((item) => item.itemId === "MTX_Atre_BreakfastRoomSet_Patent")?.entitlementControlled, true);
 });
 
