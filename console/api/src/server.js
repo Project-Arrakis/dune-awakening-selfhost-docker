@@ -76,6 +76,7 @@ import { actionForRoute, ROUTE_ACTIONS, NAMESPACES } from "./actions.js";
 import { resolvePlayerScope } from "./playerScope.js";
 import { evaluate, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
+import { AppearanceError, createBaseAppearanceReader, isRestoreInProgress, isStatementTimeout, playerAppearance, vehicleAppearance } from "./appearance.js";
 import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, ownedAccountHashFrom, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
 import { createPlatformLookupRoute } from "./playerPlatformLookup.js";
 import { discordAdapterEnabled, discordWritesEnabled } from "./integrations/discord/adapter.js";
@@ -559,6 +560,16 @@ const deathPoller = createDeathPoller(config);
 const combatHistory = createCombatHistory(db, { mockMode: config.mockMode });
 const chatHistory = createChatHistory(config, { loadNames: () => loadChatContextNames(db) });
 const combatAvailability = createCombatAvailability(config, db);
+// Base appearance is the one leaf whose cost grows with the base (thousands of
+// pieces): one query at a time per base and a short answer cache keep a
+// dashboard polling many bases off the shared connection pool. 0 turns the cache off.
+// A value that is not a non-negative number falls back to the default instead of
+// silently turning the cache off; 0 is the only way to turn it off.
+function appearanceCacheMs(value) {
+  const parsed = Number(value);
+  return value !== undefined && value !== "" && Number.isFinite(parsed) && parsed >= 0 ? parsed : 30000;
+}
+const readBaseAppearance = createBaseAppearanceReader({ ttlMs: appearanceCacheMs(process.env.ADMIN_APPEARANCE_BASE_CACHE_MS) });
 const POSTGRES_UNAVAILABLE_MESSAGE = "Postgres is not running or is restarting. Wait for the database service to come back online, then refresh.";
 const DEFAULT_ALWAYS_ON_STARTUP_PARALLELISM = 1;
 const MAX_ALWAYS_ON_STARTUP_PARALLELISM = 16;
@@ -2033,6 +2044,7 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/bases\/[^/]+\/auto-refill$/) && req.method === "POST") return baseAutoRefillToggleRoute(req, res, path);
   if (path.match(/^\/api\/bases\/[^/]+\/water$/) && req.method === "GET") return baseWaterRoute(res, path);
   if (path.match(/^\/api\/bases\/[^/]+\/inventory$/) && req.method === "GET") return baseInventoryRoute(res, path);
+  if (path.match(/^\/api\/bases\/[^/]+\/appearance$/) && req.method === "GET") return appearanceRoute(res, path, "base");
   if (path.match(/^\/api\/bases\/[^/]+\/containers\/[^/]+$/) && req.method === "GET") return baseContainerSlotsRoute(res, path);
   if (path.match(/^\/api\/bases\/[^/]+\/containers\/[^/]+\/items\/[^/]+$/) && req.method === "DELETE") return baseContainerItemDeleteRoute(req, res, path);
   if (path.match(/^\/api\/bases\/[^/]+\/containers\/[^/]+\/items$/) && req.method === "POST") return baseContainerItemAddRoute(req, res, path);
@@ -2069,6 +2081,7 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/vehicles\/[^/]+\/permissions$/) && req.method === "PUT") return vehicleSetPermissionsRoute(req, res, path);
   if (path.match(/^\/api\/vehicles\/[^/]+\/system-custodian$/) && req.method === "POST") return vehicleSystemCustodianRoute(req, res, path);
   if (path.match(/^\/api\/vehicles\/[^/]+\/storage$/) && req.method === "GET") return vehicleStorageRoute(res, path);
+  if (path.match(/^\/api\/vehicles\/[^/]+\/appearance$/) && req.method === "GET") return appearanceRoute(res, path, "vehicle");
   if (path.match(/^\/api\/vehicles\/[^/]+\/storage\/items\/[^/]+$/) && req.method === "DELETE") return vehicleStorageItemDeleteRoute(req, res, path);
   if (path.match(/^\/api\/vehicles\/[^/]+\/storage\/items$/) && req.method === "DELETE") return vehicleStorageItemsDeleteRoute(req, res, path);
   if (path.match(/^\/api\/vehicles\/[^/]+\/storage\/all-items$/) && req.method === "DELETE") return vehicleStorageAllItemsDeleteRoute(req, res, path);
@@ -2191,6 +2204,7 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/players\/[^/]+\/research-items$/)) return dbPlayerRoute(res, path, duneDb.playerResearchItems);
   if (path.match(/^\/api\/players\/[^/]+\/building-unlocks$/) && req.method === "GET") return buildingUnlocksRoute(res, path);
   if (path.match(/^\/api\/players\/[^/]+\/customizations$/) && req.method === "GET") return customizationGrantsRoute(res, path);
+  if (path.match(/^\/api\/players\/[^/]+\/appearance$/) && req.method === "GET") return appearanceRoute(res, path, "player");
   if (path.match(/^\/api\/players\/[^/]+\/journey$/)) return dbPlayerRoute(res, path, async (database, playerId) => ({
     ...await duneDb.playerJourney(database, playerId, loadJourneyTagsData(config.repoRoot)), unverifiedBuild: await unverifiedJourneyBuild()
   }));
@@ -8401,6 +8415,34 @@ async function buildingUnlockGrantAllRoute(req, res, path) {
   } catch (error) {
     audit(config, req, "players.building-unlocks.grant-all", { playerId, ok: false, error: redact(error?.message || "Unexpected error.") });
     return json(res, 400, { ok: false, error: redact(error?.message || "Unexpected error.") });
+  }
+}
+
+// GET /api/{players,vehicles,bases}/{id}/appearance (fork issues #1525-#1527).
+// Read-only. The contract (status codes, headers) is the shared design in #1525:
+// 200 with per-section capabilities; 400 malformed id; 404 unknown id or an id of
+// another kind; 503 + retry-after when the database is slow or restoring; 500
+// with a fixed message otherwise (never database text, never "unsupported").
+// Unlike dbJson it never turns a query failure into a capability answer.
+const APPEARANCE_HEADERS = { "cache-control": "private, no-store" };
+async function appearanceRoute(res, path, kind) {
+  try {
+    let raw;
+    try { raw = decodeURIComponent(path.split("/")[3]); } catch { raw = ""; }
+    const body = kind === "player" ? await playerAppearance(db, raw)
+      : kind === "vehicle" ? await vehicleAppearance(db, raw)
+        : await readBaseAppearance(db, raw);
+    return json(res, 200, body, APPEARANCE_HEADERS);
+  } catch (error) {
+    if (error instanceof AppearanceError) return json(res, error.statusCode, { error: error.message }, APPEARANCE_HEADERS);
+    if (isStatementTimeout(error)) {
+      return json(res, 503, { error: "The database did not answer in time. Try again shortly." }, { ...APPEARANCE_HEADERS, "retry-after": "5" });
+    }
+    if (isRestoreInProgress(error) || isPostgresUnavailableError(error, String(error?.message || ""))) {
+      return json(res, 503, { error: "The database is not available right now. Try again shortly." }, { ...APPEARANCE_HEADERS, "retry-after": "10" });
+    }
+    console.error("appearance read failed: " + redact(error?.message || "unknown error"));
+    return json(res, 500, { error: "The appearance data could not be read." }, APPEARANCE_HEADERS);
   }
 }
 
