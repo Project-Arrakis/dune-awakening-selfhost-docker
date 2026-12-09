@@ -1,6 +1,6 @@
 # Operator Guide
 
-**Status:** Current | **Last Updated:** August 2026
+**Status:** Current | **Last Updated:** December 2026
 
 This is the end-user (server operator) guide to running a Dune: Awakening
 server with this project. It assumes you have already completed
@@ -32,11 +32,65 @@ additional roles/policies rather than sharing the owner password.
 `runtime/secrets/admin-web-password.txt` on the host — read it directly
 from there (e.g. `cat runtime/secrets/admin-web-password.txt`) rather than
 re-running the installer, which will not restore an original password
-once it has been changed via the Settings page's Login Password section.
+once it has been changed via the Settings page's Login Password section. When
+`ADMIN_PASSWORD` is set in `.env` it manages the login password instead, and
+changing it from Settings is refused; update the `.env` value.
 
 **Do not expose the Web UI port (`8088` by default) to untrusted users.**
 Only forward it to trusted administrators — see the root README's Ports
 table.
+
+**Configuration reference.** Most `.env` settings (bind host and
+port, database pool and timeouts, retention, update and refill tuning) are
+documented, grouped by feature, in the commented
+[`.env.example`](../.env.example); feature-specific variables are documented
+in their own sections. The installer also honours
+`ADMIN_BIND_PORT=<port>` to choose the Web UI port at install time, and the
+port can later be changed from Settings → Web Console Port.
+
+### 1.1 First-run setup wizard
+
+Until the host is set up (a `.env`, the Funcom token at
+`runtime/secrets/funcom-token.txt` and `runtime/generated/battlegroup.env`, or
+other evidence of an earlier deployment), signing in opens the setup wizard
+instead of the Console. Next stays disabled until the current step is
+satisfied; finished steps can be reopened from the stepper.
+
+The **Welcome** step asks what the host should do. When the DuneDocker.app
+directory answers, it also shows live community numbers (servers, online
+servers, players, regions and the four busiest servers). The Console fetches
+these itself and sends nothing about this host; the panel is hidden when the
+directory cannot be reached.
+
+- **Deploy a New Server** (recommended): Host Check, Server Identity, Funcom
+  Token, Discord Auth, Ports, Review, Install, Finish.
+  - **Host Check** runs when the step opens: operating system, x64
+    architecture, AVX/AVX2, RAM (a warning under 16 GiB), Docker CLI, Compose,
+    socket and daemon, the disk path, the repository files, and whether each configured game
+    and service port is free. Only a failed check blocks Next; a busy port is a
+    warning, and files setup will create are listed as set up later.
+  - **Server Identity**: Server Title, Region, and who can join: **Everyone on
+    the Internet** (public) or **Only My Network** (local). Advanced Settings
+    holds Server IP (`auto` detects it), Server Hostname (Datacenter ID) and
+    Steam App ID, and opens by itself when one of them is invalid.
+  - **Funcom Token**: paste the self-host token. An already saved token is
+    kept unless you paste a new one.
+  - **Ports**: the three rules to forward (the game UDP range, the two RabbitMQ
+    game TCP ports) with Home Router, ufw and Cloud Firewall instructions. Local
+    mode needs no forwarding.
+  - **Install** writes the identity values to `.env`, saves the token, and runs
+    `dune init` as a background task that keeps going if you close the page.
+- **Restore a Dune Docker System Backup**: Host Check, Backup Archive,
+  Passphrase, Restore, Finish. Upload the `.tar` downloaded from the old
+  server's System Backups (or its `.tar.gz.enc`); a Funcom database `.backup`
+  is refused. **Restore** installs the game files, checks the passphrase with a
+  dry run, applies the archive (adopting its Battlegroup ID and audit log),
+  starts the Battlegroup and restarts the Console. The archive's admin password
+  replaces the current one. See
+  [`docs/console/database-backups.md`](console/database-backups.md).
+
+**Server Control → Manage → Redeploy** reopens the same wizard with only Server
+Identity, Funcom Token, Review, Install and Finish.
 
 ---
 
@@ -51,21 +105,134 @@ issue if you get stuck on one of those.
 
 | Panel | What it's for | Further reading |
 |---|---|---|
-| Home | Dashboard/overview | — |
-| Server Control | Start/stop/restart the server and individual services | [`docs/console/restart-queue.md`](console/restart-queue.md) |
+| Home | Battlegroup Status & Actions, Feature Highlights, Readiness & Health rows, Host Performance | §2.1 below |
+| Server Control | Tabs: Manage (start/stop/restart the Battlegroup and individual services, Redeploy, Server Settings, Change Funcom Token), Health (readiness timeline, port checklist), Doctor Diagnostics (diagnostics, storage cleanup, opt-in weekly Docker cleanup) and Restart History | §2.1 below, [`docs/console/restart-queue.md`](console/restart-queue.md), [`docs/console/docker-storage-cleanup.md`](console/docker-storage-cleanup.md) |
+| Backups | Tabs: Funcom Backups (database), System Backups (encrypted) and Server Transfer Import (players and bases from a CubeCoders AMP server); base backups live in the Bases panel | §4 below, [`docs/console/database-backups.md`](console/database-backups.md), [`docs/console/server-transfer.md`](console/server-transfer.md) |
+| Database | Database Status appears above the tabs. Tabs: Tables (row preview), Access (database password and SSH tunnel for DBeaver), Column Search and SQL Console | — |
+| Updates | Game updates, Console (Dune Docker) updates, automatic-update configuration; a **QA Tester Login** button in the page title is for project testers and is not needed for normal operation | §5 below |
+| Logs | Service and container logs | — |
+| Chat | Opt-in Map, Guild and Proximity chat history; private whispers are never collected | [`docs/runtime/CHAT-HISTORY-RESEARCH.md`](runtime/CHAT-HISTORY-RESEARCH.md) |
+| Settings | Public listing profile and directory claim, Server Startup, Web Console Port, Login Password, Encrypted API Access, Webhooks (Notifications tab), API Keys, Experimental Features (Regis Tanks) | §7 below, [`docs/console/encrypted-api.md`](console/encrypted-api.md), [`docs/integrations/webhooks/README.md`](integrations/webhooks/README.md), [`docs/console/api-keys.md`](console/api-keys.md) |
+| Maps | Overview tab (run modes, status, players and memory per map) and Modifiers tab (gameplay settings for Global, a map or a partition) | §2.3 below, [`docs/console/server-custom-settings.md`](console/server-custom-settings.md) |
 | Players | Player management, kick/ban, inventory actions. A player's Bases and Vehicles tabs list owned items by default; the Permission dropdown (Owner / Co-owner / All levels) widens or narrows them | [`docs/console/API-REFERENCE.md`](console/API-REFERENCE.md) (Players section) |
-| Care Package | Scheduled/manual player reward grants | — |
-| Admin Tools | GM/admin toolbox: item grants, XP/skill grants, teleport, broadcasts, scheduled restarts | [`docs/console/restart-queue.md`](console/restart-queue.md) |
-| Live Map | Real-time map/player activity view | — |
-| Maps | Per-map mode configuration (dynamic / always-on / disabled) | — |
+| Guilds | Guild list, members, promote/demote and delete | [`docs/console/API-REFERENCE.md`](console/API-REFERENCE.md) |
+| Bases | Power, Water, Inventory, Sub-Fief Permissions, Base Permissions and Land Claim tabs (expand a base row) | [`docs/console/base-inventory.md`](console/base-inventory.md), [`docs/console/base-permissions.md`](console/base-permissions.md), [`docs/console/base-child-permissions.md`](console/base-child-permissions.md), [`docs/console/base-deletion.md`](console/base-deletion.md) |
+| Vehicles | Vehicle list, permissions, storage and deletion | [`docs/console/vehicle-permissions.md`](console/vehicle-permissions.md), [`docs/console/vehicle-storage.md`](console/vehicle-storage.md), [`docs/console/vehicle-deletion.md`](console/vehicle-deletion.md) |
+| Exchange | CHOAM market listings (All / Player / Bot), transactions, Bot Items, and the Market Bot (NPC market seeding and buyback) | [`docs/console/exchange.md`](console/exchange.md) |
+| Live Map | Real-time map/player activity view | [`docs/console/live-map.md`](console/live-map.md), [Realtime Data API](console/API-REFERENCE.md#realtime-data) |
 | Landsraad | The in-game faction/political system | — |
-| Database | Schema/table browsing, SQL preview/export | — |
-| Backups | Database, encrypted system, and base backups | §4 below, [`docs/console/database-backups.md`](console/database-backups.md) |
-| Updates | Game-server content updates | §5 below |
-| Bases (accessed by expanding a base row) | Power, Water, Inventory, Sub-Fief Permissions, Base Permissions tabs | [`docs/console/base-inventory.md`](console/base-inventory.md), [`docs/console/base-permissions.md`](console/base-permissions.md), [`docs/console/base-child-permissions.md`](console/base-child-permissions.md), [`docs/console/base-deletion.md`](console/base-deletion.md) |
-| Exchange | Read-only view of the game's live CHOAM market listings | [`docs/console/exchange.md`](console/exchange.md) |
-| Addons | Browse, install, enable, and approve permissions for Community Addons | §6 below |
-| Settings | Public Server Directory claim, Web Console port, login password | §7 below |
+| Admin Tools | GM/admin toolbox: item grants, XP/skill grants, teleport, broadcasts, scheduled map messages, scheduled restarts | [`docs/console/restart-queue.md`](console/restart-queue.md) |
+| Care Package | Scheduled/manual player reward grants | — |
+| Addons | Browse, install, enable, update and remove Community Addons | §6 below |
+| Language (header globe button) | Console language picker and translation-correction form | §2.2 below |
+
+The sidebar groups these as Server Operations (Home through Settings), Arrakis
+Management (Maps through Care Package) and Community (Addons). Two further
+pages, Services and Storage, exist but have no sidebar entry.
+
+### 2.1 Home readiness and health; Server Control restart history
+
+Home shows the state of the Battlegroup and five **Readiness & Health** rows:
+Database, Messaging, Battlegroup Services, Game Servers and Funcom/FLS. Each row
+has a status and expands to the readings behind it (which containers, ports and
+partitions were checked), so a warning can be traced to a specific service.
+Readings are dated, and a reading older than 90 seconds is treated as stale
+rather than shown as current. Readiness reflects whether the Battlegroup can
+accept players, not only whether containers are running.
+
+**Doctor Diagnostics** on the Server Control page also has **Automatic Cleanup**
+(Docker Cleanup, off by default): once a week it removes unused Docker images
+and build cache across the host, keeping images that running or stopped
+containers and configured startup images use. A run due while a storage,
+update or setup task is running waits for it. See
+[`docs/console/docker-storage-cleanup.md`](console/docker-storage-cleanup.md).
+
+**Restart History** is a tab on the Server Control page. It lists completed
+restarts with their time, type (Battlegroup, Map or Service), target, source
+(for example Console, Scheduled, Game Update or Automatic), reason, duration and result (Succeeded or
+Failed), and can be filtered by type. Records are kept in
+`runtime/generated/restart-history.jsonl`, trimmed to the most recent 500
+entries once the file passes 2 MB.
+
+**Stalled game-server recovery.** The Autoscaler watches the Director's view of
+server capacity. If maps stop reporting usable capacity, it first republishes
+the Director state, which is safe with players online. If fresh capacity reports
+taken after that repair still show zero, it asks the Coriolis coordinator for a
+coordinated game-farm restart, which replaces every world map. That restart is
+never run while a player is connected or while the player count cannot be
+confirmed; it is retried automatically once the Battlegroup is empty. Every
+such restart is recorded in Restart History as Source "Automatic", Reason
+"Stalled Game Server Recovery", with a Succeeded or Failed result. A Failed
+entry means the restart did not complete and needs your attention: check
+Server Control and the Autoscaler logs.
+
+### 2.2 Console language and translations
+
+The globe button in the page header opens **Console Language**, a searchable
+list of the languages the Console is translated into. Your choice applies to
+this browser. Only the Console's own interface text is translated; live values
+such as player names, map names and server data are never changed or sent to a
+translation provider, and only repository-reviewed interface phrases can be
+translated at all.
+
+Translations that the project's maintainers have reviewed are authoritative
+and are never overwritten by machine translation. If a phrase reads wrongly,
+use **Suggest a Translation Fix** at the bottom of the picker: choose the
+language, find the text by its current translation or its English source,
+enter the correction (keep placeholders such as `{count0}` unchanged), and
+optionally add a name for credits. Corrections are reviewed before they are
+included in a future project update.
+
+Owners can optionally extend coverage. A DeepL API key can be stored for
+machine translation of languages that are not yet complete; it is saved
+encrypted (AES-256-GCM) on the host and is submitted through the Console's
+i18n API rather than set in `.env`. Peer language sync, which exchanges
+language packs with other Dune Docker installations over an encrypted channel,
+is off by default and requires an explicit opt-in plus a per-installation
+enrollment key. See the Localization (i18n) section of
+[`docs/console/API-REFERENCE.md`](console/API-REFERENCE.md#localization-i18n)
+for the routes.
+
+### 2.3 Maps: Overview and Modifiers
+
+**Overview** opens with summary cards (server instances running, players
+online, memory in use against host RAM, memory limits set, dynamic maps
+sleeping until needed, with a disabled-map count when any are disabled) and a table of every map, grouped as Core World,
+Large Worlds, Social Hubs, Dungeons, Story, DLC, Ecolabs, Overland Sites and
+Events. The first three groups start open; your open/closed choice is kept in
+this browser. A collapsed group's row still sums its running instances, players,
+modes and memory. Filter by mode (Always On, Dynamic, Overmap Active, Disabled)
+or **Running Only**, or search by name or map ID. Core maps and Sietches always
+run, so their mode is fixed. A changed mode is not applied at once: the changes
+are listed together and applied with **Save Mode Changes** (or dropped with
+**Discard Changes**). **Edit** on a row opens its settings (memory limit,
+Sietches, partitions, Last Restart). **Memory & Startup** opens Memory Balancer,
+Memory Swap and Always-On Startup.
+
+**Modifiers → Interactive Modifiers** has three tabs:
+
+- **Gameplay Modifiers**: one list of the settings from `UserEngine.ini`,
+  `UserGame.ini`, `ServerCustomSettings.ini` and the Spice Field settings,
+  grouped by topic (Sandworms; Storms, Coriolis & Environment; Vehicles &
+  Travel; and so on, with Other Settings as a catch-all). **Applies To** picks
+  Global, a map or a partition. Search, a grid or list view, and the filters
+  **Changed From Default** and **Needs Client Config** narrow the list. Numeric
+  settings have a slider; a value in seconds is also spelled out in days, hours
+  and minutes. Unsaved changes collect in a save bar with one Save button per
+  file. **Engine.ini** and **Game.ini** download the client-side sections that
+  players must merge for settings that need client configuration.
+- **Active Spice Fields** and **CHOAM Terminals**.
+
+**Advanced** below it holds the raw `UserEngine.ini` and `UserGame.ini` editors.
+
+**Instanced Map Return Grace Period (Seconds)** (game build 1.6.0.1 and later)
+sets how long the game holds a player's place in an instanced map, such as a
+dungeon, after they leave it. It is a UserGame setting saved to
+`m_InstancedMapReturnGracePeriodSeconds` under
+`[/Script/DuneSandbox.PlayerOnlineStateSettings]` (stock 1800); it does not
+change The Facility's separate 2400-second value. Set it globally and restart
+the Battlegroup. It is listed under **Other Settings** in Gameplay Modifiers
+(searching for "grace" also finds it).
 
 ---
 
@@ -81,10 +248,13 @@ Claim Editor not covered here):
   Refills are queued and applied on the next safe window — they do not
   necessarily take effect the instant you click.
 - **Water** — restores stored water only, for cisterns and windtraps. Same refill mechanism as Power, queued to the next safe window.
-- **Inventory** — a read-only snapshot of everything stored at the base,
-  with the ability to open a container and delete individual items. See
+- **Inventory** — a database snapshot of everything stored at the base,
+  with the ability to open a storage container and Give, Fill or Delete
+  items. These do not need a stopped map, but changes do not show in-game
+  until the Survival server restarts; only **Add Item to Container**
+  requires the owning map to be safely stopped. See
   [`docs/console/base-inventory.md`](console/base-inventory.md) for what
-  counts as "storage" and the stopped-map safety boundary for deletions.
+  counts as "storage" and the safety boundaries.
 - **Sub-Fief Permissions** — edit who owns the base and who it's shared
   with. Unlike generator refills, permission changes apply to a running
   map immediately, with no restart required. See
@@ -279,18 +449,40 @@ requested permission; you approve each permission explicitly, and an
 addon update that adds a new permission request needs your approval again
 before it can use it.
 
-> **Documentation gap, stated explicitly rather than guessed at:** as of
-> this writing, no document in this repository describes the exact
-> click-by-click Web UI flow for browsing, installing, enabling, or
-> approving permissions for a Community Addon. If you need this, use the
-> Web UI directly (the feature lives under the Addons/Settings area) or
-> file a documentation issue.
-> The developer-facing side of the addon contract (manifest format,
-> permission list, provenance/integrity checks) is documented in
-> [`docs/addons/addon-item-grants.md`](addons/addon-item-grants.md),
-> [`docs/addons/addon-scheduled-jobs.md`](addons/addon-scheduled-jobs.md),
-> [`docs/addons/hardware-status.md`](addons/hardware-status.md), and
-> [`docs/security/addon-provenance.md`](security/addon-provenance.md).
+### Using the Addons page
+
+Open **Addons** in the sidebar (Community group). The page lists the community
+catalog plus any locally installed addon in a table with the columns Addon,
+Version, Permissions, Status and Actions, and a summary of how many addons are
+in each lifecycle state.
+
+- **Install** shows a confirmation that lists every permission the addon
+  requests. Confirming downloads the archive, verifies it, and installs it
+  **disabled**; the confirmation grants the listed permissions.
+- **Enabled / Disabled** switch (Status column) starts or stops an installed
+  addon. Once enabled, the **Sub-Menu** switch pins it into the sidebar.
+- **Update** appears when the catalog has a newer version. If the update
+  requests additional permissions, the confirmation names them, and confirming
+  approves that extra access.
+- **Uninstall** (trash icon) removes the addon.
+- **Enable Addon Testing** (page title) lets addon creators preview an
+  unpublished ZIP with read-only Console access and isolated test storage;
+  game changes and scheduled jobs are blocked. See
+  [Testing a local build](addons/addon-runtime-api.md#testing-a-local-build).
+
+Each addon has a lifecycle state, shown in the Status column in place of
+"Available" when it is not active: **Deprecated** (installable, may stop
+receiving updates), **Unsupported** (no longer supported by its maintainer),
+**Removed** (taken out of the catalog) and **Blocked** (blocked for safety). Unsupported, Removed and Blocked
+addons cannot be installed or updated, and a Blocked addon cannot be enabled
+or opened; hovering the disabled button shows the reason.
+
+The developer-facing side of the addon contract (manifest format,
+permission list, provenance/integrity checks) is documented in
+[`docs/addons/addon-item-grants.md`](addons/addon-item-grants.md),
+[`docs/addons/addon-scheduled-jobs.md`](addons/addon-scheduled-jobs.md),
+[`docs/addons/hardware-status.md`](addons/hardware-status.md), and
+[`docs/security/addon-provenance.md`](security/addon-provenance.md).
 
 ---
 
@@ -312,9 +504,11 @@ Local and LAN-only servers are never listed. By default, installations
 contribute only an anonymous server count (never server names, addresses,
 players, or settings) to the directory even if you don't claim a listing;
 this anonymous count can also be disabled separately in Settings. There is
-no dedicated deep-dive document for this feature beyond the root
+no dedicated deep-dive document for the listing itself beyond the root
 [`README.md`](../README.md)'s "Public Server Directory" section and this
-summary — treat those two as the complete current documentation for it.
+summary. The Player Portal upload that the directory service can request,
+including its size ceiling and log lines, is described in
+[`docs/console/player-portal.md`](console/player-portal.md).
 
 ---
 
@@ -324,36 +518,17 @@ Four separate things exist under the "Discord" name across this console and
 its companion bot. Confusing any two of them has caused real operator
 confusion — use the right one:
 
-1. **The bot's own Discord identity** ("Sahir Venn") — a Discord Application
-   that responds to slash commands in your server. Hosted (the maintainer
-   runs it; you just invite it, no Discord Application to create) or
-   self-hosted (you create and run your own). Start at
-   [mentat-link.darkdante.org](https://mentat-link.darkdante.org).
-2. **The bot's own setup-portal sign-in** ("Sign in with Discord" during
-   bot setup) — OAuth using the bot's identity (#1) to verify which
-   Discord server you manage, before you connect your console. Nothing to
-   do with this console.
-3. **This console's Discord adapter** (`DUNE_DISCORD_ADAPTER_ENABLED`) — a
-   bearer-token REST API on the console that the bot calls to fetch data
-   and, if you enable write commands, perform privileged actions
-   (restarts, backups, broadcasts). Disabled by default. Not OAuth, and
-   not just a read-only data-fetch toggle — see **Authorization**, below,
-   for what it actually gates.
-4. **This console's own, separate, optional "Sign in with Discord" admin
-   login** (`DISCORD_OAUTH_CLIENT_ID` etc., offered during first-run setup
-   as "Discord Authentication (Optional)") — an alternative to the default
-   password login for logging into *this console's own web UI*. Has
-   nothing to do with the bot: you can use the bot with this fully
-   disabled, and you can enable this without ever installing the bot.
-
-### Setting up the bot
-
-- **The bot's own Discord identity** (#1) — hosted (recommended, no
-  Discord Application to create) or self-hosted: see
-  [mentat-link.darkdante.org](https://mentat-link.darkdante.org)'s own
-  Setup Guide and FAQ.
-- **This console's adapter** (#3, what the bot actually talks to) — start
-  with
+- **The Discord adapter** (current, operator-facing) — lets you connect a
+  companion Discord bot,
+  [`yacketrj/dune-awakening-selfhost-discordbot`](https://github.com/yacketrj/dune-awakening-selfhost-discordbot),
+  for server monitoring; its slash commands are organized into groups
+  (`server`, `data`, `logs`, `ops`, `admin`, `player`, `infra`) — the
+  bot can fetch the current list from `GET /api/integrations/discord/catalog`
+  (bearer-token auth), which is the authoritative command and tier list;
+  the bot's own README lists its commands. The
+  adapter is disabled by default, read-mostly (its only writes are player-link
+  bookkeeping and the opt-in `/broadcast`, which stays disabled on the stock
+  `docker-compose.web.yml`), bearer-token protected, and role-gated. Start with
   [`docs/integrations/discord-integration/README.md`](integrations/discord-integration/README.md);
   the guided, screenshot-illustrated walkthrough is
   [`docs/integrations/discord-integration/admin-guide.md`](integrations/discord-integration/admin-guide.md);
