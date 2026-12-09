@@ -7,6 +7,9 @@ import { BasePermissionsTab } from "./BasePermissionsTab";
 import { BaseWaterTab } from "./BaseWaterTab";
 import { AutoRefillSettingsOverlay } from "./AutoRefillSettingsOverlay";
 import { DownloadBaseDialog, type DownloadBaseTarget } from "./DownloadBaseDialog";
+import { DeleteBaseDialog, type DeleteBackupMode, type DeleteBaseTarget } from "./DeleteBaseDialog";
+import { saveDownload } from "./saveDownload";
+import { baseBackupsApi } from "../../api/baseBackups";
 import { PlayerAccessSelect } from "../../components/common/PlayerAccessSelect";
 import { PLAYER_ACCESS_DEFAULT, accessCountLabel, accessEmptyAdjective, describePlayerAccess, filterRowsByAccess, type PlayerAccessFilter } from "../../lib/playerAccess";
 import { basesApi, type AutoRefillBase, type AutoRefillWaterBase, type RefillDeviceResult, type RefillWaterDeviceResult } from "../../api/bases";
@@ -427,6 +430,7 @@ export function BasesPanel({ onError, confirmAction, restartGate, formatMutation
     }
   }, [loading]);
   const [downloadTarget, setDownloadTarget] = useState<DownloadBaseTarget | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteBaseTarget | null>(null);
   const [refillingId, setRefillingId] = useState("");
   const [refillResult, setRefillResult] = useState(() => readCachedRefillStatus().text);
   // Drives the status line's styling: "running" keeps it on screen with a
@@ -810,38 +814,41 @@ export function BasesPanel({ onError, confirmAction, restartGate, formatMutation
     }
   }
 
-  // No blueprint-export mention in this dialog: base deletion is permanent
-  // and irreversible from the operator's perspective, but a full database
-  // "SQL Safety Backup" is taken automatically and unconditionally before any
-  // delete SQL runs -- see basesApi.deleteBase and docs/console/base-deletion.md.
-  async function handleDeleteBase(base: BaseRow) {
-    const id = String(base.base_id);
-    const label = base.name || `base ${id}`;
-    const confirmed = await confirmAction(
-      `Delete "${label}"? This permanently deletes the base and everything built or stored in it.`,
-      {
-        title: "Delete Base",
-        confirmLabel: "Delete",
-        danger: true,
-        details: [
-          { label: "Building Pieces", value: base.piece_count.toLocaleString(), tone: "danger" },
-          { label: "Placeables", value: base.placeable_count.toLocaleString(), tone: "danger" }
-        ],
-        warning: canQueueDelete
-          ? "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is deleted now."
-          : "A full database backup is taken automatically before the delete runs, straight to the database. A running game server may not reflect the removal in-game until the map server restarts."
-      }
-    );
-    if (!confirmed) return;
+  // Base deletion is permanent, but a full database "SQL Safety Backup" is taken
+  // automatically and unconditionally before any delete SQL runs -- see
+  // basesApi.deleteBase and docs/console/base-deletion.md. On top of that the
+  // operator can keep the base as a base backup JSON: downloaded here before the
+  // delete is requested, or written by the Console to its base backup folder
+  // before the delete runs. If either fails, nothing is deleted.
+  function handleDeleteBase(base: BaseRow) {
+    setDeleteTarget({
+      id: String(base.base_id),
+      name: String(base.name || ""),
+      pieceCount: base.piece_count,
+      placeableCount: base.placeable_count,
+      queued: canQueueDelete
+    });
+  }
+
+  async function runDeleteBase(target: DeleteBaseTarget, mode: DeleteBackupMode) {
+    const id = target.id;
+    const label = target.name || `base ${id}`;
+    setDeleteTarget(null);
     onError("");
     setDeletingId(id);
     try {
-      const response = await basesApi.deleteBase(id);
+      if (mode === "client") {
+        writeRefillStatus(`Downloading the base backup file for "${label}"...`, "ok");
+        await saveDownload(await baseBackupsApi.downloadLiveBase(id), `base-backup_live_${id}.json`);
+      }
+      const response = await basesApi.deleteBase(id, mode);
+      const saved = response.result?.jsonBackup;
+      const kept = mode === "server" && saved?.file ? ` Base backup file saved on the server: ${saved.file}.` : mode === "client" ? " Base backup file downloaded." : "";
       if (response.result?.queued) {
-        writeRefillStatus(`Delete for "${label}" is queued and applies when this map next restarts or stops.`, "ok");
+        writeRefillStatus(`Delete for "${label}" is queued and applies when this map next restarts or stops.${kept}`, "ok");
         await refreshPendingBaseDeletes();
       } else {
-        writeRefillStatus(`"${label}" was deleted.`, "ok");
+        writeRefillStatus(`"${label}" was deleted.${kept}`, "ok");
         // The row is gone: collapse it if it was the one expanded, then
         // reload the list rather than try to splice one row out locally --
         // the module cache still holds pre-delete counts for this view.
@@ -851,7 +858,7 @@ export function BasesPanel({ onError, confirmAction, restartGate, formatMutation
       }
     } catch (error) {
       const text = errorText(error);
-      writeRefillStatus(text, "fail");
+      writeRefillStatus(mode === "client" && !text ? "The base backup download failed; nothing was deleted." : text, "fail");
       onError(text);
     } finally {
       setDeletingId("");
@@ -1961,6 +1968,7 @@ export function BasesPanel({ onError, confirmAction, restartGate, formatMutation
         onError={onError}
       />}
       {downloadTarget && <DownloadBaseDialog base={downloadTarget} onClose={() => setDownloadTarget(null)} />}
+      {deleteTarget && <DeleteBaseDialog base={deleteTarget} onConfirm={(mode) => void runDeleteBase(deleteTarget, mode)} onClose={() => setDeleteTarget(null)} />}
     </section>
   );
 }

@@ -99,6 +99,7 @@ import { resolveSandstormStatus } from "./services/sandstormStatus.js";
 import { deliverMapChatToRecipients } from "./services/mapChatDelivery.js";
 import { applySavedLandsraadMilestonePreset, createLandsraadMilestoneReconciler, readLandsraadMilestonePreset, saveLandsraadMilestonePreset } from "./services/landsraadMilestones.js";
 import { exportBlueprint, importBlueprint, listBlueprints, deleteBlueprint } from "./blueprints.js";
+import { baseBackupDir, parseJsonBackupMode, saveBaseBackupJson } from "./services/baseDeleteBackup.js";
 import { BaseBackupError, baseBackupHttpError, checkBaseBackupDeletable, deleteBaseBackup, exportBaseBackup, exportLiveBase, importBaseBackup, listBaseBackups, updateBaseBackup } from "./baseBackups.js";
 import { loadJourneyTagsData } from "./services/journeyTags.js";
 import { readSteamBuildId } from "./services/steamBuild.js";
@@ -6715,7 +6716,10 @@ async function baseDeleteRoute(req, res, path) {
   const baseId = Number(decodeURIComponent(path.split("/")[3]));
   if (!Number.isFinite(baseId) || baseId < 1) return json(res, 400, { error: "Invalid base ID" });
   if (await baseBackedUp(baseId)) return json(res, 409, { error: BASE_BACKED_UP_MESSAGE });
-  return directDbMutation(req, res, "bases.delete", "DELETE BASE", async () => {
+  return directDbMutation(req, res, "bases.delete", "DELETE BASE", async (body) => {
+    // How the base is kept as a JSON file: "none" (default), "client" (the browser downloaded it first) or "server" (written
+    // to runtime/backups/bases below). Checked before anything is reserved or touched.
+    const jsonBackupMode = parseJsonBackupMode(body?.jsonBackup);
     // Reserve the lock synchronously, before the first await: baseDeletePending
     // is a file read, and every other mutation route checks it before doing
     // any of its own work, so a request for this same base landing between
@@ -6727,6 +6731,21 @@ async function baseDeleteRoute(req, res, path) {
     duneDb.queueBaseDelete(config.repoRoot, { baseId, map: "", partitionId: 0 });
     let queued = false;
     try {
+      // "server" mode: export the live base and write it to disk BEFORE the delete is queued or run. If the export or the
+      // write fails (a base with no owner cannot be exported, for example) nothing is deleted or queued, and the operator
+      // is told why; the finally below removes the placeholder. A queued delete keeps the file as it was at this moment.
+      let jsonBackup = { mode: jsonBackupMode };
+      if (jsonBackupMode === "server") {
+        const { text, summary } = await exportLiveBase(db, baseId, {
+          gameBuild: readGameBuild(config.repoRoot),
+          steamBuildId: await readSteamBuildId({ repoRoot: config.repoRoot }),
+          consoleVersion: config.version,
+          consoleBuildId: publicConfig(config).buildId
+        });
+        const saved = saveBaseBackupJson({ dir: baseBackupDir(config), baseId, text, summary });
+        jsonBackup = { mode: "server", file: saved.file, bytes: saved.bytes, sha256: saved.sha256 };
+        audit(config, req, "base-backups.export", { baseId, source: "live-base-before-delete", name: summary.name, ownerName: summary.ownerName, file: saved.file, bytes: saved.bytes, sha256: saved.sha256, result: "ok" });
+      }
       const target = await duneDb.baseRefillTarget(db, baseId);
       // Same hazard as a refill: a live game server can rewrite its own copy
       // of this base back to Postgres before the delete is ever seen. Queue
@@ -6739,7 +6758,7 @@ async function baseDeleteRoute(req, res, path) {
           partitionId: target.partitionId
         });
         queued = true;
-        return { ok: true, queued: true, ...entry };
+        return { ok: true, queued: true, ...entry, jsonBackup };
       }
       // Mandatory safety backup before any delete SQL runs, exactly like the
       // raw "Database Query" tool already does for any destructive query --
@@ -6751,7 +6770,7 @@ async function baseDeleteRoute(req, res, path) {
       // to do it after the rows are gone, or a queue entry outlives its base
       // and retries against ids that no longer resolve.
       cancelPendingRefillsForBase(baseId);
-      return { ...result, backupCreated: true };
+      return { ...result, backupCreated: true, jsonBackup };
     } finally {
       if (!queued) {
         try { duneDb.cancelQueuedBaseDelete(config.repoRoot, baseId); } catch {}

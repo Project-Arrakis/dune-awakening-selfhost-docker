@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { basesApi, type AutoRefillBase } from "../../api/bases";
 import { mapsApi } from "../../api/maps";
+import { baseBackupsApi } from "../../api/baseBackups";
+import { saveDownload } from "./saveDownload";
 import { BasesPanel } from "./BasesPanel";
 import { invalidateInstanceNames } from "../maps/instanceNames";
 
@@ -41,6 +43,9 @@ vi.mock("../../api/bases", () => ({
     addContainerItem: vi.fn()
   }
 }));
+
+vi.mock("../../api/baseBackups", () => ({ baseBackupsApi: { downloadLiveBase: vi.fn() } }));
+vi.mock("./saveDownload", () => ({ saveDownload: vi.fn() }));
 
 vi.mock("../../api/client", () => ({
   apiDownload: vi.fn()
@@ -700,51 +705,110 @@ describe("BasesPanel base deletion", () => {
     expect(screen.queryByRole("button", { name: "Delete Base" })).not.toBeInTheDocument();
   });
 
-  it("confirms with the piece/placeable counts and deletes immediately when the map is already write-safe", async () => {
+  it("asks how to keep the base, downloads a backup file first, then deletes immediately when the map is already write-safe", async () => {
     vi.mocked(basesApi.list).mockResolvedValue(listResponse({ bases: true, baseDelete: true, baseDeleteQueue: false }, deletableBase));
+    const backupResponse = new Response("{}");
+    vi.mocked(baseBackupsApi.downloadLiveBase).mockResolvedValue(backupResponse);
     vi.mocked(basesApi.deleteBase).mockResolvedValue({
       supported: true,
       backupCreated: true,
-      result: { ok: true, baseId: 2101, deletedActorCount: 5, deletedBuildingCount: 3, deletedPlaceableCount: 1 }
+      result: { ok: true, baseId: 2101, deletedActorCount: 5, deletedBuildingCount: 3, deletedPlaceableCount: 1, jsonBackup: { mode: "client" } }
     });
 
-    const props = renderPanel();
+    renderPanel();
     const deleteButton = await awaitFreshRows("Sietch Delete");
     expect(deleteButton).toBeEnabled();
 
     fireEvent.click(deleteButton);
 
-    await waitFor(() => expect(props.confirmAction).toHaveBeenCalledWith(
-      'Delete "Sietch Delete"? This permanently deletes the base and everything built or stored in it.',
-      {
-        title: "Delete Base",
-        confirmLabel: "Delete",
-        danger: true,
-        details: [
-          { label: "Building Pieces", value: "10", tone: "danger" },
-          { label: "Placeables", value: "4", tone: "danger" }
-        ],
-        // No queue capability on this schema, so the warning must promise an
-        // immediate write, not a queued one.
-        warning: expect.stringContaining("straight to the database")
-      }
-    ));
-    await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2101"));
-    expect(await screen.findByText('"Sietch Delete" was deleted.')).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: "Delete Base" });
+    expect(dialog).toHaveTextContent("Sietch Delete");
+    expect(dialog).toHaveTextContent("Building Pieces10");
+    expect(dialog).toHaveTextContent("Placeables4");
+    // No queue capability on this schema, so the warning must promise an
+    // immediate write, not a queued one.
+    expect(dialog).toHaveTextContent("straight to the database");
+    // Downloading a copy to this computer is the default.
+    expect(within(dialog).getByRole("radio", { name: /Download a base backup file to this computer/ })).toBeChecked();
+    expect(basesApi.deleteBase).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2101", "client"));
+    expect(baseBackupsApi.downloadLiveBase).toHaveBeenCalledWith("2101");
+    expect(saveDownload).toHaveBeenCalledWith(backupResponse, "base-backup_live_2101.json");
+    expect(await screen.findByText(/"Sietch Delete" was deleted\. Base backup file downloaded\./)).toBeInTheDocument();
     // The row is gone, so the list is refetched rather than patched locally.
     expect(vi.mocked(basesApi.list).mock.calls.length).toBeGreaterThan(1);
   });
 
-  it("does not delete when the confirm dialog is declined", async () => {
+  it("deletes nothing when the base backup download fails", async () => {
+    vi.mocked(basesApi.list).mockResolvedValue(listResponse(
+      { bases: true, baseDelete: true, baseDeleteQueue: false },
+      { ...deletableBase, base_id: "2105", name: "Sietch Download Fails" }
+    ));
+    vi.mocked(baseBackupsApi.downloadLiveBase).mockRejectedValue(new Error("This base has no owner to export."));
+
+    const props = renderPanel();
+    fireEvent.click(await awaitFreshRows("Sietch Download Fails"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Delete Base" })).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(props.onError).toHaveBeenCalledWith("This base has no owner to export."));
+    expect(basesApi.deleteBase).not.toHaveBeenCalled();
+  });
+
+  it("can ask the server to write the base backup file, and reports the file name", async () => {
+    vi.mocked(basesApi.list).mockResolvedValue(listResponse(
+      { bases: true, baseDelete: true, baseDeleteQueue: false },
+      { ...deletableBase, base_id: "2106", name: "Sietch Server Copy" }
+    ));
+    vi.mocked(basesApi.deleteBase).mockResolvedValue({
+      supported: true,
+      backupCreated: true,
+      result: { ok: true, baseId: 2106, jsonBackup: { mode: "server", file: "20261208T173005Z_base-2106_Chani_Sietch_Server_Copy.json", bytes: 10, sha256: "x" } }
+    });
+
+    renderPanel();
+    fireEvent.click(await awaitFreshRows("Sietch Server Copy"));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Base" });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Save a base backup file on the server/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2106", "server"));
+    expect(baseBackupsApi.downloadLiveBase).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Base backup file saved on the server: 20261208T173005Z_base-2106_Chani_Sietch_Server_Copy\.json/)).toBeInTheDocument();
+  });
+
+  it("can skip the base backup file", async () => {
+    vi.mocked(basesApi.list).mockResolvedValue(listResponse(
+      { bases: true, baseDelete: true, baseDeleteQueue: false },
+      { ...deletableBase, base_id: "2107", name: "Sietch No Copy" }
+    ));
+    vi.mocked(basesApi.deleteBase).mockResolvedValue({ supported: true, backupCreated: true, result: { ok: true, baseId: 2107 } });
+
+    renderPanel();
+    fireEvent.click(await awaitFreshRows("Sietch No Copy"));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Base" });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /No base backup file/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2107", "none"));
+    expect(baseBackupsApi.downloadLiveBase).not.toHaveBeenCalled();
+  });
+
+  it("does not delete when the dialog is cancelled", async () => {
     vi.mocked(basesApi.list).mockResolvedValue(listResponse(
       { bases: true, baseDelete: true, baseDeleteQueue: false },
       { ...deletableBase, base_id: "2102", name: "Sietch Declined Delete" }
     ));
 
-    renderPanel({ confirmAction: vi.fn().mockResolvedValue(false) });
+    renderPanel();
     fireEvent.click(await awaitFreshRows("Sietch Declined Delete"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Delete Base" })).getByRole("button", { name: "Cancel" }));
 
-    await waitFor(() => expect(basesApi.deleteBase).not.toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete Base" })).not.toBeInTheDocument());
+    expect(basesApi.deleteBase).not.toHaveBeenCalled();
+    expect(baseBackupsApi.downloadLiveBase).not.toHaveBeenCalled();
   });
 
   it("queues the delete when the map is live and warns that it will apply on the next restart", async () => {
@@ -758,14 +822,14 @@ describe("BasesPanel base deletion", () => {
       result: { ok: true, queued: true, baseId: 2103, map: "HaggaBasin", partitionId: 3 }
     });
 
-    const props = renderPanel();
+    renderPanel();
     fireEvent.click(await awaitFreshRows("Sietch Queue Delete"));
 
-    await waitFor(() => expect(props.confirmAction).toHaveBeenCalledWith(
-      'Delete "Sietch Queue Delete"? This permanently deletes the base and everything built or stored in it.',
-      expect.objectContaining({ warning: expect.stringContaining("queued and applied") })
-    ));
-    await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2103"));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Base" });
+    expect(dialog).toHaveTextContent("queued and applied");
+    fireEvent.click(within(dialog).getByRole("radio", { name: /No base backup file/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2103", "none"));
     expect(await screen.findByText(/is queued and applies when this map next restarts or stops/)).toBeInTheDocument();
     expect(basesApi.pendingDeletes).toHaveBeenCalled();
   });
