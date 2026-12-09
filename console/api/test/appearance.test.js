@@ -237,15 +237,20 @@ test("appearanceRoute: fixed messages, private no-store headers, 503 with retry-
   assert.match(body, /json\(res, 500, \{ error: "The appearance data could not be read\." \}/);
   assert.doesNotMatch(body, /supported: false/, "a failure must never read as 'unsupported'");
   assert.doesNotMatch(body, /dbJson/);
-  // The 500 body is a fixed string: no error.message in any response body.
-  assert.doesNotMatch(body.replace(/console\.error\([^\n]*\n/, ""), /error\.message|error\?\.message/);
+  // A response body only ever carries the AppearanceError's own fixed text (the
+  // 400/404 messages written in appearance.js) or a fixed string: the only other
+  // use of the error's message is the server log line.
+  const uses = body.split("\n").filter((line) => /error\.message|error\?\.message/.test(line));
+  assert.equal(uses.length, 2, uses.join("\n"));
+  assert.ok(uses.some((line) => line.includes("error instanceof AppearanceError")));
+  assert.ok(uses.some((line) => line.includes("console.error(")));
 });
 
 // ------------------------------------------------------------ the docs
 
 test("the API reference documents all three leaves and the plural route they sit next to", () => {
   const reference = readFileSync(join(repoRoot, "docs", "console", "API-REFERENCE.md"), "utf8");
-  for (const path of ["/api/players/{id}/appearance", "/api/vehicles/{id}/appearance", "/api/bases/{id}/appearance", "/api/players/{id}/customizations"]) {
+  for (const path of ["/api/players/{playerId}/appearance", "/api/vehicles/{vehicleId}/appearance", "/api/bases/{baseId}/appearance", "/api/players/{playerId}/customizations"]) {
     assert.ok(reference.includes(path), `${path} is missing from docs/console/API-REFERENCE.md`);
   }
 });
