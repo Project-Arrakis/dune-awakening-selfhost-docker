@@ -4313,7 +4313,7 @@
     ". Refill manually to find out why, or turn auto-refill off and back on to resume trying.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1448,
+        "line": 1455,
         "nearby": [
           "this base",
           "these bases",
@@ -4469,7 +4469,7 @@
     "· Total Building Pieces:": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1435,
+        "line": 1442,
         "nearby": [
           "Placeables",
           "Total Bases:",
@@ -4481,7 +4481,7 @@
     "· Total Placeables:": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1435,
+        "line": 1442,
         "nearby": [
           "Total Bases:",
           "· Total Building Pieces:",
@@ -4866,7 +4866,7 @@
     "{count0}d {count1}h": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 84,
+        "line": 87,
         "nearby": [
           "{count0}h {count1}m",
           "{count0}m"
@@ -4876,7 +4876,7 @@
     "{count0}h {count1}m": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 85,
+        "line": 88,
         "nearby": [
           "{count0}d {count1}h",
           "{count0}m",
@@ -4897,7 +4897,7 @@
     "{count0}h ago": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 118,
+        "line": 121,
         "nearby": [
           "just now",
           "{count0}m ago",
@@ -4919,7 +4919,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 86,
+        "line": 89,
         "nearby": [
           "{count0}d {count1}h",
           "{count0}h {count1}m",
@@ -4950,7 +4950,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 116,
+        "line": 119,
         "nearby": [
           "the announced event end",
           "just now",
@@ -5041,7 +5041,7 @@
     "× Uptime Event": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1788,
+        "line": 1795,
         "nearby": [
           "Generator data is currently unavailable.",
           "No generators or windtraps built at this base.",
@@ -5327,16 +5327,6 @@
     ],
     "A full database backup is taken automatically before the delete runs, straight to the database. A running game server may not reflect the removal in-game until the map server restarts.": [
       {
-        "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 832,
-        "nearby": [
-          "Placeables",
-          "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is deleted now.",
-          "Discard Queued Permission Changes",
-          "Discard"
-        ]
-      },
-      {
         "file": "console/web/src/features/vehicles/VehiclesPanel.tsx",
         "line": 326,
         "nearby": [
@@ -5345,17 +5335,27 @@
           "Cancel Queued Delete",
           "Cancel Delete"
         ]
+      },
+      {
+        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
+        "line": 60,
+        "nearby": [
+          "Keep a copy of the base",
+          "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops. A server-side file is written now, as the base is at this moment.",
+          "Cancel",
+          "Delete"
+        ]
       }
     ],
-    "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is deleted now.": [
+    "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops. A server-side file is written now, as the base is at this moment.": [
       {
-        "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 831,
+        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
+        "line": 59,
         "nearby": [
-          "Building Pieces",
           "Placeables",
+          "Keep a copy of the base",
           "A full database backup is taken automatically before the delete runs, straight to the database. A running game server may not reflect the removal in-game until the map server restarts.",
-          "Discard Queued Permission Changes"
+          "Cancel"
         ]
       }
     ],
@@ -5539,7 +5539,7 @@
     "About Auto-Refill": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1799,
+        "line": 1806,
         "nearby": [
           "Auto-refill state could not be read.",
           "Retry",
@@ -9161,7 +9161,7 @@
     "Auto-Refill": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 958,
+        "line": 965,
         "nearby": [
           "Cancel Queued Delete",
           "Cancel Delete",
@@ -9171,7 +9171,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1807,
+        "line": 1814,
         "nearby": [
           "Retry",
           "About Auto-Refill",
@@ -9193,7 +9193,7 @@
     "Auto-refill queued 3 refills without raising the": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1448,
+        "line": 1455,
         "nearby": [
           "fuel",
           "water",
@@ -9204,7 +9204,7 @@
     "Auto-refill settings": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1414,
+        "line": 1421,
         "nearby": [
           "Bases",
           "Expand a row to use the same tools available on the main Bases page.",
@@ -9213,7 +9213,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1415,
+        "line": 1422,
         "nearby": [
           "Expand a row to use the same tools available on the main Bases page.",
           "Refresh",
@@ -9234,7 +9234,7 @@
     "Auto-refill state could not be read.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1796,
+        "line": 1803,
         "nearby": [
           "× Uptime Event",
           "Ends",
@@ -9255,7 +9255,7 @@
     "Auto-Refill Water": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1016,
+        "line": 1023,
         "nearby": [
           "Auto-Refill",
           "Turn On",
@@ -10066,7 +10066,7 @@
     "base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1439,
+        "line": 1446,
         "nearby": [
           "· Total Placeables:",
           "This player has more bases than can be listed here; some bases may be missing.",
@@ -10088,7 +10088,7 @@
     "Base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1753,
+        "line": 1760,
         "nearby": [
           "Permissions",
           "Base Permissions",
@@ -10357,7 +10357,7 @@
     "Base details": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1692,
+        "line": 1699,
         "nearby": [
           "Discard Queued Permission Changes",
           "Power",
@@ -10404,7 +10404,7 @@
     "Base Permissions": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1750,
+        "line": 1757,
         "nearby": [
           "Sub-Fief",
           "Permissions",
@@ -10506,7 +10506,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1233,
+        "line": 1240,
         "nearby": [
           "Auto-Refill Water",
           "Turn On",
@@ -10516,7 +10516,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1403,
+        "line": 1410,
         "nearby": [
           "Expand a row to use the same tools available on the main Bases page.",
           "Loading Bases",
@@ -10926,7 +10926,7 @@
     "Blocked while a delete is queued for this base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1594,
+        "line": 1601,
         "nearby": [
           "Cancel Queued Refill",
           "Refill Generators (auto-refill stalled)",
@@ -10935,7 +10935,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1612,
+        "line": 1619,
         "nearby": [
           "Cancel Queued Refill",
           "Cancel Queued Water Refill",
@@ -11432,22 +11432,22 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 827,
-        "nearby": [
-          "Delete Base",
-          "Delete",
-          "Placeables",
-          "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is deleted now."
-        ]
-      },
-      {
-        "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1432,
+        "line": 1439,
         "nearby": [
           "Owned",
           "Shared",
           "Placeables",
           "Total Bases:"
+        ]
+      },
+      {
+        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
+        "line": 47,
+        "nearby": [
+          "Close dialog",
+          "Delete",
+          "Placeables",
+          "Keep a copy of the base"
         ]
       }
     ],
@@ -11861,7 +11861,7 @@
     "Cancel Delete": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 891,
+        "line": 898,
         "nearby": [
           "Discard",
           "Cancel Queued Delete",
@@ -11883,7 +11883,7 @@
     "Cancel Queued Delete": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 890,
+        "line": 897,
         "nearby": [
           "Discard Queued Permission Changes",
           "Discard",
@@ -11893,7 +11893,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1623,
+        "line": 1630,
         "nearby": [
           "Delete queued — applies when this map next restarts or stops",
           "Delete queued for this base",
@@ -11902,7 +11902,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1624,
+        "line": 1631,
         "nearby": [
           "Delete queued for this base",
           "Delete Base"
@@ -11932,7 +11932,7 @@
     "Cancel Queued Refill": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 732,
+        "line": 736,
         "nearby": [
           "If this base's map is running, the refill is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is written now.",
           "Refill writes fuel straight to the database. A running game server will not show the new fuel in-game until the map server restarts.",
@@ -11942,17 +11942,17 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 794,
+        "line": 798,
         "nearby": [
           "If this base's map is running, the refill is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is written now. Blood is never touched -- only water.",
           "Refill writes water straight to the database. A running game server will not show the new water in-game until the map server restarts. Blood is never touched -- only water.",
           "Cancel Refill",
-          "Delete Base"
+          "Discard Queued Permission Changes"
         ]
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1586,
+        "line": 1593,
         "nearby": [
           "Refill queued — applies when this map next restarts or stops",
           "Refill queued for this base",
@@ -11961,7 +11961,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1587,
+        "line": 1594,
         "nearby": [
           "Refill queued for this base",
           "Blocked while a delete is queued for this base",
@@ -11970,7 +11970,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1604,
+        "line": 1611,
         "nearby": [
           "Water refill queued — applies when this map next restarts or stops",
           "Water refill queued for this base",
@@ -11982,7 +11982,7 @@
     "Cancel Queued Water Refill": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1605,
+        "line": 1612,
         "nearby": [
           "Water refill queued for this base",
           "Cancel Queued Refill",
@@ -11994,7 +11994,7 @@
     "Cancel Refill": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 733,
+        "line": 737,
         "nearby": [
           "Refill writes fuel straight to the database. A running game server will not show the new fuel in-game until the map server restarts.",
           "Cancel Queued Refill",
@@ -12004,12 +12004,12 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 795,
+        "line": 799,
         "nearby": [
           "Refill writes water straight to the database. A running game server will not show the new water in-game until the map server restarts. Blood is never touched -- only water.",
           "Cancel Queued Refill",
-          "Delete Base",
-          "Delete"
+          "Discard Queued Permission Changes",
+          "Discard"
         ]
       }
     ],
@@ -13941,7 +13941,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1515,
+        "line": 1522,
         "nearby": [
           "Search ID, name, type, or owner",
           "Search",
@@ -14394,6 +14394,16 @@
           "Restart Broadcast Messages",
           "Message type",
           "Display Duration (sec)"
+        ]
+      },
+      {
+        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
+        "line": 43,
+        "nearby": [
+          "No base backup file",
+          "Delete Base",
+          "Delete",
+          "Building Pieces"
         ]
       },
       {
@@ -16447,7 +16457,7 @@
     "Cooling Systems": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1828,
+        "line": 1835,
         "nearby": [
           "refills that did not raise this base's fuel or filters. Refill manually to check why, or turn auto-refill off and on to resume.",
           "Windtraps",
@@ -18359,16 +18369,6 @@
         ]
       },
       {
-        "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 824,
-        "nearby": [
-          "Cancel Refill",
-          "Delete Base",
-          "Building Pieces",
-          "Placeables"
-        ]
-      },
-      {
         "file": "console/web/src/features/players/DeletedCharacterAssets.tsx",
         "line": 245,
         "nearby": [
@@ -18425,6 +18425,16 @@
           "Disable",
           "Enable",
           "Not scheduled"
+        ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehicleStorageOverlay.tsx",
+        "line": 191,
+        "nearby": [
+          "Delete Cargo Item",
+          "Remove From Stack",
+          "Remove",
+          "Vehicle"
         ]
       }
     ],
@@ -18582,17 +18592,7 @@
     "Delete Base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 823,
-        "nearby": [
-          "Cancel Queued Refill",
-          "Cancel Refill",
-          "Delete",
-          "Building Pieces"
-        ]
-      },
-      {
-        "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1631,
+        "line": 1638,
         "nearby": [
           "Cancel Queued Delete",
           "Permission changes queued for this base"
@@ -18600,11 +18600,21 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1632,
+        "line": 1639,
         "nearby": [
           "Cancel Queued Delete",
           "Permission changes queued for this base",
           "Discard Queued Permission Changes"
+        ]
+      },
+      {
+        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
+        "line": 42,
+        "nearby": [
+          "Save a base backup file on the server",
+          "No base backup file",
+          "Close dialog",
+          "Delete"
         ]
       }
     ],
@@ -18709,7 +18719,7 @@
     "Delete queued — applies when this map next restarts or stops": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1619,
+        "line": 1626,
         "nearby": [
           "Download Base",
           "Delete queued for this base",
@@ -18730,7 +18740,7 @@
     "Delete queued for this base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1620,
+        "line": 1627,
         "nearby": [
           "Download Base",
           "Delete queued — applies when this map next restarts or stops",
@@ -20001,9 +20011,9 @@
     "Discard": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 869,
+        "line": 876,
         "nearby": [
-          "A full database backup is taken automatically before the delete runs, straight to the database. A running game server may not reflect the removal in-game until the map server restarts.",
+          "Cancel Refill",
           "Discard Queued Permission Changes",
           "Cancel Queued Delete",
           "Cancel Delete"
@@ -20143,17 +20153,17 @@
     "Discard Queued Permission Changes": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 869,
+        "line": 876,
         "nearby": [
-          "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is deleted now.",
-          "A full database backup is taken automatically before the delete runs, straight to the database. A running game server may not reflect the removal in-game until the map server restarts.",
+          "Cancel Queued Refill",
+          "Cancel Refill",
           "Discard",
           "Cancel Queued Delete"
         ]
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1647,
+        "line": 1654,
         "nearby": [
           "Delete Base",
           "Permission changes queued for this base",
@@ -20162,7 +20172,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1648,
+        "line": 1655,
         "nearby": [
           "Permission changes queued for this base",
           "Base details",
@@ -20773,6 +20783,16 @@
         ]
       }
     ],
+    "Download a base backup file to this computer": [
+      {
+        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
+        "line": 13,
+        "nearby": [
+          "Save a base backup file on the server",
+          "No base backup file"
+        ]
+      }
+    ],
     "Download archive and metadata (.tar)": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
@@ -20800,7 +20820,7 @@
     "Download Base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1617,
+        "line": 1624,
         "nearby": [
           "Refill Water (auto-refill on)",
           "Refill Water",
@@ -21492,7 +21512,7 @@
     "Each one is written when its map next restarts.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1469,
+        "line": 1476,
         "nearby": [
           ". Refill manually to find out why, or turn auto-refill off and back on to resume trying.",
           "queued",
@@ -22293,7 +22313,7 @@
     "Ends": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1789,
+        "line": 1796,
         "nearby": [
           "No generators or windtraps built at this base.",
           "× Uptime Event",
@@ -23028,7 +23048,7 @@
     "Expand a row to use the same tools available on the main Bases page.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1234,
+        "line": 1241,
         "nearby": [
           "Turn On",
           "Bases",
@@ -23037,7 +23057,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1404,
+        "line": 1411,
         "nearby": [
           "Loading Bases",
           "Bases",
@@ -24341,7 +24361,7 @@
     "Filters Queued": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1830,
+        "line": 1837,
         "nearby": [
           "Cooling Systems",
           "Generators",
@@ -24491,7 +24511,7 @@
     "First": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1949,
+        "line": 1956,
         "nearby": [
           "rows.",
           "Rows",
@@ -25104,7 +25124,7 @@
     "fuel": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1441,
+        "line": 1448,
         "nearby": [
           "s have",
           "stalled auto-refill",
@@ -25114,7 +25134,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1448,
+        "line": 1455,
         "nearby": [
           "Auto-refill queued 3 refills without raising the",
           "fuel or water",
@@ -25138,7 +25158,7 @@
     "fuel or water": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1448,
+        "line": 1455,
         "nearby": [
           "water",
           "Auto-refill queued 3 refills without raising the",
@@ -25149,7 +25169,7 @@
     "Fuel Queued": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1830,
+        "line": 1837,
         "nearby": [
           "Generators",
           "Filters Queued",
@@ -25803,7 +25823,7 @@
     "Generator data is currently unavailable.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1763,
+        "line": 1770,
         "nearby": [
           "Base",
           "Permissions",
@@ -25815,7 +25835,7 @@
     "Generator data is unavailable": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 329,
+        "line": 332,
         "nearby": [
           "Restart Survival_1",
           "Restart Overmap",
@@ -25827,7 +25847,7 @@
     "Generator data is unavailable for this base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1549,
+        "line": 1556,
         "nearby": [
           "Clear",
           "Refill is unsupported on this database",
@@ -25839,7 +25859,7 @@
     "Generators": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1828,
+        "line": 1835,
         "nearby": [
           "Windtraps",
           "Cooling Systems",
@@ -27017,7 +27037,7 @@
     "has": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1439,
+        "line": 1446,
         "nearby": [
           "This player has more bases than can be listed here; some bases may be missing.",
           "base",
@@ -27699,7 +27719,7 @@
     "If this base's map is running, the refill is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is written now.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 702,
+        "line": 706,
         "nearby": [
           "Refill Generators",
           "Refill",
@@ -27711,7 +27731,7 @@
     "If this base's map is running, the refill is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is written now. Blood is never touched -- only water.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 763,
+        "line": 767,
         "nearby": [
           "Refill Water",
           "Refill",
@@ -28755,7 +28775,7 @@
     "Inventory": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1716,
+        "line": 1723,
         "nearby": [
           "Power",
           "Water",
@@ -28923,7 +28943,7 @@
     "Isotope Generators cannot be refilled yet": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1550,
+        "line": 1557,
         "nearby": [
           "Refill is unsupported on this database",
           "Generator data is unavailable for this base",
@@ -29450,7 +29470,7 @@
     "its map has": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1497,
+        "line": 1504,
         "nearby": [
           "Restarting",
           "queued over 24h —",
@@ -29544,7 +29564,7 @@
     "just now": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 115,
+        "line": 118,
         "nearby": [
           "{count0}m",
           "the announced event end",
@@ -29584,6 +29604,18 @@
           "Choose a port on your computer",
           "unless another application on your computer already uses it. This does not change the server’s database port.",
           "Local Port"
+        ]
+      }
+    ],
+    "Keep a copy of the base": [
+      {
+        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
+        "line": 51,
+        "nearby": [
+          "Building Pieces",
+          "Placeables",
+          "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops. A server-side file is written now, as the base is at this moment.",
+          "A full database backup is taken automatically before the delete runs, straight to the database. A running game server may not reflect the removal in-game until the map server restarts."
         ]
       }
     ],
@@ -29902,7 +29934,7 @@
     "Land Claim Editor": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1724,
+        "line": 1731,
         "nearby": [
           "Water",
           "Inventory",
@@ -30032,7 +30064,7 @@
     "Last": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1953,
+        "line": 1960,
         "nearby": [
           "of",
           "Next"
@@ -31018,7 +31050,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1241,
+        "line": 1248,
         "nearby": [
           "Bases",
           "Expand a row to use the same tools available on the main Bases page."
@@ -32497,7 +32529,7 @@
     "Lowest Queued": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1834,
+        "line": 1841,
         "nearby": [
           "Filters Queued",
           "Fuel Queued",
@@ -32509,7 +32541,7 @@
     "Lowest Queued Reserve": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 350,
+        "line": 353,
         "nearby": [
           "No generators have queued fuel",
           "with no queued fuel",
@@ -34811,7 +34843,7 @@
     "Next": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1952,
+        "line": 1959,
         "nearby": [
           "Page",
           "of",
@@ -35070,6 +35102,18 @@
         ]
       }
     ],
+    "No base backup file": [
+      {
+        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
+        "line": 15,
+        "nearby": [
+          "Download a base backup file to this computer",
+          "Save a base backup file on the server",
+          "Delete Base",
+          "Close dialog"
+        ]
+      }
+    ],
     "No base backups found. A base appears here after a player picks it up with the in-game base backup tool.": [
       {
         "file": "console/web/src/features/bases/BaseBackupsView.tsx",
@@ -35096,7 +35140,7 @@
     "No bases have been found yet.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1936,
+        "line": 1943,
         "nearby": [
           "No Queued Fuel",
           "of",
@@ -35460,7 +35504,7 @@
     "No generators have queued fuel": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 336,
+        "line": 339,
         "nearby": [
           "Generator data is unavailable",
           "Unavailable",
@@ -35472,7 +35516,7 @@
     "No generators or windtraps at this base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1551,
+        "line": 1558,
         "nearby": [
           "Generator data is unavailable for this base",
           "Isotope Generators cannot be refilled yet",
@@ -35484,7 +35528,7 @@
     "No generators or windtraps built at this base.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1765,
+        "line": 1772,
         "nearby": [
           "Permissions",
           "Generator data is currently unavailable.",
@@ -36108,7 +36152,7 @@
     "No Queued Filters": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1840,
+        "line": 1847,
         "nearby": [
           "Lowest Queued",
           "Reserve",
@@ -36120,7 +36164,7 @@
     "No Queued Fuel": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1840,
+        "line": 1847,
         "nearby": [
           "Reserve",
           "No Queued Filters",
@@ -36642,7 +36686,7 @@
     "not been down since.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1497,
+        "line": 1504,
         "nearby": [
           "its map has",
           "their maps have",
@@ -37069,7 +37113,7 @@
     "of": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1841,
+        "line": 1848,
         "nearby": [
           "No Queued Filters",
           "No Queued Fuel",
@@ -37079,7 +37123,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1940,
+        "line": 1947,
         "nearby": [
           "No bases have been found yet.",
           "Showing",
@@ -37089,7 +37133,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1951,
+        "line": 1958,
         "nearby": [
           "Previous",
           "Page",
@@ -37285,7 +37329,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1808,
+        "line": 1815,
         "nearby": [
           "Saving",
           "ON",
@@ -37434,7 +37478,7 @@
     "on": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1448,
+        "line": 1455,
         "nearby": [
           "fuel",
           "water",
@@ -37527,7 +37571,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1808,
+        "line": 1815,
         "nearby": [
           "Auto-Refill",
           "Saving",
@@ -38316,7 +38360,7 @@
     "Owned": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1428,
+        "line": 1435,
         "nearby": [
           "Player base totals",
           "Total",
@@ -38678,7 +38722,7 @@
     "Page": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1951,
+        "line": 1958,
         "nearby": [
           "First",
           "Previous",
@@ -39350,7 +39394,7 @@
     "Paused after": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1814,
+        "line": 1821,
         "nearby": [
           "ON",
           "OFF",
@@ -39538,7 +39582,7 @@
     "Permission changes queued for this base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1644,
+        "line": 1651,
         "nearby": [
           "Delete Base",
           "Discard Queued Permission Changes"
@@ -39558,7 +39602,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1738,
+        "line": 1745,
         "nearby": [
           "Sub-Fief Permissions",
           "Sub-Fief",
@@ -39568,7 +39612,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1754,
+        "line": 1761,
         "nearby": [
           "Base Permissions",
           "Base",
@@ -39802,22 +39846,22 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 828,
-        "nearby": [
-          "Delete",
-          "Building Pieces",
-          "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is deleted now.",
-          "A full database backup is taken automatically before the delete runs, straight to the database. A running game server may not reflect the removal in-game until the map server restarts."
-        ]
-      },
-      {
-        "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1433,
+        "line": 1440,
         "nearby": [
           "Shared",
           "Building Pieces",
           "Total Bases:",
           "· Total Building Pieces:"
+        ]
+      },
+      {
+        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
+        "line": 48,
+        "nearby": [
+          "Delete",
+          "Building Pieces",
+          "Keep a copy of the base",
+          "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops. A server-side file is written now, as the base is at this moment."
         ]
       }
     ],
@@ -40058,7 +40102,7 @@
     "Player base totals": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1424,
+        "line": 1431,
         "nearby": [
           "Auto-refill settings",
           "Refresh",
@@ -40744,7 +40788,7 @@
     "Power": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1700,
+        "line": 1707,
         "nearby": [
           "Discard Queued Permission Changes",
           "Base details",
@@ -41074,7 +41118,7 @@
     "Previous": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1950,
+        "line": 1957,
         "nearby": [
           "Rows",
           "First",
@@ -42014,7 +42058,7 @@
     "queued": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1461,
+        "line": 1468,
         "nearby": [
           "these bases",
           ". Refill manually to find out why, or turn auto-refill off and back on to resume trying.",
@@ -42103,7 +42147,7 @@
     "queued over 24h —": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1497,
+        "line": 1504,
         "nearby": [
           "Restart this map from the Maps tab",
           "Restarting",
@@ -43089,7 +43133,7 @@
     "Refill": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 700,
+        "line": 704,
         "nearby": [
           "Lowest Queued Reserve",
           "Refill Generators",
@@ -43099,7 +43143,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 761,
+        "line": 765,
         "nearby": [
           "Cancel Refill",
           "Refill Water",
@@ -43133,7 +43177,7 @@
     "Refill Generators": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 699,
+        "line": 703,
         "nearby": [
           "with no queued fuel",
           "Lowest Queued Reserve",
@@ -43143,7 +43187,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1557,
+        "line": 1564,
         "nearby": [
           "No generators or windtraps at this base",
           "Refill Windtrap Filters",
@@ -43153,7 +43197,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1595,
+        "line": 1602,
         "nearby": [
           "Refill Generators (auto-refill stalled)",
           "Refill Generators (auto-refill on)",
@@ -43165,7 +43209,7 @@
     "Refill Generators (auto-refill on)": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1595,
+        "line": 1602,
         "nearby": [
           "Blocked while a delete is queued for this base",
           "Refill Generators (auto-refill stalled)",
@@ -43177,7 +43221,7 @@
     "Refill Generators (auto-refill stalled)": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1595,
+        "line": 1602,
         "nearby": [
           "Cancel Queued Refill",
           "Blocked while a delete is queued for this base",
@@ -43189,7 +43233,7 @@
     "Refill is unsupported on this database": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1548,
+        "line": 1555,
         "nearby": [
           "Search",
           "Clear",
@@ -43201,7 +43245,7 @@
     "Refill queued — applies when this map next restarts or stops": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1582,
+        "line": 1589,
         "nearby": [
           "Water refill is unsupported on this database",
           "Refill Water",
@@ -43213,7 +43257,7 @@
     "Refill queued for this base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1583,
+        "line": 1590,
         "nearby": [
           "Refill Water",
           "Refill queued — applies when this map next restarts or stops",
@@ -43224,7 +43268,7 @@
     "Refill Water": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 760,
+        "line": 764,
         "nearby": [
           "Cancel Queued Refill",
           "Cancel Refill",
@@ -43234,7 +43278,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1569,
+        "line": 1576,
         "nearby": [
           "Refill Generators",
           "Water refill is unsupported on this database",
@@ -43244,7 +43288,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1613,
+        "line": 1620,
         "nearby": [
           "Refill Water (auto-refill stalled)",
           "Refill Water (auto-refill on)",
@@ -43255,7 +43299,7 @@
     "Refill Water (auto-refill on)": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1613,
+        "line": 1620,
         "nearby": [
           "Blocked while a delete is queued for this base",
           "Refill Water (auto-refill stalled)",
@@ -43267,7 +43311,7 @@
     "Refill Water (auto-refill stalled)": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1613,
+        "line": 1620,
         "nearby": [
           "Cancel Queued Water Refill",
           "Blocked while a delete is queued for this base",
@@ -43279,7 +43323,7 @@
     "Refill Windtrap Filters": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1556,
+        "line": 1563,
         "nearby": [
           "Isotope Generators cannot be refilled yet",
           "No generators or windtraps at this base",
@@ -43291,7 +43335,7 @@
     "Refill writes fuel straight to the database. A running game server will not show the new fuel in-game until the map server restarts.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 703,
+        "line": 707,
         "nearby": [
           "Refill",
           "If this base's map is running, the refill is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is written now.",
@@ -43303,7 +43347,7 @@
     "Refill writes water straight to the database. A running game server will not show the new water in-game until the map server restarts. Blood is never touched -- only water.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 764,
+        "line": 768,
         "nearby": [
           "Refill",
           "If this base's map is running, the refill is queued and applied the next time that map restarts or stops, so a live server cannot overwrite it. If the map is already down, it is written now. Blood is never touched -- only water.",
@@ -43327,7 +43371,7 @@
     "refills that did not raise this base's fuel or filters. Refill manually to check why, or turn auto-refill off and on to resume.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1814,
+        "line": 1821,
         "nearby": [
           "OFF",
           "Paused after",
@@ -43371,7 +43415,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1420,
+        "line": 1427,
         "nearby": [
           "Auto-refill settings",
           "Player base totals",
@@ -45221,7 +45265,7 @@
     "Reserve": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1834,
+        "line": 1841,
         "nearby": [
           "Fuel Queued",
           "Lowest Queued",
@@ -45485,7 +45529,7 @@
     "Restart above to apply.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1497,
+        "line": 1504,
         "nearby": [
           "their maps have",
           "not been down since.",
@@ -45583,7 +45627,7 @@
     "Restart from the Maps tab to apply.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1497,
+        "line": 1504,
         "nearby": [
           "not been down since.",
           "Restart above to apply.",
@@ -45738,7 +45782,7 @@
     "Restart Overmap": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 237,
+        "line": 240,
         "nearby": [
           "{count0}h ago",
           "Restart Survival_1",
@@ -45955,7 +45999,7 @@
     "Restart Survival_1": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 234,
+        "line": 237,
         "nearby": [
           "{count0}m ago",
           "{count0}h ago",
@@ -46003,7 +46047,7 @@
     "Restart this map from the Maps tab": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1486,
+        "line": 1493,
         "nearby": [
           "queued",
           "Each one is written when its map next restarts.",
@@ -46054,7 +46098,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1490,
+        "line": 1497,
         "nearby": [
           "Each one is written when its map next restarts.",
           "Restart this map from the Maps tab",
@@ -46891,7 +46935,7 @@
     "Retry": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1796,
+        "line": 1803,
         "nearby": [
           "Ends",
           "Auto-refill state could not be read.",
@@ -47390,7 +47434,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1944,
+        "line": 1951,
         "nearby": [
           "of",
           "rows.",
@@ -47502,7 +47546,7 @@
     "rows.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1940,
+        "line": 1947,
         "nearby": [
           "Showing",
           "of",
@@ -47919,7 +47963,7 @@
     "s have": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1439,
+        "line": 1446,
         "nearby": [
           "base",
           "has",
@@ -48171,6 +48215,17 @@
           "List view",
           "Discard Changes",
           "Set every UserEngine setting on this tab back to its default value"
+        ]
+      }
+    ],
+    "Save a base backup file on the server": [
+      {
+        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
+        "line": 14,
+        "nearby": [
+          "Download a base backup file to this computer",
+          "No base backup file",
+          "Delete Base"
         ]
       }
     ],
@@ -48874,7 +48929,7 @@
     "Saving": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1808,
+        "line": 1815,
         "nearby": [
           "About Auto-Refill",
           "Auto-Refill",
@@ -49773,7 +49828,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1514,
+        "line": 1521,
         "nearby": [
           "Restart from the Maps tab to apply.",
           "Search ID, name, type, or owner",
@@ -50034,7 +50089,7 @@
     "Search ID, name, type, or owner": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1512,
+        "line": 1519,
         "nearby": [
           "Restart above to apply.",
           "Restart from the Maps tab to apply.",
@@ -52093,7 +52148,7 @@
     "Shared": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1429,
+        "line": 1436,
         "nearby": [
           "Total",
           "Owned",
@@ -52302,7 +52357,7 @@
     "Showing": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1940,
+        "line": 1947,
         "nearby": [
           "of",
           "No bases have been found yet.",
@@ -53510,7 +53565,7 @@
     "stalled auto-refill": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1439,
+        "line": 1446,
         "nearby": [
           "has",
           "s have",
@@ -54471,7 +54526,7 @@
     "Sub-Fief": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1737,
+        "line": 1744,
         "nearby": [
           "Land Claim Editor",
           "Sub-Fief Permissions",
@@ -54515,7 +54570,7 @@
     "Sub-Fief Permissions": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1734,
+        "line": 1741,
         "nearby": [
           "Inventory",
           "Land Claim Editor",
@@ -55832,7 +55887,7 @@
     "the announced event end": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 91,
+        "line": 94,
         "nearby": [
           "{count0}h {count1}m",
           "{count0}m",
@@ -57032,7 +57087,7 @@
     "their maps have": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1497,
+        "line": 1504,
         "nearby": [
           "queued over 24h —",
           "its map has",
@@ -57090,7 +57145,7 @@
     "these bases": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1448,
+        "line": 1455,
         "nearby": [
           "on",
           "this base",
@@ -57265,7 +57320,7 @@
     "this base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1448,
+        "line": 1455,
         "nearby": [
           "water",
           "on",
@@ -57660,7 +57715,7 @@
     "This player has more bases than can be listed here; some bases may be missing.": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1436,
+        "line": 1443,
         "nearby": [
           "· Total Building Pieces:",
           "· Total Placeables:",
@@ -58270,7 +58325,7 @@
     "Total": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1427,
+        "line": 1434,
         "nearby": [
           "Refresh",
           "Player base totals",
@@ -58301,7 +58356,7 @@
     "Total Bases:": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1435,
+        "line": 1442,
         "nearby": [
           "Building Pieces",
           "Placeables",
@@ -58729,7 +58784,7 @@
     "Turn On": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 959,
+        "line": 966,
         "nearby": [
           "Cancel Delete",
           "Auto-Refill",
@@ -58738,7 +58793,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1017,
+        "line": 1024,
         "nearby": [
           "Auto-Refill Water",
           "Bases",
@@ -59004,7 +59059,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 329,
+        "line": 332,
         "nearby": [
           "Restart Overmap",
           "Generator data is unavailable",
@@ -61604,7 +61659,7 @@
     "water": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1444,
+        "line": 1451,
         "nearby": [
           "stalled auto-refill",
           "fuel",
@@ -61614,7 +61669,7 @@
       },
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1448,
+        "line": 1455,
         "nearby": [
           "fuel or water",
           "fuel",
@@ -61626,7 +61681,7 @@
     "Water": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1708,
+        "line": 1715,
         "nearby": [
           "Base details",
           "Power",
@@ -61696,7 +61751,7 @@
     "Water refill is unsupported on this database": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1566,
+        "line": 1573,
         "nearby": [
           "Refill Windtrap Filters",
           "Refill Generators",
@@ -61708,7 +61763,7 @@
     "Water refill queued — applies when this map next restarts or stops": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1600,
+        "line": 1607,
         "nearby": [
           "Refill Generators (auto-refill on)",
           "Refill Generators",
@@ -61720,7 +61775,7 @@
     "Water refill queued for this base": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1601,
+        "line": 1608,
         "nearby": [
           "Refill Generators",
           "Water refill queued — applies when this map next restarts or stops",
@@ -62070,7 +62125,7 @@
     "Windtraps": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 1828,
+        "line": 1835,
         "nearby": [
           "Paused after",
           "refills that did not raise this base's fuel or filters. Refill manually to check why, or turn auto-refill off and on to resume.",
@@ -62127,7 +62182,7 @@
     "with no queued fuel": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
-        "line": 349,
+        "line": 352,
         "nearby": [
           "Unavailable",
           "No generators have queued fuel",
