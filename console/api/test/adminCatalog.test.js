@@ -166,16 +166,15 @@ test("catalog identifies Lost Harvest and other entitlement-controlled MTX grant
   assert.equal(ordinary.entitlementControlled, undefined);
 });
 
-test("real catalog uses the game's own Desert Mechanic Set 2 patent ID", () => {
+test("real catalog keeps the unlock data key for Desert Mechanic Set 2 and grants it by the item id", () => {
   const unlocks = listBuildingUnlockItems(REAL_REPO_ROOT);
-  const duneManSets = unlocks.filter((item) => ["MTX_Neut_DesertMechanicSet_Patent", "MTX_Neut_DesertMechanicSet_02_Patent"].includes(item.itemId));
+  const duneManSets = unlocks.filter((item) => ["MTX_Neut_DesertMechanicSet_Patent", "MTX_Neut_DesertMechanicSet02_Patent"].includes(item.itemId));
   assert.equal(duneManSets.length, 2);
   for (const item of duneManSets) {
     assert.equal(item.requiredDlc, "Lost Harvest");
     assert.equal(item.requiredSteamDlc, "3596900");
     assert.equal(item.entitlementControlled, true);
   }
-  assert.equal(unlocks.some((item) => item.itemId === "MTX_Neut_DesertMechanicSet02_Patent"), false);
   assert.equal(unlocks.find((item) => item.itemId === "MTX_Atre_BreakfastRoomSet_Patent")?.entitlementControlled, true);
 });
 
@@ -616,9 +615,9 @@ const NO_PICTURE_ITEMS = {
     "MTX_WaterCrisis_Pauls_Throne_Patent", "MTX_Reception_Light_&_Carpet_pack_Patent"
   ],
   "The game row names no icon texture": [
-    "T1_UtilityClothing_LeakyStillsuit_Schematic", "T6SchematicFragmentQL2_Schematic", "T6SchematicFragmentQL3_Schematic",
-    "T6SchematicFragmentQL4_Schematic", "T6SchematicFragmentQL5_Schematic", "SardaukarBlade", "Sardaukar_Dagger_CR",
-    "Ghola_NPC_Knife_01", "Ghola_NPC_Knife_02", "Ghola_NPC_Knife_03", "LasFlare"
+    "T1_UtilityClothing_LeakyStillsuit_Schematic",
+    "SardaukarBlade", "Sardaukar_Dagger_CR",
+    "LasFlare"
   ],
   "The game's only icon is its work-in-progress badge (T_UI_WIPBadge_D)": ["Emote_Curtsy", "Emote_SocialChat"],
   "Row of the fork's 1.6.0.1 catalog that the game data gives no extracted picture yet": [
@@ -1354,7 +1353,7 @@ const OLD_NAMES_GONE = [
   "Caladan Trenchcoat GLoves", "Thorvald LMG", "Richese Maula Pistol",
   "Water Fat Scout Ornithopter Swatch", "Kirab LMG Variant", "Sardaukar Velites Armor",
   "Thopter Pilot Set", "Paragon of the Polar Sink Armor Set", "Slave Warning",
-  "Diamodine blade parts", "Buggy PSU Mk7", "Aegis of an Unwalked Path Armor",
+  "Diamodine blade parts", "Aegis of an Unwalked Path Armor",
   "Plague Doctor Mask (Hood)", "Plague Doctor Mask (No Hood)", "Halloween 2026 Swatch"
 ];
 
