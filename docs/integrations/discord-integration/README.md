@@ -80,6 +80,15 @@ Expected response:
 | `/api/integrations/discord/servers` | POST | Game server partitions | Observer |
 | `/api/integrations/discord/ports` | POST | Network port status | Observer |
 | `/api/integrations/discord/db` | POST | Database health | Observer |
+| `/api/integrations/discord/population` | POST | Player count (aggregate only) | Moderator |
+| `/api/integrations/discord/map-state` | POST | Map state | Moderator |
+| `/api/integrations/discord/announcements` | POST | Player announcement settings and defaults | Moderator |
+| `/api/integrations/discord/players/link`, `/players/link/verify`, `/players/unlink` | POST | Link a Discord user to a character (writes link tables, whispers a code) | Moderator |
+| `/api/integrations/discord/players/me`, `/players/inventory`, `/players/find`, `/players/inventory-search` | POST | Linked player's identity, inventory and item search | Moderator |
+| `/api/integrations/discord/players/storage`, `/guilds/storage`, `/guilds/find` | POST | Owned or guild storage and search for the linked player | Moderator |
+| `/api/integrations/discord/logs` | POST | Capped, redacted service logs | Admin |
+| `/api/integrations/discord/ops/activity`, `/ops/combat`, `/ops/resources`, `/ops/economy`, `/ops/inventory`, `/ops/soc`, `/ops/prometheus` | POST | Operational summaries | Admin |
+| `/api/integrations/discord/broadcast` | POST | In-game broadcast (needs `DUNE_DISCORD_WRITES_ENABLED`) | Admin |
 
 ## RBAC Configuration
 
@@ -139,7 +148,7 @@ this document intentionally does not hardcode a copy of that list.
 |---------|-----|
 | Adapter returns 404 | `DUNE_DISCORD_ADAPTER_ENABLED` not set to `true` |
 | Adapter returns 401 | Token mismatch between console and bot |
-| Adapter returns 503 | Token file not found or empty |
+| Adapter returns 503 | No token configured, or the token file is missing or empty. `players/*` and `guilds/*` routes also return 503 `database_unavailable` when the console has no database |
 | Status returns empty | Console can't reach Docker (check socket mount) |
 | Write commands return 403 "Write operations are not enabled." | `DUNE_DISCORD_WRITES_ENABLED` not set |
 | "not authorized" for a role the bot itself allows | This console's own `DISCORD_*_ROLE_IDS` don't include that role ID — see Authorization, above. Not configuring them at all means only the real Discord server owner is ever authorized, by design. |

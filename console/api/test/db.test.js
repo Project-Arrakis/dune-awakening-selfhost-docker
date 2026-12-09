@@ -2,8 +2,9 @@ import test, { beforeEach } from "node:test";
 import { supportsStoredVehicleDelete } from "../src/duneDb.js";
 import { dungeonLeaderboard, listDungeonRuns, playerDungeons } from "../src/duneDb.js";
 import { journeyCards } from "../src/duneDb/journeyProgress.js";
+import { researchDisplayName } from "../src/duneDb/presentation.js";
 import { researchTabKeys } from "../src/duneDb/researchWaterDisciplineTab.js";
-import { deleteAllVehicleStorageItems, deleteMultipleVehicleStorageItems, deleteVehicleStorageItem, isVehicleStorageModule, listVehicles, portalVehicleDisplayName, vehicleStorage, vehicleStorageDeleteSafety } from "../src/duneDb.js";
+import { deleteAllVehicleStorageItems, deleteMultipleVehicleStorageItems, deleteVehicleStorageItem, isVehicleStorageModule, listVehicles, playerSpecs, portalVehicleDisplayName, vehicleStorage, vehicleStorageDeleteSafety } from "../src/duneDb.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,213 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertIdentifier, bigintParam, discoverDbConfig, isReadOnlySql, quoteQualified, redactDbError, rowsResult } from "../src/db.js";
 import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
-import {
-  UnsupportedCapabilityError,
-  _resetItemAuditLogIndexesEnsuredForTests,
-  _resetPlayerTargetCacheForTests,
-  _resetRefillPartitionDwellForTests,
-  addBaseContainerItem,
-  addCurrency,
-  addFactionReputation,
-  addGuildMember,
-  addIntel,
-  addSpecializationXp,
-  addonLeadershipPlayers,
-  addonOpsActivitySummary,
-  addonOpsCombatDeaths,
-  addonOpsEconomySummary,
-  addonOpsHealthFarms,
-  addonOpsHealthPlayers,
-  addonOpsHealthSummary,
-  addonOpsHealthSummaryV2,
-  addonOpsInventorySummary,
-  addonOpsPrometheusHealth,
-  addonOpsResourcesSummary,
-  addonOpsSocSummary,
-  addonPlayerIdentities,
-  adminBuildingMetadata,
-  adminItemMetadata,
-  adminVehicleMetadata,
-  applyLandsraadMilestonePreset,
-  augmentInventoryItem,
-  augmentNewestPlayerItem,
-  baseContainerSlots,
-  baseGeneratorFuelLevels,
-  baseGenerators,
-  baseIsBackedUp,
-  baseMapLocation,
-  basePermissionActor,
-  basePermissionCandidates,
-  basePermissionsSupported,
-  baseRefillTarget,
-  baseWater,
-  baseWaterDevices,
-  baseWaterFuelLevels,
-  cancelQueuedGeneratorRefill,
-  cancelQueuedWaterRefill,
-  changeDunePassword,
-  characterHasSteamId,
-  cleanupExpiredPendingLinks,
-  columnsFor,
-  completeJourneyNode,
-  completeTutorial,
-  consumePendingAccountLink,
-  consumePendingLink,
-  createPendingAccountLink,
-  createPendingLink,
-  dbStatus,
-  deleteAllBaseContainerItems,
-  deleteBaseCompletely,
-  deleteBaseContainerItem,
-  deleteInventoryItem,
-  deleteMultipleBaseContainerItems,
-  deletePendingAccountLink,
-  deletePendingLink,
-  demoteGuildMember,
-  disbandGuild,
-  discordPlayerLink,
-  discordPlayerUnlink,
-  exportBaseAsBlueprint,
-  exportRows,
-  fillItemToBaseContainer,
-  fillItemToStorage,
-  flushGeneratorRefills,
-  flushWaterRefills,
-  generatorUptimePolicy,
-  getLinkedPlayer,
-  getAllLinkedPlayers,
-  giveItemToBaseContainer,
-  giveItemToPlayer,
-  giveItemToStorage,
-  giveMultipleItemsToBaseContainer,
-  grantAllSpecializationKeystones,
-  grantMaxSpecialization,
-  guildMembers,
-  guildStorageQuery,
-  inspectDeletedCharacterRecovery,
-  inspectLandsraadQuestRepairs,
-  landsraadOverview,
-  landsraadTerms,
-  landsraadDecrees,
-  linkAdditionalAccount,
-  listAllPlayers,
-  listBasePermissions,
-  listBases,
-  listGuilds,
-  listLinkedAccounts,
-  listPlayers,
-  listQueuedGeneratorRefills,
-  listQueuedWaterRefills,
-  listRoutines,
-  listSchemas,
-  listSpicefieldTypes,
-  listStorage,
-  listTables,
-  liveMapBases,
-  liveMapCapabilities,
-  liveMapConfigPayload,
-  liveMapMarkers,
-  liveMapPartitions,
-  liveMapPlayers,
-  liveMapServices,
-  liveMapStorage,
-  liveMapVehicles,
-  mapCombatPartitionRows,
-  matchSteamIdForCharacter,
-  maxPlayerInventoryItemId,
-  migrateDiscordAdapterSchema,
-  observeRefillPartitions,
-  partitionRestartTargets,
-  playerBuildingUnlockState,
-  playerCheaterTracking,
-  playerCraftingRecipes,
-  playerCurrency,
-  playerCustomizationGrantState,
-  playerFactions,
-  playerIntel,
-  playerInventory,
-  playerInventoryAll,
-  playerInventoryItemIds,
-  playerItemAuditLog,
-  playerItemAugmentState,
-  playerJourney,
-  playerOwnedStorageQuery,
-  playerPlaytimeSummary,
-  playerPortalSnapshots,
-  playerPosition,
-  playerProfile,
-  playerProgression,
-  playerResearchItems,
-  playerServerMemberships,
-  playerSolarisCoinTotal,
-  playerSpecs,
-  playerTeleportDestinations,
-  playerVitals,
-  portalGeneratorFuel,
-  portalStorage,
-  portalVehicles,
-  promoteGuildMember,
-  queueGeneratorRefill,
-  queueWaterRefill,
-  recoverDeletedCharacter,
-  refillBaseGenerators,
-  refillBaseWater,
-  refuelVehicle,
-  removeGuildMember,
-  repairFactionReputation,
-  repairGear,
-  repairLandsraadQuests,
-  repairVehicleDecay,
-  resetAllSpecializationKeystones,
-  resetJourneyNode,
-  resetSpecialization,
-  resetTutorial,
-  resolveBuildingDisplayName,
-  resolvePlayerByName,
-  resolvePlayerTarget,
-  routineDefinition,
-  runSql,
-  searchDatabase,
-  searchItemsInContainers,
-  searchItemsInPlayerInventory,
-  setBasePermissions,
-  setDefaultLinkedAccount,
-  setLandsraadPlayerContribution,
-  setPlayerFaction,
-  storageCapabilities,
-  storageItems,
-  supportsGeneratorRefill,
-  supportsGeneratorRefillQueue,
-  supportsWaterRefill,
-  supportsWaterRefillQueue,
-  tableColumns,
-  tableCount,
-  tableExists,
-  tablePreview,
-  teleportOfflinePlayerToCoords,
-  teleportPlayer,
-  trackPlayerPlaytime,
-  unlinkAdditionalAccount,
-  preflightBulkUnlock,
-  unlockAllCraftingRecipes,
-  unlockAllResearchItems,
-  unlockCraftingRecipe,
-  unlockResearchItem,
-  unsupportedPlayerFeature,
-  updateInventoryItem,
-  updateLandsraadRewardTier,
-  updateLandsraadTaskGoal,
-  updateLandsraadTermTaskGoals,
-  updateSpicefieldType,
-  updateTableRow,
-  BASE_REFILL_BACKED_UP_MESSAGE,
-  FROSTBITE_THRESHOLDS,
-  assertResearchUnlockNotGameLocked,
-  frostbiteStage,
-  playerProcessedIceTotal,
-  storageBuildingTypeKeys,
-  unlockResearchGroup
-} from "../src/duneDb.js";
+import { UnsupportedCapabilityError, _resetItemAuditLogIndexesEnsuredForTests, _resetPlayerTargetCacheForTests, _resetRefillPartitionDwellForTests, addBaseContainerItem, addCurrency, addFactionReputation, addGuildMember, addIntel, addSpecializationXp, addonLeadershipPlayers, addonOpsActivitySummary, addonOpsCombatDeaths, addonOpsEconomySummary, addonOpsHealthFarms, addonOpsHealthPlayers, addonOpsHealthSummary, addonOpsHealthSummaryV2, addonOpsInventorySummary, addonOpsPrometheusHealth, addonOpsResourcesSummary, addonOpsSocSummary, addonPlayerIdentities, adminBuildingMetadata, adminItemMetadata, adminVehicleMetadata, applyLandsraadMilestonePreset, augmentInventoryItem, augmentNewestPlayerItem, baseContainerSlots, baseGeneratorFuelLevels, baseGenerators, baseIsBackedUp, baseMapLocation, basePermissionActor, basePermissionCandidates, basePermissionsSupported, baseRefillTarget, baseWater, baseWaterDevices, baseWaterFuelLevels, cancelQueuedGeneratorRefill, cancelQueuedWaterRefill, changeDunePassword, characterHasSteamId, cleanupExpiredPendingLinks, columnsFor, completeJourneyNode, completeTutorial, consumePendingAccountLink, consumePendingLink, createPendingAccountLink, createPendingLink, dbStatus, deleteAllBaseContainerItems, deleteBaseCompletely, deleteBaseContainerItem, deleteInventoryItem, deleteMultipleBaseContainerItems, deletePendingAccountLink, deletePendingLink, demoteGuildMember, disbandGuild, discordPlayerLink, discordPlayerUnlink, exportBaseAsBlueprint, exportRows, fillItemToBaseContainer, fillItemToStorage, flushGeneratorRefills, flushWaterRefills, generatorUptimePolicy, getLinkedPlayer, getAllLinkedPlayers, giveItemToBaseContainer, giveItemToPlayer, giveItemToStorage, giveMultipleItemsToBaseContainer, grantAllSpecializationKeystones, grantMaxSpecialization, guildMembers, guildStorageQuery, inspectDeletedCharacterRecovery, inspectLandsraadQuestRepairs, landsraadOverview, landsraadTerms, landsraadDecrees, linkAdditionalAccount, listAllPlayers, listBasePermissions, listBases, listGuilds, listLinkedAccounts, listPlayers, listQueuedGeneratorRefills, listQueuedWaterRefills, listRoutines, listSchemas, listSpicefieldTypes, listStorage, listTables, liveMapBases, liveMapCapabilities, liveMapConfigPayload, liveMapMarkers, liveMapPartitions, liveMapPlayers, liveMapServices, liveMapStorage, liveMapVehicles, mapCombatPartitionRows, matchSteamIdForCharacter, maxPlayerInventoryItemId, migrateDiscordAdapterSchema, observeRefillPartitions, partitionRestartTargets, playerBuildingUnlockState, playerCheaterTracking, playerCraftingRecipes, playerCurrency, playerCustomizationGrantState, playerFactions, playerIntel, playerInventory, playerInventoryAll, playerInventoryItemIds, playerItemAuditLog, playerItemAugmentState, playerJourney, playerOwnedStorageQuery, playerPlaytimeSummary, playerPortalSnapshots, playerPosition, playerProfile, playerProgression, playerResearchItems, playerServerMemberships, playerSolarisCoinTotal, playerTeleportDestinations, playerVitals, portalGeneratorFuel, portalStorage, portalVehicles, promoteGuildMember, queueGeneratorRefill, queueWaterRefill, recoverDeletedCharacter, refillBaseGenerators, refillBaseWater, refuelVehicle, removeGuildMember, repairFactionReputation, repairGear, repairLandsraadQuests, repairVehicleDecay, resetAllSpecializationKeystones, resetJourneyNode, resetSpecialization, resetTutorial, resolveBuildingDisplayName, resolvePlayerByName, resolvePlayerTarget, routineDefinition, runSql, searchDatabase, searchItemsInContainers, searchItemsInPlayerInventory, setBasePermissions, setDefaultLinkedAccount, setLandsraadPlayerContribution, setPlayerFaction, storageCapabilities, storageItems, supportsGeneratorRefill, supportsGeneratorRefillQueue, supportsWaterRefill, supportsWaterRefillQueue, tableColumns, tableCount, tableExists, tablePreview, teleportOfflinePlayerToCoords, teleportPlayer, trackPlayerPlaytime, unlinkAdditionalAccount, preflightBulkUnlock, unlockAllCraftingRecipes, unlockAllResearchItems, unlockCraftingRecipe, unlockResearchItem, unsupportedPlayerFeature, updateInventoryItem, updateLandsraadRewardTier, updateLandsraadTaskGoal, updateLandsraadTermTaskGoals, updateSpicefieldType, updateTableRow, BASE_REFILL_BACKED_UP_MESSAGE, FROSTBITE_THRESHOLDS, assertResearchUnlockNotGameLocked, frostbiteStage, playerProcessedIceTotal, storageBuildingTypeKeys, unlockResearchGroup } from "../src/duneDb.js";
 
 beforeEach(() => {
   _resetPlayerTargetCacheForTests();
@@ -1911,6 +1706,9 @@ test("player vitals reports health, hydration, and spice addiction with derived 
       }
       if (text.includes("gas_attributes->'DuneHydrationAttributeSet'")) {
         assert.deepEqual(values, [91]);
+        // No properties column on this build: the stack count is selected as a typed null and never reads properties.
+        assert.match(text, /null::text as frostbite_stacks/);
+        assert.doesNotMatch(text, /m_PersistedFrostbiteStackCount/);
         return { rows: [{ hydration: "83.958465", spice_addiction_level: "8.2" }] };
       }
       if (text.includes("from dune.specialization_tracks where player_id")) {
@@ -1929,6 +1727,83 @@ test("player vitals reports health, hydration, and spice addiction with derived 
   assert.equal(result.maxHydration, 100);
   assert.equal(result.spiceAddictionLevel, 8.2);
   assert.equal(result.maxSpiceAddictionLevel, 10);
+  assert.equal(result.frostbiteStacks, null);
+});
+
+function specsDb({ keystoneRows, keystonesTablesExist = true, calls = [] }) {
+  return {
+    query: async (text, values = []) => {
+      calls.push({ text, values });
+      if (text.includes("to_regclass")) {
+        const table = String(values[0] || "");
+        if (/keystone/.test(table)) return { rows: [{ exists: keystonesTablesExist }] };
+        return { rows: [{ exists: true }] };
+      }
+      if (text.includes("information_schema.columns")) return { rows: [] };
+      if (text.includes("from dune.actors a") && text.includes("left join dune.player_state ps")) {
+        return { rows: [{ actor_id: 91, account_id: 201, controller_id: 301, player_state_id: 1, online_status: "Offline" }] };
+      }
+      if (text.includes("from dune.specialization_tracks")) {
+        return { rows: [{ player_id: 301, track_type: "Combat", xp_amount: 10, level: 4 }] };
+      }
+      if (text.includes("from dune.specialization_keystones_map")) {
+        assert.deepEqual(values, [301]);
+        return { rows: keystoneRows };
+      }
+      return { rows: [] };
+    }
+  };
+}
+
+test("player specs list each track's keystones by name and owned flag, and the counts agree with the list", async () => {
+  const calls = [];
+  const result = await playerSpecs(specsDb({
+    calls,
+    keystoneRows: [
+      { track_type: "Combat", name: "Combat_CombatKeystone_SkillPoint1", owned: true },
+      { track_type: "Combat", name: "Combat_CombatKeystone_SkillPoint2", owned: false },
+      { track_type: "Combat", name: "Combat_CombatKeystone_SkillPoint3", owned: true },
+      { track_type: "Gathering", name: "Gathering_GatheringKeystone_SkillPoint1", owned: false }
+    ]
+  }), "91");
+  const rows = new Map(result.rows.map((row) => [row.track_type, row]));
+  assert.deepEqual(rows.get("Combat").keystones, [
+    { name: "Combat_CombatKeystone_SkillPoint1", owned: true },
+    { name: "Combat_CombatKeystone_SkillPoint2", owned: false },
+    { name: "Combat_CombatKeystone_SkillPoint3", owned: true }
+  ]);
+  assert.equal(rows.get("Combat").keystone_count, 2);
+  assert.equal(rows.get("Combat").keystone_total, 3);
+  assert.equal(rows.get("Combat").has_keystone, false);
+  assert.deepEqual(rows.get("Gathering").keystones, [{ name: "Gathering_GatheringKeystone_SkillPoint1", owned: false }]);
+  assert.equal(rows.get("Gathering").keystone_count, 0);
+  // a track with no keystones in the map answers an empty list, not a missing key
+  assert.deepEqual(rows.get("Sabotage").keystones, []);
+  assert.equal(rows.get("Sabotage").keystone_total, 0);
+  // no database id leaves the keystone entries
+  for (const row of result.rows) for (const keystone of row.keystones) assert.deepEqual(Object.keys(keystone).sort(), ["name", "owned"]);
+  // one read, ids used only inside the query
+  const keystoneCalls = calls.filter((call) => call.text.includes("from dune.specialization_keystones_map"));
+  assert.equal(keystoneCalls.length, 1);
+  assert.doesNotMatch(keystoneCalls[0].text, /\b(m\.id|p\.keystone_id)\s+as\b/);
+});
+
+test("player specs mark a track fully owned when every keystone is owned", async () => {
+  const result = await playerSpecs(specsDb({
+    keystoneRows: [
+      { track_type: "Combat", name: "Combat_CombatKeystone_SkillPoint1", owned: true },
+      { track_type: "Combat", name: "Combat_CombatKeystone_SkillPoint2", owned: true }
+    ]
+  }), "91");
+  const combat = result.rows.find((row) => row.track_type === "Combat");
+  assert.equal(combat.has_keystone, true);
+  assert.equal(combat.keystone_count, 2);
+});
+
+test("player specs answer empty keystone lists, and keystones: false, when the keystone tables are missing", async () => {
+  const result = await playerSpecs(specsDb({ keystoneRows: [], keystonesTablesExist: false }), "91");
+  assert.equal(result.capabilities.keystones, false);
+  for (const row of result.rows) assert.deepEqual(row.keystones, []);
 });
 
 function specsDb({ keystoneRows, keystonesTablesExist = true, calls = [] }) {
@@ -2020,6 +1895,7 @@ function heatColdDb(gasRow) {
         assert.match(text, /'BP_DunePlayerCharacter_C'->>'m_bHeatstroke'/);
         assert.match(text, /'DuneColdnessAttributeSet'->'ColdLevelCurrent'/);
         assert.match(text, /'DuneColdnessAttributeSet'->'ColdLevelMax'/);
+        assert.match(text, /'ColdnessLevelActorComponent'->>'m_PersistedFrostbiteStackCount'\)\s+as frostbite_stacks\b/);
         return { rows: [gasRow] };
       }
       return { rows: [] };
@@ -2038,6 +1914,48 @@ test("player vitals reports Sunstroke and Frostbite from the saved attributes", 
   assert.equal(result.frostbiteStage, 2);
   assert.equal(result.frostbiteStageName, "Deep Cold");
   assert.deepEqual(result.frostbiteThresholds, [0.33, 0.7]);
+  assert.equal(result.frostbiteStacks, null);
+});
+
+test("player vitals reports the persisted Frostbite stack count as a number or null", async () => {
+  // pg returns ->> text, so a saved JSON number arrives as the strings "0" and "3".
+  assert.equal((await playerVitals(heatColdDb({ cold_level: "75", frostbite_stacks: "3" }), "91")).frostbiteStacks, 3);
+  assert.strictEqual((await playerVitals(heatColdDb({ cold_level: "75", frostbite_stacks: "0" }), "91")).frostbiteStacks, 0);
+  assert.equal((await playerVitals(heatColdDb({ cold_level: "75", frostbite_stacks: 0 }), "91")).frostbiteStacks, 0);
+  assert.equal((await playerVitals(heatColdDb({ cold_level: "75", frostbite_stacks: " 4 " }), "91")).frostbiteStacks, 4);
+  assert.equal((await playerVitals(heatColdDb({ cold_level: "75", frostbite_stacks: null }), "91")).frostbiteStacks, null);
+  assert.equal((await playerVitals(heatColdDb({ cold_level: "75", frostbite_stacks: "None" }), "91")).frostbiteStacks, null);
+  // Blank, negative and fractional values are unknown, not a stack count.
+  for (const bad of ["", "  ", "-1", "2.5", -2, 0.5, "0x10", "0b11", "1e3", "99999999999999999999", "None", true]) {
+    assert.equal((await playerVitals(heatColdDb({ cold_level: "75", frostbite_stacks: bad }), "91")).frostbiteStacks, null, JSON.stringify(bad));
+  }
+});
+
+test("player vitals accepts nine digits of Frostbite stack count and rejects ten", async () => {
+  assert.strictEqual((await playerVitals(heatColdDb({ cold_level: "75", frostbite_stacks: "999999999" }), "91")).frostbiteStacks, 999999999);
+  assert.strictEqual((await playerVitals(heatColdDb({ cold_level: "75", frostbite_stacks: "1000000000" }), "91")).frostbiteStacks, null);
+});
+
+test("player vitals returns the Frostbite stack count while the cold bar is null", async () => {
+  const result = await playerVitals(heatColdDb({ hydration: "50", cold_level: null, cold_level_max: null, frostbite_stacks: "3" }), "91");
+  assert.strictEqual(result.frostbiteStacks, 3);
+  assert.equal(result.coldLevel, null);
+  assert.equal(result.maxColdLevel, null);
+  assert.equal(result.frostbiteStage, null);
+  assert.equal(result.frostbiteStageName, null);
+});
+
+test("player vitals derives the Frostbite stage from the cold bar, not from the stack count", async () => {
+  const without = await playerVitals(heatColdDb({ cold_level: "75", cold_level_max: "100", frostbite_stacks: null }), "91");
+  const withStacks = await playerVitals(heatColdDb({ cold_level: "75", cold_level_max: "100", frostbite_stacks: "3" }), "91");
+  assert.strictEqual(without.frostbiteStage, 2);
+  assert.strictEqual(withStacks.frostbiteStage, 2);
+  assert.strictEqual(withStacks.frostbiteStageName, "Deep Cold");
+  assert.strictEqual(withStacks.frostbiteStacks, 3);
+  // A low bar stays stage 0 even with stacks saved.
+  const low = await playerVitals(heatColdDb({ cold_level: "10", cold_level_max: "100", frostbite_stacks: "3" }), "91");
+  assert.strictEqual(low.frostbiteStage, 0);
+  assert.strictEqual(low.frostbiteStacks, 3);
 });
 
 test("player vitals keeps the cold fields null when the save holds none, and flags an assumed maximum", async () => {
@@ -9194,6 +9112,29 @@ test("research listing flags the entries of the Water Discipline tab, marks game
   assert.equal(result.rows.length, 6);
 });
 
+test("research listing names the cards from the catalog's release names, and keeps the key's own name for a key the catalog lacks", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, {
+    researchListRows: researchListFixture([
+      ["BLD_AmmoContainer_Patent", "NotPurchased", true],
+      ["RCP_ExplorationSuit_Choam_06_Top_Recipe", "NotPurchased", true],
+      ["DA_GRP_ExplorationSuit_Choam_06", "NotPurchased", true],
+      ["RCP_NotInTheCatalogAtAll_Recipe", "NotPurchased", true]
+    ]),
+    craftingListRows: []
+  });
+  const result = await playerResearchItems(db, 123);
+  const names = Object.fromEntries(result.rows.map((row) => [row.itemKey, row.displayName]));
+  assert.equal(names.BLD_AmmoContainer_Patent, "Ammunition Chest");
+  assert.equal(names.RCP_ExplorationSuit_Choam_06_Top_Recipe, "Insulated Stillsuit Garment");
+  assert.equal(names.DA_GRP_ExplorationSuit_Choam_06, "Insulated Stillsuit");
+  assert.equal(names.RCP_NotInTheCatalogAtAll_Recipe, "Not In The Catalog At All");
+  // The tab's own entries are named the same way, listed for this character or not.
+  const tabNames = Object.fromEntries(result.tabEntries.map((entry) => [entry.itemKey, entry.displayName]));
+  assert.equal(tabNames.RCP_ExplorationSuit_Choam_06_Gloves_Recipe, "Insulated Stillsuit Gloves");
+  assert.equal(tabNames.DA_GRP_Insulated_Combat_Choam_Heavy06, "Water Shipper Heavy");
+});
+
 test("research unlock refuses an entry the game keeps locked and writes nothing", async () => {
   const calls = [];
   const lockedName = "BLD_AmmoContainer_Patent";
@@ -9500,7 +9441,8 @@ test("research group unlock leaves a piece the game keeps locked out, counts it,
     items: researchStoredFixture([[EXPLORATION_GROUP, "NotPurchased"], [top, "NotPurchased"], [boots, "ManuallyLocked"], [gloves, "NotPurchased"], [mask, "NotPurchased"]])
   });
   const result = await unlockResearchGroup(db, 123, { groupKey: EXPLORATION_GROUP });
-  assert.deepEqual(result.skippedLocked, [boots]);
+  assert.deepEqual(result.skippedLocked, [{ key: boots, name: researchDisplayName(boots) }]);
+  assert.ok(result.skippedLocked[0].name, "the piece is named");
   assert.deepEqual(result.unlocked, [top, gloves, mask]);
   assert.equal(result.leftOut, 1);
   assert.equal(result.groupMarked, false);
@@ -9514,7 +9456,7 @@ test("research group unlock leaves out a piece locked for this character", async
     items: researchStoredFixture([[EXPLORATION_GROUP, "NotPurchased"], [EXPLORATION_PIECES[0], "ManuallyLocked"], ...EXPLORATION_PIECES.slice(1).map((key) => [key, "NotPurchased"])])
   });
   const result = await unlockResearchGroup(db, 123, { groupKey: EXPLORATION_GROUP });
-  assert.deepEqual(result.skippedLocked, [EXPLORATION_PIECES[0]]);
+  assert.deepEqual(result.skippedLocked.map((entry) => entry.key), [EXPLORATION_PIECES[0]]);
   assert.equal(result.unlocked.length, 3);
   assert.equal(result.groupMarked, false);
 });
@@ -9664,6 +9606,25 @@ test("customization grant state reports pending tokens without pretending consum
   assert.equal(result.capabilities.customizationPending, true);
   assert.deepEqual(result.pending, ["B1C3_Atre_Maula_Pistol"]);
   assert.equal(calls.some((call) => /^\s*(update|insert|delete)\b/i.test(call.text)), false);
+});
+
+test("customization grant state lists the unlocked ids of the character library and says when there is none", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, { customizationLibrary: [{ m_CustomizationId: "Trainer_Mentat_Helmet_MeshVariant" }, { m_CustomizationId: "Halloween2026_Radsuit_Variant" }, "Plain_String_Id", { m_CustomizationId: { nested: true } }, { m_CustomizationId: "" }, null, {}] });
+  const result = await playerCustomizationGrantState(db, 123);
+  assert.equal(result.capabilities.customizationOwnership, false);  // still not an entitlement check
+  assert.deepEqual(result.library, ["Trainer_Mentat_Helmet_MeshVariant", "Halloween2026_Radsuit_Variant"]);  // a bare string, an object value, an empty id and a null are ignored, as the write path does
+  assert.deepEqual(result.owned, ["Halloween2026_Radsuit_Variant"]);
+  assert.equal(calls.some((call) => /^\s*(update|insert|delete)/i.test(call.text)), false);
+  const none = await playerCustomizationGrantState(fakeMutationDb([], {}), 123);
+  assert.equal(none.capabilities.customizationOwnership, false);
+  assert.equal(none.library, null);
+  const empty = await playerCustomizationGrantState(fakeMutationDb([], { customizationLibrary: [] }), 123);
+  assert.equal(empty.capabilities.customizationOwnership, false);
+  assert.deepEqual(empty.library, []);
+  const unreadable = await playerCustomizationGrantState(fakeMutationDb([], { customizationLibrary: ["Plain_String_Id", {}, null, { m_CustomizationId: "" }] }), 123);
+  assert.equal(unreadable.library, null);  // entries but none readable: cannot tell, not "none unlocked"
+  assert.deepEqual(unreadable.owned, []);
 });
 
 test("research unlock updates TechKnowledge and materializes verified recipe", async () => {
@@ -9895,6 +9856,27 @@ test("journey listing shows the 1.6.0 nodes from the shipped tag map with their 
   assert.equal(story.get("DA_MQ_TheGreatConventionPt3")?.tags, 2);
   assert.equal(story.get("DA_MQ_TheGreatConventionPt3.DangerousAllies.SpeakWithStabanTuek.TravelToBase")?.tags, 4);
   assert.equal(contract.get("DA_LDR_Combat_ClearTheRun.Neutralize the first camp")?.tags, 1);
+});
+
+test("journey listing shows the game's contract titles and keeps the derived name where the game has none", async () => {
+  const shipped = JSON.parse(readFileSync(new URL("../../../runtime/data/journey-tags.json", import.meta.url), "utf8"));
+  const result = await playerJourney(fakeMutationDb([]), 123, shipped);
+  const contract = new Map(result.rows.contract.map((row) => [row.id, row]));
+  assert.equal(contract.get("DA_CT_PolarCap_CairnHouse_1")?.name, "My Missing Mentor");
+  assert.equal(contract.get("DA_CT_PolarCap_CairnHouse_1")?.rawName, "PolarCap_CairnHouse_1");
+  assert.equal(contract.get("DA_CT_PolarCap_Chingo1_BareShelves")?.name, "Bare Shelves");
+  assert.equal(contract.get("DA_CT_PolarCap_Esope_1_PriceOfFreedom")?.name, "Off With Their Helms");
+  assert.equal(contract.get("DA_CT_PolarCap_RamiAtonement")?.name, "Polar Cap Rami Atonement");
+  assert.equal(contract.get("DA_CT_Harko_Intrigue_03")?.name, "Harko Intrigue 03");
+  const catalogIds = new Set(Object.values(shipped.contract_aliases));
+  const derived = result.rows.contract.filter((row) => catalogIds.has(row.id) && !shipped.contract_titles[row.id]);
+  assert.equal(derived.length, 12);
+  // A catalog without titles lists the same contracts under their derived names.
+  const { contract_titles: omitted, ...withoutTitles } = shipped;
+  const plain = await playerJourney(fakeMutationDb([]), 123, withoutTitles);
+  assert.deepEqual(plain.rows.contract.map((row) => row.id), result.rows.contract.map((row) => row.id));
+  assert.equal(plain.rows.contract.find((row) => row.id === "DA_CT_PolarCap_CairnHouse_1")?.name, "Polar Cap Cairn House 1");
+  assert.equal(omitted && Object.keys(omitted).length, 304);
 });
 
 test("faction quest journey nodes stay under story instead of contracts", async () => {
@@ -10387,6 +10369,8 @@ function fakeMutationDb(calls, fixtures = {}) {
         const table = values[1];
         const names = table === "inventories"
           ? ["id", "actor_id", "max_item_count", "max_item_volume", "inventory_type"]
+          : table === "placeables"
+            ? ["id", "owner_entity_id", "building_type", "is_hologram"]
           : table === "building_progression"
             ? ["character_id", "learned_building_sets", "new_buildable_pieces"]
           : table === "actors"
@@ -10406,6 +10390,7 @@ function fakeMutationDb(calls, fixtures = {}) {
       if (text.includes("known_research")) return { rows: (fixtures.researchKnownKeys || values[0] || []).map((key) => ({ item_key: key })) };
       if (text.includes("TechKnowledgePlayerComponent") && text.includes("all_research")) return { rows: fixtures.researchListRows || [] };
       if (text.includes("from dune.building_progression") && text.includes("learned_building_sets")) return { rows: fixtures.buildingProgressionRows || [] };
+      if (text.includes("CustomizationLibraryActorComponent") && text.includes("as customizations") && !text.includes("for update")) return { rows: fixtures.customizationLibrary ? [{ customizations: fixtures.customizationLibrary }] : [] };
       if (text.includes("join dune.items") && text.includes("distinct i.template_id")) return { rows: fixtures.pendingBuildingUnlockRows || [] };
       if (text.includes("TechKnowledgePlayerComponent") && text.includes("select exists")) return { rows: [{ exists: Boolean(fixtures.researchExists) }] };
       if (text.includes("TechKnowledgePlayerComponent") && text.includes("m_TechKnowledgeData") && (text.includes("for update") || text.includes("as items"))) return { rows: fixtures.currentResearchItems === null ? [] : [{ items: fixtures.currentResearchItems || [] }] };
@@ -10423,6 +10408,7 @@ function fakeMutationDb(calls, fixtures = {}) {
         const rows = [{ online_status: fixtures.lockedPlayerStatus || "Offline" }];
         return { rows, rowCount: rows.length };
       }
+      if (text === "select building_type from dune.placeables where id = $1") return { rows: fixtures.placeableTypeRows || [] };
       if (text.includes("select tag from dune.player_tags")) return { rows: fixtures.playerTagRows || [] };
       if (text.includes("update dune.journey_story_node")) return { rows: [], rowCount: fixtures.journeyUpdateRows ?? 0 };
       if (text.includes("insert into dune.journey_story_node")) return { rows: [{ ok: true }], rowCount: 1 };
@@ -12764,5 +12750,262 @@ test("every owner lateral in duneDb.js restricts to the rank-1 holder (#1232)", 
   assert.ok(laterals.length >= 9, `expected at least 9 owner laterals, found ${laterals.length}`);
   for (const lateral of laterals) {
     assert.match(lateral, /par2?\.rank\s*=\s*(?:\$\{PERMISSION_OWNER_RANK\}|1\b)/, `owner lateral lacks the rank-1 restriction:\n${lateral}`);
+// --- Type-restricted 1.6.0 storage containers (issue 1418) ------------------
+// Give, Fill and Add skip an item the container does not accept and name it in
+// skippedNotAccepted; nothing is written for it. Ore and Sand are fully
+// resolved (ids only). The tag-only rules fail open, because the Console has no
+// per-item tag data (see runtime/data/typed-container-rules.json).
+const ORE_ROW = { placeable_id: "42", inventory_id: 7, group_key: "storage", type_name: "Mineral Vault", building_type: "C4OreContainer_Placeable", max_item_count: 30, max_item_volume: 0 };
+const SAND_ROW = { ...ORE_ROW, type_name: "Sand Silo", building_type: "SandContainer_Placeable" };
+const PLAIN_ROW = { ...ORE_ROW, type_name: "Storage Container", building_type: "StorageContainer_Placeable" };
+const MEDICAL_ROW = { ...ORE_ROW, type_name: "Medical Storage Bin", building_type: "MedicalContainer_Placeable" };
+const insertedFor = (templateId) => ({ id: 801, template_id: templateId, stack_size: 5, quality_level: 0, position_index: 3, inventory_id: 7 });
+const writesTo = (calls) => calls.filter((call) => call.text.includes("insert into dune.items"));
+
+test("give to a base container skips an item the Mineral Vault refuses and names it", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, { containerRows: [ORE_ROW], countRows: [{ count: 1 }] });
+  const result = await giveItemToBaseContainer(db, 16836, 42, { templateId: "SpiceSand", quantity: 5 });
+  assert.equal(result.ok, true);
+  assert.equal(result.given, 0);
+  assert.equal(result.requested, 5);
+  assert.deepEqual(result.skippedNotAccepted.map((entry) => [entry.templateId, entry.name]), [["SpiceSand", "Spice Sand"]]);
+  assert.match(result.skippedNotAccepted[0].reason, /Mineral Vault/);
+  assert.match(result.message, /Spice Sand was not given/);
+  assert.equal(writesTo(calls).length, 0, "nothing may be written for a refused item");
+});
+
+test("give to a base container still writes an item the container accepts", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, { containerRows: [ORE_ROW], countRows: [{ count: 1 }], insertedRows: [insertedFor("Stone")] });
+  const result = await giveItemToBaseContainer(db, 16836, 42, { templateId: "Stone", quantity: 5 });
+  assert.equal(result.skippedNotAccepted, undefined);
+  assert.equal(result.given, 5);
+  assert.equal(writesTo(calls).length, 1);
+});
+
+test("an ordinary storage container takes any item and never reports a skip", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, { containerRows: [PLAIN_ROW], countRows: [{ count: 1 }], insertedRows: [insertedFor("SpiceSand")] });
+  const result = await giveItemToBaseContainer(db, 16836, 42, { templateId: "SpiceSand", quantity: 5 });
+  assert.equal(result.skippedNotAccepted, undefined);
+  assert.equal(writesTo(calls).length, 1);
+});
+
+test("the Medical bin takes a Health-tagged item and refuses a catalog item that carries no medical tag", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, { containerRows: [MEDICAL_ROW], countRows: [{ count: 1 }], insertedRows: [insertedFor("HealthPack_Channeled")] });
+  const taken = await giveItemToBaseContainer(db, 16836, 42, { templateId: "HealthPack_Channeled", quantity: 5 });
+  assert.equal(taken.skippedNotAccepted, undefined);
+  assert.equal(writesTo(calls).length, 1);
+  const refused = await giveItemToBaseContainer(fakeMutationDb(calls, { containerRows: [MEDICAL_ROW], countRows: [{ count: 1 }] }), 16836, 42, { templateId: "Stone", quantity: 5 });
+  assert.deepEqual(refused.skippedNotAccepted.map((entry) => entry.name), ["Granite Stone"]);
+  assert.equal(writesTo(calls).length, 1, "the refused item wrote nothing");
+});
+
+test("an id the catalog does not carry fails open on a tagged container", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, { containerRows: [MEDICAL_ROW], countRows: [{ count: 1 }], insertedRows: [insertedFor("SomeUncatalogedItem")] });
+  const result = await giveItemToBaseContainer(db, 16836, 42, { templateId: "SomeUncatalogedItem", quantity: 5 });
+  assert.equal(result.skippedNotAccepted, undefined);
+  assert.equal(writesTo(calls).length, 1);
+});
+
+test("fill of a base container skips a refused item, for an amount and for fill-to-capacity", async () => {
+  for (const quantity of [50, 0]) {
+    const calls = [];
+    const db = fakeMutationDb(calls, { containerRows: [SAND_ROW], countRows: [{ count: 1 }] });
+    const result = await fillItemToBaseContainer(db, "/tmp", 16836, 42, { templateId: "Stone", quantity, itemVolume: 0.1 });
+    assert.equal(result.ok, true);
+    assert.equal(result.given, 0);
+    assert.equal(result.requested, quantity === 0 ? null : quantity);
+    assert.deepEqual(result.skippedNotAccepted.map((entry) => entry.name), ["Granite Stone"]);
+    assert.equal(writesTo(calls).length, 0);
+  }
+});
+
+test("fill of a base container accepts an item on the allowed list", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, { containerRows: [SAND_ROW], countRows: [{ count: 1 }], insertedRows: [insertedFor("MelangeSpice")] });
+  const result = await fillItemToBaseContainer(db, "/tmp", 16836, 42, { templateId: "MelangeSpice", quantity: 5, itemVolume: 0.2 });
+  assert.equal(result.skippedNotAccepted, undefined);
+  assert.equal(writesTo(calls).length, 1);
+});
+
+test("the standalone Storage give and fill read the container type and skip a refused item", async () => {
+  const calls = [];
+  const storageRows = [{ id: 7, actor_id: 222, max_item_count: 30, max_item_volume: 0 }];
+  const placeableTypeRows = [{ building_type: "OreContainer_Placeable" }];
+  const give = await giveItemToStorage(fakeMutationDb(calls, { storageRows, placeableTypeRows, countRows: [{ count: 1 }] }), 222, { templateId: "SpiceSand", quantity: 3 });
+  assert.deepEqual(give.skippedNotAccepted.map((entry) => entry.templateId), ["SpiceSand"]);
+  const fill = await fillItemToStorage(fakeMutationDb(calls, { storageRows, placeableTypeRows, countRows: [{ count: 1 }] }), "/tmp", 222, { templateId: "SpiceSand", quantity: 0, itemVolume: 0.15 });
+  assert.deepEqual(fill.skippedNotAccepted.map((entry) => entry.templateId), ["SpiceSand"]);
+  assert.equal(fill.requested, null);
+  assert.equal(writesTo(calls).length, 0);
+  const typeQuery = calls.find((call) => call.text === "select building_type from dune.placeables where id = $1");
+  assert.deepEqual(typeQuery?.values, [222], "the storage lookup must read the placeable's building type by actor id");
+});
+
+test("a vehicle or unknown inventory has no building type and takes the item", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, {
+    storageRows: [{ id: 7, actor_id: 222, max_item_count: 30, max_item_volume: 0 }],
+    placeableTypeRows: [],
+    countRows: [{ count: 1 }],
+    insertedRows: [insertedFor("SpiceSand")]
+  });
+  const result = await giveItemToStorage(db, 222, { templateId: "SpiceSand", quantity: 3 });
+  assert.equal(result.skippedNotAccepted, undefined);
+  assert.equal(writesTo(calls).length, 1);
+});
+
+test("give-items skips refused items by name and keeps going with the rest of the batch", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, {
+    containerRows: [SAND_ROW],
+    countRows: [{ count: 1 }],
+    insertedRowsSequence: [insertedFor("SpiceSand"), insertedFor("MelangeSpice")]
+  });
+  const result = await giveMultipleItemsToBaseContainer(db, 16836, 42, {
+    items: [
+      { templateId: "SpiceSand", quantity: 5 },
+      { templateId: "Stone", quantity: 5 },
+      { templateId: "MelangeSpice", quantity: 5 }
+    ]
+  });
+  assert.equal(result.results.length, 3, "every requested item is still accounted for");
+  assert.deepEqual(result.skippedNotAccepted.map((entry) => entry.name), ["Granite Stone"]);
+  assert.equal(result.results[1].notAccepted, true);
+  assert.equal(result.results[1].given, 0);
+  assert.equal(result.results[1].clamped, false);
+  assert.equal(result.results[2].given, 5, "a refused item must not stop the batch");
+  assert.equal(writesTo(calls).length, 2);
+});
+
+test("give-items reports no skippedNotAccepted when every item is accepted", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, { containerRows: [SAND_ROW], countRows: [{ count: 1 }], insertedRowsSequence: [insertedFor("SpiceSand")] });
+  const result = await giveMultipleItemsToBaseContainer(db, 16836, 42, { items: [{ templateId: "SpiceSand", quantity: 5 }] });
+  assert.equal("skippedNotAccepted" in result, false);
+});
+
+test("add item to a container skips a refused item and writes nothing", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, { containerRows: [{ ...CONTAINER_ADD_ROW, type_name: "Mineral Vault", building_type: "C4OreContainer_Placeable" }] });
+  const result = await addBaseContainerItem(db, 16836, 42, { itemId: "SpiceSand", quantity: 5 });
+  assert.equal(result.ok, true);
+  assert.equal(result.added, undefined);
+  assert.deepEqual(result.skippedNotAccepted.map((entry) => [entry.templateId, entry.name]), [["SpiceSand", "Spice Sand"]]);
+  assert.match(result.message, /Spice Sand was not added/);
+  assert.equal(insertCalls(calls).length, 0);
+});
+
+test("add item to a container still adds an accepted item", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, { containerRows: [{ ...CONTAINER_ADD_ROW, type_name: "Mineral Vault", building_type: "OreContainer_Placeable" }] });
+  const result = await addBaseContainerItem(db, 16836, 42, { itemId: "CopperBar", quantity: 5 });
+  assert.equal(result.skippedNotAccepted, undefined);
+  assert.equal(result.added.templateId, "CopperBar");
+  assert.equal(insertCalls(calls).length, 1);
+});
+
+// Solari balances are PostgreSQL bigint (player_virtual_currency_balances.balance,
+// adjust_player_virtual_currency_balance). Game 1.6.0 fixed the Solari exploit at 2^31
+// and vendors now handle balances above 2^32, so none of these paths may squeeze a
+// balance through a 32-bit integer. Values are 2^31, 2^32 and a larger round figure.
+const SOLARI_ABOVE_INT32 = 2147483648;
+const SOLARI_ABOVE_UINT32 = 4294967296;
+const SOLARI_FIVE_BILLION = 5000000000;
+
+test("currency give sends Solari amounts above 2^31 and 2^32 to the game function unchanged", async () => {
+  for (const amount of [SOLARI_ABOVE_INT32, SOLARI_ABOVE_UINT32, SOLARI_FIVE_BILLION, 1000000000000, -SOLARI_FIVE_BILLION]) {
+    const calls = [];
+    const db = fakeMutationDb(calls, { balanceRows: [{ currency_id: 0, balance: String(Math.abs(amount)) }] });
+    const result = await addCurrency(db, 123, { currencyId: 0, amount });
+    const adjust = calls.find((call) => call.text.includes("adjust_player_virtual_currency_balance") && call.text.includes("$3::bigint"));
+    assert.ok(adjust, `amount ${amount} reaches the bigint adjustment`);
+    assert.deepEqual(adjust.values, [55, "Solaris", amount]);
+    // pg sends a JS number as its decimal text; it must not use an exponent at these sizes.
+    assert.equal(String(adjust.values[2]), String(amount));
+    assert.equal(result.amount, amount);
+  }
+});
+
+test("currency give returns the new balance without squeezing it through a 32-bit or Number conversion", async () => {
+  const calls = [];
+  const balance = "9223372036854775807";
+  const db = fakeMutationDb(calls, { balanceRows: [{ currency_id: 0, balance }] });
+  const result = await addCurrency(db, 123, { currencyId: 0, amount: SOLARI_FIVE_BILLION });
+  assert.equal(result.balance.balance, balance);
+});
+
+test("currency give still refuses an amount beyond the console limit", async () => {
+  const db = fakeMutationDb([], { balanceRows: [] });
+  await assert.rejects(() => addCurrency(db, 123, { currencyId: 0, amount: 1000000000001 }), /Invalid currency amount/);
+});
+
+test("player currency reports Solari balances above 2^32 exactly, as the database's decimal text", async () => {
+  const balances = [String(SOLARI_ABOVE_INT32), String(SOLARI_ABOVE_UINT32), String(SOLARI_FIVE_BILLION), "9223372036854775807"];
+  for (const balance of balances) {
+    const db = {
+      query: async (text, values = []) => {
+        if (text.includes("to_regclass")) return { rows: [{ exists: true }] };
+        if (text.includes("to_regprocedure")) return { rows: [{ exists: String(values[0]).includes("dune.virtualwallettype") }] };
+        if (text.includes("from dune.player_virtual_currency_balances")) return { rows: [{ currency_key: "Solaris", balance }] };
+        return { rows: [] };
+      }
+    };
+    const result = await playerCurrency(db, "91");
+    assert.deepEqual(result.rows[0], { currency_id: 0, balance, label: "Solari Credit" });
+  }
+});
+
+test("manual balance edit computes the Solari delta in BigInt across 2^31 and 2^32", async () => {
+  const cases = [
+    { from: "5000", to: String(SOLARI_ABOVE_INT32), delta: "2147478648" },
+    { from: String(SOLARI_ABOVE_UINT32), to: "9000000000000", delta: "8995705032704" },
+    { from: String(SOLARI_FIVE_BILLION), to: "100", delta: "-4999999900" },
+    { from: "9007199254740993", to: "9007199254740995", delta: "2" }
+  ];
+  for (const { from, to, delta } of cases) {
+    const calls = [];
+    const db = {
+      query: async (text, values = []) => {
+        calls.push({ text, values });
+        if (text.includes("information_schema.columns")) {
+          return { rows: [{ name: "player_controller_id" }, { name: "currency_id" }, { name: "balance" }] };
+        }
+        if (text.includes("select player_controller_id, currency_id, balance")) {
+          return { rows: [{ player_controller_id: "719", currency_id: "0", balance: from }] };
+        }
+        return { fields: [], rows: [], rowCount: 1, command: "SELECT" };
+      }
+    };
+    await updateTableRow(db, "dune", "player_virtual_currency_balances", "(1,1)", { player_controller_id: "719", currency_id: "0", balance: to });
+    const adjustCall = calls.find((call) => String(call.text).includes("adjust_player_virtual_currency_balance"));
+    assert.ok(adjustCall, `${from} to ${to}`);
+    assert.deepEqual(adjustCall.values, [719, 0, delta]);
+  }
+});
+
+test("player summary reports a Solari balance above 2^32", async () => {
+  const platformId = "12345678901234567";
+  const accountHash = createHash("sha256").update(platformId).digest("hex");
+  for (const balance of [String(SOLARI_ABOVE_INT32), String(SOLARI_ABOVE_UINT32), String(SOLARI_FIVE_BILLION)]) {
+    const db = {
+      query: async (text, values = []) => {
+        if (text.includes("from dune.accounts ac")) {
+          return { rows: [{ account_id: "44", platform_id: platformId, character_name: "Test Player", controller_id: "55", actor_id: "123", online_status: "Offline", last_seen: "2026-07-26", home_sietch_dimension_index: "1", home_sietch_partition_id: "2", home_sietch_label: "Alraab", player_map: "Survival_1", player_partition_id: "1", player_x: "1", player_y: "2", player_z: "3" }] };
+        }
+        if (text.includes("to_regclass")) return { rows: [{ exists: String(values[0]) === "dune.player_virtual_currency_balances" }] };
+        if (text.includes("to_regprocedure")) return { rows: [{ exists: String(values[0]).includes("dune.virtualwallettype") }] };
+        if (text.includes("from dune.player_virtual_currency_balances")) return { rows: [{ currency_key: "Solaris", balance }] };
+        return { rows: [] };
+      }
+    };
+    const result = await playerPortalSnapshots(db, [accountHash]);
+    assert.equal(result[0].found, true);
+    assert.equal(result[0].data.wallet.solaris, Number(balance));
+    assert.ok(result[0].data.wallet.solaris > 2147483647);
   }
 });

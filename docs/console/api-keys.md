@@ -1,13 +1,13 @@
 # API Keys
 
-**Status:** Current | **Last Updated:** November 2026
+**Status:** Current | **Last Updated:** December 2026
 
 Named, revocable credentials for calling the Console HTTP API from outside the browser — a
 Grafana panel, a Discord bot, a community stats site, a monitoring script. Managed from the
 **API Keys** section at the bottom of the Settings page.
 
 Before this existed, the only credential was the admin login password, which mints an
-owner-tier browser session with full access to all 23 IAM namespaces. Handing that to an
+owner-tier browser session with full access to all 24 IAM namespaces. Handing that to an
 integration also hands it the ability to restart the server, mutate the database, and change
 the password. An API key is scoped to exactly what you grant it, and nothing else.
 
@@ -88,7 +88,7 @@ individually; the namespace denial is checked before the scope lookup.
 In the Settings UI, each namespace gains a fourth **Custom** segment that opens a checklist of
 that namespace's actions. Switching to Custom seeds the list from whatever the namespace already
 grants, so moving Read+write to Custom starts with everything ticked and you remove what you don't
-want. A namespace with only one action (`logs`) offers no Custom segment, for the same reason one
+want. A namespace with only one grantable action (`logs`, `realtime`, `addons`) offers no Custom segment, for the same reason one
 with no write actions offers no Read+write: it would be another name for Read.
 
 A Custom row with nothing ticked grants nothing and does not count towards the "grant at least one
@@ -111,7 +111,7 @@ namespace" rule, so Create stays disabled until something is selected.
 | `landsraad` | `landsraad:read` | `write` |
 | `server` | `server:read` | `console-reload`, `network-fix`, `restart`, `restart-service`, `start`, `stop`, `storage-cleanup`, `write-config` |
 | `logs` | `logs:read` | *nothing — no write action exists* |
-| `backups` | `backups:read` | `create`, `create-system`, `delete`, `delete-system`, `import`, `restore`, `write-config` — **not** `download-system`, `import-system`, `restore-system` or `set-system-passphrase`, which no level grants (see below) |
+| `backups` | `backups:read` | `create`, `create-system`, `delete`, `delete-system`, `import`, `restore`, `write-config` — **not** `download-system`, `import-system`, `import-transfer`, `restore-system` or `set-system-passphrase`, which no level grants (see below) |
 | `updates` | `updates:check`, `updates:read` | *nothing — write actions are denied to keys* |
 | `carepackage` | `carepackage:read` | `clear-history`, `grant`, `grant-all`, `scan`, `write-config` |
 | `addons` | `addons:read` | *nothing — write actions are denied to keys* |
@@ -148,7 +148,7 @@ runs a grant cycle. The verb-shaped name is not the test; what the route does is
 ### Actions no level ever grants
 
 `backups:download-system`, `backups:import-system`, `backups:restore-system`,
-`backups:set-system-passphrase`, `bases:import-backup`, `bases:edit-backup`, `bases:export-backup`, `bases:delete-backup` and `vehicles:stored-delete` are reachable **only** by naming them in a
+`backups:set-system-passphrase`, `backups:import-transfer`, `bases:import-backup`, `bases:edit-backup`, `bases:export-backup`, `bases:delete-backup` and `vehicles:stored-delete` are reachable **only** by naming them in a
 key's explicit action list. A key stored as `{"backups": "write"}`, `{"bases": "write"}` or `{"vehicles": "write"}` does not get them.
 
 Levels otherwise auto-cover actions added later, so a key keeps working as routes are
@@ -179,7 +179,7 @@ Recovery -- one a player can still get back. A `vehicles: write` key was minted 
 was possible. The route also requires `vehicles:delete`, so a key needs both: `vehicles:delete`
 (from the write level or named) and `vehicles:stored-delete` named explicitly.
 
-The `admin` tier is denied the four `backups` actions above for the same reason — see
+The `admin` tier is denied the five `backups` actions above for the same reason — see
 `policy.js`. It keeps the four `bases` actions through `bases:*`.
 
 `backups:create-system` and `backups:download-system` are write-classified and
@@ -204,6 +204,11 @@ database backups:
   created on another host. Separate from `backups:import`, which takes a database dump:
   this one accepts `.env`, every secret and the Funcom token, staged for a later restore
   to apply. Anyone holding it can put credentials of their choosing on the host.
+- **`backups:import-transfer`** — `POST /api/backups/transfer/analyze` and
+  `POST /api/backups/transfer/apply` (Server Transfer Import). Connects to a database host,
+  port and user chosen in the request (typically a CubeCoders AMP instance) and writes
+  characters, inventory, progression and bases into this server. Owner only; the apply
+  route defaults to a dry run and takes a database safety backup before a real import.
 
 - **`backups:delete-system`** — `DELETE /api/backups/system/{name}` and the bulk
   delete routes. Separate from `backups:delete` on purpose: a system archive is the
@@ -342,5 +347,6 @@ than on an address; only the recorded last-used IP is affected.
   deliberately never written: it is half of the `asc_session` cookie value.
 - Create, update and revoke are written to the audit log
   (`runtime/generated/web-admin-audit.jsonl`) as `settings.api-key-create`,
-  `settings.api-key-update` and `settings.api-key-revoke`, recording the key id, name and
-  scopes. Key material is never logged.
+  `settings.api-key-update` and `settings.api-key-revoke`. Create records the key id, name and
+  scopes; update records those plus `enabled`; revoke records only the id and name. Key
+  material is never logged.

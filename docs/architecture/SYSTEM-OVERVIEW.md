@@ -23,7 +23,7 @@ when an exact count or implementation detail changes.
 
 ## 1. Component Map
 
-The system is composed of five independently-deployed pieces, all coordinated
+The system is composed of several independently-deployed pieces, all coordinated
 by shell scripts under `runtime/scripts/`:
 
 ```
@@ -38,6 +38,7 @@ by shell scripts under `runtime/scripts/`:
                     │        ├─► docker-compose.public-probe*.yml → public-probe (opt-in)
                     │        ├─► docker-compose.tls-front.yml   → encrypted API front (opt-in)
                     │        ├─► docker-compose.socket-proxy.yml → web-console overlay (opt-in)
+                    │        ├─► docker-compose.realtime-agent.yml → position agent (opt-in)
                     │        └─► raw `docker run` for: Postgres, RabbitMQ, TextRouter,
                     │             BattlegroupDirector, the always-on world servers
                     │             (Survival_1, Overmap), ServerGateway, and each
@@ -110,6 +111,10 @@ door for the Console API (default port `8797`, managed by
 `docker-compose.web.yml`: it adds a `dune-docker-socket-proxy` container
 (`tecnativa/docker-socket-proxy`, bound to `127.0.0.1:2375`) and points the
 console at it instead of mounting the Docker socket directly.
+`docker-compose.realtime-agent.yml` runs `dune-realtime-agent`, the optional
+Realtime Data position agent (host networking, serves `127.0.0.1:8796`,
+managed by `runtime/scripts/realtime-agent.sh` and Settings → API Keys; see
+[`docs/console/realtime.md`](../console/realtime.md)).
 
 ### 1.5 The gameplay containers (raw `docker run`, not Compose)
 
@@ -145,7 +150,8 @@ forwarded when the Autoscaler is recreated.
 
 - **Runtime:** plain Node.js (`engines.node >= 18.19.0`), **no HTTP
   framework** — `src/server.js` is a monolithic dispatcher built directly
-  on Node's `node:http` module. The only production dependency is `pg`
+  on Node's `node:http` module. The production dependencies are `pg` and
+  `yauzl` (zip reading for local addon testing, `services/addonTesting.js`)
   (`console/api/package.json`).
 - **Entrypoint:** `src/server.js` (`npm start` → `node src/server.js`).
 - **Test framework:** Node's built-in `node --test` (`npm test`), with tests
@@ -167,7 +173,8 @@ forwarded when the Autoscaler is recreated.
 
 - **Stack:** React 19 + TypeScript, built with Vite 8
   (`npm run build` → `tsc -b && vite build`). No router or state-management
-  library; a single hand-written stylesheet.
+  library; a main hand-written stylesheet (`src/styles.css`) plus a chat
+  feature stylesheet (`src/features/chat/chat.css`).
 - **Test framework:** Vitest (`npm test` → `vitest run`).
 - **Structure:** `src/api/` (typed HTTP client modules, one per backend
   feature area), `src/features/` (one directory per Web UI feature area),
@@ -184,9 +191,11 @@ Authorization is a four-step pipeline invoked per request inside
 1. `auth.requireAuth()` — verifies an HMAC-signed opaque session cookie
    (`asc_session`, 12h sliding expiry, `HttpOnly; SameSite=Lax`); for any
    mutating request it also requires a matching `x-csrf-token` header.
-   Session state (identity, tier) lives only in an in-process `Map`, never
-   in the cookie itself — a Console process restart invalidates every
-   session by design.
+   Session state (identity, tier, CSRF token) is held server-side, never in
+   the cookie itself. It is persisted to `runtime/generated/sessions.json`
+   (mode 0600), each entry authenticated with an HMAC under a key derived
+   from the admin password and session secret, so sessions survive a Console
+   restart until they expire; changing either value discards them.
 2. `actionForRoute()` (`actions.js`) — maps the HTTP method + path to one
    IAM action string.
 3. `policy.evaluate()` (`policy.js`) — evaluates the session's tier
@@ -218,7 +227,7 @@ to Postgres independently; it does not share this repo's in-process `pg`
 pool object. The `dune` schema is the game-world schema, populated
 primarily by the closed-source dedicated server itself. A small number of
 project-authored objects also live in this database, including the
-`console_market_history` and conditional `dune_runtime` schemas.
+`console_market_history` and `dune_console_combat` schemas.
 
 **See [`DATABASE.md`](DATABASE.md) for the database itself** — the
 encryption view layer, partition provisioning, the notify channels that
@@ -298,9 +307,11 @@ running). If the running project doesn't match, or more than one complete
 volume set exists, resolution **errors out** rather than guessing — this
 is the safety mechanism that prevents a directory rename from silently
 orphaning an operator's existing game-data volumes. This is also why this
-project's Compose files deliberately do not hardcode a project `name:`
-(with the sole, narrow exception of `docker-compose.web.yml`, which fixes
-its own project name independently of the main stack's resolved name).
+project's main `docker-compose.yml` deliberately does not hardcode a
+project `name:`. The separately-deployed `docker-compose.web.yml`,
+`docker-compose.public-probe.yml`, `docker-compose.tls-front.yml` and
+`docker-compose.realtime-agent.yml` each fix their own project name,
+independently of the main stack's resolved name.
 
 ### 3.2 `VERSION`-driven Git-state self-repair
 
@@ -329,7 +340,7 @@ reads/writes them. All are relative to the repo root.
 | `runtime/secrets/` | Yes | Operator credentials: Funcom Self-Host Service Token, FLS API key, RabbitMQ HTTP token-auth secret, command-auth token, the console's own auto-generated admin password. Created empty by `dune init`. |
 | `runtime/generated/` | Yes | Ephemeral/derived state written by running scripts: battlegroup identity, image-tag resolution, per-partition port reservations, map/sietch/Deep-Desert config, systemd-timer state (auto-update, restart-schedule, IP-change-restart, shutdown-protection), the IAM policy store (`iam-policies.json`), the admin command audit log. Created empty by `dune init`. |
 | `runtime/backups/` | Yes | `db/` (database backups), `self-update/` (both the CLI's own Git-state-repair tarballs and `self-update.sh`'s own backups), `system/` (encrypted full-system archives, mode `0600`, each with a non-secret `.yaml` sidecar), `restore-<timestamp>/` (what a system restore replaced, written before it applies), `.system-backup.lock` (held by whichever system backup or restore is running). |
-| `runtime/system-backup/` | Yes | The passphrase scheduled system backups encrypt with (`passphrase`, `0600`) and when it was saved (`passphrase.json`), in a `0700` directory. Deliberately outside `runtime/secrets/`, so it is never inside an archive and a restore never overwrites it. Included in the host permission repair. |
+| `runtime/system-backup/` | Yes | The passphrase scheduled system backups encrypt with (`passphrase`, `0600`) and when it was saved (`passphrase.json`), in a `0700` directory. Deliberately outside `runtime/secrets/`, so it is never inside an archive and a restore never overwrites it. Included in the host permission repair. A Console update leaves it in place and keeps it out of the `self-update` backup archives. |
 | `runtime/data/` | No (shipped in the repo) | Static reference/lookup JSON shipped with the repo for `dune admin` item/vehicle/skill-module/XP-event-tag lookups — not operator-generated. |
 | `runtime/defaults/` | No (shipped in the repo) | `UserEngine.ini`, `UserGame.ini` — default engine config templates referenced by the multi-server documentation and `usersettings.py`. Patch-1.5 native difficulty controls are materialized into each server's `Saved/Config/LinuxServer/ServerCustomSettings.ini`. |
 

@@ -27,6 +27,12 @@
     "^123456789012345678$",
     "^143064109775060993$",
   ]
+  # Generated map of game research keys to item ids (console/web/scripts/build-research-row-pictures.mjs). Ids such as
+  # RCP_UniqueRapier_02_recipe and T6_Augment_Ch5_Maulapistol1 contain "api", which the generic-api-key rule reads as a
+  # key name next to a high-entropy value. The file holds game identifiers only, no credentials. Anchored to this one path.
+  paths = [
+    '''(^|/)console/web/src/features/players/researchRowPictures\.json$''',
+  ]
 
 # Allowlist change record (2026-10-08, upstream sync #1150): two placeholder entries were dropped from this
 # list when upstream's anchored form was adopted: the 38-character alphabet-style example key, and the
