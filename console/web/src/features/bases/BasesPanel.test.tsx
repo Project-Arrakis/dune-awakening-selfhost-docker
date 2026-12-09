@@ -779,7 +779,7 @@ describe("BasesPanel base deletion", () => {
     expect(await screen.findByText(/Base backup file saved on the server: 20261208T173005Z_base-2106_Chani_Sietch_Server_Copy\.json/)).toBeInTheDocument();
   });
 
-  it("can skip the base backup file", async () => {
+  it("always keeps a base backup: there is no option to skip it", async () => {
     vi.mocked(basesApi.list).mockResolvedValue(listResponse(
       { bases: true, baseDelete: true, baseDeleteQueue: false },
       { ...deletableBase, base_id: "2107", name: "Sietch No Copy" }
@@ -788,12 +788,16 @@ describe("BasesPanel base deletion", () => {
 
     renderPanel();
     fireEvent.click(await awaitFreshRows("Sietch No Copy"));
+    vi.mocked(baseBackupsApi.downloadLiveBase).mockResolvedValue(new Response("{}"));
     const dialog = await screen.findByRole("dialog", { name: "Delete Base" });
-    fireEvent.click(within(dialog).getByRole("radio", { name: /No base backup file/ }));
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(2);
+    expect(within(dialog).queryByRole("radio", { name: /No base backup file/ })).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
-    await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2107", "none"));
-    expect(baseBackupsApi.downloadLiveBase).not.toHaveBeenCalled();
+    // The backup is downloaded first; the delete is only requested after it.
+    await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2107", "client"));
+    expect(baseBackupsApi.downloadLiveBase).toHaveBeenCalledWith("2107");
+    expect(vi.mocked(baseBackupsApi.downloadLiveBase).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(basesApi.deleteBase).mock.invocationCallOrder[0]);
   });
 
   it("does not delete when the dialog is cancelled", async () => {
@@ -827,9 +831,8 @@ describe("BasesPanel base deletion", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Delete Base" });
     expect(dialog).toHaveTextContent("queued and applied");
-    fireEvent.click(within(dialog).getByRole("radio", { name: /No base backup file/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2103", "none"));
+    await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2103", "client"));
     expect(await screen.findByText(/is queued and applies when this map next restarts or stops/)).toBeInTheDocument();
     expect(basesApi.pendingDeletes).toHaveBeenCalled();
   });

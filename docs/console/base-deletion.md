@@ -199,8 +199,11 @@ the same write-safe window.
 The safety backup above is a whole-database backup. A delete can also keep
 **the one base** as a base backup JSON, the same file the Bases panel's
 *Download Base → Base Backup* produces (`GET /api/bases/:baseId/export-backup`),
-which Base Backups can import for any player. The Delete Base dialog asks which
-copy to keep; the request carries it as `jsonBackup`:
+which Base Backups can import for any player. The Delete Base dialog always makes a copy
+first and never offers to skip it: by default the browser downloads the file (the same one the
+Download Base Backup button gives) and only then asks for the delete; the other choice has the
+Console write it on the server. The request carries the choice as `jsonBackup`; `"none"` exists
+for direct API callers only:
 
 | `jsonBackup` | What happens |
 |---|---|

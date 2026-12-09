@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 
-// How the base is kept as a JSON file when it is deleted. "client" downloads it
-// to the operator's computer first; "server" has the Console write it to its
-// base backup folder (runtime/backups/bases) before the delete; "none" skips
-// the file (the automatic database backup still runs).
+// How the base is kept as a JSON file when it is deleted. A copy is always kept:
+// "client" downloads it to the operator's computer first (the same file as the
+// Download Base Backup button); "server" has the Console write it to its base
+// backup folder (runtime/backups/bases) before the delete. "none" is only for
+// direct API callers; this dialog never offers it.
 export type DeleteBackupMode = "client" | "server" | "none";
 
 export type DeleteBaseTarget = { id: string; name: string; pieceCount: number; placeableCount: number; queued: boolean };
@@ -12,7 +13,6 @@ export type DeleteBaseTarget = { id: string; name: string; pieceCount: number; p
 const OPTIONS: { mode: DeleteBackupMode; title: string; help: string }[] = [
   { mode: "client", title: "Download a base backup file to this computer", help: "Your browser saves it before the delete is requested; importable in Base Backups. Check your Downloads folder. If the export fails, nothing is deleted." },
   { mode: "server", title: "Save a base backup file on the server", help: "Written to runtime/backups/bases (or the folder set by CONSOLE_BASE_BACKUP_DIR) and checked before the delete runs; importable in Base Backups. If it cannot be written, nothing is deleted." },
-  { mode: "none", title: "No base backup file", help: "The only copy is the full database backup, which restores everything, not just this base." }
 ];
 
 // "Delete Base": the permanent delete, with the choice of keeping the base as a
@@ -65,7 +65,7 @@ export function DeleteBaseDialog({ base, onConfirm, onClose }: { base: DeleteBas
         <div><dt>Placeables</dt><dd className="danger">{base.placeableCount.toLocaleString()}</dd></div>
       </dl>
       <fieldset className="delete-base-backup-choice">
-        <legend>Keep a copy of the base</legend>
+        <legend>Base backup, made before the delete</legend>
         {OPTIONS.map((option) => <label key={option.mode} className="delete-base-backup-option">
           <input type="radio" name="delete-base-backup" value={option.mode} checked={mode === option.mode} onChange={() => setMode(option.mode)} aria-describedby={`delete-base-help-${option.mode}`} />
           <span><strong>{option.title}</strong><small id={`delete-base-help-${option.mode}`}>{option.help}</small></span>

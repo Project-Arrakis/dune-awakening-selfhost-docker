@@ -225,9 +225,8 @@
     "The standard console look.",
     "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops. A server-side file is written now, as the base is at this moment.",
     "Download a base backup file to this computer",
-    "Keep a copy of the base",
-    "No base backup file",
     "Save a base backup file on the server",
-    "A base backup reflects the base as of the map server's last save."
+    "A base backup reflects the base as of the map server's last save.",
+    "Base backup, made before the delete"
   ]
 }
