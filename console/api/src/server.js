@@ -76,7 +76,7 @@ import { actionForRoute, ROUTE_ACTIONS, NAMESPACES } from "./actions.js";
 import { resolvePlayerScope } from "./playerScope.js";
 import { evaluate, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
-import { AppearanceError, createBaseAppearanceReader, isRestoreInProgress, isStatementTimeout, playerAppearance, vehicleAppearance } from "./appearance.js";
+import { AppearanceError, appearanceCacheMs, createAppearanceGate, createBaseAppearanceReader, isDatabaseUnavailable, isStatementTimeout, playerAppearance, vehicleAppearance } from "./appearance.js";
 import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, ownedAccountHashFrom, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
 import { createPlatformLookupRoute } from "./playerPlatformLookup.js";
 import { discordAdapterEnabled, discordWritesEnabled } from "./integrations/discord/adapter.js";
@@ -562,14 +562,20 @@ const chatHistory = createChatHistory(config, { loadNames: () => loadChatContext
 const combatAvailability = createCombatAvailability(config, db);
 // Base appearance is the one leaf whose cost grows with the base (thousands of
 // pieces): one query at a time per base and a short answer cache keep a
-// dashboard polling many bases off the shared connection pool. 0 turns the cache off.
-// A value that is not a non-negative number falls back to the default instead of
-// silently turning the cache off; 0 is the only way to turn it off.
-function appearanceCacheMs(value) {
-  const parsed = Number(value);
-  return value !== undefined && value !== "" && Number.isFinite(parsed) && parsed >= 0 ? parsed : 30000;
-}
+// dashboard polling many bases off the shared connection pool. 0 turns the cache
+// off (ADMIN_APPEARANCE_BASE_CACHE_MS, parsed in appearance.js). The gate caps how
+// many appearance answers hold a pooled connection at once.
 const readBaseAppearance = createBaseAppearanceReader({ ttlMs: appearanceCacheMs(process.env.ADMIN_APPEARANCE_BASE_CACHE_MS) });
+const runAppearanceGated = createAppearanceGate();
+const appearanceWarned = new Map();
+// One line per cause per minute, so an outage is visible in the log without a
+// line for every poll.
+function appearanceWarnOnce(cause) {
+  const now = Date.now();
+  if (now - (appearanceWarned.get(cause) || 0) < 60000) return;
+  appearanceWarned.set(cause, now);
+  console.warn("appearance read unavailable: " + cause);
+}
 const POSTGRES_UNAVAILABLE_MESSAGE = "Postgres is not running or is restarting. Wait for the database service to come back online, then refresh.";
 const DEFAULT_ALWAYS_ON_STARTUP_PARALLELISM = 1;
 const MAX_ALWAYS_ON_STARTUP_PARALLELISM = 16;
@@ -8429,16 +8435,22 @@ async function appearanceRoute(res, path, kind) {
   try {
     let raw;
     try { raw = decodeURIComponent(path.split("/")[3]); } catch { raw = ""; }
-    const body = kind === "player" ? await playerAppearance(db, raw)
-      : kind === "vehicle" ? await vehicleAppearance(db, raw)
-        : await readBaseAppearance(db, raw);
+    const body = await runAppearanceGated(() => kind === "player" ? playerAppearance(db, raw)
+      : kind === "vehicle" ? vehicleAppearance(db, raw)
+        : readBaseAppearance(db, raw));
     return json(res, 200, body, APPEARANCE_HEADERS);
   } catch (error) {
-    if (error instanceof AppearanceError) return json(res, error.statusCode, { error: error.message }, APPEARANCE_HEADERS);
+    if (error instanceof AppearanceError) {
+      const headers = error.retryAfter ? { ...APPEARANCE_HEADERS, "retry-after": String(error.retryAfter) } : APPEARANCE_HEADERS;
+      if (error.retryAfter) appearanceWarnOnce("busy");
+      return json(res, error.statusCode, { error: error.message }, headers);
+    }
     if (isStatementTimeout(error)) {
+      appearanceWarnOnce("timeout");
       return json(res, 503, { error: "The database did not answer in time. Try again shortly." }, { ...APPEARANCE_HEADERS, "retry-after": "5" });
     }
-    if (isRestoreInProgress(error) || isPostgresUnavailableError(error, String(error?.message || ""))) {
+    if (isDatabaseUnavailable(error) || isPostgresUnavailableError(error, String(error?.message || ""))) {
+      appearanceWarnOnce("database");
       return json(res, 503, { error: "The database is not available right now. Try again shortly." }, { ...APPEARANCE_HEADERS, "retry-after": "10" });
     }
     console.error("appearance read failed: " + redact(error?.message || "unknown error"));
