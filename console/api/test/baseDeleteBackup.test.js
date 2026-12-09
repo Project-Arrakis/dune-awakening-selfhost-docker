@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { baseBackupDir, parseJsonBackupMode, saveBaseBackupJson } from "../src/services/baseDeleteBackup.js";
 
-test("jsonBackup defaults to none and rejects unknown modes", () => {
-  assert.equal(parseJsonBackupMode(undefined), "none");
-  assert.equal(parseJsonBackupMode(""), "none");
+test("jsonBackup defaults to a server-side file, allows an explicit none, and rejects unknown modes", () => {
+  assert.equal(parseJsonBackupMode(undefined), "server");
+  assert.equal(parseJsonBackupMode(null), "server");
+  assert.equal(parseJsonBackupMode(""), "server");
+  assert.equal(parseJsonBackupMode("none"), "none");
   assert.equal(parseJsonBackupMode("server"), "server");
   assert.equal(parseJsonBackupMode("client"), "client");
   assert.throws(() => parseJsonBackupMode("everywhere"), (error) => error.statusCode === 400 && /jsonBackup must be one of/.test(error.message));

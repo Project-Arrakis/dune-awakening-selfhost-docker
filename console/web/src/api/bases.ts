@@ -503,8 +503,9 @@ export const basesApi = {
   // queued one) -- never before, never skipped.
   // jsonBackup: "server" has the Console write a base backup JSON to its base
   // backup folder before the delete (nothing is deleted if that fails);
-  // "client" only records that the browser downloaded one first.
-  deleteBase: (baseId: string, jsonBackup: "none" | "client" | "server" = "none") =>
+  // "client" only records that the browser downloaded one first. The dialog
+  // always sends one of those two.
+  deleteBase: (baseId: string, jsonBackup: "none" | "client" | "server" = "server") =>
     api<{
       supported: boolean;
       backupCreated: boolean;

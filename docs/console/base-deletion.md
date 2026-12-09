@@ -203,13 +203,13 @@ which Base Backups can import for any player. The Delete Base dialog always make
 first and never offers to skip it: by default the browser downloads the file (the same one the
 Download Base Backup button gives) and only then asks for the delete; the other choice has the
 Console write it on the server. The request carries the choice as `jsonBackup`; `"none"` exists
-for direct API callers only:
+for direct API callers, who get `"server"` when they send nothing:
 
 | `jsonBackup` | What happens |
 |---|---|
-| `"none"` (default when omitted) | No JSON file. Only the database safety backup. |
+| `"server"` (default when omitted) | The Console exports the live base and writes it to `runtime/backups/bases/` (or the folder in `CONSOLE_BASE_BACKUP_DIR`, relative to the repo root or absolute — an absolute path outside the repo must be mounted into the console container) **before** anything is queued or deleted. The file is read back and must parse as JSON. If the export or the write fails, nothing is deleted or queued and the error is returned. A direct API call that says nothing gets this. |
 | `"client"` | The browser downloads the file first, then asks for the delete. If the download fails, the delete is never requested. The server only records the choice. |
-| `"server"` | The Console exports the live base and writes it to `runtime/backups/bases/` (or the folder in `CONSOLE_BASE_BACKUP_DIR`, relative to the repo root or absolute — an absolute path outside the repo must be mounted into the console container) **before** anything is queued or deleted. The file is read back and must parse as JSON. If the export or the write fails, nothing is deleted or queued and the error is returned. |
+| `"none"` | No JSON file. Only the database safety backup. An explicit opt-out for API callers; the dialog never sends it. |
 
 Files are written as the Console's user with mode `0600`; the Console hands `runtime/backups/bases` back to the host user at start-up, like `runtime/backups/system`, so a folder it created while running as root becomes readable after the next restart. Server files are named `<UTC time>_base-<id>_<owner>_<base>.json`, mode `0600`,
 never overwritten, and the write is audited as `base-backups.export` with the

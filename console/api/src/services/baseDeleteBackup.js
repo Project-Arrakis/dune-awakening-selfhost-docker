@@ -1,5 +1,6 @@
 // A base backup file (JSON) written next to the delete, so an operator keeps the base even though
-// the delete is permanent. Three modes, chosen by the operator for each delete:
+// the delete is permanent. Three modes. A caller that says nothing (a direct API call) gets "server": the Console makes the
+// file itself before it deletes. The Console UI sends "client" or "server"; "none" is an explicit opt-out for API callers.
 //   "none"   - no JSON file (the automatic database backup still runs, as before)
 //   "client" - the browser downloads the file before it asks for the delete; the server only records the choice
 //   "server" - the server exports the live base and writes the file to the base backup folder
@@ -11,7 +12,7 @@ import { relative, resolve, sep } from "node:path";
 export const JSON_BACKUP_MODES = ["none", "client", "server"];
 
 export function parseJsonBackupMode(value) {
-  if (value === undefined || value === null || value === "") return "none";
+  if (value === undefined || value === null || value === "") return "server";
   const mode = String(value);
   if (!JSON_BACKUP_MODES.includes(mode)) {
     const error = new Error(`jsonBackup must be one of: ${JSON_BACKUP_MODES.join(", ")}.`);
