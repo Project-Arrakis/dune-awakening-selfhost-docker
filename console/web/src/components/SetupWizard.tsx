@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { ArchiveRestore, Check as CheckIcon, Clock, Copy, Download, ExternalLink, Gamepad2, Github, Globe, HardDrive, House, Info, KeyRound, ListChecks, Monitor, Network, PartyPopper, Pencil, RefreshCw, Router, Server, ShieldAlert, TriangleAlert, X } from "lucide-react";
+import { ArchiveRestore, Check as CheckIcon, Clock, Copy, Download, ExternalLink, Gamepad2, Globe, HardDrive, House, Info, KeyRound, ListChecks, Monitor, Network, PartyPopper, Pencil, RefreshCw, Router, Server, ShieldAlert, TriangleAlert, X } from "lucide-react";
 import { setupApi, type Check, type CommunityStats, type Task } from "../api/setup";
 import { SecretInput } from "./SecretInput";
 import { TaskProgress } from "./TaskProgress";
@@ -638,7 +638,7 @@ export function SetupWizard({ initialStep = 0, jumpNonce = 0, mode = "redeploy",
               <h2>Welcome to Dune Docker Console</h2>
               <p className="setup-intro">Run and manage your Dune: Awakening self-hosted Docker server from a browser. The console guides the first setup, then gives you the tools to manage maps, players, updates, backups, and admin work in one place.</p>
               <div className="setup-welcome-links">
-                <a className="setup-community-link github" href={DUNE_DOCKER_REPOSITORY_URL} target="_blank" rel="noreferrer noopener"><Github size={17} aria-hidden="true" /> GitHub</a>
+                <a className="setup-community-link github" href={DUNE_DOCKER_REPOSITORY_URL} target="_blank" rel="noreferrer noopener"><ExternalLink size={17} aria-hidden="true" /> GitHub</a>
                 <a className="setup-community-link discord" href={DUNE_DOCKER_DISCORD_URL} target="_blank" rel="noreferrer noopener"><DiscordLogo size={17} /> Discord</a>
               </div>
             </div>
