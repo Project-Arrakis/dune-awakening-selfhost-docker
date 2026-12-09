@@ -261,7 +261,7 @@ test("real PostgreSQL: base appearance groups dyed pieces by building and dye, i
     assertClean(assert, body, "base appearance");
     // Not dyed, or not a dye: None in any casing, absent key, null properties, a number, an unsafe name.
     const text = JSON.stringify(body);
-    for (const absent of ["PlaceableDyePackOtherBase", "PlaceableDyePackHologram", "PlaceableDyePackTotem", "dye/with slash"]) {
+    for (const absent of ["PlaceableDyePackOtherBase", "PlaceableDyePackHologram", "PlaceableDyePackTotem", "dye/with slash", "a b c d e", "two  spaces", "trailing ", "1234 5678 9012", "x".repeat(129)]) {
       assert.ok(!text.includes(absent), `${absent} must not appear`);
     }
   });
