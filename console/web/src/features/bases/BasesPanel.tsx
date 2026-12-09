@@ -836,14 +836,20 @@ export function BasesPanel({ onError, confirmAction, restartGate, formatMutation
     setDeleteTarget(null);
     onError("");
     setDeletingId(id);
+    let downloaded = false;
     try {
       if (mode === "client") {
         writeRefillStatus(`Downloading the base backup file for "${label}"...`, "ok");
-        await saveDownload(await baseBackupsApi.downloadLiveBase(id), `base-backup_live_${id}.json`);
+        try {
+          await saveDownload(await baseBackupsApi.downloadLiveBase(id), `base-backup_live_${id}.json`);
+        } catch (error) {
+          throw new Error(`${errorText(error)} Nothing was deleted.`);
+        }
+        downloaded = true;
       }
       const response = await basesApi.deleteBase(id, mode);
       const saved = response.result?.jsonBackup;
-      const kept = mode === "server" && saved?.file ? ` Base backup file saved on the server: ${saved.file}.` : mode === "client" ? " Base backup file downloaded." : "";
+      const kept = mode === "server" && saved?.file ? ` Base backup file saved on the server: ${saved.file}.` : mode === "client" ? " Base backup file sent to your browser's downloads." : "";
       if (response.result?.queued) {
         writeRefillStatus(`Delete for "${label}" is queued and applies when this map next restarts or stops.${kept}`, "ok");
         await refreshPendingBaseDeletes();
@@ -857,8 +863,9 @@ export function BasesPanel({ onError, confirmAction, restartGate, formatMutation
         await load({ q: submittedQ, page, pageSize, sortColumn, sortDirection });
       }
     } catch (error) {
-      const text = errorText(error);
-      writeRefillStatus(mode === "client" && !text ? "The base backup download failed; nothing was deleted." : text, "fail");
+      const detail = errorText(error);
+      const text = downloaded ? `The base backup file was downloaded, but the delete failed: ${detail}` : detail;
+      writeRefillStatus(text, "fail");
       onError(text);
     } finally {
       setDeletingId("");

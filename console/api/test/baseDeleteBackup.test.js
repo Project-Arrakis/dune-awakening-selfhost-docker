@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { baseBackupDir, parseJsonBackupMode, saveBaseBackupJson } from "../src/services/baseDeleteBackup.js";
@@ -32,6 +32,18 @@ test("saveBaseBackupJson writes a checked, private file and never overwrites", (
     assert.match(saved.sha256, /^[0-9a-f]{64}$/);
     if (process.platform !== "win32") assert.equal(statSync(saved.path).mode & 0o777, 0o600);
     assert.throws(() => saveBaseBackupJson({ dir: join(dir, "bases"), baseId: 42, text, summary: { ownerName: "Some Owner", name: "My/Base:1" }, now }), /already exists/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("saveBaseBackupJson turns a filesystem failure into a message without paths", () => {
+  const dir = mkdtempSync(join(tmpdir(), "base-backup-"));
+  try {
+    // A file where the folder should be: mkdir fails.
+    const blocker = join(dir, "blocker");
+    writeFileSync(blocker, "x");
+    assert.throws(() => saveBaseBackupJson({ dir: join(blocker, "bases"), baseId: 7, text: "{}" }), (error) => /Could not write the base backup file \(\w+\); the base was not deleted\./.test(error.message) && !error.message.includes(dir));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -6736,13 +6736,19 @@ async function baseDeleteRoute(req, res, path) {
       // is told why; the finally below removes the placeholder. A queued delete keeps the file as it was at this moment.
       let jsonBackup = { mode: jsonBackupMode };
       if (jsonBackupMode === "server") {
-        const { text, summary } = await exportLiveBase(db, baseId, {
-          gameBuild: readGameBuild(config.repoRoot),
-          steamBuildId: await readSteamBuildId({ repoRoot: config.repoRoot }),
-          consoleVersion: config.version,
-          consoleBuildId: publicConfig(config).buildId
-        });
-        const saved = saveBaseBackupJson({ dir: baseBackupDir(config), baseId, text, summary });
+        let text; let summary; let saved;
+        try {
+          ({ text, summary } = await exportLiveBase(db, baseId, {
+            gameBuild: readGameBuild(config.repoRoot),
+            steamBuildId: await readSteamBuildId({ repoRoot: config.repoRoot }),
+            consoleVersion: config.version,
+            consoleBuildId: publicConfig(config).buildId
+          }));
+          saved = saveBaseBackupJson({ dir: baseBackupDir(config), baseId, text, summary });
+        } catch (error) {
+          if (!/not deleted/i.test(String(error?.message))) error.message = `${error?.message || "The base backup file could not be made."} The base was not deleted.`;
+          throw error;
+        }
         jsonBackup = { mode: "server", file: saved.file, bytes: saved.bytes, sha256: saved.sha256 };
         audit(config, req, "base-backups.export", { baseId, source: "live-base-before-delete", name: summary.name, ownerName: summary.ownerName, file: saved.file, bytes: saved.bytes, sha256: saved.sha256, result: "ok" });
       }

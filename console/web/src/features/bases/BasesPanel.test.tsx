@@ -737,7 +737,7 @@ describe("BasesPanel base deletion", () => {
     await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2101", "client"));
     expect(baseBackupsApi.downloadLiveBase).toHaveBeenCalledWith("2101");
     expect(saveDownload).toHaveBeenCalledWith(backupResponse, "base-backup_live_2101.json");
-    expect(await screen.findByText(/"Sietch Delete" was deleted\. Base backup file downloaded\./)).toBeInTheDocument();
+    expect(await screen.findByText(/"Sietch Delete" was deleted\. Base backup file sent to your browser's downloads\./)).toBeInTheDocument();
     // The row is gone, so the list is refetched rather than patched locally.
     expect(vi.mocked(basesApi.list).mock.calls.length).toBeGreaterThan(1);
   });
@@ -753,7 +753,7 @@ describe("BasesPanel base deletion", () => {
     fireEvent.click(await awaitFreshRows("Sietch Download Fails"));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Delete Base" })).getByRole("button", { name: "Delete" }));
 
-    await waitFor(() => expect(props.onError).toHaveBeenCalledWith("This base has no owner to export."));
+    await waitFor(() => expect(props.onError).toHaveBeenCalledWith("This base has no owner to export. Nothing was deleted."));
     expect(basesApi.deleteBase).not.toHaveBeenCalled();
   });
 
