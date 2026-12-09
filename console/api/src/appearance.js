@@ -25,16 +25,19 @@
 import { adminBuildingMetadata, baseIsBackedUp, columnsFor, resolvePlayerTarget, tableExists } from "./duneDb.js";
 
 // A value that may reach a client: game content names only. Anything else
-// (spaces, slashes, a path, an id-shaped run) is answered as "no value".
-const SAFE_NAME_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
+// (slashes, a path, an id-shaped run, free text) is answered as "no value". The
+// game's own names are mostly one token (PlaceableDyePackHarkonnen) but some dye
+// names are spaced words ("Watershippers Global", seen on a real base), so up to
+// four tokens separated by single spaces are allowed.
+const SAFE_NAME_PATTERN = /^[A-Za-z0-9_.:-]+(?: [A-Za-z0-9_.:-]+){0,3}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Safe means: only name characters, and nothing shaped like an identifier (a run
 // of 8 or more digits, or a UUID). The same rule runs in SQL and in JS.
 export function isSafeName(value) {
-  return typeof value === "string" && SAFE_NAME_PATTERN.test(value) && !/[0-9]{8,}/.test(value) && !UUID_PATTERN.test(value);
+  return typeof value === "string" && value.length <= 128 && SAFE_NAME_PATTERN.test(value) && !/[0-9]{8,}/.test(value) && !UUID_PATTERN.test(value);
 }
 function safeNameSql(expr) {
-  return `(${expr} ~ '^[A-Za-z0-9_.:-]{1,128}$' and ${expr} !~ '[0-9]{8,}'
+  return `(length(${expr}) <= 128 and ${expr} ~ '^[A-Za-z0-9_.:-]+( [A-Za-z0-9_.:-]+){0,3}$' and ${expr} !~ '[0-9]{8,}'
      and ${expr} !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')`;
 }
 

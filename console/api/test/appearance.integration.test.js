@@ -64,7 +64,7 @@ test("real PostgreSQL: player appearance returns the two pawn flags and the worn
     for (const template of ["Stillsuit_Helmet_T2", "Stillsuit_Pants_T2", "Stillsuit_Cloak_T2", "Stillsuit_Belt_T2", "Stillsuit_Ring_T2"]) {
       assert.deepEqual(byTemplate[template], { slot: "worn", template, variant: null, swatch: null }, template);
     }
-    // values that are not safe names are not served (spaces and slashes; a 16-digit run)
+    // values that are not safe names are not served (slashes; a 16-digit run)
     assert.deepEqual(byTemplate.Stillsuit_Mask_T2, { slot: "worn", template: "Stillsuit_Mask_T2", variant: null, swatch: null });
     // loadout
     assert.deepEqual(byTemplate.Sword_T3, { slot: "loadout", template: "Sword_T3", variant: "MTX_Sword_Skin", swatch: "BladeDyeBlue" });
@@ -247,19 +247,21 @@ test("real PostgreSQL: base appearance groups dyed pieces by building and dye, i
       { name: "Fabricator", swatch: "PlaceableDyePackHarkonnen", count: 2 },
       { name: "CustomDoor_Placeable", swatch: "PlaceableDyePackAlexin", count: 1 },
       { name: "Fabricator", swatch: "PlaceableDyePackAtreides", count: 1 },
-      { name: "Small Storage Container", swatch: "PlaceableDyePackHarkonnen", count: 1 }
+      { name: "Small Storage Container", swatch: "PlaceableDyePackHarkonnen", count: 1 },
+      { name: "Small Storage Container", swatch: "Watershippers Global", count: 1 }
     ]);
     assert.deepEqual(body.dyes, [
       { swatch: "PlaceableDyePackHarkonnen", count: 3 },
       { swatch: "PlaceableDyePackAlexin", count: 1 },
-      { swatch: "PlaceableDyePackAtreides", count: 1 }
+      { swatch: "PlaceableDyePackAtreides", count: 1 },
+      { swatch: "Watershippers Global", count: 1 }
     ]);
     assert.equal(body.dyedTruncated, false);
     assert.equal(body.dyesTruncated, false);
     assertClean(assert, body, "base appearance");
     // Not dyed, or not a dye: None in any casing, absent key, null properties, a number, an unsafe name.
     const text = JSON.stringify(body);
-    for (const absent of ["PlaceableDyePackOtherBase", "PlaceableDyePackHologram", "PlaceableDyePackTotem", "dye with spaces"]) {
+    for (const absent of ["PlaceableDyePackOtherBase", "PlaceableDyePackHologram", "PlaceableDyePackTotem", "dye/with slash"]) {
       assert.ok(!text.includes(absent), `${absent} must not appear`);
     }
   });

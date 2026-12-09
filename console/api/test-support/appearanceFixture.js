@@ -197,7 +197,7 @@ export const SEED = `
     ${actor(STORED_BACKUP, vehicleClass("BP_Buggy_CHOAM"), vehicleProps("BP_Buggy_CHOAM", "WorldLook_B"))},
     ${actor(STORED_BOTH, vehicleClass("BP_Buggy_CHOAM"), vehicleProps("BP_Buggy_CHOAM", "WorldLook_C"))},
     ${actor(STORED_NULL_LOOK, vehicleClass("BP_Buggy_CHOAM"), vehicleProps("BP_Buggy_CHOAM", "WorldLook_D"))},
-    ${actor(ODD_LOOK, vehicleClass("BP_Buggy_CHOAM"), vehicleProps("BP_Buggy_CHOAM", "a look with spaces"))},
+    ${actor(ODD_LOOK, vehicleClass("BP_Buggy_CHOAM"), vehicleProps("BP_Buggy_CHOAM", "a look/with slash"))},
     ${actor(NOT_A_STRING_LOOK, vehicleClass("BP_Buggy_CHOAM"), { BP_Buggy_CHOAM_C: { m_CustomizationId: { nested: "x" } } })},
     ${actor(BARE_VEHICLE, vehicleClass("BP_Buggy_CHOAM"), {})};
   insert into dune.vehicles (id) values
@@ -242,7 +242,8 @@ export const SEED = `
   ${piece(9416, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", { BP_SpiceSilo_C: {} })}
   ${piece(9417, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", null)}
   ${piece(9418, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", 7))}
-  ${piece(9419, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", "dye with spaces"))}
+  ${piece(9419, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", "Watershippers Global"))}
+  ${piece(9423, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", "dye/with slash"))}
   -- the class name and the component key differ: the fallback must still find it
   ${piece(9420, base1.entity, "CustomDoor_Placeable", "BP_Door_C", { SomethingElse_C: { m_CurrentSwatchCustomization: "PlaceableDyePackAlexin" } })}
   -- a dyed hologram (a ghost of a piece being placed) and a dyed totem: both excluded

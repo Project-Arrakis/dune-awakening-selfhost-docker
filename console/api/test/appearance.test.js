@@ -58,8 +58,8 @@ test("the walker refuses to certify an empty body", () => {
 // ------------------------------------------------------------ values and ids
 
 test("a safe name is a game content name and nothing that looks like an identifier", () => {
-  for (const good of ["MTX_Buggy_Nomad", "PlaceableDyePackHarkonnen", "BP_Door_C", "a.b:c-d", "Dye1234567"]) assert.equal(isSafeName(good), true, good);
-  for (const bad of ["", "has space", "path/with/slash", "x".repeat(129), "12345678", "Dye_12345678", "123e4567-e89b-12d3-a456-426614174000", null, undefined, 5, {}, []]) {
+  for (const good of ["MTX_Buggy_Nomad", "PlaceableDyePackHarkonnen", "BP_Door_C", "a.b:c-d", "Dye1234567", "Watershippers Global", "a b c d"]) assert.equal(isSafeName(good), true, good);
+  for (const bad of ["", " lead", "trail ", "two  spaces", "a b c d e", "free text, with a comma", "path/with/slash", "x".repeat(129), "12345678", "Dye_12345678", "123e4567-e89b-12d3-a456-426614174000", null, undefined, 5, {}, []]) {
     assert.equal(isSafeName(bad), false, String(bad));
   }
 });
