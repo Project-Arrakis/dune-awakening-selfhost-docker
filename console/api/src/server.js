@@ -563,7 +563,13 @@ const combatAvailability = createCombatAvailability(config, db);
 // Base appearance is the one leaf whose cost grows with the base (thousands of
 // pieces): one query at a time per base and a short answer cache keep a
 // dashboard polling many bases off the shared connection pool. 0 turns the cache off.
-const readBaseAppearance = createBaseAppearanceReader({ ttlMs: Number(process.env.ADMIN_APPEARANCE_BASE_CACHE_MS ?? 30000) });
+// A value that is not a non-negative number falls back to the default instead of
+// silently turning the cache off; 0 is the only way to turn it off.
+function appearanceCacheMs(value) {
+  const parsed = Number(value);
+  return value !== undefined && value !== "" && Number.isFinite(parsed) && parsed >= 0 ? parsed : 30000;
+}
+const readBaseAppearance = createBaseAppearanceReader({ ttlMs: appearanceCacheMs(process.env.ADMIN_APPEARANCE_BASE_CACHE_MS) });
 const POSTGRES_UNAVAILABLE_MESSAGE = "Postgres is not running or is restarting. Wait for the database service to come back online, then refresh.";
 const DEFAULT_ALWAYS_ON_STARTUP_PARALLELISM = 1;
 const MAX_ALWAYS_ON_STARTUP_PARALLELISM = 16;

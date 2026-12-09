@@ -350,6 +350,11 @@ export async function vehicleAppearance(db, id) {
 
 // ------------------------------------------------------------------ base
 
+// Locale-independent order, so ties sort the same on every host.
+function codePointCompare(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function buildingName(buildingType) {
   const type = String(buildingType || "");
   if (!type) return "Unknown Building";
@@ -451,9 +456,9 @@ export async function baseAppearance(db, id) {
       if (entry) entry.count += Number(row.n);
       else groups.set(key, { name, swatch: row.swatch, count: Number(row.n) });
     }
-    const dyedList = [...groups.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name) || a.swatch.localeCompare(b.swatch));
+    const dyedList = [...groups.values()].sort((a, b) => b.count - a.count || codePointCompare(a.name, b.name) || codePointCompare(a.swatch, b.swatch));
     const dyesTruncated = dyeRows.length > BASE_DYE_CAP;
-    const dyesList = dyeRows.slice(0, BASE_DYE_CAP).sort((a, b) => b.count - a.count || a.swatch.localeCompare(b.swatch));
+    const dyesList = dyeRows.slice(0, BASE_DYE_CAP).sort((a, b) => b.count - a.count || codePointCompare(a.swatch, b.swatch));
 
     const reasons = {};
     if (linkCount === 0) {
@@ -488,6 +493,7 @@ export function createBaseAppearanceReader({ ttlMs = BASE_CACHE_MS, maxEntries =
     if (current && current.expires > now()) return current.promise;
     const promise = baseAppearance(db, key);
     const entry = { promise, expires: now() + ttlMs };
+    entries.delete(key); // re-insert so the Map's order tracks recency, not first insertion
     entries.set(key, entry);
     // A failed read must not be served again.
     promise.catch(() => { if (entries.get(key) === entry) entries.delete(key); });
