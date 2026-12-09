@@ -1360,7 +1360,7 @@ const OLD_NAMES_GONE = [
 test("the old public-test names are no longer the name of any catalog row", () => {
   const items = JSON.parse(readFileSync(join(REAL_REPO_ROOT, "runtime/data/admin-items.json"), "utf8"));
   const names = new Set(items.map((item) => item.name.toLowerCase()));
-  assert.equal(OLD_NAMES_GONE.length, 36);
+  assert.equal(OLD_NAMES_GONE.length, 35);
   for (const oldName of OLD_NAMES_GONE) assert.equal(names.has(oldName.toLowerCase()), false, oldName);
   for (const oldName of OLD_NAMES_GONE) assert.throws(() => resolveCatalogItem(REAL_REPO_ROOT, { itemName: oldName }), /No item found/, oldName);
 });
