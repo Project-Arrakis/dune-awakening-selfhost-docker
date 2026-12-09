@@ -3445,7 +3445,7 @@ async function dispatchAddonBridgeAction(req, res, id, body, action, testContext
     return json(res, 200, { ok: true, result });
   }
   if (action === "rewards.deliver" || action === "rewards.status" || action === "rewards.list") {
-    const addon = authorize("rewards:grant");
+    const addon = assertInstalledAddonPermission(config, id, "rewards:grant");
     if (action === "rewards.deliver" && !applyMutationRateLimit(req, res, `addon:${id}:rewards.deliver`)) return;
     let result = action === "rewards.deliver"
       ? await addonDeliveryService.request(addon.id, body, { permission: addon.permission })
@@ -3453,11 +3453,11 @@ async function dispatchAddonBridgeAction(req, res, id, body, action, testContext
         ? addonDeliveryService.get(addon.id, body.requestId)
         : addonDeliveryService.list(addon.id, body, { kind: "reward" });
     if (action === "rewards.status" && result?.delivery?.type === "message") result = null;
-    audit(config, req, auditAction, { id: addon.id, action, permission: addon.permission, requestId: String(body.requestId || ""), status: result?.status || "", ok: true });
+    audit(config, req, "addons.bridge", { id: addon.id, action, permission: addon.permission, requestId: String(body.requestId || ""), status: result?.status || "", ok: true });
     return json(res, 200, { ok: true, result });
   }
   if (action === "players.message.send" || action === "players.message.status" || action === "players.message.list") {
-    const addon = authorize("players:message");
+    const addon = assertInstalledAddonPermission(config, id, "players:message");
     if (action === "players.message.send" && !applyMutationRateLimit(req, res, `addon:${id}:players.message.send`)) return;
     let result = action === "players.message.send"
       ? await addonDeliveryService.request(addon.id, body, { permission: addon.permission, kind: "message" })
@@ -3465,7 +3465,7 @@ async function dispatchAddonBridgeAction(req, res, id, body, action, testContext
         ? addonDeliveryService.get(addon.id, body.requestId)
         : addonDeliveryService.list(addon.id, body, { kind: "message" });
     if (action === "players.message.status" && result?.delivery?.type !== "message") result = null;
-    audit(config, req, auditAction, { id: addon.id, action, permission: addon.permission, requestId: String(body.requestId || ""), status: result?.status || "", ok: true });
+    audit(config, req, "addons.bridge", { id: addon.id, action, permission: addon.permission, requestId: String(body.requestId || ""), status: result?.status || "", ok: true });
     return json(res, 200, { ok: true, result });
   }
   if (action === "ops.health.summary" || action === "ops.health.players" || action === "ops.health.farms" || action === "ops.health.summary.v2") {
@@ -3587,11 +3587,11 @@ async function dispatchAddonBridgeAction(req, res, id, body, action, testContext
     }
   }
   if (action === "admin.items.grant") {
-    const addon = authorize("admin:grant-items");
+    const addon = assertInstalledAddonPermission(config, id, "admin:grant-items");
     if (!applyMutationRateLimit(req, res, `addon:${id}:admin.items.grant`)) return;
     try {
       const result = await grantAddonItem(config, addon.id, body);
-      audit(config, req, auditAction, {
+      audit(config, req, "addons.bridge", {
         id: addon.id,
         action,
         permission: addon.permission,
