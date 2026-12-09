@@ -242,9 +242,9 @@ test("appearanceRoute: fixed messages, private no-store headers, 503 with retry-
   // use of the error's message is the server log line.
   const uses = body.split("\n").filter((line) => /error\.message|error\?\.message/.test(line));
   const responseUses = uses.filter((line) => !line.includes("console.error(") && !line.includes("isRestoreInProgress(error)"));
-  assert.equal(responseUses.length, 1, responseUses.join("
-"));
+  assert.equal(responseUses.length, 1, responseUses.join("\n"));
   assert.ok(responseUses[0].includes("error instanceof AppearanceError"));
+  assert.ok(uses.some((line) => line.includes("console.error(")));
 });
 
 // ------------------------------------------------------------ the docs
