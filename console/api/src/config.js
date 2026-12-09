@@ -464,7 +464,8 @@ function repairRootOwnedHostState(repoRoot) {
     resolve(repoRoot, "runtime/secrets/funcom-token.txt"),
     resolve(repoRoot, "runtime/secrets/public-directory.json"),
     resolve(repoRoot, "runtime/backups"),
-    resolve(repoRoot, "runtime/backups/system")
+    resolve(repoRoot, "runtime/backups/system"),
+    resolve(repoRoot, "runtime/backups/bases")
   ]) {
     try {
       if (existsSync(path)) chownSync(path, owner.uid, owner.gid);

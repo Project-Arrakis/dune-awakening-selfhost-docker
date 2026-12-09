@@ -6728,6 +6728,13 @@ async function baseDeleteRoute(req, res, path) {
     // (map/partitionId unresolved yet) closes that gap immediately; it is
     // either replaced with the real entry (queued path) or removed in the
     // finally below (immediate path, success or failure).
+    // A base that already has a delete queued (or one still being prepared by another request) is left alone: the placeholder
+    // below would replace that entry, and a failed export would then cancel it. Checked in the same tick as the reservation.
+    if (baseDeletePending(baseId)) {
+      const pending = new Error(BASE_DELETE_PENDING_MESSAGE);
+      pending.conflict = true;
+      throw pending;
+    }
     duneDb.queueBaseDelete(config.repoRoot, { baseId, map: "", partitionId: 0 });
     let queued = false;
     try {

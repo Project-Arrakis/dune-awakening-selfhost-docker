@@ -208,7 +208,7 @@ copy to keep; the request carries it as `jsonBackup`:
 | `"client"` | The browser downloads the file first, then asks for the delete. If the download fails, the delete is never requested. The server only records the choice. |
 | `"server"` | The Console exports the live base and writes it to `runtime/backups/bases/` (or the folder in `CONSOLE_BASE_BACKUP_DIR`, relative to the repo root or absolute — an absolute path outside the repo must be mounted into the console container) **before** anything is queued or deleted. The file is read back and must parse as JSON. If the export or the write fails, nothing is deleted or queued and the error is returned. |
 
-Server files are named `<UTC time>_base-<id>_<owner>_<base>.json`, mode `0600`,
+Files are written as the Console's user with mode `0600`; the Console hands `runtime/backups/bases` back to the host user at start-up, like `runtime/backups/system`, so a folder it created while running as root becomes readable after the next restart. Server files are named `<UTC time>_base-<id>_<owner>_<base>.json`, mode `0600`,
 never overwritten, and the write is audited as `base-backups.export` with the
 file name, size and SHA-256. The response's `result.jsonBackup` repeats them.
 For a delete that is queued because the map is live, the file is written at
