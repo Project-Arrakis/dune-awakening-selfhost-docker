@@ -96,9 +96,9 @@ namespace" rule, so Create stays disabled until something is selected.
 
 | Namespace | Read grants | Read+write additionally grants |
 |---|---|---|
-| `players` | `players:read` (includes `GET /api/players/{id}/appearance`: hood and Eyes of Ibad toggles and worn variant/dye for any player) | `configure-list`, `delete-item`, `edit-item`, `give-item`, `grant`, `kick-all`, `moderate`, `recover`, `repair`, `reset`, `teleport`, `unclassified` |
-| `bases` | `bases:read` (includes `GET /api/bases/{id}/appearance`: the dyed pieces of any base) | `add-item`, `bulk-delete-items`, `delete`, `delete-item`, `fill-item`, `give-item`, `delete-backup`, `edit-backup`, `export-backup`, `import-backup`, `mutate`, `write-config` — **the four base-backup actions require explicit grants; see below** |
-| `vehicles` | `vehicles:read` (includes `GET /api/vehicles/{id}/appearance`: the look and part dyes of any vehicle) | `bulk-delete-items`, `delete`, `delete-item`, `mutate`, `stored-delete` — **the stored-vehicle delete requires an explicit grant; see below** |
+| `players` | `players:read` | `configure-list`, `delete-item`, `edit-item`, `give-item`, `grant`, `kick-all`, `moderate`, `recover`, `repair`, `reset`, `teleport`, `unclassified` |
+| `bases` | `bases:read` | `add-item`, `bulk-delete-items`, `delete`, `delete-item`, `fill-item`, `give-item`, `delete-backup`, `edit-backup`, `export-backup`, `import-backup`, `mutate`, `write-config` — **the four base-backup actions require explicit grants; see below** |
+| `vehicles` | `vehicles:read` | `bulk-delete-items`, `delete`, `delete-item`, `mutate`, `stored-delete` — **the stored-vehicle delete requires an explicit grant; see below** |
 | `guilds` | `guilds:read` | `disband`, `membership`, `rank`, `unclassified` |
 | `storage` | `storage:read` | `mutate` |
 | `blueprints` | `blueprints:read` | `delete`, `export`, `import`, `unclassified` |
@@ -117,6 +117,8 @@ namespace" rule, so Create stays disabled until something is selected.
 | `addons` | `addons:read` | *nothing — write actions are denied to keys* |
 | `admin` | `admin:announcements:read`, `admin:history:read`, `admin:items:read`, `admin:motd:read`, `admin:skills:read`, `admin:transfer-settings:read`, `admin:vehicles:read` | `announcements:write`, `broadcast`, `broadcast-shutdown`, `history:clear`, `map-chat`, `motd:write`, `transfer-settings:write` |
 | `chat` | `chat:read` | `configure` |
+
+The read grants of `players`, `vehicles` and `bases` include the read-only `appearance` leaves (`GET /api/players/{id}/appearance`, `/api/vehicles/{id}/appearance`, `/api/bases/{id}/appearance`): what is applied now (armor dye, vehicle look and part dyes, dyed base pieces) for any player, vehicle or base on the deployment. Keys that already hold those scopes gain them on upgrade.
 
 Private whispers are never collected and have no history endpoint or permission.
 Collection settings and history deletion require `chat:configure`.
