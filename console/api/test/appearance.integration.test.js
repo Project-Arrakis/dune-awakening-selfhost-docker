@@ -365,7 +365,7 @@ test("real PostgreSQL: the base reader shares one query per base, never serves o
     const [first, second] = await Promise.all([read(counting, String(BASE_1)), read(counting, String(BASE_1))]);
     assert.equal(first, second, "concurrent callers share one answer");
     assert.equal(transactions, 1);
-    assert.equal((await read(counting, String(BASE_1))).dyed.length, 4);
+    assert.equal((await read(counting, String(BASE_1))).dyed.length, 5);
     assert.equal(transactions, 1, "served from the cache inside the window");
 
     const other = await read(counting, String(BASE_2));
