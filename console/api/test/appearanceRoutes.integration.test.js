@@ -142,19 +142,18 @@ test("real HTTP: a malformed escape, a padded id and an id with a stray characte
   });
 });
 
-test("real HTTP: HEAD and every other verb reach no handler and answer like an unrouted path", { timeout: 90000 }, async (t) => {
+test("real HTTP: HEAD and every other verb reach no handler: the router's own 404, not the leaf's", { timeout: 90000 }, async (t) => {
   await withConsole(t, {}, async ({ call }) => {
-    const unrouted = await call("GET", "/api/nothing-is-routed-here");
-    assert.equal(unrouted.status, 404);
     for (const leaf of LEAVES) {
       const path = `/api/${leaf.entity}/${leaf.id}/appearance`;
-      for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      for (const method of ["POST", "PUT", "PATCH", "DELETE", "HEAD"]) {
         const response = await call(method, path);
         assert.equal(response.status, 404, `${method} ${leaf.label}`);
-        assert.equal(response.text, unrouted.text, `${method} ${leaf.label} must look exactly like an unrouted path`);
+        // The leaf's own answers all carry private, no-store; the router's fallthrough does not.
+        // So the leaf handler never ran for this verb.
+        assert.notEqual(response.headers.get("cache-control"), "private, no-store", `${method} ${leaf.label} reached the leaf handler`);
+        if (method !== "HEAD") assert.deepEqual(response.body, { error: "Not found" }, `${method} ${leaf.label}`);
       }
-      const head = await call("HEAD", path);
-      assert.equal(head.status, 404, `HEAD ${leaf.label}`);
     }
   });
 });

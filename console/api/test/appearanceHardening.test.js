@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   AppearanceBusyError,
   AppearanceError,
@@ -11,7 +14,7 @@ import {
   isStatementTimeout,
   parseEntityId
 } from "../src/appearance.js";
-import { walkForViolations } from "../test-support/appearanceWalker.js";
+import { assertClean, walkForViolations } from "../test-support/appearanceWalker.js";
 
 // Unit tests for the pieces added by the independent review of the leaves:
 // the busy/away classification, the concurrency gate, the cache setting, the
@@ -122,4 +125,37 @@ test("the safe-name rule's UUID branch, length limit and token limit each stand 
   assert.equal(isSafeName("one two three four five"), false);
   assert.equal(isSafeName("one  two"), false, "a double space");
   assert.equal(isSafeName("trailing "), false);
+});
+
+// ------------------------------------------------------------ the documentation
+
+const reference = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "docs", "console", "API-REFERENCE.md"), "utf8");
+const section = reference.slice(reference.indexOf("### Appearance (read-only"), reference.indexOf("### Research and the Water Discipline tab"));
+
+test("the documented route rows carry the scope the code enforces", () => {
+  for (const [route, scope] of [
+    ["GET `/api/players/{playerId}/appearance`", "players:read"],
+    ["GET `/api/vehicles/{vehicleId}/appearance`", "vehicles:read"],
+    ["GET `/api/bases/{baseId}/appearance`", "bases:read"]
+  ]) {
+    const row = section.split("\n").find((line) => line.startsWith("|") && line.includes(route));
+    assert.ok(row, `${route} has no row in the Appearance table`);
+    assert.ok(row.includes(`\`${scope}\``), `${route} is not documented with ${scope}`);
+  }
+  // every link to the section resolves to its heading
+  const anchors = [...reference.matchAll(/\(#(appearance-[a-z-]+)\)/g)].map((match) => match[1]);
+  assert.ok(anchors.length >= 3);
+  for (const anchor of new Set(anchors)) assert.equal(anchor, "appearance-read-only-routes-for-players-vehicles-and-bases");
+});
+
+test("the documented example bodies are valid JSON and pass the same id walker as the real answers", () => {
+  const blocks = [...section.matchAll(/```json\n([\s\S]*?)\n```/g)].map((match) => JSON.parse(match[1]));
+  assert.ok(blocks.length >= 5, "one example per route, an unsupported section and an error");
+  for (const [index, body] of blocks.entries()) assertClean(assert, body, `documented example ${index + 1}`);
+});
+
+test("the documentation names the operator settings, the caps, the busy answer and the upgrade effect", () => {
+  for (const text of ["ADMIN_APPEARANCE_BASE_CACHE_MS", "ADMIN_APPEARANCE_STATEMENT_TIMEOUT_MS", "retry-after: 2", "At most 200 entries", "at most 100 entries", "Unknown Building", "**Upgrade note.**", "`HEAD` and `OPTIONS` are not supported"]) {
+    assert.ok(section.includes(text), `the Appearance section does not mention: ${text}`);
+  }
 });
