@@ -409,14 +409,21 @@ export async function baseAppearance(db, id) {
         select distinct rc.id, claim_afe.entity_id as owner_entity_id
         from requested_claims rc
         join dune.actor_fgl_entities claim_afe on claim_afe.actor_id = rc.actor_id
-      ), dyed_pieces as (
-        select coalesce(p.building_type, '') as building_type,
-               ${actorPropertySql("a", "m_CurrentSwatchCustomization")} as swatch_json
+      ), base_pieces as materialized (
+        -- the base's own pieces first, so actors are reached by primary key for
+        -- these rows only (never for every placeable on the server)
+        select p.id, coalesce(p.building_type, '') as building_type
         from base_entities be
         join dune.placeables p on p.owner_entity_id = be.owner_entity_id
-        join dune.actors a on a.id = p.id
         where p.is_hologram = false
           and coalesce(p.building_type, '') !~* 'totem'
+      ), dyed_pieces as materialized (
+        -- materialized so the JSON read happens once per piece, not once per
+        -- reference in the safe-name checks below
+        select bp.building_type,
+               ${actorPropertySql("a", "m_CurrentSwatchCustomization")} as swatch_json
+        from base_pieces bp
+        join dune.actors a on a.id = bp.id
       ), dyed_named as (
         select building_type, ${safeStringSql("swatch_json")} as swatch from dyed_pieces
       ), dyed as (
