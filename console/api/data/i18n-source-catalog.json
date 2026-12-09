@@ -5227,7 +5227,7 @@
         "line": 73,
         "nearby": [
           "Placeables",
-          "Keep a copy of the base",
+          "Base backup, made before the delete",
           "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops. A server-side file is written now, as the base is at this moment.",
           "A full database backup is taken automatically before the delete runs, straight to the database. A running game server may not reflect the removal in-game until the map server restarts."
         ]
@@ -5364,7 +5364,7 @@
         "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
         "line": 77,
         "nearby": [
-          "Keep a copy of the base",
+          "Base backup, made before the delete",
           "A base backup reflects the base as of the map server's last save.",
           "A full database backup is taken automatically before the delete runs, straight to the database. A running game server may not reflect the removal in-game until the map server restarts.",
           "Cancel"
@@ -10309,6 +10309,18 @@
         ]
       }
     ],
+    "Base backup, made before the delete": [
+      {
+        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
+        "line": 68,
+        "nearby": [
+          "Building Pieces",
+          "Placeables",
+          "A base backup reflects the base as of the map server's last save.",
+          "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops. A server-side file is written now, as the base is at this moment."
+        ]
+      }
+    ],
     "Base Backups": [
       {
         "file": "console/web/src/features/bases/BaseBackupsView.tsx",
@@ -11459,7 +11471,7 @@
           "Close dialog",
           "Delete",
           "Placeables",
-          "Keep a copy of the base"
+          "Base backup, made before the delete"
         ]
       }
     ],
@@ -14412,7 +14424,7 @@
         "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
         "line": 60,
         "nearby": [
-          "No base backup file",
+          "Save a base backup file on the server",
           "Delete Base",
           "Delete",
           "Building Pieces"
@@ -18623,8 +18635,8 @@
         "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
         "line": 59,
         "nearby": [
+          "Download a base backup file to this computer",
           "Save a base backup file on the server",
-          "No base backup file",
           "Close dialog",
           "Delete"
         ]
@@ -20798,10 +20810,10 @@
     "Download a base backup file to this computer": [
       {
         "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
-        "line": 13,
+        "line": 14,
         "nearby": [
           "Save a base backup file on the server",
-          "No base backup file"
+          "Delete Base"
         ]
       }
     ],
@@ -29619,18 +29631,6 @@
         ]
       }
     ],
-    "Keep a copy of the base": [
-      {
-        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
-        "line": 68,
-        "nearby": [
-          "Building Pieces",
-          "Placeables",
-          "A base backup reflects the base as of the map server's last save.",
-          "A full database backup is taken automatically before the delete runs. If this base's map is running, the delete is queued and applied the next time that map restarts or stops. A server-side file is written now, as the base is at this moment."
-        ]
-      }
-    ],
     "Keep Both": [
       {
         "file": "console/web/src/App.tsx",
@@ -35114,18 +35114,6 @@
         ]
       }
     ],
-    "No base backup file": [
-      {
-        "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
-        "line": 15,
-        "nearby": [
-          "Download a base backup file to this computer",
-          "Save a base backup file on the server",
-          "Delete Base",
-          "Close dialog"
-        ]
-      }
-    ],
     "No base backups found. A base appears here after a player picks it up with the in-game base backup tool.": [
       {
         "file": "console/web/src/features/bases/BaseBackupsView.tsx",
@@ -39872,7 +39860,7 @@
         "nearby": [
           "Delete",
           "Building Pieces",
-          "Keep a copy of the base",
+          "Base backup, made before the delete",
           "A base backup reflects the base as of the map server's last save."
         ]
       }
@@ -48233,11 +48221,11 @@
     "Save a base backup file on the server": [
       {
         "file": "console/web/src/features/bases/DeleteBaseDialog.tsx",
-        "line": 14,
+        "line": 15,
         "nearby": [
           "Download a base backup file to this computer",
-          "No base backup file",
-          "Delete Base"
+          "Delete Base",
+          "Close dialog"
         ]
       }
     ],
