@@ -134,9 +134,9 @@ const section = reference.slice(reference.indexOf("### Appearance (read-only"), 
 
 test("the documented route rows carry the scope the code enforces", () => {
   for (const [route, scope] of [
-    ["GET `/api/players/{playerId}/appearance`", "players:read"],
-    ["GET `/api/vehicles/{vehicleId}/appearance`", "vehicles:read"],
-    ["GET `/api/bases/{baseId}/appearance`", "bases:read"]
+    ["`GET /api/players/{playerId}/appearance`", "players:read"],
+    ["`GET /api/vehicles/{vehicleId}/appearance`", "vehicles:read"],
+    ["`GET /api/bases/{baseId}/appearance`", "bases:read"]
   ]) {
     const row = section.split("\n").find((line) => line.startsWith("|") && line.includes(route));
     assert.ok(row, `${route} has no row in the Appearance table`);
