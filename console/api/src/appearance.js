@@ -34,10 +34,10 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 // Safe means: only name characters, and nothing shaped like an identifier (a run
 // of 8 or more digits, or a UUID). The same rule runs in SQL and in JS.
 export function isSafeName(value) {
-  return typeof value === "string" && value.length <= 128 && SAFE_NAME_PATTERN.test(value) && !/[0-9]{8,}/.test(value) && !UUID_PATTERN.test(value);
+  return typeof value === "string" && value.length <= 128 && SAFE_NAME_PATTERN.test(value) && !/[0-9]{8,}/.test(value.replace(/ /g, "")) && !UUID_PATTERN.test(value);
 }
 function safeNameSql(expr) {
-  return `(length(${expr}) <= 128 and ${expr} ~ '^[A-Za-z0-9_.:-]+( [A-Za-z0-9_.:-]+){0,3}$' and ${expr} !~ '[0-9]{8,}'
+  return `(length(${expr}) <= 128 and ${expr} ~ '^[A-Za-z0-9_.:-]+( [A-Za-z0-9_.:-]+){0,3}$' and replace(${expr}, ' ', '') !~ '[0-9]{8,}'
      and ${expr} !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')`;
 }
 

@@ -354,7 +354,7 @@ Every response, including errors, carries `cache-control: private, no-store`.
 
 **Compatibility rule for clients.** The hosted player portal drops any response key whose lower-cased name, ignoring `_` and `-`, ends in "id". That filter lives outside this repository; the leaves are tested to use no such key, and the test helper (`test-support/appearanceWalker.js`) holds a pinned copy of the predicate.
 
-**Status of the data.** Hood and Eyes of Ibad flags, worn and loadout variant and dye (the player leaf) were confirmed by before/after tests on a test character. The vehicle look, vehicle part dye and base dye are present in real data but are verified by a live change test through the route before release; until then treat them as observed, not proven.
+**Status of the data.** Hood and Eyes of Ibad flags, worn and loadout variant and dye (the player leaf) were confirmed by before/after tests on a test character. The vehicle look, vehicle part dye and base dye were confirmed the same way: each was changed in game on a development deployment and the leaf showed the change, and the base dye counts matched a direct database count.
 
 ### Research and the Water Discipline tab
 

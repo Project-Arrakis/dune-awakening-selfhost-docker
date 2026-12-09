@@ -243,6 +243,11 @@ export const SEED = `
   ${piece(9417, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", null)}
   ${piece(9418, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", 7))}
   ${piece(9419, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", "Watershippers Global"))}
+  ${piece(9424, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", "a b c d e"))}
+  ${piece(9425, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", "two  spaces"))}
+  ${piece(9426, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", "trailing "))}
+  ${piece(9427, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", "1234 5678 9012"))}
+  ${piece(9428, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", "x".repeat(129)))}
   ${piece(9423, base1.entity, "SpiceSilo_Placeable", "BP_SpiceSilo_C", placeableProps("BP_SpiceSilo_C", "dye/with slash"))}
   -- the class name and the component key differ: the fallback must still find it
   ${piece(9420, base1.entity, "CustomDoor_Placeable", "BP_Door_C", { SomethingElse_C: { m_CurrentSwatchCustomization: "PlaceableDyePackAlexin" } })}
