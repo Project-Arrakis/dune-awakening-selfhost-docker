@@ -74,6 +74,8 @@ ENV NODE_ENV=production
 # libssl3t64, openssl and openssl-provider-legacy are targeted the same way (2026-12-05, renewal of
 # the .trivyignore entries for CVE-2026-107494 and CVE-2026-124709: the Debian tracker lists
 # openssl 3.5.10-1~deb13u1 in trixie-security as fixed, DSA-6682-1; the base image carries 3.5.9-1~deb13u1).
+# libc6 and libc-bin are targeted the same way (2026-12-09, trivy-image-scan: CVE-2026-136270, HIGH,
+# OUTPUT_CHARSET not sanitized; fixed in trixie as 2.41-12+deb13u6, the base image carries 2.41-12+deb13u5).
 # Deliberately NOT a blanket `apt-get
 # upgrade` (hadolint DL3005, and see .hadolint.yaml's own note on why
 # OS-package freshness is handled via targeted fixes/base-image bumps, not
@@ -86,6 +88,8 @@ RUN apt-get update \
         libssl3t64 \
         openssl \
         openssl-provider-legacy \
+        libc6 \
+        libc-bin \
     && apt-get install -y --no-install-recommends \
         iproute2 \
         ca-certificates \
