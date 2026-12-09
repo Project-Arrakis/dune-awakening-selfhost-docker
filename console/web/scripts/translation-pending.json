@@ -227,6 +227,7 @@
     "Download a base backup file to this computer",
     "Keep a copy of the base",
     "No base backup file",
-    "Save a base backup file on the server"
+    "Save a base backup file on the server",
+    "A base backup reflects the base as of the map server's last save."
   ]
 }
