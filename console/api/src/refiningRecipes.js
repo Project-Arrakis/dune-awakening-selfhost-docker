@@ -19,10 +19,10 @@ function isId(value) {
   return typeof value === "string" && ID.test(value);
 }
 
-function wholeCounts(value, where) {
+function wholeCounts(value, where, { allowEmpty = false } = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail(`${where} must be an object`);
   const entries = Object.entries(value);
-  if (!entries.length) fail(`${where} must not be empty`);
+  if (!entries.length && !allowEmpty) fail(`${where} must not be empty`);
   for (const [id, count] of entries) {
     if (!isId(id)) fail(`${where} has an invalid item id`);
     if (!Number.isInteger(count) || count < 1) fail(`${where}.${id} must be a whole number of at least 1`);
@@ -51,7 +51,8 @@ export function validateRefiningRecipes(file) {
     if (typeof row.seconds !== "number" || !Number.isFinite(row.seconds) || row.seconds < 0) fail(`${where}.seconds must be a number of 0 or more`);
     if (!Number.isInteger(row.water) || row.water < 0) fail(`${where}.water must be a whole number of 0 or more`);
     if (row.waterOut !== undefined && (!Number.isInteger(row.waterOut) || row.waterOut < 1)) fail(`${where}.waterOut must be a whole number of at least 1`);
-    const outputs = wholeCounts(row.outputs, `${where}.outputs`);
+    // A recipe may produce no item at all when it returns water (the ice refinery's water recipe).
+    const outputs = wholeCounts(row.outputs, `${where}.outputs`, { allowEmpty: row.waterOut !== undefined });
     for (const id of Object.keys(outputs)) produced.add(id);
     const out = {
       recipe: row.recipe,

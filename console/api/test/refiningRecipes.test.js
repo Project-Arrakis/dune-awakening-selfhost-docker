@@ -54,6 +54,10 @@ test("the validator accepts a good file and keeps waterOut only when present", (
   const withWater = good();
   withWater.recipes[0].waterOut = 25;
   assert.equal(validateRefiningRecipes(withWater).recipes[0].waterOut, 25);
+  // A recipe that only returns water has no output item.
+  const waterOnly = good();
+  waterOnly.recipes.push({ recipe: "WaterRecipe", station: "IceRefinery", seconds: 1, water: 0, inputs: { GlacialIce: 1 }, outputs: {}, waterOut: 25 });
+  assert.deepEqual(validateRefiningRecipes(waterOnly).recipes[1].outputs, {});
   assert.equal("waterOut" in validateRefiningRecipes(good()).recipes[0], false);
 });
 
@@ -72,6 +76,7 @@ test("the validator refuses each way a file can be wrong", () => {
     ["string seconds", (f) => { f.recipes[0].seconds = "3"; }, /seconds/],
     ["fractional water", (f) => { f.recipes[0].water = 1.5; }, /water/],
     ["zero waterOut", (f) => { f.recipes[0].waterOut = 0; }, /waterOut/],
+    ["empty outputs without waterOut", (f) => { f.recipes[0].outputs = {}; }, /must not be empty/],
     ["empty inputs", (f) => { f.recipes[0].inputs = {}; }, /must not be empty/],
     ["fractional count", (f) => { f.recipes[0].inputs.AzuriteOre = 1.5; }, /whole number/],
     ["zero count", (f) => { f.recipes[0].outputs.CopperBar = 0; }, /whole number/],

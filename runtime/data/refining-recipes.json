@@ -262,8 +262,7 @@
       "seconds": 30,
       "water": 0,
       "inputs": {
-        "GlacialIce": 10,
-        "None": 1
+        "GlacialIce": 10
       },
       "outputs": {
         "Deuterium": 1
@@ -287,8 +286,7 @@
       "seconds": 1,
       "water": 0,
       "inputs": {
-        "GlacialIce": 1,
-        "None": 1
+        "GlacialIce": 1
       },
       "outputs": {},
       "waterOut": 25
