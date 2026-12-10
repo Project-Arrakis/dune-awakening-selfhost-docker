@@ -6993,7 +6993,7 @@ async function baseDeleteRoute(req, res, path) {
     } finally {
       if (!queued) {
         // Not swallowed silently: a reservation that stays behind blocks this base until it is cancelled or expires.
-        try { duneDb.cancelQueuedBaseDelete(config.repoRoot, baseId); } catch (error) { console.error(`Could not remove the delete reservation for base ${baseId}: ${String(error?.message || error).slice(0, 200)}`); }
+        try { duneDb.cancelQueuedBaseDelete(config.repoRoot, baseId); } catch (error) { console.error(`Could not remove the delete reservation for base ${baseId}: ${error instanceof Error ? error.message.slice(0, 200) : "unexpected error"}`); }
       }
     }
   }, { baseId });
