@@ -110,6 +110,21 @@ test("the validator accepts a good file and refuses each way it can be wrong", (
   }
 });
 
+test("a recipe may have no item outcome only when it returns water", () => {
+  const waterOnly = good();
+  Object.assign(waterOnly.recipes[0], { waterOut: 25, outcome: [] });
+  assert.deepEqual(validateRefiningRecipes(waterOnly, KNOWN).recipes[0].outcome, []);
+  const noOutput = good();
+  noOutput.recipes[0].outcome = [];
+  assert.throws(() => validateRefiningRecipes(noOutput, KNOWN), /outcome must be a non-empty list/, "no item and no water is refused");
+  const noIngredients = good();
+  Object.assign(noIngredients.recipes[0], { waterOut: 25, outcome: [], ingredients: [] });
+  assert.throws(() => validateRefiningRecipes(noIngredients, KNOWN), /ingredients must be a non-empty list/, "ingredients are always required");
+  const notAList = good();
+  Object.assign(notAList.recipes[0], { waterOut: 25, outcome: "none" });
+  assert.throws(() => validateRefiningRecipes(notAList, KNOWN), /outcome must be a non-empty list/, "an empty outcome is a list, not a string");
+});
+
 test("extra fields on a recipe are not passed through", () => {
   const file = good();
   file.recipes[0].perQuality = [1, 2, 3];
@@ -139,12 +154,12 @@ test("catalog rows carry a tier only when it is a whole number from 0 to 6", () 
   assert.equal(byId.get("Tier3").volume, 1, "volume still passes through");
 });
 
-test("the shipped refining file loads against the shipped catalog: 59 recipes, build 1.6.0.1, tier on 1954 catalog rows", () => {
+test("the shipped refining file loads against the shipped catalog: 61 recipes, build 1.6.0.1, tier on 1954 catalog rows", () => {
   const answer = loadRefiningRecipes(REAL_REPO_ROOT);
   assert.ok(answer, "runtime/data/refining-recipes.json is missing");
   assert.equal(answer.source, "1.6.0.1");
-  assert.equal(answer.recipes.length, 59);
-  assert.equal(new Set(answer.recipes.map((row) => row.row)).size, 59);
+  assert.equal(answer.recipes.length, 61);
+  assert.equal(new Set(answer.recipes.map((row) => row.row)).size, 61);
   const items = JSON.parse(readFileSync(join(REAL_REPO_ROOT, "runtime/data/admin-items.json"), "utf8"));
   assert.equal(items.length, 2956);
   assert.equal(items.filter((item) => item.tier !== undefined).length, 1954);
