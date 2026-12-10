@@ -5882,6 +5882,8 @@ async function playerLoginMessagesRoute(req, res) {
 
 // Read-only: the shipped refining data (see refiningRecipes.js); 404 when the Console has none. Only GET is served: ROUTE_ACTIONS
 // has a row for GET alone, so the router refuses every other verb before it gets here.
+// A file found wrong is judged once and the same error comes back until it changes, so it is logged once too.
+let lastRefiningError = null;
 function refiningRecipesRoute(res) {
   const headers = { "cache-control": "no-store" };
   try {
@@ -5889,7 +5891,10 @@ function refiningRecipesRoute(res) {
     if (!answer) return json(res, 404, { error: "No refining data is installed on this Console." }, headers);
     return json(res, 200, answer, headers);
   } catch (error) {
-    console.warn("Refining data could not be served.", error?.message || "");
+    if (error !== lastRefiningError) {
+      lastRefiningError = error;
+      console.warn(`Refining data could not be served: ${redact(error?.message || "Unexpected error.")}`);
+    }
     return json(res, 500, { error: "Refining data is unavailable." }, headers);
   }
 }
