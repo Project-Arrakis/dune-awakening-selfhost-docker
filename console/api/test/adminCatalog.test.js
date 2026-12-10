@@ -1306,6 +1306,7 @@ const RELEASE_NAMES = new Map([
   ["T6_Augment_Lmg6_Schematic", "Vulcan GAU-92 Sprayer"],
   ["T6_Augment_Ch5_LMG1_Schematic", "Vulcan GAU-92 Accelerator"],
   ["T6_Augment_Ch5_Spitdart1_Schematic", "JABAL Spitdart Focuser"],
+  ["BuggyGenerator_7", "Chromium Buggy PSU"],
   // BuggyGenerator_7 (Chromium Buggy PSU) was dropped from the catalog on purpose in build 1.6.0.1 (removed by the game).
   ["MTX_Fremen_FedaykinArmor_SetVariant", "Aegis of an Unwalked Path"],
   ["MTX_Atre_CaladanTrenchcoat_SetVariant", "Caladan Stormcoat Ensemble"],
