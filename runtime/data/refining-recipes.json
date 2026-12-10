@@ -1,0 +1,884 @@
+{
+  "source": "game build 1.6.0.1: every non-removed recipe whose only station is a refinery",
+  "refined": [
+    "AluminiumBar",
+    "BasicFuel",
+    "Carbon",
+    "ChromiumIngot",
+    "CobaltBar",
+    "CopperBar",
+    "Deuterium",
+    "DuraluminiumBar",
+    "DuraluminumRod",
+    "FuelCanister",
+    "FuelCanister_Large",
+    "FuelCanister_Medium",
+    "IronBar",
+    "IsotopeFuel",
+    "JasmiumDust",
+    "MelangeSpice",
+    "Plastone",
+    "ProcessedIce",
+    "Silicone",
+    "SilverBar",
+    "SpiceResidue",
+    "SpicedFuelCell",
+    "SteelBar",
+    "T6RefinedResourceA",
+    "T6RefinedResourceB",
+    "WindTurbineLubricant1",
+    "WindTurbineLubricant2"
+  ],
+  "recipes": [
+    {
+      "recipe": "AluminiumBar_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 10,
+      "water": 300,
+      "inputs": {
+        "BauxiteOre": 6
+      },
+      "outputs": {
+        "AluminiumBar": 1
+      }
+    },
+    {
+      "recipe": "ChromiumIngot_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 7.5,
+      "water": 0,
+      "inputs": {
+        "ChromiumMass": 5
+      },
+      "outputs": {
+        "ChromiumIngot": 1
+      }
+    },
+    {
+      "recipe": "CobaltBar_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 5,
+      "water": 150,
+      "inputs": {
+        "ErythriteCrystal": 3
+      },
+      "outputs": {
+        "CobaltBar": 1
+      }
+    },
+    {
+      "recipe": "CopperBar_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 1.5,
+      "water": 0,
+      "inputs": {
+        "AzuriteOre": 3
+      },
+      "outputs": {
+        "CopperBar": 1
+      }
+    },
+    {
+      "recipe": "DuraluminumRod_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 2,
+      "water": 800,
+      "inputs": {
+        "AluminiumBar": 1,
+        "JasmiumCrystal": 5
+      },
+      "outputs": {
+        "DuraluminumRod": 1
+      }
+    },
+    {
+      "recipe": "FuelCanister_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 5,
+      "water": 0,
+      "inputs": {
+        "Oil": 30
+      },
+      "outputs": {
+        "FuelCanister": 1
+      }
+    },
+    {
+      "recipe": "FuelCanister_Large_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 7.5,
+      "water": 60,
+      "inputs": {
+        "Oil": 120
+      },
+      "outputs": {
+        "FuelCanister_Large": 1
+      }
+    },
+    {
+      "recipe": "FuelCanister_Medium_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 7.5,
+      "water": 30,
+      "inputs": {
+        "Oil": 60
+      },
+      "outputs": {
+        "FuelCanister_Medium": 1
+      }
+    },
+    {
+      "recipe": "IronBar_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 2.5,
+      "water": 50,
+      "inputs": {
+        "MagnetiteOre": 5
+      },
+      "outputs": {
+        "IronBar": 1
+      }
+    },
+    {
+      "recipe": "IsotopeFuel_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 15,
+      "water": 2000,
+      "inputs": {
+        "Deuterium": 375,
+        "Oil": 30
+      },
+      "outputs": {
+        "IsotopeFuel": 10
+      }
+    },
+    {
+      "recipe": "Plastone_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 2.5,
+      "water": 100,
+      "inputs": {
+        "Basalt": 265,
+        "Silicone": 1
+      },
+      "outputs": {
+        "Plastone": 250
+      }
+    },
+    {
+      "recipe": "Silicone_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 5,
+      "water": 100,
+      "inputs": {
+        "FlourSand": 5
+      },
+      "outputs": {
+        "Silicone": 1
+      }
+    },
+    {
+      "recipe": "SpicedFuelCell_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 15,
+      "water": 400,
+      "inputs": {
+        "Oil": 45,
+        "SpiceResidue": 72,
+        "T5RadiatedCoreComponent": 3
+      },
+      "outputs": {
+        "SpicedFuelCell": 10
+      }
+    },
+    {
+      "recipe": "SteelBar_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 1.5,
+      "water": 100,
+      "inputs": {
+        "DolomiteRock": 3,
+        "IronBar": 1
+      },
+      "outputs": {
+        "SteelBar": 1
+      }
+    },
+    {
+      "recipe": "T6RefinedResourceA_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 10,
+      "water": 2500,
+      "inputs": {
+        "T6RefinedResourceB": 1,
+        "T6ResourceA": 6
+      },
+      "outputs": {
+        "T6RefinedResourceA": 1
+      }
+    },
+    {
+      "recipe": "T6RefinedResourceB_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 5,
+      "water": 200,
+      "inputs": {
+        "T6ResourceB": 5
+      },
+      "outputs": {
+        "T6RefinedResourceB": 1
+      }
+    },
+    {
+      "recipe": "WindTurbineLubricant1_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 7.5,
+      "water": 8,
+      "inputs": {
+        "Oil": 2,
+        "Silicone": 2
+      },
+      "outputs": {
+        "WindTurbineLubricant1": 5
+      }
+    },
+    {
+      "recipe": "WindTurbineLubricant2_FastRefinery_Recipe",
+      "station": "FastRefinery",
+      "seconds": 15,
+      "water": 30,
+      "inputs": {
+        "Oil": 9,
+        "Silicone": 6,
+        "SpiceResidue": 8
+      },
+      "outputs": {
+        "WindTurbineLubricant2": 10
+      }
+    },
+    {
+      "recipe": "DeuteriumRecipe",
+      "station": "IceRefinery",
+      "seconds": 30,
+      "water": 0,
+      "inputs": {
+        "GlacialIce": 10,
+        "None": 1
+      },
+      "outputs": {
+        "Deuterium": 1
+      }
+    },
+    {
+      "recipe": "ProcessedIce_Recipe",
+      "station": "IceRefinery",
+      "seconds": 5,
+      "water": 50,
+      "inputs": {
+        "GlacialIce": 100
+      },
+      "outputs": {
+        "ProcessedIce": 100
+      }
+    },
+    {
+      "recipe": "WaterRecipe",
+      "station": "IceRefinery",
+      "seconds": 1,
+      "water": 0,
+      "inputs": {
+        "GlacialIce": 1,
+        "None": 1
+      },
+      "outputs": {},
+      "waterOut": 25
+    },
+    {
+      "recipe": "ChromiumIngot_Large_Recipe",
+      "station": "LargeOreRefinery",
+      "seconds": 15,
+      "water": 0,
+      "inputs": {
+        "ChromiumMass": 4
+      },
+      "outputs": {
+        "ChromiumIngot": 1
+      }
+    },
+    {
+      "recipe": "LargeAluminiumBar_Recipe",
+      "station": "LargeOreRefinery",
+      "seconds": 20,
+      "water": 150,
+      "inputs": {
+        "BauxiteOre": 4
+      },
+      "outputs": {
+        "AluminiumBar": 1
+      }
+    },
+    {
+      "recipe": "LargeCopperBar_Recipe",
+      "station": "LargeOreRefinery",
+      "seconds": 3,
+      "water": 0,
+      "inputs": {
+        "AzuriteOre": 2
+      },
+      "outputs": {
+        "CopperBar": 1
+      }
+    },
+    {
+      "recipe": "LargeDuraluminiumBar_Recipe",
+      "station": "LargeOreRefinery",
+      "seconds": 4,
+      "water": 400,
+      "inputs": {
+        "AluminiumBar": 1,
+        "JasmiumCrystal": 3
+      },
+      "outputs": {
+        "DuraluminumRod": 1
+      }
+    },
+    {
+      "recipe": "LargeIronBar_Recipe",
+      "station": "LargeOreRefinery",
+      "seconds": 5,
+      "water": 25,
+      "inputs": {
+        "MagnetiteOre": 3
+      },
+      "outputs": {
+        "IronBar": 1
+      }
+    },
+    {
+      "recipe": "LargePlastone_Recipe",
+      "station": "LargeOreRefinery",
+      "seconds": 5,
+      "water": 50,
+      "inputs": {
+        "Basalt": 175,
+        "Silicone": 1
+      },
+      "outputs": {
+        "Plastone": 250
+      }
+    },
+    {
+      "recipe": "LargeSteelBar_Recipe",
+      "station": "LargeOreRefinery",
+      "seconds": 3,
+      "water": 50,
+      "inputs": {
+        "DolomiteRock": 2,
+        "IronBar": 1
+      },
+      "outputs": {
+        "SteelBar": 1
+      }
+    },
+    {
+      "recipe": "T6_T6RefinedResourceA_Recipe",
+      "station": "LargeOreRefinery",
+      "seconds": 20,
+      "water": 1250,
+      "inputs": {
+        "T6RefinedResourceB": 1,
+        "T6ResourceA": 4
+      },
+      "outputs": {
+        "T6RefinedResourceA": 1
+      }
+    },
+    {
+      "recipe": "T6_LargeSpice_Recipe",
+      "station": "LargeSpiceRefinery",
+      "seconds": 2700,
+      "water": 75000,
+      "inputs": {
+        "SpiceSand": 10000
+      },
+      "outputs": {
+        "MelangeSpice": 200,
+        "SpiceResidue": 1000
+      }
+    },
+    {
+      "recipe": "BasicFuelRecipe_v2",
+      "station": "MediumChemicalRefinery",
+      "seconds": 10,
+      "water": 75,
+      "inputs": {
+        "Oil": 4
+      },
+      "outputs": {
+        "BasicFuel": 1
+      }
+    },
+    {
+      "recipe": "IsotopeFuel_Recipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 30,
+      "water": 1000,
+      "inputs": {
+        "Deuterium": 250,
+        "Oil": 20
+      },
+      "outputs": {
+        "IsotopeFuel": 10
+      }
+    },
+    {
+      "recipe": "MediumCarbon_Recipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 25,
+      "water": 50,
+      "inputs": {
+        "DolomiteRock": 5
+      },
+      "outputs": {
+        "Carbon": 1
+      }
+    },
+    {
+      "recipe": "MediumCobaltRecipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 10,
+      "water": 75,
+      "inputs": {
+        "ErythriteCrystal": 2
+      },
+      "outputs": {
+        "CobaltBar": 1
+      }
+    },
+    {
+      "recipe": "MediumFuelBladder_Recipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 10,
+      "water": 0,
+      "inputs": {
+        "Oil": 20
+      },
+      "outputs": {
+        "FuelCanister": 1
+      }
+    },
+    {
+      "recipe": "MediumSilicone_Recipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 10,
+      "water": 50,
+      "inputs": {
+        "FlourSand": 3
+      },
+      "outputs": {
+        "Silicone": 1
+      }
+    },
+    {
+      "recipe": "Medium_VehicleFuelLarge_Recipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 15,
+      "water": 30,
+      "inputs": {
+        "Oil": 80
+      },
+      "outputs": {
+        "FuelCanister_Large": 1
+      }
+    },
+    {
+      "recipe": "Medium_VehicleFuelMedium_Recipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 15,
+      "water": 15,
+      "inputs": {
+        "Oil": 40
+      },
+      "outputs": {
+        "FuelCanister_Medium": 1
+      }
+    },
+    {
+      "recipe": "Medium_WindTurbineLubricant1_Recipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 15,
+      "water": 4,
+      "inputs": {
+        "Oil": 1,
+        "Silicone": 1
+      },
+      "outputs": {
+        "WindTurbineLubricant1": 5
+      }
+    },
+    {
+      "recipe": "Medium_WindTurbineLubricant2_Recipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 30,
+      "water": 15,
+      "inputs": {
+        "Oil": 6,
+        "Silicone": 4,
+        "SpiceResidue": 5
+      },
+      "outputs": {
+        "WindTurbineLubricant2": 10
+      }
+    },
+    {
+      "recipe": "SpicedFuelCell_Recipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 30,
+      "water": 200,
+      "inputs": {
+        "Oil": 30,
+        "SpiceResidue": 48,
+        "T5RadiatedCoreComponent": 2
+      },
+      "outputs": {
+        "SpicedFuelCell": 10
+      }
+    },
+    {
+      "recipe": "T4_Material_JasmiumDust_Recipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 30,
+      "water": 75,
+      "inputs": {
+        "JasmiumCrystal": 6
+      },
+      "outputs": {
+        "JasmiumDust": 1
+      }
+    },
+    {
+      "recipe": "T6_T6RefinedResourceB_Recipe",
+      "station": "MediumChemicalRefinery",
+      "seconds": 10,
+      "water": 100,
+      "inputs": {
+        "T6ResourceB": 3
+      },
+      "outputs": {
+        "T6RefinedResourceB": 1
+      }
+    },
+    {
+      "recipe": "AluminiumBarRecipe",
+      "station": "MediumOreRefinery",
+      "seconds": 30,
+      "water": 150,
+      "inputs": {
+        "BauxiteOre": 7
+      },
+      "outputs": {
+        "AluminiumBar": 1
+      }
+    },
+    {
+      "recipe": "ChromiumIngot_Medium_Recipe",
+      "station": "MediumOreRefinery",
+      "seconds": 15,
+      "water": 0,
+      "inputs": {
+        "ChromiumMass": 5
+      },
+      "outputs": {
+        "ChromiumIngot": 1
+      }
+    },
+    {
+      "recipe": "DuraluminiumBarRecipe",
+      "station": "MediumOreRefinery",
+      "seconds": 5,
+      "water": 400,
+      "inputs": {
+        "AluminiumBar": 9,
+        "jasmiumCrystal": 9
+      },
+      "outputs": {
+        "DuraluminiumBar": 1
+      }
+    },
+    {
+      "recipe": "MediumCopperBar",
+      "station": "MediumOreRefinery",
+      "seconds": 4,
+      "water": 0,
+      "inputs": {
+        "AzuriteOre": 3
+      },
+      "outputs": {
+        "CopperBar": 1
+      }
+    },
+    {
+      "recipe": "MediumIronBar",
+      "station": "MediumOreRefinery",
+      "seconds": 7,
+      "water": 25,
+      "inputs": {
+        "MagnetiteOre": 4
+      },
+      "outputs": {
+        "IronBar": 1
+      }
+    },
+    {
+      "recipe": "MediumPlastone_Recipe",
+      "station": "MediumOreRefinery",
+      "seconds": 10,
+      "water": 50,
+      "inputs": {
+        "Basalt": 200,
+        "Silicone": 1
+      },
+      "outputs": {
+        "Plastone": 250
+      }
+    },
+    {
+      "recipe": "MediumSilverBar",
+      "station": "MediumOreRefinery",
+      "seconds": 300,
+      "water": 50,
+      "inputs": {
+        "ArgentiteOre": 15
+      },
+      "outputs": {
+        "SilverBar": 25
+      }
+    },
+    {
+      "recipe": "MediumSteelRecipe",
+      "station": "MediumOreRefinery",
+      "seconds": 4,
+      "water": 50,
+      "inputs": {
+        "DolomiteRock": 3,
+        "IronBar": 1
+      },
+      "outputs": {
+        "SteelBar": 1
+      }
+    },
+    {
+      "recipe": "Medium_T6RefinedResourceA_Recipe",
+      "station": "MediumOreRefinery",
+      "seconds": 30,
+      "water": 1250,
+      "inputs": {
+        "T6RefinedResourceB": 1,
+        "T6ResourceA": 6
+      },
+      "outputs": {
+        "T6RefinedResourceA": 1
+      }
+    },
+    {
+      "recipe": "T5_Material_DuraluminumRods_Recipe",
+      "station": "MediumOreRefinery",
+      "seconds": 5,
+      "water": 400,
+      "inputs": {
+        "AluminiumBar": 1,
+        "JasmiumCrystal": 4
+      },
+      "outputs": {
+        "DuraluminumRod": 1
+      }
+    },
+    {
+      "recipe": "MediumSpice_Recipe",
+      "station": "MediumSpiceRefinery",
+      "seconds": 450,
+      "water": 7000,
+      "inputs": {
+        "SpiceSand": 750
+      },
+      "outputs": {
+        "MelangeSpice": 10,
+        "SpiceResidue": 75
+      }
+    },
+    {
+      "recipe": "BasicFuelRecipe",
+      "station": "SmallChemicalRefinery",
+      "seconds": 15,
+      "water": 0,
+      "inputs": {
+        "Oil": 4
+      },
+      "outputs": {
+        "BasicFuel": 1
+      }
+    },
+    {
+      "recipe": "FuelCellPackRecipe",
+      "station": "SmallChemicalRefinery",
+      "seconds": 15,
+      "water": 0,
+      "inputs": {
+        "Oil": 25
+      },
+      "outputs": {
+        "FuelCanister": 1
+      }
+    },
+    {
+      "recipe": "Small_VehicleFuelMedium_Recipe",
+      "station": "SmallChemicalRefinery",
+      "seconds": 20,
+      "water": 15,
+      "inputs": {
+        "Oil": 45
+      },
+      "outputs": {
+        "FuelCanister_Medium": 1
+      }
+    },
+    {
+      "recipe": "Small_WindTurbineLubricant1_Recipe",
+      "station": "SmallChemicalRefinery",
+      "seconds": 20,
+      "water": 4,
+      "inputs": {
+        "Oil": 2,
+        "Silicone": 1
+      },
+      "outputs": {
+        "WindTurbineLubricant1": 5
+      }
+    },
+    {
+      "recipe": "Small_WindTurbineLubricant2_Recipe",
+      "station": "SmallChemicalRefinery",
+      "seconds": 40,
+      "water": 15,
+      "inputs": {
+        "Oil": 8,
+        "Silicone": 4,
+        "SpiceResidue": 5
+      },
+      "outputs": {
+        "WindTurbineLubricant2": 10
+      }
+    },
+    {
+      "recipe": "T2_Material_Silicone_Recipe",
+      "station": "SmallChemicalRefinery",
+      "seconds": 15,
+      "water": 50,
+      "inputs": {
+        "FlourSand": 5
+      },
+      "outputs": {
+        "Silicone": 1
+      }
+    },
+    {
+      "recipe": "T4_Material_Carbon_Recipe",
+      "station": "SmallChemicalRefinery",
+      "seconds": 60,
+      "water": 0,
+      "inputs": {
+        "DolomiteRock": 4
+      },
+      "outputs": {
+        "Carbon": 1
+      }
+    },
+    {
+      "recipe": "T5_Material_CobaltBar_Recipe",
+      "station": "SmallChemicalRefinery",
+      "seconds": 15,
+      "water": 75,
+      "inputs": {
+        "ErythriteCrystal": 3
+      },
+      "outputs": {
+        "CobaltBar": 1
+      }
+    },
+    {
+      "recipe": "ChromiumIngot_Small_Recipe",
+      "station": "SmallOreRefinery",
+      "seconds": 15,
+      "water": 0,
+      "inputs": {
+        "ChromiumMass": 6
+      },
+      "outputs": {
+        "ChromiumIngot": 1
+      }
+    },
+    {
+      "recipe": "IronBarRecipe",
+      "station": "SmallOreRefinery",
+      "seconds": 10,
+      "water": 25,
+      "inputs": {
+        "MagnetiteOre": 5
+      },
+      "outputs": {
+        "IronBar": 1
+      }
+    },
+    {
+      "recipe": "SmallPlastone_Recipe",
+      "station": "SmallOreRefinery",
+      "seconds": 15,
+      "water": 50,
+      "inputs": {
+        "Basalt": 200,
+        "Silicone": 1
+      },
+      "outputs": {
+        "Plastone": 200
+      }
+    },
+    {
+      "recipe": "T3_Material_CopperBar_Recipe",
+      "station": "SmallOreRefinery",
+      "seconds": 5,
+      "water": 0,
+      "inputs": {
+        "AzuriteOre": 4
+      },
+      "outputs": {
+        "CopperBar": 1
+      }
+    },
+    {
+      "recipe": "T5_Material_SteelBar_Recipe",
+      "station": "SmallOreRefinery",
+      "seconds": 5,
+      "water": 50,
+      "inputs": {
+        "DolomiteRock": 4,
+        "IronBar": 1
+      },
+      "outputs": {
+        "SteelBar": 1
+      }
+    },
+    {
+      "recipe": "RefinedSpiceRecipe",
+      "station": "SpiceRefinery",
+      "seconds": 180,
+      "water": 750,
+      "inputs": {
+        "SpiceSand": 100
+      },
+      "outputs": {
+        "MelangeSpice": 1,
+        "SpiceResidue": 5
+      }
+    }
+  ]
+}

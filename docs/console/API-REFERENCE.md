@@ -1247,7 +1247,8 @@ pre-write backup before the query is rejected.
 
 | Method | Route | Description | Parameters |
 |--------|-------|-------------|------------|
-| GET | `/api/admin/items/catalog` | Item catalog with search | `q?`, `limit?` |
+| GET | `/api/admin/items/catalog` | Item catalog with search. Each row carries `id`, `itemId`, `name`, `category`, `source`, `volume` and `stackSize` when the catalog has them, and `tier` (a whole number 0 to 6) only when the game tagged the item; a row without a tier has no `tier` key. `limit` is at most 10000 (default 500) | `q?`, `limit?` |
+| GET | `/api/admin/items/refining` | Read-only refining data from the shipped game data: `{ source, refined, recipes }`. `recipes[]` is every non-removed game recipe whose only station is a refinery (`recipe`, `station`, `seconds` (may be fractional), `water`, `inputs` and `outputs` as `{ itemId: whole count }`, and `waterOut` only for recipes that return water); `refined[]` is the sorted list of items those recipes produce. Both lists are sorted and deterministic. It does not filter by station: a caller that wants only some refineries filters `recipes[]` itself. Scope `admin:items:read`; answers `no-store`; only `GET` is served; `500` if the shipped file fails its own checks | None |
 | GET | `/api/admin/items/search` | Search items | `q` (query param) |
 | GET | `/api/admin/items` | List items by category | `category?` (query param) |
 | GET | `/api/admin/vehicles/structured` | Get structured vehicle list; templates newer than the installed game build (`template_min_build`) are left out | None |

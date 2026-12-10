@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { isDirectCustomizationUnlock } from "./adminCatalog.js";
+import { loadRefiningRecipes } from "./refiningRecipes.js";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
 import { createServer as createNetServer } from "node:net";
@@ -2152,6 +2153,7 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/vehicles\/[^/]+\/stored$/) && req.method === "DELETE") return vehicleStoredDeleteRoute(req, res, path);
   if (path.match(/^\/api\/vehicles\/[^/]+$/) && req.method === "DELETE") return vehicleDeleteRoute(req, res, path);
   if (path === "/api/admin/items/catalog") return json(res, 200, { rows: listCatalogItems(config.repoRoot, { q: url.searchParams.get("q") || "", limit: url.searchParams.get("limit") || 500 }) });
+  if (path === "/api/admin/items/refining") return refiningRecipesRoute(req, res);
   if (path === "/api/admin/items/search") return commandJson(res, "adminItemSearch", { q: url.searchParams.get("q") || "" });
   if (path === "/api/admin/items") return commandJson(res, url.searchParams.get("category") ? "adminItemListCategory" : "adminItemList", { category: url.searchParams.get("category") || "" });
   if (path === "/api/admin/vehicles/structured") return structuredVehiclesRoute(res);
@@ -5875,6 +5877,19 @@ async function playerLoginMessagesRoute(req, res) {
   } catch (error) {
     const payload = apiErrorPayload(error);
     return json(res, payload.status, payload.body, headers);
+  }
+}
+
+// Read-only: the shipped refining data (see refiningRecipes.js). Only GET is served; the route table also
+// authorizes GET alone, so anything else is refused before it gets here and this check is a second guard.
+function refiningRecipesRoute(req, res) {
+  const headers = { "cache-control": "no-store" };
+  if (req.method !== "GET") return json(res, 405, { error: "Method not allowed" }, headers);
+  try {
+    return json(res, 200, loadRefiningRecipes(config.repoRoot), headers);
+  } catch (error) {
+    console.warn("Refining data could not be served.", error?.message || "");
+    return json(res, 500, { error: "Refining data is unavailable." }, headers);
   }
 }
 
