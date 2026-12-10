@@ -8,6 +8,7 @@ import { RecoveryCodesPanel } from "../auth/RecoveryCodesPanel";
 import { DiscordSetupWizard } from "../auth/DiscordSetupWizard";
 import { HttpsSetup } from "../auth/HttpsSetup";
 import { restartConsoleAndReload } from "../../lib/consoleRestart";
+import { DiscordBotSection } from "./DiscordBotSection";
 import { firstDefined, formatUiSentence, friendlyColumnName } from "../../lib/display";
 import { ApiKeysSection } from "./ApiKeysSection";
 import { ExperimentalFeatures } from "./ExperimentalFeatures";
@@ -179,6 +180,8 @@ export function SettingsPanel({ onPasswordChanged, onOpenAccessControl, publicLi
   const [publicProfileSaving, setPublicProfileSaving] = useState(false);
   const [publicProfileResult, setPublicProfileResult] = useState<SettingsTaskResult | null>(null);
   const [claimCode, setClaimCode] = useState("");
+  // Whether the Discord Bot settings section is expanded.
+  const [discordBotOpen, setDiscordBotOpen] = useState(false);
   // Whether the password sign-in section is expanded. The Discord OAuth
   // accordion's own open state is computed further down (discordOAuthOpen);
   // the raw Client ID/Secret/Redirect URI form state lives in the embedded
@@ -891,6 +894,10 @@ export function SettingsPanel({ onPasswordChanged, onOpenAccessControl, publicLi
           <div className="settings-account-group-options">
             {discordOAuthSection}
             {discordOAuthConfigured && <div className="settings-access-link"><ShieldCheck size={18} aria-hidden="true" /><div><strong>Manage Member Access</strong><p>Choose what admins, moderators, and players can do in the Console.</p><a href="?tab=Access%20Control" onClick={onOpenAccessControl ? (event) => { event.preventDefault(); onOpenAccessControl(); } : undefined}>Open Access Control</a></div></div>}
+            <PermissionGate action="settings:discord-bot-read"><div className={`playerAdmin_toggle ${discordBotOpen ? "open" : ""}`}>
+              <button className="playerAdmin_toggleHeader" aria-label={discordBotOpen ? "Collapse Server Bot" : "Expand Server Bot"} aria-expanded={discordBotOpen} onClick={() => setDiscordBotOpen(!discordBotOpen)}><Bot size={20} aria-hidden="true" /><span className="settings-option-copy"><span>Server Bot</span><small>Commands and notifications in your Discord server.</small></span>{discordBotOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}</button>
+              {discordBotOpen && <DiscordBotSection />}
+            </div></PermissionGate>
           </div>
         </section>
       </LayoutWidget>}

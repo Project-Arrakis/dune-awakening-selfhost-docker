@@ -19,7 +19,7 @@ import { scopeCatalog } from "./apiKeyScopes.js";
 import { createBridgeRateLimiter } from "./bridgeRateLimit.js";
 import { createInFlightShare } from "./inFlightShare.js";
 import { bridgeActionStartsNewGeneration } from "./bridgeReadActions.js";
-import { buildSelfUpdateHelperDockerArgs, detectDockerSocketGid, mapWriteFlushTimeoutMs, TaskManager, publicTask } from "./tasks.js";
+import { buildSelfUpdateHelperDockerArgs, detectDockerSocketGid, hostedBotSecretEnv, mapWriteFlushTimeoutMs, TaskManager, publicTask } from "./tasks.js";
 import { preflight } from "./preflight.js";
 import { playerAccessParam } from "./playerAccessParam.js";
 import { buildDuneArgs, isDynamicServerService, parseVehicleList, runDockerLogs, runDune, validateLogServiceName } from "./runner.js";
@@ -36,7 +36,7 @@ import { audit, installAuditShutdownHooks, recordAdminHistory } from "./audit.js
 import { createSecondFactorStore } from "./auth/secondFactorStore.js";
 import { generateTotpSecret, provisioningUri, provisioningQrDataUri, verifyTotpMatch } from "./auth/totp.js";
 import { createSessionRevalidator } from "./integrations/discord/sessionRevalidator.js";
-import { createPendingStateStore, exchangeDiscordAuthCode, fetchDiscordIdentity, createOAuthTierResolver, buildAuthorizeUrl, oauthStateCookie, clearOAuthStateCookie, OAUTH_STATE_COOKIE, constantTimeStringEqual, oauthCallbackFailure } from "./integrations/discord/oauth.js";
+import { createPendingStateStore, exchangeDiscordAuthCode, fetchDiscordIdentity, createOAuthTierResolver, buildAuthorizeUrl, oauthStateCookie, clearOAuthStateCookie, OAUTH_STATE_COOKIE, constantTimeStringEqual, oauthCallbackFailure, setupIdentityExpired } from "./integrations/discord/oauth.js";
 import { createHandoff } from "./integrations/discord/handoff.js";
 import { roleTiersConfigured, roleTierConflicts, describeRoleTierConflicts, parseRoleIdList } from "./integrations/discord/roleTiers.js";
 import { redact } from "./redact.js";
@@ -77,7 +77,11 @@ import { funcomAuthMismatchDetected, matchingFuncomAuthLines, saveFuncomTokenVal
 import { readCharacterTransferSettingsStatus, saveAndApplyCharacterTransferSettings } from "./services/characterTransferSettings.js";
 import { analyzeServerTransfer, applyServerTransfer, databasesUnavailable, normalizePlan, normalizeSourceSettings, openSourceDb, probeSource as probeTransferSource, probeTarget as probeTransferTarget, sourceDefaults as transferSourceDefaults } from "./serverTransfer.js";
 import { normalizeSshSettings, openSourceTunnel } from "./sourceTunnel.js";
-import { handleDiscordAdapterRoute, isDiscordAdapterRoute } from "./integrations/discord/routes.js";
+import { handleDiscordAdapterRoute, isDiscordAdapterRoute, readDiscordBotApiToken } from "./integrations/discord/routes.js";
+import { fetchOwnedDiscordGuilds, createPendingRegistrationStore, hostedBotOAuthStateCookie, clearHostedBotOAuthStateCookie, hostedBotRegistrationHandleCookie, clearHostedBotRegistrationHandleCookie, hostedBotOAuthReturnPage, HOSTED_BOT_OAUTH_RETURN_SCRIPT } from "./integrations/discord/hostedBotOAuth.js";
+import { buildAutoInviteAuthorizeUrl, createAutoInvitePendingStateStore, autoInviteStateCookie, clearAutoInviteStateCookie, autoInviteCompletePage, AUTO_INVITE_COMPLETE_SCRIPT, autoInviteConfirmationIdCookie, clearAutoInviteConfirmationIdCookie, hostedRegisterConfigured, hostedAutoInviteStartConfigured, hostedConfirmationStatusConfigured, HOSTED_SERVICE_NOT_CONFIGURED_REASON, HOSTED_SERVICE_NOT_CONFIGURED_MESSAGE } from "./integrations/discord/autoInvite.js";
+import { inlineScriptHeaders } from "./http/inlineScriptPolicy.js";
+import { fetchJsonWithTimeoutAndRetry } from "./services/httpWithRetry.js";
 import { handleI18nRoute, isPublicOrMeshI18nRoute } from "./services/i18nService.js";
 import { discordAdapterEnabled } from "./integrations/discord/adapter.js";
 import { initializeDiscordAdapterSchema } from "./integrations/discord/schema.js";
@@ -142,6 +146,8 @@ import { SETUP_CONFIG_KEYS, validHostDatacenterId } from "./services/setupConfig
 import { readRestartHistory } from "./services/restartHistory.js";
 import { playerListSettingsView, resolvePlayerInactiveWeeks, savePlayerListSettings } from "./services/playerListSettings.js";
 import { resolveAutoStartBattlegroup, saveServerStartupSettings, serverStartupSettingsView } from "./services/serverStartupSettings.js";
+import { validateDiscordRoleIds, readDiscordBotSettingsState, applyDiscordBotEnableRequest, discordAdminRoleIdsChanged, updateDiscordBotRoleIds, regenerateDiscordBotToken, persistHostedBotConnectedGuild, disableDiscordBotAdapter, setDeploymentChoice, revertHostedBotSetup, markHostedBotTokenShared, confirmHostedBotConnection, revokeUnconfirmedHostedBotToken, reloadDiscordBotSettings } from "./integrations/discord/adapterSettings.js";
+import { HOSTED_BOT_CLIENT_SECRET_KEY, hostedBotClientSecretMigrated, readEnvFileSettings } from "./integrations/discord/managedEnv.js";
 
 const config = loadConfig();
 const consoleInstanceId = randomUUID();
@@ -428,6 +434,28 @@ const oauthStartRateLimiter = createMutationRateLimiter({ maxRequests: OAUTH_STA
 // the only cap on this limiter.
 const credentialProofRateLimiter = createLoginRateLimiter({ globalMaxAttempts: Infinity });
 const oauthPendingStates = createPendingStateStore();
+const hostedBotPendingRegistrations = createPendingRegistrationStore({ sweepIntervalMs: 60_000 });
+// A second, independent createPendingStateStore() instance with the same shape
+// console-login's own `oauthPendingStates` uses (state + PKCE
+// verifier/challenge, TTL, capacity cap, single-use consume), scoped to this
+// flow's own state cookie/path so the two OAuth purposes never share a
+// pending-state pool.
+const hostedBotOAuthPendingStates = createPendingStateStore();
+// A third, independent pending-state store for the auto-invite flow,
+// deliberately not shared with hostedBotOAuthPendingStates above (that one
+// backs the "Connect to hosted bot" registration flow). See autoInvite.js's
+// header comment for why this store does not reuse createPendingStateStore()'s
+// PKCE-shaped API.
+const hostedBotAutoInvitePendingStates = createAutoInvitePendingStateStore();
+let hostedBotAutoInviteStartInFlight = false;
+// Confirmation statuses that end a connection attempt without a connection.
+const HOSTED_BOT_ENDED_UNCONFIRMED = new Set(["denied", "owner_changed", "timed_out"]);
+const HOSTED_BOT_TOKEN_REPLACED_MESSAGE = "The bot token that was shared with the service has been replaced. To use your own bot, select Regenerate Token to get a new one.";
+// How long a connection attempt may stay unconfirmed: the 20 minutes allowed
+// for the Discord sign-in, and again for the owner's confirmation, plus a margin.
+const HOSTED_BOT_ATTEMPT_TTL_MS = 21 * 60 * 1000;
+const HOSTED_BOT_ATTEMPT_RETRY_MS = 60 * 1000;
+let hostedBotAttemptTimer = null;
 const handoff = createHandoff({
   secret: config.discordBotHandoffSecret,
   botUrl: config.discordBotHandoffUrl,
@@ -703,6 +731,10 @@ const playerLoginMessages = createPlayerLoginMessages(config, {
 process.on("unhandledRejection", (error) => {
   console.error(`Unhandled background rejection: ${redact(error?.message || "Unexpected error.")}`);
 });
+
+// A connection attempt does not carry over a restart. Done before listening, so
+// that no request is accepted with a token this replaces.
+await endUnconfirmedHostedBotAttempt();
 
 const logRequestTiming = createRequestTimingLogger();
 const server = createServer(async (req, res) => {
@@ -1537,6 +1569,12 @@ async function handleApi(req, res) {
       if ((ownerSession.tier || "owner") !== "owner" || SETUP_SCOPES.has(ownerSession.scope)) {
         return json(res, 403, { error: "Only the console owner can set up Discord sign-in." });
       }
+      // Same guard as the hosted-bot start route: this GET is exempt from the
+      // CSRF token, so a navigation started by another site is refused.
+      if (isCrossSiteNavigation(req)) {
+        audit(config, sanitizedUrl(req, "/api/auth/discord/start"), "auth.oauth.start", { ok: false, purpose: "setup", reason: "cross_site_navigation" });
+        return html(res, 403, oauthErrorPage("Start this connection from the console's Settings page."));
+      }
       // This setup-mode branch is a third gate point (alongside the plain
       // start and callback routes below) and must check the in-process
       // disable flags too -- without it, the embedded wizard's own
@@ -1706,8 +1744,8 @@ async function handleApi(req, res) {
   if (path === "/api/setup/discord-restart" && req.method === "POST") {
     // Reuses the same self-recreate the web-port change uses (a detached helper
     // container rebuilds and brings this one back), so an operator can finish
-    // Discord setup without touching the host. Owner-only via the setup:write
-    // gate above.
+    // Discord setup without touching the host. Owner-only: actions.js maps
+    // this route to settings:write, which only the owner tier holds.
     audit(config, sanitizedUrl(req, "/api/setup/discord-restart"), "setup.discord-restart", { ok: true, ...({ tier: session.tier || "owner" }) });
     scheduleConsoleRestart(config.port);
     return json(res, 202, { ok: true, instanceId: consoleInstanceId, message: "Rebuilding the Console. This page will reconnect when the new Console is ready." });
@@ -1717,6 +1755,12 @@ async function handleApi(req, res) {
     // session's own setup round-trip; never anyone else's, never persisted.
     const captured = session.pendingDiscordSetup;
     if (!captured) return json(res, 404, { error: "No Discord identity has been captured for this session yet. Continue with Discord first." });
+    // Same 10-minute limit as discordSetupFinalize(): an old capture left in a
+    // long-lived owner session is neither shown nor kept.
+    if (setupIdentityExpired(captured)) {
+      delete session.pendingDiscordSetup;
+      return json(res, 400, { error: "Your Discord sign-in is too old to use. Connect with Discord again, then save within 10 minutes.", requiresAuthorization: true });
+    }
     return json(res, 200, { user: { id: captured.userId, username: captured.username, mfaEnabled: captured.mfaEnabled }, guilds: captured.guilds });
   }
   if (path === "/api/setup/write-oauth-config" && req.method === "POST") return writeOAuthConfig(req, res);
@@ -2578,6 +2622,748 @@ async function handleApi(req, res) {
   if (path === "/api/settings/experimental-tanks" && req.method === "POST") {
     return task(req, res, "settings", "experimentalTanksApply", await readJson(req));
   }
+  if (path === "/api/settings/discord-bot" && req.method === "GET") {
+    return json(res, 200, readDiscordBotSettingsState(config));
+  }
+  // Both /enable and /role-ids below need the same "non-object body -> {}"
+  // guard and the same "field omitted from body -> keep the tier's current
+  // value" fallback, 3 times each (player/moderator/admin), so the two
+  // helpers are shared.
+  function normalizeSettingsBody(parsedBody) {
+    return parsedBody && typeof parsedBody === "object" && !Array.isArray(parsedBody) ? parsedBody : {};
+  }
+  // The current, already-persisted value is trusted as-is when the field is
+  // absent; only a field present in the body goes through the strict
+  // validator. Re-validating an omitted field would reject a request that
+  // never touched that tier whenever a legacy or hand-edited .env entry does
+  // not match SNOWFLAKE_PATTERN (discordRoleMappingFromEnv() never validated
+  // .env-sourced role IDs against it).
+  function resolveRoleIdsTier(body, fieldName, currentTierIds) {
+    if (!(fieldName in body)) return { ok: true, roleIds: currentTierIds };
+    return validateDiscordRoleIds(body[fieldName]);
+  }
+  // deploymentChoice is persisted the moment the operator picks "Hosted bot",
+  // before role config or enabling the adapter: step 1 of the wizard ("Add bot
+  // to Discord") needs the hosted-bot OAuth routes' deploymentChoice gate to
+  // already pass. No restart task -- see setDeploymentChoice()'s own comment
+  // for why none is needed.
+  if (path === "/api/settings/discord-bot/choice" && req.method === "POST") {
+    const body = await readJson(req);
+    if (body.deploymentChoice !== "hosted" && body.deploymentChoice !== "self-hosted") {
+      return json(res, 400, { error: "deploymentChoice must be \"hosted\" or \"self-hosted\"" });
+    }
+    const result = await setDeploymentChoice(config, body.deploymentChoice);
+    audit(config, req, "settings.discord-bot.choice-updated", { deploymentChoice: body.deploymentChoice });
+    if (result.tokenReplaced) auditHostedBotTokenReplaced(req, "left_hosted_bot");
+    return json(res, 200, result.tokenReplaced ? { ok: true, tokenReplaced: true } : { ok: true });
+  }
+  if (path === "/api/settings/discord-bot/enable" && req.method === "POST") {
+    const body = normalizeSettingsBody(await readJson(req));
+    // API-REFERENCE.md documents these 3 fields as optional, so a caller can
+    // update one tier at a time. validateDiscordRoleIds() treats an omitted
+    // field like an explicitly empty one, and the write below persists all 3
+    // tiers, so currentState is read BEFORE validation and the tier's current
+    // value is substituted whenever the field is absent from the body (an `in`
+    // check, not a falsy check: an explicit `""` still means "clear this
+    // tier"). DiscordBotSection.tsx always sends all three fields together.
+    const currentState = readDiscordBotSettingsState(config);
+    const player = resolveRoleIdsTier(body, "playerRoleIds", currentState.roleIds.player);
+    if (!player.ok) return json(res, 400, { error: player.error });
+    const moderator = resolveRoleIdsTier(body, "moderatorRoleIds", currentState.roleIds.moderator);
+    if (!moderator.ok) return json(res, 400, { error: moderator.error });
+    const admin = resolveRoleIdsTier(body, "adminRoleIds", currentState.roleIds.admin);
+    if (!admin.ok) return json(res, 400, { error: admin.error });
+
+    // Per policy.js, Discord's "admin" bot-command tier grants nearly every
+    // non-self-scoped capability, so a request that changes which roles map to
+    // it requires owner. The route's own action, updates:apply, is a
+    // crown-jewel action that only the owner tier can be granted, so this
+    // explicit tier check is a second gate that does not depend on policy
+    // resolution. Player/moderator role-ID changes are unaffected.
+    if (discordAdminRoleIdsChanged(currentState.roleIds.admin, admin.roleIds) && session.tier !== "owner") {
+      audit(config, req, "settings.discord-bot.enable", { ok: false, reason: "admin_role_change_requires_owner" });
+      return json(res, 403, { error: "Changing admin-tier Discord role mappings requires owner access." });
+    }
+
+    // applyDiscordBotEnableRequest() only mints a fresh token on a first
+    // enable. Once the adapter is enabled, a repeat POST here behaves like
+    // /role-ids (token-safe, idempotent), so a caller holding updates:apply
+    // cannot re-mint the live token, which the owner-only
+    // settings:discord-bot-regenerate-token action reserves.
+    const result = await applyDiscordBotEnableRequest(config, { player: player.roleIds, moderator: moderator.roleIds, admin: admin.roleIds }, { deploymentChoice: body.deploymentChoice });
+    audit(config, req, "settings.discord-bot.enable", { playerCount: player.roleIds.length, moderatorCount: moderator.roleIds.length, adminCount: admin.roleIds.length, tokenMinted: result.tokenMinted });
+    // Persisting (.env + token file, above) and applying are two separate
+    // calls -- see POST .../restart below -- so the frontend can reveal the
+    // one-time token before anything else happens.
+    const responseBody = {};
+    if (result.tokenMinted) responseBody.token = result.token;
+    if (result.tokenReplaced) {
+      auditHostedBotTokenReplaced(req, "left_hosted_bot");
+      responseBody.tokenReplaced = true;
+    }
+    // The body may carry a one-time token: never let a cache keep it.
+    return json(res, 200, responseBody, { "cache-control": "no-store" });
+  }
+  // /enable and /role-ids already mirror every setting they touch straight into
+  // the running process's own process.env/config (see updateDiscordBotRoleIds's
+  // and the oauth-config/oauth-secret routes' own comments), so by the time this
+  // route is called the change is already live. No container is recreated: a
+  // Docker Compose `--force-recreate` is not an atomic swap, and a failed one
+  // can leave the console down. This route re-reads the saved values from
+  // .env, as the console does when it starts (see
+  // integrations/discord/managedEnv.js).
+  if (path === "/api/settings/discord-bot/restart" && req.method === "POST") {
+    try {
+      await reloadDiscordBotSettings(config);
+    } catch {
+      audit(config, req, "settings.discord-bot.restart", { ok: false });
+      return json(res, 500, { error: "Failed to reload the Discord Bot settings. Check the console's filesystem permissions and try again." });
+    }
+    audit(config, req, "settings.discord-bot.restart", {});
+    return json(res, 200, { ok: true, applied: true });
+  }
+  if (path === "/api/settings/discord-bot/role-ids" && req.method === "POST") {
+    const body = normalizeSettingsBody(await readJson(req));
+    // Same as /enable above: an omitted field preserves its tier's current
+    // mapping instead of wiping it, matching the "optional" fields in
+    // API-REFERENCE.md.
+    const currentState = readDiscordBotSettingsState(config);
+    const player = resolveRoleIdsTier(body, "playerRoleIds", currentState.roleIds.player);
+    if (!player.ok) return json(res, 400, { error: player.error });
+    const moderator = resolveRoleIdsTier(body, "moderatorRoleIds", currentState.roleIds.moderator);
+    if (!moderator.ok) return json(res, 400, { error: moderator.error });
+    const admin = resolveRoleIdsTier(body, "adminRoleIds", currentState.roleIds.admin);
+    if (!admin.ok) return json(res, 400, { error: admin.error });
+
+    // Same owner-only gate as /enable above.
+    if (discordAdminRoleIdsChanged(currentState.roleIds.admin, admin.roleIds) && session.tier !== "owner") {
+      audit(config, req, "settings.discord-bot.role-ids-updated", { ok: false, reason: "admin_role_change_requires_owner" });
+      return json(res, 403, { error: "Changing admin-tier Discord role mappings requires owner access." });
+    }
+
+    const result = await updateDiscordBotRoleIds(config, { player: player.roleIds, moderator: moderator.roleIds, admin: admin.roleIds }, { deploymentChoice: body.deploymentChoice });
+    audit(config, req, "settings.discord-bot.role-ids-updated", { playerCount: player.roleIds.length, moderatorCount: moderator.roleIds.length, adminCount: admin.roleIds.length });
+    if (result.tokenReplaced) auditHostedBotTokenReplaced(req, "left_hosted_bot");
+    // updateDiscordBotRoleIds() already mirrors these role IDs into the
+    // running process's own process.env (see its own comment), so nothing
+    // needs to be queued for them to take effect.
+    return json(res, 200, result.tokenReplaced ? { ok: true, tokenReplaced: true } : { ok: true });
+  }
+  if (path === "/api/settings/discord-bot/regenerate-token" && req.method === "POST") {
+    const { token } = await regenerateDiscordBotToken(config);
+    audit(config, req, "settings.discord-bot.token-regenerated", {});
+    return json(res, 200, { ok: true, token }, { "cache-control": "no-store" });
+  }
+  // Returns the feature to "never configured". Persists the reset (see
+  // disableDiscordBotAdapter()'s own comment for exactly what it wipes);
+  // like /enable, it does not apply itself -- the frontend calls the shared
+  // POST .../restart route separately once the operator has acknowledged the
+  // change in the confirm dialog.
+  if (path === "/api/settings/discord-bot/disable" && req.method === "POST") {
+    await disableDiscordBotAdapter(config);
+    audit(config, req, "settings.discord-bot.disabled", {});
+    return json(res, 200, { ok: true });
+  }
+  // "Connect to hosted bot" has its own Discord Application, independent of
+  // the console-sign-in Application in Settings -> Discord OAuth: the two
+  // capabilities are unrelated and neither requires the other configured.
+  // These 2 routes configure it under Settings -> Discord Bot. Config (this
+  // route) and secret (the next route) are split for the same reason
+  // /api/setup/write-oauth-config and /api/setup/save-oauth-secret are: a
+  // secret needs its own file/permissions handling, a plain client ID/URL
+  // does not.
+  if (path === "/api/settings/discord-bot/oauth-config" && req.method === "POST") {
+    const body = await readJson(req);
+    if (body.clientId !== undefined && body.clientId !== "" && !DISCORD_SNOWFLAKE_RE.test(String(body.clientId))) {
+      return json(res, 400, { error: "Client ID must be a valid Discord snowflake" });
+    }
+    if (body.redirectUri !== undefined && body.redirectUri !== "" && !isSafeRedirectUri(String(body.redirectUri))) {
+      return json(res, 400, { error: "Redirect URI must be an http or https URL made only of letters, digits and . _ ~ : / ? # @ & = % + -" });
+    }
+    // config.discordHostedBotOAuthClientId/RedirectUri/ClientSecret are read
+    // once at boot into the long-lived `config` object, so a save here is
+    // mirrored into `config` directly (the way process.env[...] is for the
+    // token and role-ID settings); otherwise it would have no live effect until
+    // a process restart. The write is awaited and `config` is only mutated
+    // after it lands, so a failed write (EACCES, ENOSPC, read-only mount) is
+    // reported to the operator instead of being told it saved and then
+    // reverting at the next restart. Both values go out in one write, so a
+    // failure can never leave one saved without the other.
+    const changed = {};
+    if (body.clientId !== undefined) changed.DISCORD_HOSTED_BOT_OAUTH_CLIENT_ID = String(body.clientId);
+    if (body.redirectUri !== undefined) changed.DISCORD_HOSTED_BOT_OAUTH_REDIRECT_URI = String(body.redirectUri);
+    try {
+      if (Object.keys(changed).length) await updateEnvFileValues(changed);
+    } catch {
+      return json(res, 500, { error: "Failed to save the Discord Bot OAuth configuration. Check the console's filesystem permissions and try again." });
+    }
+    if (body.clientId !== undefined) config.discordHostedBotOAuthClientId = String(body.clientId);
+    if (body.redirectUri !== undefined) config.discordHostedBotOAuthRedirectUri = String(body.redirectUri);
+    audit(config, req, "settings.discord-bot.oauth-config-updated", {});
+    return json(res, 200, { ok: true });
+  }
+  if (path === "/api/settings/discord-bot/oauth-secret" && req.method === "POST") {
+    // Deliberately NOT env-managed-gated, unlike saveOAuthClientSecret()'s
+    // sibling check for DISCORD_OAUTH_CLIENT_SECRET:
+    // runtime/scripts/lib/console-secrets-env.sh's
+    // export_discord_hosted_bot_oauth_client_secret() re-exports THIS FILE
+    // as this exact env var on every restart/recreate -- the documented,
+    // sole intended write path for this secret -- so a process.env-presence
+    // check can never distinguish "operator set a real override" from "the
+    // shell exported what this very route already wrote," and would
+    // self-lock this route permanently 400 after the very first successful
+    // save.
+    const body = await readJson(req);
+    // Length is checked on the trimmed value, which is also what is stored.
+    const secret = typeof body.secret === "string" ? body.secret.trim() : "";
+    if (secret.length < 20) {
+      return json(res, 400, { error: "Client secret must be at least 20 characters." });
+    }
+    // After the encrypted-store migration only the encrypted copy is read, so a
+    // plaintext write would answer 200, be forgotten at the next restart and
+    // leave a readable copy on disk. Say so instead.
+    if (hostedBotClientSecretMigrated(config.repoRoot)) {
+      return json(res, 409, { error: "This client secret is in the encrypted store (or the console could not check, see its log), so it cannot be replaced here. Put the new value in runtime/secrets/discord-hosted-bot-oauth-client-secret.txt, run `dune secrets migrate discord-hosted-bot-oauth-client-secret`, then `dune secrets cleanup-legacy discord-hosted-bot-oauth-client-secret`, then restart the console (`dune console restart`) so it uses the new value." });
+    }
+    const dir = config.secretsDir;
+    const secretPath = resolve(dir, "discord-hosted-bot-oauth-client-secret.txt");
+    let fileWritten = false;
+    let envUnreadable = false;
+    try {
+      mkdirSync(dir, { recursive: true });
+      // Write a temp file next to the target and rename it into place, so a
+      // failure part way through (for example a full disk) leaves the previous
+      // secret file untouched instead of truncated.
+      const tempPath = resolve(dir, `.discord-hosted-bot-oauth-client-secret.${randomUUID()}.tmp`);
+      try {
+        writeFileSync(tempPath, `${secret}\n`, { mode: 0o600, flag: "wx" });
+        chmodSync(tempPath, 0o600);
+        renameSync(tempPath, secretPath);
+      } catch (error) {
+        try { unlinkSync(tempPath); } catch { /* the temp file may not exist */ }
+        throw error;
+      }
+      fileWritten = true;
+      // A copy of the secret in .env would win over the file at the next start.
+      envUnreadable = true;
+      const envHasCopy = readEnvFileSettings(config.repoRoot).get(HOSTED_BOT_CLIENT_SECRET_KEY)?.value;
+      envUnreadable = false;
+      if (envHasCopy) {
+        await updateEnvFileValues({ [HOSTED_BOT_CLIENT_SECRET_KEY]: "" });
+      }
+    } catch (error) {
+      console.error(`settings.discord-bot.oauth-secret failed: ${redact(error?.message || "Unexpected error.")}`);
+      if (fileWritten) {
+        audit(config, req, "settings.discord-bot.oauth-secret-updated", { ok: false, reason: envUnreadable ? "env_unreadable" : "env_copy_not_cleared" });
+        if (envUnreadable) {
+          return json(res, 500, { error: "The new client secret was saved to its file, but .env could not be read to check for an old copy of the secret. If DISCORD_HOSTED_BOT_OAUTH_CLIENT_SECRET is set in .env it still overrides the new one: remove or clear it, then restart the console." });
+        }
+        return json(res, 500, { error: "The new client secret was saved to its file, but a copy of the old secret in .env could not be cleared and still overrides it. Remove or clear DISCORD_HOSTED_BOT_OAUTH_CLIENT_SECRET in .env, then restart the console." });
+      }
+      return json(res, 500, { error: "Failed to save client secret." });
+    }
+    // Mirror into the live `config` object immediately, same reasoning as the
+    // sibling oauth-config route above: the shell-level
+    // export_discord_hosted_bot_oauth_client_secret() re-export only runs on a
+    // restart or recreate.
+    config.discordHostedBotOAuthClientSecret = secret;
+    process.env[HOSTED_BOT_CLIENT_SECRET_KEY] = config.discordHostedBotOAuthClientSecret;
+    audit(config, req, "settings.discord-bot.oauth-secret-updated", { secret: "<redacted>" });
+    return json(res, 200, { ok: true });
+  }
+
+  // ---- Hosted-bot console-initiated OAuth registration ----
+  // Deliberately dispatched here, in the post-auth/post-IAM block alongside
+  // the sibling /api/settings/discord-bot* routes above -- unlike
+  // console-login's own OAuth routes (/api/auth/discord/start/callback,
+  // dispatched further up, BEFORE `auth.requireAuth()`/`evaluate()`), these
+  // 3 routes need an already-logged-in, already-authorized console session:
+  // this flow connects an existing console to the hosted bot, it does not
+  // establish console access in the first place.
+  if (path === "/api/integrations/discord/hosted-bot/oauth/start" && req.method === "GET") {
+    // This GET route is exempt from CSRF-token enforcement
+    // (auth.js's requireAuth() only checks x-csrf-token on non-GET/HEAD/
+    // OPTIONS methods, app-wide) and SameSite=Lax still permits it on a
+    // top-level cross-site navigation, so a page in another tab could send a
+    // logged-in operator's browser here. Browsers label such a navigation in
+    // Sec-Fetch-Site, which a page cannot set, so it is refused. A request
+    // without the header (an older browser, or plain http) is still served;
+    // the route stays owner-only, the pending-state store is capacity-capped
+    // and TTL-bound, and Discord ownership is re-checked downstream.
+    if (isCrossSiteNavigation(req)) {
+      audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/oauth/start"), "hosted-bot.oauth.start", { ok: false, reason: "cross_site_navigation" });
+      return html(res, 403, oauthErrorPage("Start this connection from the console's Settings page."));
+    }
+    // Fail-closed, cheapest check first, like /register: a console that has
+    // never opted into the hosted deployment must never start a Discord
+    // round-trip for this purpose, whether or not Discord OAuth itself is
+    // configured.
+    const botSettingsState = readDiscordBotSettingsState(config);
+    if (botSettingsState.deploymentChoice !== "hosted") {
+      audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/oauth/start"), "hosted-bot.oauth.start", { ok: false, reason: "not_hosted_choice" });
+      // This route is reached by a top-level browser navigation, not an AJAX
+      // call, so every failure in this handler (and in /oauth/callback below)
+      // renders oauthErrorPage() as HTML; a bare JSON body would replace the
+      // whole console UI with raw text.
+      return html(res, 403, oauthErrorPage("This console isn't configured for the hosted bot."));
+    }
+    if (!config.discordHostedBotOAuthClientId || !config.discordHostedBotOAuthClientSecret || !config.discordHostedBotOAuthRedirectUri) {
+      // Console sign-in and the hosted-bot connection are unrelated, so this
+      // points at the hosted bot's own Discord Application credentials
+      // (Settings -> Discord Bot, see config.js's comment on
+      // discordHostedBotOAuthClientId), not Settings -> Discord OAuth.
+      return html(res, 200, oauthErrorPage("Connecting to the hosted bot isn't configured for this console yet. Go to Settings -> Discord Bot and fill in a Discord Application's Client ID, Client Secret, and Redirect URI for the hosted bot connection, then try connecting to the hosted bot again."));
+    }
+    // PKCE + server-side pending-state record: mirrors console-login's own
+    // oauthPendingStates.issue() -> { state, challenge } on a second,
+    // independent createPendingStateStore() instance scoped to this flow. The
+    // state cookie below is the double-submit-cookie half of the defense; PKCE
+    // and the cookie are complementary, not alternatives.
+    const pendingState = hostedBotOAuthPendingStates.issue();
+    if (!pendingState) {
+      audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/oauth/start"), "hosted-bot.oauth.start", { ok: false, reason: "too_many_pending" });
+      return json(res, 429, { error: "Too many hosted-bot connection attempts in progress. Try again in a moment." });
+    }
+    const { state: oauthState, challenge } = pendingState;
+    res.setHeader("Set-Cookie", hostedBotOAuthStateCookie(oauthState));
+    const authorizeUrl = buildAuthorizeUrl({ clientId: config.discordHostedBotOAuthClientId, redirectUri: config.discordHostedBotOAuthRedirectUri, state: oauthState, codeChallenge: challenge });
+    res.writeHead(302, { Location: authorizeUrl });
+    res.end();
+    audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/oauth/start"), "hosted-bot.oauth.start", { ok: true });
+    return;
+  }
+
+  if (path === "/api/integrations/discord/hosted-bot/oauth/callback" && req.method === "GET") {
+    // Same fail-closed, cheapest-check-first gate as /start above: a console
+    // that has since flipped away from "hosted" (or never opted in) must not
+    // exchange a code or fetch owned guilds, even if it reached this callback
+    // with a valid state.
+    const botSettingsState = readDiscordBotSettingsState(config);
+    if (botSettingsState.deploymentChoice !== "hosted") {
+      audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/oauth/callback"), "hosted-bot.oauth.callback", { ok: false, reason: "not_hosted_choice" });
+      // Same reasoning as /oauth/start above: this is a top-level browser
+      // navigation target, so its failure response is HTML, not bare JSON.
+      return html(res, 403, oauthErrorPage("This console isn't configured for the hosted bot."));
+    }
+    const callbackUrl = new URL(req.url || "", "http://localhost");
+    const code = callbackUrl.searchParams.get("code") || "";
+    const oauthState = callbackUrl.searchParams.get("state") || "";
+    const cookieState = parseCookies(req.headers.cookie || "").get("hosted_bot_oauth_state") || "";
+    // consume() does its own constant-time state/cookie comparison
+    // internally (createPendingStateStore, oauth.js) -- same store this
+    // flow's own /start above issued into, PKCE verifier included.
+    const consumedState = hostedBotOAuthPendingStates.consume(oauthState, cookieState);
+    if (!consumedState.ok) {
+      // Clear the state cookie here too: the state has been consumed or
+      // rejected either way, so leaving the cookie in the browser for its
+      // remaining Max-Age serves no purpose.
+      res.setHeader("Set-Cookie", clearHostedBotOAuthStateCookie());
+      audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/oauth/callback"), "hosted-bot.oauth.callback", { ok: false, reason: consumedState.reason });
+      return html(res, 400, oauthErrorPage("This request was invalid or expired. Go back to Settings and try connecting to the hosted bot again."));
+    }
+    let token;
+    let owned;
+    try {
+      token = await exchangeDiscordAuthCode({
+        code,
+        redirectUri: config.discordHostedBotOAuthRedirectUri,
+        clientId: config.discordHostedBotOAuthClientId,
+        clientSecret: config.discordHostedBotOAuthClientSecret,
+        codeVerifier: consumedState.verifier,
+        apiBaseUrl: config.discordOAuthApiBaseUrl
+      });
+      owned = await fetchOwnedDiscordGuilds({ accessToken: token.access_token, apiBaseUrl: config.discordOAuthApiBaseUrl });
+    } catch (error) {
+      // The state was consumed to reach this catch block, so only the cookie
+      // remains to clear.
+      res.setHeader("Set-Cookie", clearHostedBotOAuthStateCookie());
+      audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/oauth/callback"), "hosted-bot.oauth.callback", { ok: false, reason: error.code || "oauth_error" });
+      return html(res, 400, oauthErrorPage("Connecting to Discord failed. Go back to Settings and try again."));
+    }
+    const pending = hostedBotPendingRegistrations.issue({
+      accessToken: token.access_token,
+      ownedGuildIds: owned.guilds.map((g) => g.id),
+      userId: owned.userId
+    });
+    if (!pending) {
+      // Clear the state cookie, as above.
+      res.setHeader("Set-Cookie", clearHostedBotOAuthStateCookie());
+      audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/oauth/callback"), "hosted-bot.oauth.callback", { ok: false, reason: "too_many_pending" });
+      return html(res, 429, oauthErrorPage("Too many connection attempts in progress. Try again in a moment."));
+    }
+    res.setHeader("Set-Cookie", [hostedBotRegistrationHandleCookie(pending.handle, config.secureCookies), clearHostedBotOAuthStateCookie()]);
+    audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/oauth/callback"), "hosted-bot.oauth.callback", { ok: true, ownedGuildCount: owned.guilds.length });
+    return html(res, 200, hostedBotOAuthReturnPage(owned.guilds), { ...inlineScriptHeaders(HOSTED_BOT_OAUTH_RETURN_SCRIPT), "cache-control": "no-store" });
+  }
+
+  if (path === "/api/integrations/discord/hosted-bot/register" && req.method === "POST") {
+    // Refused first (right after the owner gate), before anything else runs:
+    // this console has no hosted bot service set up, so there is nothing to
+    // register with and no request may go out.
+    if (!hostedRegisterConfigured(config)) return refuseHostedServiceNotConfigured(req, res, "hosted-bot.register");
+    // Fail-closed, cheapest check first: never do any work -- reading
+    // cookies, consuming the pending registration, or calling out to
+    // mentat-backend -- unless this console has opted into the hosted
+    // deployment. An owner-tier session on a self-hosted console
+    // (deploymentChoice !== "hosted") is rejected here, before anything else
+    // runs.
+    const botSettingsState = readDiscordBotSettingsState(config);
+    if (botSettingsState.deploymentChoice !== "hosted") {
+      audit(config, req, "hosted-bot.register", { ok: false, reason: "not_hosted_choice" });
+      return json(res, 403, { error: "This console isn't configured for the hosted bot." });
+    }
+    if (!botSettingsState.tokenConfigured) {
+      audit(config, req, "hosted-bot.register", { ok: false, reason: "no_adapter_token" });
+      return json(res, 400, { error: "Your console doesn't have an adapter token configured yet -- enable the adapter first." });
+    }
+    // The registration handle is consumed from its own HttpOnly cookie, set
+    // by the callback route above -- never trusted from the request body,
+    // so a caller cannot claim someone else's completed OAuth round-trip by
+    // guessing/supplying a handle value directly.
+    const handleCookie = parseCookies(req.headers.cookie || "").get("hosted_bot_registration_handle") || "";
+    const body = await readJson(req);
+    const guildId = String(body.guildId || "");
+    // Same https:// rule as /auto-invite/start: the adapter token goes out with
+    // this URL. Checked before the pending registration is consumed, so a
+    // rejected URL does not force a new Discord sign-in.
+    const consoleUrl = String(body.consoleUrl || "");
+    if (!isHttpsUrl(consoleUrl)) {
+      audit(config, req, "hosted-bot.register", { ok: false, reason: "non_https_console_url" });
+      return json(res, 400, { error: "Console URL must use https://." });
+    }
+    const consumed = hostedBotPendingRegistrations.consume(handleCookie, handleCookie);
+    if (!consumed.ok) {
+      // Clear the handle cookie here too: it is already used, expired, or
+      // never matched a pending entry, so leaving it in the browser for its
+      // remaining Max-Age serves no purpose.
+      res.setHeader("Set-Cookie", clearHostedBotRegistrationHandleCookie(config.secureCookies));
+      audit(config, req, "hosted-bot.register", { ok: false, reason: consumed.reason });
+      return json(res, 400, { error: "Reconnecting to Discord to confirm this is still you -- go back to Settings and connect to the hosted bot again.", needsReauth: true });
+    }
+    // From here on, `consumed.ok` is true: the pending entry has been removed
+    // from the store (single-use), so the handle cookie no longer refers to
+    // anything live. Every remaining response path below clears it, as the
+    // callback route above does with its own state cookie.
+    if (!consumed.entry.ownedGuildIds.includes(guildId)) {
+      res.setHeader("Set-Cookie", clearHostedBotRegistrationHandleCookie(config.secureCookies));
+      audit(config, req, "hosted-bot.register", { ok: false, reason: "guild_not_owned" });
+      return json(res, 403, { error: "Could not verify you own that Discord server -- please try connecting again." });
+    }
+    const adapterToken = readDiscordAdapterTokenForHostedBot(config);
+    await recordHostedBotTokenShared();
+    let mentatResponse;
+    try {
+      // fetchJsonWithTimeoutAndRetry() keeps the request's abort bound alive
+      // until the body is read (or discarded unread, as here);
+      // fetchWithTimeoutAndRetry() alone clears its timer once headers
+      // resolve, leaving the body read unbounded.
+      ({ response: mentatResponse } = await fetchJsonWithTimeoutAndRetry(
+        config.mentatBackendRegisterUrl,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            guildId,
+            discordAccessToken: consumed.entry.accessToken,
+            // Reachability is mentat's responsibility
+            // (verifyAndRegisterConsole); Core checks the scheme above and
+            // forwards the value verbatim.
+            consoleUrl,
+            adapterToken
+          })
+        },
+        { timeoutMs: 15000 }
+      ));
+    } catch {
+      res.setHeader("Set-Cookie", clearHostedBotRegistrationHandleCookie(config.secureCookies));
+      audit(config, req, "hosted-bot.register", { ok: false, reason: "mentat_unreachable" });
+      const replaced = await revokeAfterUnconfirmedAttempt(req);
+      return json(res, 502, { error: replaced
+        ? `Couldn't reach the hosted bot service. ${HOSTED_BOT_TOKEN_REPLACED_MESSAGE}`
+        : "Couldn't reach the hosted bot service. Your console's own settings are unaffected -- try again in a moment." });
+    }
+    if (!mentatResponse.ok) {
+      res.setHeader("Set-Cookie", clearHostedBotRegistrationHandleCookie(config.secureCookies));
+      audit(config, req, "hosted-bot.register", { ok: false, reason: "mentat_rejected", status: mentatResponse.status });
+      const replaced = await revokeAfterUnconfirmedAttempt(req);
+      return json(res, 502, { error: `Could not verify you own that Discord server -- please try connecting again.${replaced ? ` ${HOSTED_BOT_TOKEN_REPLACED_MESSAGE}` : ""}` });
+    }
+    // Persist which guild this console is now connected to, so "Connected to
+    // hosted bot for {name}" survives a page reload. guildId is already
+    // OAuth-verified (checked against consumed.entry.ownedGuildIds above);
+    // guildName is a caller-supplied display label only, never used for
+    // authorization (see persistHostedBotConnectedGuild's own comment).
+    await persistHostedBotConnectedGuild(config, { guildId, guildName: body.guildName });
+    res.setHeader("Set-Cookie", clearHostedBotRegistrationHandleCookie(config.secureCookies));
+    audit(config, req, "hosted-bot.register", { ok: true, guildId });
+    return json(res, 200, { ok: true });
+  }
+
+  // ---- Hosted-bot fully-automated auto-invite ----
+  // Dispatched here, alongside the hosted-bot registration routes above; both
+  // flows coexist.
+  if (path === "/api/integrations/discord/hosted-bot/auto-invite/start" && req.method === "POST") {
+    // Refused before the body is read, the adapter is enabled or any other
+    // work is done: without the hosted bot service's endpoints this flow
+    // cannot run, and nothing may be changed or sent.
+    if (!hostedAutoInviteStartConfigured(config)) return refuseHostedServiceNotConfigured(req, res, "hosted-bot.auto-invite.start");
+    const body = await readJson(req);
+    const consoleUrl = String(body.consoleUrl || "");
+
+    // consoleUrl is validated as well-formed https:// BEFORE it is sent
+    // onward; the second validation point (mentat-link's bounce page) is
+    // defense-in-depth, not a substitute for this one.
+    let parsedConsoleUrl;
+    try {
+      parsedConsoleUrl = new URL(consoleUrl);
+    } catch {
+      audit(config, req, "hosted-bot.auto-invite.start", { ok: false, reason: "invalid_console_url" });
+      return json(res, 400, { error: "Console URL must be a valid URL." });
+    }
+    if (parsedConsoleUrl.protocol !== "https:") {
+      audit(config, req, "hosted-bot.auto-invite.start", { ok: false, reason: "non_https_console_url" });
+      return json(res, 400, { error: "Console URL must use https://." });
+    }
+
+    // Silently enables the adapter: mints the adapter token and opts into the
+    // hosted deployment choice if this console has not already, using the same
+    // mechanism as the wizard's own step 1.
+    // One attempt at a time: a failed attempt undoes its own setup below, which
+    // must not pull the adapter out from under a second attempt.
+    if (hostedBotAutoInviteStartInFlight) {
+      audit(config, req, "hosted-bot.auto-invite.start", { ok: false, reason: "already_starting" });
+      return json(res, 409, { error: "A connection attempt is already starting. Try again in a moment." });
+    }
+    hostedBotAutoInviteStartInFlight = true;
+    try {
+      return await startHostedBotAutoInvite(req, res, consoleUrl);
+    } finally {
+      hostedBotAutoInviteStartInFlight = false;
+    }
+  }
+
+  async function startHostedBotAutoInvite(req, res, consoleUrl) {
+    const currentState = readDiscordBotSettingsState(config);
+    // What this attempt changes, so that a failure can put it back.
+    const setup = { mintedToken: "", choiceChanged: false, previousChoice: currentState.deploymentChoice };
+    const undoSetup = async () => {
+      const reverted = await revertHostedBotSetup(config, setup);
+      const detail = { reason: "auto_invite_start_failed" };
+      if (reverted.disabled) audit(config, req, "settings.discord-bot.disabled", detail);
+      if (reverted.choiceRestored) audit(config, req, "settings.discord-bot.choice-updated", { ...detail, deploymentChoice: setup.previousChoice });
+    };
+    const fail = async (status, error, detail) => {
+      audit(config, req, "hosted-bot.auto-invite.start", { ok: false, ...detail });
+      await undoSetup();
+      // A token this attempt did not mint, but may have sent, is still in force.
+      const replaced = await revokeAfterUnconfirmedAttempt(req);
+      return json(res, status, { error: replaced ? `${error} ${HOSTED_BOT_TOKEN_REPLACED_MESSAGE}` : error });
+    };
+
+    if (currentState.deploymentChoice !== "hosted") {
+      await setDeploymentChoice(config, "hosted");
+      setup.choiceChanged = true;
+      audit(config, req, "settings.discord-bot.choice-updated", { deploymentChoice: "hosted" });
+    }
+    if (!currentState.tokenConfigured) {
+      // tokenConfigured and role-ID configuration are independent env vars:
+      // an operator can have role IDs set in .env (a supported legacy path,
+      // see discordRoleMappingFromEnv()) without ever having minted a
+      // hosted-bot adapter token. A bare {} here would overwrite all 3 role-ID
+      // env keys with empty strings inside applyDiscordBotEnableRequest() and
+      // destroy that mapping, so the real current values are forwarded, as the
+      // /api/settings/discord-bot/enable route above does.
+      let enabled;
+      try {
+        enabled = await applyDiscordBotEnableRequest(config, currentState.roleIds);
+      } catch (error) {
+        await undoSetup();
+        throw error;
+      }
+      if (enabled.tokenMinted) setup.mintedToken = enabled.token;
+      const { player, moderator, admin } = currentState.roleIds;
+      audit(config, req, "settings.discord-bot.enable", { playerCount: player.length, moderatorCount: moderator.length, adminCount: admin.length, tokenMinted: enabled.tokenMinted });
+    }
+    const adapterToken = readDiscordAdapterTokenForHostedBot(config);
+    if (!adapterToken) {
+      return fail(500, "Could not prepare this console's adapter token.", { reason: "no_adapter_token" });
+    }
+
+    // Nothing is sent unless the share is on record first.
+    try {
+      await recordHostedBotTokenShared();
+    } catch (error) {
+      audit(config, req, "hosted-bot.auto-invite.start", { ok: false, reason: "token_share_not_recorded" });
+      await undoSetup();
+      throw error;
+    }
+    // Calls mentat-LINK's proxy (not mentat-backend directly, unlike
+    // /register above) -- mentat-link's proxyRequest() attaches the
+    // X-Mentat-Proxy-Secret hop-auth header automatically; Core itself
+    // never needs to hold MENTAT_PROXY_SHARED_SECRET.
+    let mentatLinkResponse, mentatLinkJson;
+    try {
+      // fetchJsonWithTimeoutAndRetry(), not fetchWithTimeoutAndRetry()
+      // followed by a later .json(): the abort bound must stay live for the
+      // body read (see the /register call site above).
+      ({ response: mentatLinkResponse, json: mentatLinkJson } = await fetchJsonWithTimeoutAndRetry(
+        config.mentatLinkAutoInviteStartUrl,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ consoleUrl, adapterToken })
+        },
+        { timeoutMs: 15000 }
+      ));
+    } catch {
+      return fail(502, "Couldn't reach the hosted bot service. Try again in a moment.", { reason: "mentat_unreachable" });
+    }
+    if (!mentatLinkResponse.ok) {
+      return fail(502, "Could not start the connection. Try again in a moment.", { reason: "mentat_rejected", status: mentatLinkResponse.status });
+    }
+    const mentatState = String(mentatLinkJson?.state || "");
+    if (!mentatState) {
+      return fail(502, "Could not start the connection. Try again in a moment.", { reason: "mentat_bad_response" });
+    }
+
+    // Records mentat's OWN state value as Core's pending entry -- see
+    // autoInvite.js's own createAutoInvitePendingStateStore() comment for
+    // why this store's issue() takes the state as input rather than
+    // minting a second, unrelated value.
+    const pendingState = hostedBotAutoInvitePendingStates.issue(mentatState);
+    if (!pendingState) {
+      return fail(429, "Too many connection attempts in progress. Try again in a moment.", { reason: "too_many_pending" });
+    }
+    res.setHeader("Set-Cookie", autoInviteStateCookie(mentatState, config.secureCookies));
+    const authorizeUrl = buildAutoInviteAuthorizeUrl({ redirectUri: config.autoInviteDiscordRedirectUri, state: mentatState, clientId: config.autoInviteDiscordClientId });
+    audit(config, req, "hosted-bot.auto-invite.start", { ok: true });
+    return json(res, 200, { authorizeUrl });
+  }
+
+  if (path === "/api/integrations/discord/hosted-bot/auto-invite/complete" && req.method === "GET") {
+    // Reached via a normal top-level browser navigation FROM mentat-link's
+    // signed bounce page (a client-side window.location assignment, not a
+    // direct Discord redirect) -- see mentat-link's js/auto-invite-return.js
+    // and mentat's signedRedirect.js for the upstream signing/verification
+    // this route's own inputs already passed through before arriving here.
+    const completeUrl = new URL(req.url || "", "http://localhost");
+    const state = completeUrl.searchParams.get("state") || "";
+    const ok = completeUrl.searchParams.get("ok") === "true";
+    const guildName = completeUrl.searchParams.get("guildName") || "";
+    const reason = completeUrl.searchParams.get("reason") || "";
+    const reclaimed = completeUrl.searchParams.get("reclaimed") === "true";
+    // confirmationId is passed on to the frontend so it can poll
+    // /api/integrations/discord/hosted-bot/auto-invite/confirmation-status.
+    const confirmationId = completeUrl.searchParams.get("confirmationId") || "";
+    const cookieState = parseCookies(req.headers.cookie || "").get("auto_invite_state") || "";
+
+    const consumed = hostedBotAutoInvitePendingStates.consume(state, cookieState);
+    if (!consumed.ok) {
+      res.setHeader("Set-Cookie", clearAutoInviteStateCookie(config.secureCookies));
+      audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/auto-invite/complete"), "hosted-bot.auto-invite.complete", { ok: false, reason: consumed.reason });
+      return html(res, 400, autoInviteCompletePage({ ok: false, reason: "expired" }), inlineScriptHeaders(AUTO_INVITE_COMPLETE_SCRIPT));
+    }
+
+    // ok:true here means "a connection request was staged and the verified
+    // owner has been notified" (the signed redirect fires at staging time, not
+    // after the owner confirms), NOT "the guild is connected."
+    // persistHostedBotConnectedGuild() is deliberately NOT called on this
+    // path; the local display cache is only updated once the
+    // confirmation-status poll observes the owner clicking Confirm. This
+    // route only shows the operator the "waiting" state and hands
+    // confirmationId to the frontend so it can start that poll.
+    // The confirmation-status route below has no CSRF protection beyond a
+    // valid session: an attacker who knows or stages a confirmationId could
+    // otherwise trick a logged-in operator's browser (asc_session is
+    // SameSite=Lax, which rides along on a cross-site top-level navigation)
+    // into polling with an UNRELATED confirmationId and persisting a wrong
+    // guild's connection. So, as with auto_invite_state above, a
+    // double-submit cookie is set ONLY here, when the browser has just
+    // legitimately received this exact confirmationId, and confirmation-status
+    // requires the presented value to match it.
+    const cookiesToSet = [clearAutoInviteStateCookie(config.secureCookies)];
+    if (ok && confirmationId) cookiesToSet.push(autoInviteConfirmationIdCookie(confirmationId, config.secureCookies));
+    res.setHeader("Set-Cookie", cookiesToSet);
+    audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/auto-invite/complete"), "hosted-bot.auto-invite.complete", { ok, reason: ok ? undefined : reason, reclaimed });
+    // The wait for the owner's confirmation starts here.
+    if (ok) watchHostedBotAttempt();
+    else await revokeAfterUnconfirmedAttempt(sanitizedUrl(req, "/api/integrations/discord/hosted-bot/auto-invite/complete"));
+    return html(res, 200, autoInviteCompletePage({ ok, guildName, reason, reclaimed, confirmationId }), inlineScriptHeaders(AUTO_INVITE_COMPLETE_SCRIPT));
+  }
+
+  // The completion signal: without it Core would never learn that the Discord
+  // owner confirmed a pending connection. The frontend's bounded polling loop
+  // calls this repeatedly while it shows "waiting for owner", and it forwards
+  // to mentat-link's own /confirmation-status proxy (no
+  // MENTAT_PROXY_SHARED_SECRET on Core's side, as for /auto-invite/start above).
+  if (path === "/api/integrations/discord/hosted-bot/auto-invite/confirmation-status" && req.method === "GET") {
+    // Refused before the cookie check, like the other hosted routes: with no
+    // status endpoint set there is nothing to poll.
+    if (!hostedConfirmationStatusConfigured(config)) return refuseHostedServiceNotConfigured(sanitizedUrl(req, "/api/integrations/discord/hosted-bot/auto-invite/confirmation-status"), res, "hosted-bot.auto-invite.confirmation-status");
+    const confirmationId = String(url.searchParams.get("confirmationId") || "");
+    if (!confirmationId) {
+      return json(res, 400, { error: "confirmationId is required" });
+    }
+    // Double-submit cookie check, like /auto-invite/complete's state cookie: a
+    // valid session alone is not enough to trust a caller-supplied
+    // confirmationId, since persisting the wrong guild has a real (if narrow)
+    // blast radius. Only /complete sets this cookie, and only for the
+    // confirmationId this browser just received.
+    const cookieConfirmationId = parseCookies(req.headers.cookie || "").get("auto_invite_confirmation_id") || "";
+    if (!cookieConfirmationId || !constantTimeStringEqual(confirmationId, cookieConfirmationId)) {
+      audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/auto-invite/confirmation-status"), "hosted-bot.auto-invite.confirmation-status", { ok: false, reason: "confirmation_id_cookie_mismatch" });
+      return json(res, 403, { error: "This connection request could not be verified. Start over from the settings page." });
+    }
+    let mentatLinkResponse, statusBody;
+    try {
+      // See the /register call site above for why this is
+      // fetchJsonWithTimeoutAndRetry().
+      ({ response: mentatLinkResponse, json: statusBody } = await fetchJsonWithTimeoutAndRetry(
+        `${config.mentatLinkConfirmationStatusUrl}?confirmationId=${encodeURIComponent(confirmationId)}`,
+        { method: "GET" },
+        { timeoutMs: 15000 }
+      ));
+    } catch {
+      audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/auto-invite/confirmation-status"), "hosted-bot.auto-invite.confirmation-status", { ok: false, reason: "mentat_unreachable" });
+      return json(res, 502, { error: "Couldn't reach the hosted bot service. Try again in a moment." });
+    }
+    if (!mentatLinkResponse.ok) {
+      audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/auto-invite/confirmation-status"), "hosted-bot.auto-invite.confirmation-status", { ok: false, reason: "mentat_rejected", status: mentatLinkResponse.status });
+      return json(res, 502, { error: "Could not check the connection status. Try again in a moment." });
+    }
+    let status = String(statusBody?.status || "not_found");
+    // On "confirmed", persist the connection locally. This is the only place
+    // in the auto-invite flow that does.
+    if (status === "confirmed") {
+      const guildId = String(statusBody?.guildId || "");
+      const guildName = String(statusBody?.guildName || "");
+      // POST /register above takes guildId from Core's own OAuth-verified
+      // owned-guild list, a Discord snowflake by construction. This route
+      // takes it from an inbound response Core does not independently verify
+      // (there is no shared secret with mentat-link on Core's side), so it is
+      // checked here: an unvalidated string would reach the same
+      // .env-write/shell-source path that guildName is already sanitized for.
+      // DISCORD_SNOWFLAKE_RE is used rather than validateDiscordRoleIds(),
+      // which accepts a comma-separated list and would let "111...,222..."
+      // through as a single guildId.
+      if (guildId && DISCORD_SNOWFLAKE_RE.test(guildId)) {
+        const recorded = await confirmHostedBotConnection(config, { guildId, guildName });
+        if (recorded.reason === "token_replaced") {
+          audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/auto-invite/confirmation-status"), "hosted-bot.auto-invite.confirmation-status", { ok: false, reason: recorded.reason });
+          // Tells the page that the attempt is over, so it offers to start again.
+          status = "timed_out";
+        }
+      } else if (guildId) {
+        audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/auto-invite/confirmation-status"), "hosted-bot.auto-invite.confirmation-status", { ok: false, reason: "invalid_guild_id_from_mentat" });
+      }
+    }
+    audit(config, sanitizedUrl(req, "/api/integrations/discord/hosted-bot/auto-invite/confirmation-status"), "hosted-bot.auto-invite.confirmation-status", { ok: true, status });
+    // "pending" and "not_found" (also the default for an unreadable answer) do
+    // not say the attempt is over.
+    if (HOSTED_BOT_ENDED_UNCONFIRMED.has(status)) await revokeAfterUnconfirmedAttempt(sanitizedUrl(req, "/api/integrations/discord/hosted-bot/auto-invite/confirmation-status"));
+    return json(res, 200, { status, guildName: status === "confirmed" ? String(statusBody?.guildName || "") : undefined });
+  }
+
   if (path === "/api/settings" && req.method === "POST") return writeConfig(req, res);
   if (path === "/api/settings") return json(res, 200, await setupState(remoteIpOf(req)));
   if (path === "/api/i18n/translate" && req.method === "POST") return handleI18nRoute({ req, res, path, url, config, auth, apiKeys, readJson, json });
@@ -4947,7 +5733,7 @@ function scheduleConsoleRestart(port) {
       hostUid,
       hostGid,
       dockerSocketGid,
-      extraEnv: [`ADMIN_BIND_PORT=${port}`, `CONSOLE_TOTP_ENABLED=${config.consoleTotpEnabled ? "1" : "0"}`],
+      extraEnv: [`ADMIN_BIND_PORT=${port}`, `CONSOLE_TOTP_ENABLED=${config.consoleTotpEnabled ? "1" : "0"}`, ...hostedBotSecretEnv()],
       command: script
     }), {
       cwd: config.repoRoot,
@@ -8831,6 +9617,14 @@ function publicDirectorySettings() {
   };
 }
 
+// True when the browser labels this request as started by another site.
+// Sec-Fetch-Site is set by the browser and cannot be forged by a page. A request
+// without the header (an older browser, or plain http) is not refused here.
+function isCrossSiteNavigation(req) {
+  const fetchSite = String(req.headers["sec-fetch-site"] || "");
+  return fetchSite === "cross-site" || fetchSite === "same-site";
+}
+
 // Completes the guided Discord setup from an OWNER session. No password here:
 // authorization is the owner session itself (which was created by entering the
 // password to START setup), plus the requirement that the captured Discord
@@ -8845,6 +9639,12 @@ async function discordSetupFinalize(req, res, session) {
   if (!config.authDisabled && !csrfTokenMatches(req.headers["x-csrf-token"], session.csrf)) return deny(403, { error: "Your setup session expired. Start Discord setup again." }, "csrf");
   const captured = session.pendingDiscordSetup;
   if (!captured) return deny(400, { error: "Continue with Discord first." }, "no_identity");
+  // The captured identity is only good for a short window after Discord
+  // authorized it; an old capture left in a long-lived owner session is refused.
+  if (setupIdentityExpired(captured)) {
+    delete session.pendingDiscordSetup;
+    return deny(400, { error: "Your Discord sign-in is too old to use. Connect with Discord again, then save within 10 minutes.", requiresAuthorization: true }, "identity_expired");
+  }
   if (captured.applicationVersion && captured.applicationVersion !== readDiscordSetupApplication().version) {
     delete session.pendingDiscordSetup;
     return deny(409, { error: "The application settings changed. Connect with Discord again before saving access roles.", requiresAuthorization: true }, "application_changed");
@@ -9395,6 +10195,66 @@ async function readJson(req) {
   return readJsonBody(req, config.maxJsonBytes);
 }
 
+// readDiscordAdapterTokenForHostedBot: a deliberately-named, thin wrapper
+// around routes.js's own readDiscordBotApiToken() -- the hosted-bot
+// registration route (below) must forward the SAME token value to
+// mentat-backend that this console's own live adapter route validates
+// incoming bot requests against (byte-identical), never a second,
+// independently-derived value. readDiscordBotApiToken()'s existing
+// signature (just `config`) already fits; this wrapper exists only to give
+// the hosted-bot call site its own clearly-named call, not to add logic.
+function readDiscordAdapterTokenForHostedBot(config) {
+  return readDiscordBotApiToken(config);
+}
+
+// The one clean refusal for a hosted-bot route when this console has no hosted
+// bot service set up (its endpoints have no built-in default).
+function refuseHostedServiceNotConfigured(req, res, action) {
+  audit(config, req, action, { ok: false, reason: HOSTED_SERVICE_NOT_CONFIGURED_REASON });
+  return json(res, 503, { error: HOSTED_SERVICE_NOT_CONFIGURED_MESSAGE, reason: HOSTED_SERVICE_NOT_CONFIGURED_REASON });
+}
+
+function auditHostedBotTokenReplaced(req, reason) {
+  audit(config, req, "settings.discord-bot.token-regenerated", { reason });
+}
+
+async function revokeAfterUnconfirmedAttempt(req) {
+  const { tokenReplaced } = await revokeUnconfirmedHostedBotToken(config);
+  if (tokenReplaced) auditHostedBotTokenReplaced(req, "hosted_bot_attempt_unconfirmed");
+  return tokenReplaced;
+}
+
+// Call before the current token is sent to the hosted bot service.
+async function recordHostedBotTokenShared() {
+  await markHostedBotTokenShared(config);
+  watchHostedBotAttempt();
+}
+
+// An attempt can end without the console hearing of it: the sign-in window or
+// the console tab is closed, or the sign-in expires. This ends it from here.
+function watchHostedBotAttempt(delayMs = HOSTED_BOT_ATTEMPT_TTL_MS) {
+  clearTimeout(hostedBotAttemptTimer);
+  hostedBotAttemptTimer = setTimeout(() => { void endUnconfirmedHostedBotAttempt(); }, delayMs);
+  hostedBotAttemptTimer.unref?.();
+}
+
+async function endUnconfirmedHostedBotAttempt() {
+  try {
+    await revokeAfterUnconfirmedAttempt(null);
+  } catch (error) {
+    console.warn(`[discord] WARNING: the token shared with the hosted bot service could not be replaced (${error.code || "write failed"}); trying again shortly.`);
+    watchHostedBotAttempt(HOSTED_BOT_ATTEMPT_RETRY_MS);
+  }
+}
+
+function isHttpsUrl(value) {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 function mockCommand(operation) {
   return { operation, stdout: `Mock ${operation} output\n`, stderr: "", exitCode: 0 };
 }
@@ -9669,6 +10529,13 @@ async function handleOAuthCallback(req, res) {
       oauthCallbackRateLimiter.recordFailure(rateKey);
       audit(config, sanitizedUrl(req, "/api/auth/discord/callback"), "auth.oauth.callback", { ok: false, purpose: "setup", reason: "owner_session_gone" });
       return html(res, 403, oauthErrorPage("Your console session ended while Discord was authorizing. Sign in with the admin password and start Discord setup again.", "Session Ended"));
+    }
+    // The session that started the round-trip must still be an owner session:
+    // its tier could have changed since /start, and only an owner may receive this.
+    if ((ownerSession.tier || "owner") !== "owner" || SETUP_SCOPES.has(ownerSession.scope)) {
+      oauthCallbackRateLimiter.recordFailure(rateKey);
+      audit(config, sanitizedUrl(req, "/api/auth/discord/callback"), "auth.oauth.callback", { ok: false, purpose: "setup", reason: "owner_session_not_owner" });
+      return html(res, 403, oauthErrorPage("Only the console owner can set up Discord sign-in. Sign in as the owner and start Discord setup again.", "Not Allowed"));
     }
     ownerSession.pendingDiscordSetup = captured; // readSessionById returns the live object, so this sticks
     audit(config, sanitizedUrl(req, "/api/auth/discord/callback"), "auth.oauth.callback", { ok: true, purpose: "setup", userId: identity.userId, guilds: identity.guilds.length });

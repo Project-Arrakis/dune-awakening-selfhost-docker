@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DISCORD_ADAPTER_ROUTES, DISCORD_CATALOG_PROTOCOL_VERSION, discordAdapterErrorResponse, discordAdapterHealth, discordAdapterPopulation, discordAdapterReadiness, discordAdapterServices, discordAdapterStatus, discordRoleMappingFromEnv, discordWritesEnabled } from "../src/integrations/discord/adapter.js";
+import { DISCORD_ADAPTER_ROUTES, DISCORD_CATALOG_PROTOCOL_VERSION, discordAdapterErrorResponse, discordAdapterHealth, discordAdapterPopulation, discordAdapterReadiness, discordAdapterServices, discordAdapterStatus, discordRoleMappingFromEnv, discordRolePolicyHealth, discordWritesEnabled } from "../src/integrations/discord/adapter.js";
 
 const OLD_ENV = { ...process.env };
 
@@ -50,13 +50,9 @@ test("reports adapter health with isolated link-state writes", async () => {
   // the full catalog first.
   assert.equal(typeof result.protocolVersion, "number");
   assert.equal(result.protocolVersion, DISCORD_CATALOG_PROTOCOL_VERSION);
-  // Issue #245 fix: LOGS, MAP_STATE, and MAINTENANCE were promoted from
-  // planned -> live (see adapter.js's DISCORD_LIVE_ADAPTER_ROUTES,
-  // "fix(adapter): implement LOGS, MAP_STATE, MAINTENANCE handlers" --
-  // 8 bot slash commands were 404ing before this), but this hardcoded
-  // exact-match expected array was never updated to include them, so
-  // assert.deepEqual failed on the 3 missing entries even though the
-  // real, current behavior is correct and intentional.
+  // LOGS, MAP_STATE, and MAINTENANCE are live routes (see adapter.js's
+  // DISCORD_LIVE_ADAPTER_ROUTES), so this hardcoded exact-match expected
+  // array must list them.
   assert.deepEqual([...result.liveRoutes].sort(), [
     "/api/integrations/discord/announcements",
     "/api/integrations/discord/broadcast",
@@ -108,6 +104,41 @@ test("discordRoleMappingFromEnv prefers DISCORD_PLAYER_ROLE_IDS but still reads 
     "the new env var must take precedence when both are set"
   );
   assert.deepEqual(discordRoleMappingFromEnv({}).playerRoleIds, []);
+});
+
+// An operator who explicitly clears
+// DISCORD_PLAYER_ROLE_IDS (writes "") via the new Settings UI must see
+// access actually revoked -- not silently fall back to a stale, non-empty
+// legacy DISCORD_OBSERVER_ROLE_IDS just because "" is falsy under `||`.
+test("discordRoleMappingFromEnv does NOT fall back to the legacy var when DISCORD_PLAYER_ROLE_IDS is explicitly set to empty -- clearing role IDs must actually revoke access", () => {
+  process.env.DISCORD_PLAYER_ROLE_IDS = "";
+  process.env.DISCORD_OBSERVER_ROLE_IDS = "111111111111111111";
+  const mapping = discordRoleMappingFromEnv();
+  assert.deepEqual(mapping.playerRoleIds, [], "an explicitly-cleared DISCORD_PLAYER_ROLE_IDS must not fall back to the legacy var");
+  delete process.env.DISCORD_PLAYER_ROLE_IDS;
+  delete process.env.DISCORD_OBSERVER_ROLE_IDS;
+});
+
+// The DISCORD_OBSERVER_ROLE_IDS -> DISCORD_PLAYER_ROLE_IDS env-var rename
+// keeps a legacy-fallback READ, so the equivalent health-endpoint JSON field
+// rename (observerConfigured -> playerConfigured) needs a back-compat alias
+// too -- the documented external contract
+// (docs/integrations/discord-control-bot/admin-guide.md's own "Expected role
+// policy shape" example and 403-troubleshooting steps) instructs checking
+// rolePolicy.observerConfigured directly.
+test("discordRolePolicyHealth emits both observerConfigured (legacy alias) and playerConfigured, matching the env-var's own dual-read convention", () => {
+  const configured = discordRolePolicyHealth({
+    playerRoleIds: ["111111111111111111"],
+    moderatorRoleIds: [],
+    adminRoleIds: [],
+    ownerRoleIds: []
+  });
+  assert.equal(configured.playerConfigured, true);
+  assert.equal(configured.observerConfigured, true, "a documented external consumer reading the pre-rename field name must still see the real, current value");
+
+  const unconfigured = discordRolePolicyHealth({ playerRoleIds: [], moderatorRoleIds: [], adminRoleIds: [], ownerRoleIds: [] });
+  assert.equal(unconfigured.playerConfigured, false);
+  assert.equal(unconfigured.observerConfigured, false);
 });
 
 test("keeps writes disabled by default and accepts explicit opt-in values", () => {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createPendingStateStore, exchangeDiscordAuthCode, fetchDiscordIdentity, resolveBootstrapTier, parseDiscordAllowlist, buildAuthorizeUrl, oauthError, createOAuthTierResolver, oauthStateCookie, clearOAuthStateCookie, oauthCallbackFailure } from "../src/integrations/discord/oauth.js";
+import { createPendingStateStore, exchangeDiscordAuthCode, fetchDiscordIdentity, resolveBootstrapTier, parseDiscordAllowlist, buildAuthorizeUrl, oauthError, createOAuthTierResolver, oauthStateCookie, clearOAuthStateCookie, oauthCallbackFailure, setupIdentityExpired, SETUP_IDENTITY_MAX_AGE_MS } from "../src/integrations/discord/oauth.js";
 import { requiredMfaTiers } from "../src/integrations/discord/roleTiers.js";
 
 function jsonResponse(payload, status = 200) {
@@ -248,7 +248,6 @@ test("oauthError carries a status code for routes", () => {
   assert.equal(error.code, "no_access");
 });
 
-
 // ---- §2.1.1: console-native role -> tier, and the Discord-account 2FA gate ----
 
 const HOME = "300000000000000001";
@@ -470,6 +469,14 @@ test("pending state: anonymous (unowned) issuing still cannot grow past maxEntri
   assert.equal(store.size(), 4);
 });
 
+test("constantTimeStringEqual is exported and behaves correctly", async () => {
+  const { constantTimeStringEqual } = await import("../src/integrations/discord/oauth.js");
+  assert.equal(constantTimeStringEqual("abc", "abc"), true);
+  assert.equal(constantTimeStringEqual("abc", "abd"), false);
+  assert.equal(constantTimeStringEqual("abc", "ab"), false);
+  assert.equal(constantTimeStringEqual("", ""), false, "empty-vs-empty must be false, matching the real function's own left.length === 0 short-circuit");
+});
+
 test("mfa gate default: owner and admin once a home guild or the console authenticator is set up", () => {
   const home = { homeGuildId: "111111111111111111" };
   for (const value of [undefined, "", "  ", "nonsense"]) {
@@ -480,4 +487,15 @@ test("mfa gate default: owner and admin once a home guild or the console authent
   assert.deepEqual(requiredMfaTiers("none", { ...home, totpEnabled: true }), []);
   assert.deepEqual(requiredMfaTiers(" None ", home), []);
   assert.deepEqual(requiredMfaTiers("moderator", home), ["moderator"], "a listed value is taken as written");
+});
+
+test("setup identity expires ten minutes after capture and a missing timestamp counts as expired", () => {
+  const capturedAt = 5_000_000;
+  assert.equal(SETUP_IDENTITY_MAX_AGE_MS, 10 * 60 * 1000);
+  assert.equal(setupIdentityExpired({ capturedAt }, capturedAt + 1000), false);
+  assert.equal(setupIdentityExpired({ capturedAt }, capturedAt + SETUP_IDENTITY_MAX_AGE_MS), false);
+  assert.equal(setupIdentityExpired({ capturedAt }, capturedAt + SETUP_IDENTITY_MAX_AGE_MS + 1), true);
+  assert.equal(setupIdentityExpired({}, capturedAt), true);
+  assert.equal(setupIdentityExpired(null, capturedAt), true);
+  assert.equal(setupIdentityExpired({ capturedAt }, capturedAt - 1), true, "a capture dated in the future is not trusted");
 });
