@@ -1317,7 +1317,7 @@ const RELEASE_NAMES = new Map([
 
 test("the catalog carries the release names for the renamed items", () => {
   const items = JSON.parse(readFileSync(join(REAL_REPO_ROOT, "runtime/data/admin-items.json"), "utf8"));
-  assert.equal(RELEASE_NAMES.size, 49);
+  assert.equal(RELEASE_NAMES.size, 50);
   for (const [id, name] of RELEASE_NAMES) {
     const rows = items.filter((item) => item.id === id);
     assert.ok(rows.length >= 1, `${id} is missing from the catalog`);
