@@ -24,7 +24,7 @@ export type PlayerListSettings = {
 const PLAYERS_ALL_PAGE_SIZE = 200;
 
 export const playersApi = {
-  list: (params: { q?: string; page?: number; pageSize?: number; status?: "all" | "online" | "offline" | "banned"; sortColumn?: string; sortDirection?: "asc" | "desc"; recentOnly?: boolean } = {}) => {
+  list: (params: { q?: string; page?: number; pageSize?: number; status?: "all" | "online" | "offline" | "banned"; sortColumn?: string; sortDirection?: "asc" | "desc"; recentOnly?: boolean } = {}, options: { signal?: AbortSignal } = {}) => {
     const search = new URLSearchParams();
     if (params.q) search.set("q", params.q);
     if (params.page !== undefined) search.set("page", String(params.page));
@@ -34,7 +34,7 @@ export const playersApi = {
     if (params.sortDirection) search.set("sortDirection", params.sortDirection);
     if (params.recentOnly) search.set("recentOnly", "1");
     const qs = search.toString();
-    return api<PlayersListResult>(`/api/players${qs ? `?${qs}` : ""}`, { cache: "no-store" });
+    return api<PlayersListResult>(`/api/players${qs ? `?${qs}` : ""}`, { cache: "no-store", ...options });
   },
   // Fetches every matching player (not one UI page) for dropdowns/bulk actions/counts —
   // loops the paginated endpoint since the backend caps a single page at 200 rows.
@@ -71,7 +71,7 @@ export const playersApi = {
   position: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}/position`),
   progression: (playerId: string) => api<{ level?: number; xp?: number; totalSkillPoints?: number; unspentSkillPoints?: number; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/progression`),
   dungeons: (playerId: string) => api<{ runs?: DungeonRun[]; totalRuns?: number; truncated?: boolean; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/dungeons`),
-  vitals: (playerId: string) => api<{ currentHealth?: number | null; maxHealth?: number; maxHealthEstimated?: boolean; hydration?: number | null; maxHydration?: number; spiceAddictionLevel?: number | null; maxSpiceAddictionLevel?: number; heatExhaustion?: number | null; maxHeatExhaustion?: number; sunstroke?: boolean | null; coldLevel?: number | null; maxColdLevel?: number; maxColdLevelEstimated?: boolean | null; frostbiteThresholds?: number[]; frostbiteStage?: number | null; frostbiteStageName?: string | null; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/vitals`),
+  vitals: (playerId: string) => api<{ currentHealth?: number | null; maxHealth?: number; maxHealthEstimated?: boolean; hydration?: number | null; maxHydration?: number; spiceAddictionLevel?: number | null; maxSpiceAddictionLevel?: number; heatExhaustion?: number | null; maxHeatExhaustion?: number; sunstroke?: boolean | null; coldLevel?: number | null; maxColdLevel?: number; maxColdLevelEstimated?: boolean | null; frostbiteThresholds?: number[]; frostbiteStacks?: number | null; frostbiteStage?: number | null; frostbiteStageName?: string | null; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/vitals`),
   events: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}/events`),
   stats: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}/stats`),
   history: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}/history`),
@@ -114,7 +114,7 @@ export const playersApi = {
   buildingUnlocks: (playerId: string) => api<{ rows: Record<string, unknown>[]; capabilities: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/building-unlocks`, { cache: "no-store" }),
   grantBuildingUnlock: (playerId: string, body: { itemId: string; confirmation: string }) => post<{ ok: boolean; status: string; deliveryVerified?: boolean; ownershipVerified?: boolean; alreadyOwned?: boolean; alreadyPending?: boolean; item?: Record<string, unknown>; result?: Record<string, unknown> }>(`/api/players/${encodeURIComponent(playerId)}/building-unlocks/grant`, body),
   grantAllBuildingUnlocks: (playerId: string, body: { confirmation: string }) => post<{ ok: boolean; requested?: number; granted?: number; skipped?: number; experimentalSkipped?: number; failed?: number; results?: { itemId: string; name?: string; ok: boolean; status: string; error?: string; skipped?: boolean }[]; error?: string }>(`/api/players/${encodeURIComponent(playerId)}/building-unlocks/grant-all`, body),
-  customizations: (playerId: string) => api<{ rows: Record<string, unknown>[]; groups: { id: string; name: string; count: number }[]; capabilities: Record<string, unknown> }>(`/api/players/${encodeURIComponent(playerId)}/customizations`, { cache: "no-store" }),
+  customizations: (playerId: string) => api<{ rows: Record<string, unknown>[]; groups: { id: string; name: string; count: number }[]; capabilities: Record<string, unknown>; libraryAvailable?: boolean; libraryCount?: number }>(`/api/players/${encodeURIComponent(playerId)}/customizations`, { cache: "no-store" }),
   grantCustomizations: (playerId: string, body: { itemId?: string; groupId?: string; confirmation: string }) => post<{ ok: boolean; delivered?: number; unlocked?: number; granted: number; requested: number; skipped: number; failed: number; ownershipVerified?: boolean; results: Record<string, unknown>[] }>(`/api/players/${encodeURIComponent(playerId)}/customizations/grant`, body),
   journey: (playerId: string) => api<{ rows: Record<string, unknown>; capabilities: Record<string, unknown>; unverifiedBuild?: string | null; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/journey`),
   completeJourneyNode: (playerId: string, body: { nodeId: string; confirmation: string; confirmedBuild?: string }) => post<{ supported: boolean; result?: Record<string, unknown>; reason?: string }>(`/api/players/${encodeURIComponent(playerId)}/journey/complete`, body),

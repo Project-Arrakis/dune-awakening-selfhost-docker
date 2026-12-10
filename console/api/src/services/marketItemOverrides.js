@@ -17,6 +17,7 @@ import { writeJsonAtomic, clampInt } from "../jsonStore.js";
 import { applyExchangeCategoryToSeedRow } from "./exchangeCategoryMask.js";
 import { validateTemplateId } from "../duneDb/presentation.js";
 import { MARKET_CONTENT_PACKS, marketSupportsBloodAndIce } from "./marketContentPacks.js";
+import { installedWorldBuild } from "./installedGameBuild.js";
 import { readMarketBotSettings } from "./marketBotSettings.js";
 import { listCatalogItems } from "../adminCatalog.js";
 
@@ -97,6 +98,21 @@ export function getOverrideRow(overrideMap, templateId, qualityLevel) {
   return overrideMap?.[templateId]?.[String(qualityLevel)];
 }
 
+// An imported plan can carry enabled:false; an explicit editor override wins.
+export function isRowEnabled(overrideMap, row) {
+  return (getOverrideRow(overrideMap, row.templateId, row.qualityLevel)?.enabled ?? row.enabled) !== false;
+}
+
+function planRowKeys(plan) {
+  return new Set((plan.rows || []).map((row) => `${row.templateId}\0${row.qualityLevel}`));
+}
+
+// A plan built from an export already holds the added items as rows; skip the
+// newItems copy so the same item and grade is never listed twice.
+export function newItemKey(templateId, item) {
+  return `${templateId}\0${Number(item?.qualityLevel) || 0}`;
+}
+
 function resolveSeedPlanFile(repoRoot) {
   const bundled = resolve(repoRoot, "runtime/data/market-seed-plan.json");
   if (existsSync(bundled)) return bundled;
@@ -119,15 +135,42 @@ export function readUnsafeTemplateIds(repoRoot) {
 
 // templateId -> content pack id, from the shipped plan. Keyed by template so a
 // custom CSV plan, which has no content column, follows the same switch.
-export function readContentByTemplate(repoRoot) {
+export function readContentByTemplate(repoRoot, { bundledOnly = false } = {}) {
   const path = resolveSeedPlanFile(repoRoot);
   if (!path) return new Map();
   try {
-    readSeedPlanCached(path);
-    return seedPlanFileCache.get(path)?.contentByTemplate || new Map();
+    const plan = readSeedPlanCached(path);
+    const content = new Map(seedPlanFileCache.get(path)?.contentByTemplate);
+    if (!bundledOnly) {
+      // An operator can set custom Solari prices for these schematics
+      // while the same Polar Cap content gate still applies.
+      for (const templateId of plan?.vendor_pricing?.polar_cap_scrip_or_ice_templates || []) {
+        content.set(templateId, "1.6.0");
+      }
+    }
+    return content;
   } catch {
     return new Map();
   }
+}
+
+export function readMarketVendorCaps(repoRoot) {
+  const path = resolveSeedPlanFile(repoRoot);
+  if (!path) return new Map();
+  let pricing;
+  try {
+    pricing = readSeedPlanCached(path)?.vendor_pricing;
+  } catch {
+    return new Map();
+  }
+  if (!Number.isSafeInteger(pricing?.world_image_build) ||
+      installedWorldBuild(repoRoot) !== pricing.world_image_build ||
+      !Array.isArray(pricing.solari_prices)) return new Map();
+  return new Map(pricing.solari_prices
+    .filter(([templateId, grade, price]) => typeof templateId === "string" && templateId &&
+      Number.isInteger(grade) && grade >= 0 && grade <= 5 &&
+      Number.isSafeInteger(price) && price >= 1)
+    .map(([templateId, grade, price]) => [`${templateId}\0${grade}`, price - 1]));
 }
 
 // Every template the bot must leave out of reseeds and buyback: the unsafe list
@@ -151,7 +194,7 @@ export function marketContentPackStatus(config) {
   if (!marketSupportsBloodAndIce(config.repoRoot)) return [];
   const enabled = new Set(readMarketBotSettings(config).contentPacks);
   const counts = new Map();
-  for (const pack of readContentByTemplate(config.repoRoot).values()) counts.set(pack, (counts.get(pack) || 0) + 1);
+  for (const pack of readContentByTemplate(config.repoRoot, { bundledOnly: true }).values()) counts.set(pack, (counts.get(pack) || 0) + 1);
   return MARKET_CONTENT_PACKS
     .filter((pack) => counts.has(pack.id))
     .map((pack) => ({ ...pack, items: counts.get(pack.id), enabled: enabled.has(pack.id) }));
@@ -165,7 +208,11 @@ export function readBaseMarketTemplateIds(repoRoot) {
   if (!path) return [];
   try {
     readSeedPlanCached(path);
-    return [...(seedPlanFileCache.get(path)?.baseTemplateIds || [])];
+    const cached = seedPlanFileCache.get(path);
+    return [
+      ...(cached?.baseTemplateIds || []),
+      ...(cached?.plan?.vendor_pricing?.polar_cap_scrip_or_ice_templates || [])
+    ];
   } catch {
     return [];
   }
@@ -303,23 +350,24 @@ function newItemStatsJson(durCur, durMax) {
 
 // Applies overrides to the full seed-run row shape from addonSeedJob.js's
 // loadMarketSeedPlan (templateId/stackSize/price/categoryMask/categoryDepth/
-// qualityLevel/kind/listings/itemStats). A disabled row (explicit override or
-// unsafe id) is dropped entirely, matching what the old commodityStacks-only
+// qualityLevel/kind/listings/itemStats). A disabled row (explicit override,
+// enabled:false plan row, or unsafe id) is dropped entirely, matching what the old commodityStacks-only
 // override could never do for anything outside its ~30-item allowlist.
 export function mergeMarketSeedPlanWithOverrides(plan, overrides, unsafeIds = []) {
   const unsafeSet = new Set(unsafeIds);
   const overrideMap = overrides?.overrides || {};
   const newItems = overrides?.newItems || {};
+  const planKeys = planRowKeys(plan);
   const rows = (plan.rows || [])
     .filter((row) => !unsafeSet.has(row.templateId))
-    .filter((row) => getOverrideRow(overrideMap, row.templateId, row.qualityLevel)?.enabled !== false)
-    .map((row) => {
+    .filter((row) => isRowEnabled(overrideMap, row))
+    .map(({ enabled: _enabled, ...row }) => {
       const o = getOverrideRow(overrideMap, row.templateId, row.qualityLevel);
       if (!o) return row;
       return { ...row, price: o.price ?? row.price, listings: o.listings ?? row.listings };
     });
   for (const [templateId, item] of Object.entries(newItems)) {
-    if (unsafeSet.has(templateId) || item.enabled === false) continue;
+    if (unsafeSet.has(templateId) || item.enabled === false || planKeys.has(newItemKey(templateId, item))) continue;
     const categorized = applyExchangeCategoryToSeedRow({
       templateId,
       stackSize: item.stackSize,
@@ -344,16 +392,26 @@ export function mergeBuybackSeedPlanWithOverrides(plan, overrides, unsafeIds = [
   const unsafeSet = new Set(unsafeIds);
   const overrideMap = overrides?.overrides || {};
   const newItems = overrides?.newItems || {};
+  const planKeys = planRowKeys(plan);
+  const disabledGrades = [];
   const rows = (plan.rows || [])
     .filter((row) => !unsafeSet.has(row.templateId))
-    .filter((row) => getOverrideRow(overrideMap, row.templateId, row.qualityLevel)?.enabled !== false)
-    .map((row) => {
+    .filter((row) => {
+      if (isRowEnabled(overrideMap, row)) return true;
+      disabledGrades.push([row.templateId, row.qualityLevel]);
+      return false;
+    })
+    .map(({ enabled: _enabled, ...row }) => {
       const o = getOverrideRow(overrideMap, row.templateId, row.qualityLevel);
       if (!o || o.price === undefined) return row;
       return { ...row, price: o.price };
     });
   for (const [templateId, item] of Object.entries(newItems)) {
-    if (unsafeSet.has(templateId) || item.enabled === false) continue;
+    if (unsafeSet.has(templateId) || planKeys.has(newItemKey(templateId, item))) continue;
+    if (item.enabled === false) {
+      disabledGrades.push([templateId, item.qualityLevel]);
+      continue;
+    }
     rows.push({
       templateId,
       displayName: item.name,
@@ -368,7 +426,7 @@ export function mergeBuybackSeedPlanWithOverrides(plan, overrides, unsafeIds = [
       kind: item.kind
     });
   }
-  return { ...plan, rows };
+  return { ...plan, rows, disabledGrades };
 }
 
 // Picker results for the "add item" flow: the admin-items.json catalog minus

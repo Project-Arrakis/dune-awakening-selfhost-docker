@@ -1,6 +1,6 @@
 # Dune: Awakening Console API Reference
 
-**Status:** Current | **Last Updated:** November 2026
+**Status:** Current | **Last Updated:** December 2026
 
 Complete reference for all HTTP API endpoints in the Dune Docker Console. All endpoints require authentication unless otherwise noted (the exceptions are listed under [Authentication](#authentication)) — either a browser session (session cookie + CSRF token) or a scoped API key sent as `Authorization: Bearer <key>`. See [api-keys.md](api-keys.md) for how key scopes are granted and what they can never reach. For the database these endpoints read and write — the encryption view layer, the notify channels that decide whether a write reaches a running map server, and the capability probes that make an endpoint report a feature as unsupported rather than fail — see [DATABASE.md](../architecture/DATABASE.md).
 
@@ -29,6 +29,7 @@ Complete reference for all HTTP API endpoints in the Dune Docker Console. All en
 - [Care Package System](#care-package-system)
 - [Addons](#addons)
 - [Logs & Monitoring](#logs--monitoring)
+- [Chat](#chat)
 - [Settings & Public Directory](#settings--public-directory)
 - [Localization (i18n)](#localization-i18n)
 - [IAM Policies](#iam-policies)
@@ -59,6 +60,7 @@ Complete reference for all HTTP API endpoints in the Dune Docker Console. All en
 | GET | `/api/setup/tasks` | List background tasks | None |
 | GET | `/api/setup/tasks/{id}` | Get task status | `id` (string) |
 | GET | `/api/setup/tasks/{id}/stream` | Stream task output (SSE) | `id` (string) |
+| GET | `/api/setup/community-stats` | Public numbers from the DuneDocker.app server directory for the setup wizard's welcome step: `{ available, total, counted, online, playersOnline, regions, featured[] (name, region, playersOnline, capacity; top 4 online by players), updatedAt, directoryUrl }`. Fetched server-side (`DUNE_PUBLIC_DIRECTORY_URL`, at most 20 pages of 100), cached 10 minutes; nothing about this host is sent. A failed fetch answers `{ available: false }` (or the last good answer) and is not retried for 2 minutes. Requires `setup:read` | None |
 
 ---
 
@@ -76,6 +78,8 @@ Complete reference for all HTTP API endpoints in the Dune Docker Console. All en
 | POST | `/api/server/network-bind/fix` | Fix network binding issue | None |
 | POST | `/api/server/storage/cleanup-images` | Clean unused Docker images across the host | `confirmation: "CLEAN UNUSED DOCKER IMAGES"` |
 | POST | `/api/server/storage/cleanup-build-cache` | Clean Docker build cache | `confirmation: "CLEAN DOCKER BUILD CACHE"` |
+| GET | `/api/server/storage/cleanup-schedule` | Read automatic Docker cleanup: `{ enabled, nextRunAt, lastRunAt, lastStatus (succeeded/failed/null), running, canConfigure }`. `canConfigure` says whether the caller holds `server:storage-cleanup`. While it runs, the two manual cleanup routes above return 409 | None |
+| POST | `/api/server/storage/cleanup-schedule` | Enable or disable weekly cleanup of unused images and build cache across the host. Disabled by default; enabling schedules the first run a week out. Returns the same shape as the GET. 400 for a non-boolean `enabled` or a missing confirmation. Rate-limited and audited | `enabled` (boolean), `confirmation: "ENABLE AUTOMATIC DOCKER CLEANUP"` when enabling |
 | POST | `/api/server/start` | Start server | None |
 | POST | `/api/server/stop` | Stop server | None |
 | POST | `/api/server/restart` | Restart all services | None |
@@ -193,6 +197,9 @@ query; API keys always use the shared cached path.
 | PUT | `/api/backups/system/passphrase` | Save or replace the passphrase scheduled backups encrypt with. Write-only: no route returns it. Replacing it does not re-encrypt older archives. 409 while a system backup or restore is running. Rate-limited (429). Requires `backups:set-system-passphrase` (Owner only) | `passphrase`, `passphraseConfirm` (must match; same rules as create). Returns `savedAt` and `replaced` |
 | DELETE | `/api/backups/system/passphrase` | Remove the saved passphrase. 409 while scheduled system backups are on, or while a system backup or restore is running. Requires `backups:set-system-passphrase` (Owner only) | None. Returns `removed` |
 | POST | `/api/backups/system/import` | Upload a system backup: the `.tar` the download produces, or a bare `.tar.gz.enc`. Body is the file itself, streamed to disk. Requires `backups:import-system` | `filename?` (query; a name is minted if absent or invalid), `onConflict?` (query: `overwrite` or `rename`; without it an existing name returns 409 with `conflict`); the body is the raw file |
+| GET | `/api/backups/transfer/defaults` | Default source connection for the Server Transfer Import (`host`, `port`, `database`, `user`; overridable with `ADMIN_TRANSFER_SOURCE_*`). Never includes a password. Requires `backups:read` | None |
+| POST | `/api/backups/transfer/analyze` | Read-only comparison of a source Dune server database (e.g. CubeCoders AMP) with this one: patch compatibility, players matched by FLS id (with transferable items and progression for players that already exist here), bases with overlaps and a suggested overlap-free position. Rate-limited. Requires `backups:import-transfer` (Owner only) | `source` (`host`, `port`, `database`, `user`, `password?`), `ssh?` (`host`, `port?` default 22, `user`, `password` or `privateKey`, `instance?`): reach a source on another host through an SSH tunnel; with `ssh`, `source.port` 0 reads `DUNE_PG_PORT` from the AMP instance. The response carries `connection` (mode, SSH host/user, AMP instance, database port; never the key) |
+| POST | `/api/backups/transfer/apply` | Execute a transfer plan in one transaction. `plan.dryRun` defaults to `true` (everything rolled back); a real run takes a database safety backup first. 409 on patch mismatch, online target player or missing base owner. Requires `backups:import-transfer` (Owner only) | `source` and `ssh?` (as above), `plan` (`dryRun`, `players[]`: `fls`, `mode` `skip`/`create`/`merge`, `merge` `{itemIds[], progression, specializations, buildingSets}`; `bases[]`: `totemId`, `owner` `player`/`unassigned`, `placement` `world`/`backup`), `allowVersionMismatch?` |
 | GET | `/api/backups/system/{name}/download` | Download a system backup as one uncompressed `.tar` holding the encrypted archive and its `.yaml` sidecar. Add `?raw=1` for the bare archive, or name the sidecar directly to fetch it alone. Streamed, never buffered. Requires `backups:download-system` | `name` (string), `raw` (optional) |
 | DELETE | `/api/backups/system/{name}` | Delete a system backup and its `.yaml` sidecar. Requires `backups:delete-system` | `name` (string) |
 | POST | `/api/backups/system/delete-selected` | Delete the named system backups. Requires `backups:delete-system` | `backups` (string array) |
@@ -265,7 +272,7 @@ Player rows include `total_playtime_seconds`. The console samples `player_state.
 |--------|-------|-------------|------------|
 | GET | `/api/players/{playerId}` | Get player profile summary | `playerId` |
 | GET | `/api/players/{playerId}/inventory` | Get player inventory items — backpack, character gear, loadout, and unique-gear schematics (emote containers excluded), each row tagged with `inventory_type` | `playerId` |
-| GET | `/api/players/{playerId}/vehicles` | Get vehicles owned by or shared with the player, including the player's access relationship. Returns at most 200 rows, including the character's own vehicles in Vehicle Backup and Stored for Recovery (matched through the stored-vehicle tables, because the game clears their roster); each row carries `lifecycle_state` and `stored_at` (recovery vehicles only). Optional `?access=owner\|coowner` narrows the list: `owner` is a vehicle the player's account owns or where they hold roster rank 1; `coowner` is roster rank 2 on a vehicle their account does not own (default and any other value: all roster ranks; guild/public piece access is not per-player and is never listed). The filter narrows what is returned; it is not an authorization control, and `players:read` still gates the route | `playerId` |
+| GET | `/api/players/{playerId}/vehicles` | Get vehicles owned by or shared with the player, including the player's access relationship. Returns at most 200 rows, including the character's own vehicles in Vehicle Backup and Stored for Recovery (matched through the stored-vehicle tables, because the game clears their roster); each row carries `lifecycle_state` and `stored_at` (recovery vehicles only). Optional `?access=owner\|coowner` narrows the list: `owner` is a vehicle the player's account owns, where they hold roster rank 1, or that is stored for their character; `coowner` is roster rank 2 on a vehicle their account does not own (default and any other value: all roster ranks; guild/public piece access is not per-player and is never listed). The filter narrows what is returned; it is not an authorization control, and `players:read` still gates the route | `playerId` |
 | GET | `/api/players/{playerId}/bases` | List the bases the player holds a roster rank on (one request, capped at 5,000 rows), with the player's access relationship. Optional `?access=owner\|coowner` narrows to rank 1 / rank 2 (default and any other value: all roster ranks; guild/public access is per-piece, so it is not listed here), and the totals follow the filter. Also accepts `q`, `sortColumn`, `sortDirection` | `playerId`, `q?`, `access?` (`owner` or `coowner`), `sortColumn?`, `sortDirection?` |
 | GET | `/api/players/{playerId}/currency` | Get player currency totals | `playerId` |
 | GET | `/api/players/{playerId}/solaris-coin` | Get Solaris Coin total | `playerId` |
@@ -273,9 +280,10 @@ Player rows include `total_playtime_seconds`. The console samples `player_state.
 | GET | `/api/players/{playerId}/factions` | Get faction reputation | `playerId` |
 | GET | `/api/players/{playerId}/intel` | Get intel data | `playerId` |
 | GET | `/api/players/{playerId}/specs` | Get skill specializations. Each `skillModules` row carries the raw `skill_points_spent` (the game stores a cumulative point *cost*, not a rank) plus `max_level` from the catalog and the `level` resolved against that module's `pointLadder` in `runtime/data/admin-skill-modules.json` — read `level` for the rank. Each track row also carries `keystones`: `[{ name, owned }]`, the track's keystones by their own name and whether the character owns them (the counts `keystone_count` and `keystone_total` come from the same list; an empty list when the keystone tables are absent) | `playerId` |
+| GET | `/api/players/{playerId}/landsraad` | Read-only Landsraad standing of one character for the current term: per house task their contribution, which reward tiers it reached, house rewards still pending for them and whether the one-time house swatch is held. See [Player Landsraad standing](#player-landsraad-standing). Needs only `players:read` (not `landsraad:read`), so a read-only API key with `players:read` can call it, for any character | `playerId` |
 | GET | `/api/players/{playerId}/position` | Get player position on map | `playerId` |
 | GET | `/api/players/{playerId}/progression` | Get level and progression | `playerId` |
-| GET | `/api/players/{playerId}/vitals` | Get health, hydration, addiction, Sunstroke (`heatExhaustion` of `maxHeatExhaustion`, `sunstroke` flag) and Frostbite (`coldLevel` of `maxColdLevel`, `frostbiteStage` 0 to 3 with `frostbiteStageName`, `frostbiteThresholds` 0.33 and 0.7 of the bar). The cold values are `null` when the save holds none (it is not yet confirmed that the game saves the cold bar at all), and then the maximum is `null` too. With a value, `maxColdLevel` is 100 and `maxColdLevelEstimated` is true when the save has no maximum. `frostbiteStage` is derived from the current bar, not read from saved state. Stages 1 and 2 are the game's two debuff tiers; stage 3 (health loss) is taken to start at a full bar (inferred) | `playerId` |
+| GET | `/api/players/{playerId}/vitals` | Get health, hydration, addiction, Sunstroke (`heatExhaustion` of `maxHeatExhaustion`, `sunstroke` flag) and Frostbite (`coldLevel` of `maxColdLevel`, `frostbiteStacks` (the game's persisted Frostbite stack count, see the note below), `frostbiteStage` 0 to 3 with `frostbiteStageName`, `frostbiteThresholds` 0.33 and 0.7 of the bar). The cold values are `null` when the save holds none (it is not yet confirmed that the game saves the cold bar at all), and then the maximum is `null` too. With a value, `maxColdLevel` is 100 and `maxColdLevelEstimated` is true when the save has no maximum. `frostbiteStage` is derived from the current bar, not read from saved state; `frostbiteStacks` is a separate saved counter and is not the source of the stage; it is read independently of the cold fields, so it can be a number while they are `null`. Stages 1 and 2 are the game's two debuff tiers; stage 3 (health loss) is taken to start at a full bar (inferred) | `playerId` |
 | GET | `/api/players/{playerId}/dungeons` | List the dungeon runs the player took part in, from `dune.dungeon_completion` and `dune.dungeon_completion_players` (whose `player_id` is the Player Controller id). Returns `{ totalRuns, truncated, runs: [{ completionId, dungeonId, difficulty, durationMs, playerCount, party: [{ controllerId, actorId, characterName }] }] }`, newest first, at most 500 runs (`truncated` is true when there are more). The game stores no completion time, so order is by `completionId`. `difficulty` is the raw game integer. When either table is missing it returns `{ capabilities: { dungeons: false }, rows: [], reason }` instead. For every run on the server, see [Dungeons](#dungeons) | `playerId` |
 | GET | `/api/players/{playerId}/crafting-recipes` | Get unlocked recipes | `playerId` |
 | GET | `/api/players/{playerId}/research-items` | Get research progress: `rows` (one per research entry the character has), `tabInfo` and `tabEntries` (the Water Discipline tab, see [Research and the Water Discipline tab](#research-and-the-water-discipline-tab)) and `capabilities`. Each row carries `itemKey`, `displayName`, `category`, `productGroup`, `type` (`Recipe`, `Building` or `Group`), `tab`, `stackOf`, `unlockedState`, `unlocked`, `researchPurchased`, `unlockKind`, `unlockId`, `unlockMaterialized`, `needsUnlockRepair`, `locked` (the game keeps the entry locked, on this character or on any other, or through its group) and `actionable` | `playerId` |
@@ -287,6 +295,40 @@ Player rows include `total_playtime_seconds`. The console samples `player_state.
 | GET | `/api/players/{playerId}/building-unlocks` | Building Sets catalog with the player's per-set status, plus `capabilities` | `playerId` |
 | GET | `/api/players/{playerId}/character-recovery` | Deleted-character recovery candidates for the account, and whether the player is online | `playerId` |
 
+`frostbiteStacks` in the vitals response is the game's persisted Frostbite stack count, read from the saved key path `ColdnessLevelActorComponent.m_PersistedFrostbiteStackCount`. That key was observed in the saved properties of real player characters on one production deployment (3 of 108 player-character actors, stored as a JSON number, value 0 on all three); a non-zero count has not yet been observed. Only a plain decimal whole number from 0 up to 999,999,999 is read (so `3.0`, a negative number or a longer number is not), and `null` means the save has no value or it could not be parsed, while `0` means a saved zero.
+
+#### Player Landsraad standing
+
+`GET /api/players/{playerId}/landsraad` never writes. `playerId` is the actor id, like the sibling routes; the console resolves it to the Player Controller id, which keys `dune.landsraad_task_player_contributions`, `dune.landsraad_house_rewards` and `dune.landsraad_player_one_time_house_rewards`. Only that character's rows are read and the answer carries no other player's id or amount. The optional tables, and the columns that differ between builds, are probed first; a build without one leaves the matching `capabilities` flag `false` instead of failing, and so does an optional reward table whose columns do not have the expected types (that section is skipped, the rest of the answer is still returned). The route needs only `players:read`, so a key with `players:read` and without `landsraad:read` can read every character's standing; a portal that shows a person only their own standing has to map identity itself. A character with no Player Controller row has no per-character data: `contribution` is `0`, the reward lists are empty and `capabilities.playerContributions`, `capabilities.pendingRewards` and `capabilities.oneTimeRewards` are `false` (so `oneTimeSwatchStatus` and `oneTimeSwatchHeld` are `null`); that is "unknown", not the same as having contributed nothing. Without `dune.landsraad_decree_term` or `dune.landsraad_tasks` the answer is `{ "capabilities": { "landsraad": false }, "rows": [], "reason": "...", "term": null, "tasks": [] }` (`term` and `tasks` are there so a caller can read `tasks` without checking the shape first). Check `capabilities.landsraad` first: that answer has no `player` object. While a capability is `false`, the numbers and lists it covers are zero values that mean "unknown"; the `oneTimeSwatch*` fields use `null` for that (`capabilities.oneTimeRewards` can be `true` while `oneTimeSwatchStatus` and `oneTimeSwatchHeld` are `null`, when one of the swatch reads failed). Errors use the console's usual `{ "supported": false, "error": "...", "reason": "..." }` body: `404` for an unknown id or an id that is not a character, `401` without an API key, `403` for a key without the `players:read` scope, `503` when PostgreSQL is unavailable; a non-numeric id is rejected as `Invalid player id` with status `500`, as on the sibling player routes. The id is resolved first, so an unknown or non-numeric id is rejected as above even on a build without the Landsraad tables; there, a valid id gets the unsupported answer with status `200`.
+
+```json
+{
+  "capabilities": { "landsraad": true, "playerContributions": true, "rewardTiers": true, "pendingRewards": true, "oneTimeRewards": true },
+  "player": { "actorId": 1001 },
+  "term": { "termId": "7", "startTime": "2026-12-01 ...", "endTime": "2026-12-08 ..." },
+  "tasks": [
+    {
+      "taskId": "41", "boardIndex": 0, "houseName": "DA_HouseAlexin", "displayName": "Alexin",
+      "goalAmount": 8000, "completed": true, "winningFaction": "Atreides",
+      "contribution": 3500.5,
+      "tiers": [ { "threshold": 1000, "templateId": "TierA", "amount": 1, "reached": true } ],
+      "pendingRewards": [ { "templateId": "Pending", "amount": 4, "lastUpdated": "2026-12-01 ..." } ],
+      "oneTimeSwatch": { "templateId": "Alexin_Placeables_Swatch", "threshold": 14000, "amount": 1 },
+      "oneTimeSwatchStatus": "pending", "oneTimeSwatchHeld": true, "oneTimeSwatchTermId": null
+    }
+  ]
+}
+```
+
+- `term` is the newest row of `dune.landsraad_decree_term` (`null` between terms, with `tasks: []`; the `capabilities` flags other than `landsraad` are all `false` then, because nothing else is read, so every flag that depends on a term reads `false` and is not meaningful while `term` is `null`); `termId` is a string; `startTime`/`endTime` are Postgres timestamp text or `null`.
+- `contribution` is a number, the column's value as stored (summed per task for the current term), not scaled by the console, `0` when the character has no row for the task. `tiers` lists the task's reward tiers from `dune.landsraad_task_rewards` in ascending `threshold` order; `reached` is `contribution >= threshold`. While `capabilities.playerContributions` is `false`, `contribution` is `0` and `reached` is computed from that `0`, so `reached` is not meaningful: `false` means "unknown", not "not reached". The contribution and tier reads are each skipped (capability `false`, the rest of the answer still returned) when their columns are missing or the query fails.
+- `pendingRewards` are the character's `dune.landsraad_house_rewards` rows for the task's house with `amount > 0` (the game sets 0 once collected), so it is `[]` when nothing waits. The house's one-time swatch row is left out of this list (it is reported by the `oneTimeSwatch*` fields), so the two never double-count. They are keyed by house, not by term, and the single-player game database defines `landsraad_tasks` as unique per `(term_id, house_name)`, so each task lists its own house's rows; a row left over from an earlier term for the same house is listed under the current term's task. Not read (`capabilities.pendingRewards: false`, and `pendingRewards: []` then means "unknown", not "nothing waits") when the table or one of its columns (`player_id`, `house_name`, `template_id`, `amount`) is missing, the character has no Player Controller row, the read fails, or the swatch template is unknown (neither the swatch definition nor the swatch-state read worked, so the swatch row cannot be left out of the list).
+- The one-time house swatch is read from two places, because installs differ: `dune.landsraad_player_one_time_house_rewards` (a row per character and house once awarded) and the character's `dune.landsraad_house_rewards` row whose template is the house's swatch template in `dune.landsraad_one_time_house_rewards`. On some installs the first table stays empty while the second shows the swatch, so the second is the more reliable one.
+  - `oneTimeSwatch` is the house's swatch definition `{ templateId: string, threshold: number, amount: number }` or `null`. `null` means either that the house has no swatch or that the definition table is absent or could not be read, so it does not by itself say the house has none; the status and held fields below say whether the swatch is known.
+  - `oneTimeSwatchStatus` is `"pending"` (a reward row with `amount > 0`: delivered, not yet collected), `"collected"` (a reward row with `amount` 0, or the one-time table records the house for the character and no reward row is waiting) or `"none"` (every source that exists on the build was read and neither has the house; also the answer for a house that has no swatch, which `oneTimeSwatch: null` tells apart only while every source and the definition were read); `null` (cannot tell) when neither source exists, the character has no Player Controller row, or a source, the swatch definition or the reward-row source (`dune.landsraad_house_rewards`) exists but could not be read, so a held swatch is never reported as `"none"`. A pending row wins over a collected one.
+  - `oneTimeSwatchHeld` is `true` when the swatch was awarded to the character (a one-time row exists, or the status is `pending` or `collected`), `false` when the sources were read and held nothing, and `null` when that cannot be told (the same cases as a `null` status).
+  - `oneTimeSwatchTermId` is the newest term id (string) from the one-time table, or `null` (always `null` where that table is empty).
+
 ### Player Mutations (Item/XP/Skills)
 
 | Method | Route | Description | Parameters |
@@ -296,10 +338,11 @@ Player rows include `total_playtime_seconds`. The console samples `player_state.
 | POST | `/api/players/{playerId}/give-item-id` | Give item by template ID | `itemId`, `quantity?` (integer 1-1000000, default 1), `quality?` or `grade?` (integer 0-5), `augments?` (array, max 20; player must be offline), `augmentQuality?` (integer 1-5, default 1) |
 | POST | `/api/players/{playerId}/add-xp` | Add XP | `amount` (integer 1-100000000) |
 | POST | `/api/players/{playerId}/set-skill-points` | Set skill points | `points` (integer 0-100000; player must be online, else 409) |
-| POST | `/api/players/{playerId}/set-skill-module` | Set skill module | `module` (string, 1-120 characters), `level` (integer 0-100); player must be online, else 409 |
+| POST | `/api/players/{playerId}/set-skill-module` | Set skill module | `module` (slug-like value `[A-Za-z0-9_./:-]` up to 200 characters, or free text up to 120 characters), `level` (integer 0-100); player must be online, else 409 |
 | POST | `/api/players/{playerId}/refill-water` | Refill hydration | `amount?` (integer 1-1000000000, default 1000000) |
-| GET | `/api/players/{playerId}/customizations` | Cosmetic catalog and current status | `playerId` |
-| POST | `/api/players/{playerId}/customizations/grant` | Grant a cosmetic or set | `itemId` or `groupId` (`all` grants every group), `confirmation: "GRANT CUSTOMIZATIONS"` |
+| GET | `/api/players/{playerId}/customizations` | Cosmetic catalog and current status. A row is `Unlocked` when the character's customization library holds every id the cosmetic unlocks (unlocked in this character, not an account entitlement); the answer also carries `libraryAvailable` (false when the character has no library or none of its entries can be read) and `libraryCount` (distinct lower-cased ids), and `capabilities.customizationOwnership` stays false (see [customization-unlocks.md](customization-unlocks.md)) | `playerId` |
+| GET | `/api/players/{playerId}/appearance` | Read-only: helmet and Eyes of Ibad toggles and the armor variant and dye of each worn and loadout piece. See [Appearance](#appearance-read-only-routes-for-players-vehicles-and-bases) | `playerId` |
+| POST | `/api/players/{playerId}/customizations/grant` | Grant a cosmetic or set; a cosmetic with a pending token is always skipped (`status: "Pending"`, `skipped: true`); a group grant also skips a cosmetic the character's library already holds (`status: "Unlocked"`, `skipped: true`); a grant by `itemId` still delivers an Unlocked one that has no pending token (API only: the Customizations tab does not offer it) | `itemId` or `groupId` (`all` grants every group), `confirmation: "GRANT CUSTOMIZATIONS"` |
 
 Name lookup (`itemName`, here and in the other give-item routes and in
 `runtime/scripts/dune admin grant-item`) matches the catalog display name,
@@ -307,8 +350,17 @@ ignoring case. When several catalog rows carry the name, the lookup picks the
 one that is the same item listed twice, then the row whose id is exactly the
 text sent, then the only row that is not a schematic. Otherwise the request
 fails with `Ambiguous item name`, listing the matching ids, and the caller
-repeats it with `itemId`. Names are not aliased: after the game renames an item,
-the old name stops resolving. Scripts should send `itemId`.
+repeats it with `itemId`. A straight and a typographic apostrophe are the same
+character in a name (`Smuggler's Stillsuit Boots` finds the row the game spells
+with `U+2019`), in the API and in the command line alike. Names are not aliased:
+after the game renames an item, the old name stops resolving. Scripts should send
+`itemId`. A Care Package item saved by name only is checked against the catalog
+before delivery: if its name no longer resolves, that item fails with a message
+that gives the new name where `runtime/data/item-renames.json` knows the rename;
+the rest of the package is still delivered, and a package in which every item
+fails sends no welcome message. A name that still resolves, but now belongs to a
+different item than it did before a rename, is delivered with a warning in the
+grant row.
 
 The Halloween 2026 set contains the Derelict Recovery Suit, both plague doctor
 mask variants, and the Halloween swatch. These four entries unlock directly in
@@ -318,6 +370,124 @@ duplicates. Other sets retain their inventory-token delivery and entitlement
 requirements. The response separates `unlocked` from `delivered` and
 `requested`; per-entry `ownershipVerified` applies only to direct event unlocks.
 These customization IDs are excluded from the general inventory catalog.
+
+### Appearance (read-only routes for players, vehicles and bases)
+
+What an entity looks like right now, per entity. Read-only: no write action and no schema change. Added for third-party tools; the data is in the game database and had no route before. In this section, "swatch" is the game's name for a dye.
+
+| Entity | Route | Scope | Returns |
+|---|---|---|---|
+| Player | `GET /api/players/{playerId}/appearance` | `players:read` | `helmetShown`, `eyesOfIbadVisible`, `worn[]` of `{ slot, template, variant, swatch }` |
+| Vehicle | `GET /api/vehicles/{vehicleId}/appearance` | `vehicles:read` | `look` (paint), `partDyes[]` of `{ swatch, parts }` |
+| Base | `GET /api/bases/{baseId}/appearance` | `bases:read` | `dyed[]` of `{ name, swatch, count }`, `dyes[]` of `{ swatch, count }`, `dyedTruncated`, `dyesTruncated`, `stored` |
+
+`{playerId}` is the player's numeric character id, the one `GET /api/players` returns as `actor_id`, as on the other player routes. The 16-character hex id is not accepted here (`400`).
+
+**Not the same as `customizations`.** `GET /api/players/{playerId}/customizations` (plural) is the grant tool's route: the catalog of event cosmetics that can be granted, with a status per item, the player's `owned` list (limited to directly grantable event customizations) and `pending` items. It answers "what could be granted and what is held". The `appearance` routes answer "what is applied now". They are separate routes on purpose, so clients and policies cannot mistake one for the other.
+
+**Answer shape (all three).** A resolvable entity always answers `200` with `{ capabilities, capabilityReasons?, ...sections }`. `capabilities.<section>` is a boolean per section: `true` when the tables and columns the section reads exist on this game database. A `false` section is left out of the body entirely (never `null`, never `[]`) and has a reason in `capabilityReasons`. A `true` section may carry a reason when its source is degraded (for example a stored vehicle whose stored record has no look column, or a base whose pieces cannot be found). `null` means "supported, nothing applied"; an empty array means "supported, nothing to list". A client can therefore tell "this database cannot say" (flag `false`), "nothing applied" (`null` or `[]`) and "the read failed" (a non-200 answer) apart.
+
+| State | Answer |
+|---|---|
+| Supported, with a value | `200`, the value |
+| Supported, nothing applied | `200`, `null` (or `[]`) |
+| Section not supported by this database | `200`, flag `false`, section omitted, reason given |
+| Unknown id, or an id of another kind (a player id on the vehicle route and so on) | `404`, the same body for both |
+| Malformed id (not a plain positive number, or whitespace or a leading zero around it) | `400` |
+| Database too slow, restoring, restarting or out of connections | `503` with `retry-after` (5 seconds after a timeout, 10 when the database is away) |
+| Too many appearance requests at once | `503` with `retry-after: 2` |
+| Any other failure | `500` with a fixed message (never database text, never reported as "unsupported") |
+
+Error bodies are `{ "error": "<fixed text>" }`. Every answer the route itself produces (200, 400, 404, 500 and 503) carries `cache-control: private, no-store`. Answers produced before the route runs (`401`, `403`, `429`, and the `404` for a method other than `GET`) do not carry it. If both tables a section needs are missing from the database, any well-formed id answers `200` with the flags `false`, so a `200` there does not prove the entity exists.
+
+**Fields.**
+
+- `helmetShown` and `eyesOfIbadVisible` are booleans, or `null` when the game has not recorded the flag for this character.
+- `worn[]` lists equipped item templates: `slot` is `worn` (the equipment slots) or `loadout` (the character's loadout inventory); it is the kind of inventory, not a slot name. `template` is the item's content name (`null` if it is not a usable name); `variant` and `swatch` are `null` when nothing is applied or the stored value is not a usable name. Order: worn before loadout, then by position. At most 200 entries; there is no truncation flag because a character cannot wear that many.
+- `look` is the vehicle's paint (`null` for "None" or when none is stored). `partDyes[]` counts parts per dye, biggest first then by name; undyed parts are not listed; at most 100 entries (no truncation flag; a vehicle has far fewer parts).
+- `dyed[]` groups dyed placeables by building type and dye. `name` is the building type, with `Unknown Building` as the fallback. `dyes[]` counts placeables per dye over the whole base. Both lists are ordered biggest first, then by name in byte order. The limits are 500 `dyed` groups and 100 `dyes`. The corresponding truncation flags indicate when those limits are reached. `dyes` counts include placeables from groups omitted from `dyed`. `stored` is `true` when the base has been picked up. Counts exclude holograms and the base's totem. `stored`, `dyedTruncated` and `dyesTruncated` are absent when the sections are unsupported.
+- A base with an unresolved link to its placeables returns empty lists and a reason. A linked base with zero dyed placeables returns `dyed: []`.
+
+Examples (values are invented):
+
+```json
+{
+  "capabilities": { "helmetShown": true, "eyesOfIbadVisible": false, "worn": true },
+  "helmetShown": true,
+  "eyesOfIbadVisible": false,
+  "worn": [
+    { "slot": "worn", "template": "Stillsuit_Chest_T2", "variant": "MTX_Atre_CaladanTrenchcoat_Top", "swatch": "StillSCharDyepackWydras" },
+    { "slot": "loadout", "template": "Sword_T3", "variant": null, "swatch": null }
+  ]
+}
+```
+
+```json
+{
+  "capabilities": { "look": true, "partDyes": true },
+  "look": "MTX_Buggy_Nomad",
+  "partDyes": [{ "swatch": "VehicleDyeSand", "parts": 2 }, { "swatch": "VehicleDyeRed", "parts": 1 }]
+}
+```
+
+```json
+{
+  "capabilities": { "dyed": true, "dyes": true },
+  "dyed": [{ "name": "Fabricator_Placeable", "swatch": "PlaceableDyePackAtreides", "count": 2 }],
+  "dyedTruncated": false,
+  "dyes": [{ "swatch": "PlaceableDyePackAtreides", "count": 2 }],
+  "dyesTruncated": false,
+  "stored": false
+}
+```
+
+A section the database cannot supply (the flag is `false`, the section is left out):
+
+```json
+{
+  "capabilities": { "look": false, "partDyes": true },
+  "capabilityReasons": { "look": "Not available on this game database: missing dune.actors.class" },
+  "partDyes": []
+}
+```
+
+```json
+{ "error": "Not found" }
+```
+
+**Values** are raw game content names (variant, swatch, look, template, building type). They are not display names and are not promised stable across game patches. A content name is letters, digits and `._:-`, in up to four words separated by single spaces (some dye names are spaced, for example `Watershippers Global`); a value that does not look like one is answered as `null` (or as `Unknown Building` for a building type); the routes never carry an actor, row, account, controller or permission id, an owner or character name, player-entered text or a coordinate. `capabilityReasons` names the missing table or column, which tells an operator what the database lacks.
+
+**Access.** The scope is the only gate: a key holding `players:read`, `vehicles:read` or `bases:read` (at the Read level or listing the action), and a Console role that holds those read actions, reads these routes for every player, vehicle and base on the deployment, as it does the sibling read routes; there is no per-entity ownership rule.
+The player tier cannot call any of them (`404`).
+
+**Upgrade note.** Existing keys and roles that already hold those read scopes gain these routes when the Console is updated. Review which third-party keys hold them.
+
+Only `GET` is served. Other methods on these paths reach no handler: they answer `404`, or `403` for a key or session that may not use that method. `HEAD` and `OPTIONS` are not supported and no CORS headers are sent, so a browser on another origin cannot call these routes; use them from a server. There is no addon-bridge method.
+
+**Limits.**
+
+- The data reads of each answer run in one read-only snapshot with a 5 second statement timeout. The limit is per statement and an answer runs several, so a slow database can take longer than 5 seconds overall; the existence and capability checks that come first run as ordinary reads under the Console's normal 15 second query limit.
+- At most 4 appearance answers run at once, 32 more wait for a slot, and further requests are turned away with `503` and `retry-after: 2`, so a burst cannot use up the database connections the rest of the Console shares.
+- The base route filters placeables to the requested base before reading their actor appearances. It groups them in SQL and can return a cached answer up to 30 seconds old by default. Cached answers are cleared during a database restore and when the Console reconnects to the database. HTTP responses use `no-store`.
+- Two optional environment variables: `ADMIN_APPEARANCE_BASE_CACHE_MS` (the cache lifetime, default `30000`, `0` turns the cache off, held to at most `300000`; a value that is not a number falls back to the default) and `ADMIN_APPEARANCE_STATEMENT_TIMEOUT_MS` (default `5000`, held between `100` and `30000`; it exists so a test can force a timeout, and a deployment has no reason to set it).
+- Clients should honour `retry-after`, add some random delay before retrying, back off after repeated `503` answers, and keep only a few requests in flight.
+
+**No audit row.** Reads are not written to an audit log per request; for a key, only its last-used time and address are recorded, as on the sibling read routes.
+
+**Compatibility rule for clients.** No response key, in any section, has a lower-cased name (ignoring `_` and `-`) that ends in "id", so a client that drops identifier-looking keys loses nothing. The routes are tested for this (`test-support/appearanceWalker.js` holds the predicate).
+
+**Status of the data.** Helmet and Eyes of Ibad flags, worn and loadout variant and dye (the player route) were confirmed by before/after tests on a test character. The vehicle look, vehicle part dye and base dye were confirmed the same way: each was changed in game on a development deployment and the route showed the change, and the base dye counts matched a direct database count.
+
+A catalog row may carry `grantId`, the id the game's item tables use when it
+differs from the row's `id`. The one row that does is Desert Mechanic Set 02:
+its `id` is `MTX_Neut_DesertMechanicSet02_Patent`, the key of the game's building
+unlock data (which is spelled without the underscore before `02`), and its
+`grantId` is `MTX_Neut_DesertMechanicSet_02_Patent`, the only spelling the game has
+as an item. The Building Sets list, the ownership status and the research lock use
+the row `id`; every give, fill, Care Package and `dune admin grant-item` hands the
+game the `grantId`. A request that sends either spelling, or the name, finds the
+same row, so callers and saved Care Packages that used the old id keep working. A
+resolved item then reports `itemId` (what is given) and `catalogId` (the row id).
 
 ### Research and the Water Discipline tab
 
@@ -465,17 +635,18 @@ Both routes take the same optional filters: `dungeonId` (exact asset id, e.g. `D
 | DELETE | `/api/bases/{baseId}/queued-water-refill` | Cancel a base's queued water refill | `baseId` |
 | GET | `/api/bases/auto-refill-water` | Get per-base water auto-refill enrollment state | None |
 | POST | `/api/bases/{baseId}/auto-refill-water` | Enable/disable water auto-refill for a base | `baseId`, `enabled` |
+| GET | `/api/bases/{baseId}/appearance` | Groups the base's dyed placeables by building type and dye and returns a count per dye. See [Appearance](#appearance-read-only-routes-for-players-vehicles-and-bases) | `baseId` |
 | GET | `/api/bases/{baseId}/inventory` | Get a base's stored items, rolled up by item template and by container (storage, refining, crafting, other). Merged per template, not per slot | `baseId` |
 | GET | `/api/bases/{baseId}/containers/{placeableId}` | Get one container's inventories and their individual slots (item id, slot number, quantity, quality, durability, applied augments with their own per-augment quality), plus `deleteSafety` and `addSafety`. Answers `found: false` when that container is not at the base | `baseId`, `placeableId` |
 | DELETE | `/api/bases/{baseId}/containers/{placeableId}/items/{itemId}` | Delete an item from a plain Storage container, or part of its stack with `count`. Refused unless the owning map is verifiably and safely stopped; Crafting and Refining contents are read-only. Requires `{ confirmation: "DELETE ITEM" }` | `baseId`, `placeableId`, `itemId`, `count?` |
-| POST | `/api/bases/{baseId}/containers/{placeableId}/items` | Add a new item to a plain Storage container. Always creates a new row at the next free slot — never merges into an existing stack, and the slot cannot be chosen. Refused unless the owning map is verifiably and safely stopped; Crafting and Refining contents are read-only. Requires `{ confirmation: "ADD ITEM TO CONTAINER" }` | `baseId`, `placeableId`, `itemId`\|`itemName`, `quantity?` (1-1000000, default 1; clamped to the item's stack limit), `quality?` (0-5, default 0), `augments?`, `augmentQuality?`, `confirmation: "ADD ITEM TO CONTAINER"` |
+| POST | `/api/bases/{baseId}/containers/{placeableId}/items` | Add a new item to a plain Storage container. Always creates a new row at the next free slot — never merges into an existing stack, and the slot cannot be chosen. Refused unless the owning map is verifiably and safely stopped; Crafting and Refining contents are read-only. Requires `{ confirmation: "ADD ITEM TO CONTAINER" }`. The six type-restricted 1.6.0 containers (Schematic Archive, Mineral Vault, Sand Silo, Salvage Locker, Medical Storage Bin, Ammunition Chest) skip an item that is not on their allowed list (`runtime/data/typed-container-rules.json`): nothing is written for it, and it is named in `skippedNotAccepted` (`[{ templateId, name, reason }]`; `give-items` also marks its `results` entry `notAccepted: true` and keeps going with the other items). Tags are resolved to catalog item ids in that file; an item id outside the item catalog is allowed on a container that lists a tag (fail open). | `baseId`, `placeableId`, `itemId`\|`itemName`, `quantity?` (1-1000000, default 1; clamped to the item's stack limit), `quality?` (0-5, default 0), `augments?`, `augmentQuality?`, `confirmation: "ADD ITEM TO CONTAINER"` |
 | DELETE | `/api/bases/{baseId}/containers/{placeableId}/items` | Delete a chosen set of whole stacks from a plain Storage container. Does not need a stopped map | `baseId`, `placeableId`, `itemIds[]` (1-200 ids), `confirmation: "DELETE ITEMS"` |
 | DELETE | `/api/bases/{baseId}/containers/{placeableId}/all-items` | Empty a plain Storage container (the item list is read inside the transaction) | `baseId`, `placeableId`, `confirmation: "DELETE ALL ITEMS"` |
-| POST | `/api/bases/{baseId}/containers/{placeableId}/give-item` | Add one item to a plain Storage container. Catalog restricted to raw_resource, refined_resource and component items. Does not need a stopped map | `itemName`\|`itemId`, `quantity?` (1), `quality?`, `augments?`, `augmentQuality?`, `confirmation: "GIVE ITEM TO STORAGE"` |
-| POST | `/api/bases/{baseId}/containers/{placeableId}/give-items` | Add 1-50 items in one transaction (same catalog restriction) | `items[]` (each as give-item), `confirmation: "GIVE ITEMS TO STORAGE"` |
-| POST | `/api/bases/{baseId}/containers/{placeableId}/fill-item` | Fill a container with one item; `quantity: 0` fills to capacity. Clamped by free slots, volume and per-item stack size | same fields as give-item, `confirmation: "FILL ITEM TO STORAGE"` |
-| GET | `/api/bases/{baseId}/land-claim` | A base's land claim: Sub-Fief segments, vertical level, `maxVerticalLevel`. 501 if the schema lacks the tables | `baseId` |
-| PUT | `/api/bases/{baseId}/land-claim` | Expand a land claim (expansion only). Takes a full-database backup first (`backupCreated: true`). 409 for a queued delete or a backed-up base | `addSegments[]?` (`{x,y}` whole numbers within ±128, max 100, no duplicates, edge-connected, not 0,0), `verticalLevel?` (0-5, cannot be lowered; at least one of the two is required), `confirmation: "EDIT LAND CLAIM"` |
+| POST | `/api/bases/{baseId}/containers/{placeableId}/give-item` | Add one item to a plain Storage container. Catalog restricted to raw_resource, refined_resource and component items. Does not need a stopped map. The six type-restricted 1.6.0 containers (Schematic Archive, Mineral Vault, Sand Silo, Salvage Locker, Medical Storage Bin, Ammunition Chest) skip an item that is not on their allowed list (`runtime/data/typed-container-rules.json`): nothing is written for it, and it is named in `skippedNotAccepted` (`[{ templateId, name, reason }]`; `give-items` also marks its `results` entry `notAccepted: true` and keeps going with the other items). Tags are resolved to catalog item ids in that file; an item id outside the item catalog is allowed on a container that lists a tag (fail open). | `itemName`\|`itemId`, `quantity?` (1), `quality?`, `augments?`, `augmentQuality?`, `confirmation: "GIVE ITEM TO STORAGE"` |
+| POST | `/api/bases/{baseId}/containers/{placeableId}/give-items` | Add 1-50 items in one transaction (same catalog restriction). The six type-restricted 1.6.0 containers (Schematic Archive, Mineral Vault, Sand Silo, Salvage Locker, Medical Storage Bin, Ammunition Chest) skip an item that is not on their allowed list (`runtime/data/typed-container-rules.json`): nothing is written for it, and it is named in `skippedNotAccepted` (`[{ templateId, name, reason }]`; `give-items` also marks its `results` entry `notAccepted: true` and keeps going with the other items). Tags are resolved to catalog item ids in that file; an item id outside the item catalog is allowed on a container that lists a tag (fail open). | `items[]` (each as give-item), `confirmation: "GIVE ITEMS TO STORAGE"` |
+| POST | `/api/bases/{baseId}/containers/{placeableId}/fill-item` | Fill a container with one item; `quantity: 0` fills to capacity. Clamped by free slots, volume and per-item stack size. The six type-restricted 1.6.0 containers (Schematic Archive, Mineral Vault, Sand Silo, Salvage Locker, Medical Storage Bin, Ammunition Chest) skip an item that is not on their allowed list (`runtime/data/typed-container-rules.json`): nothing is written for it, and it is named in `skippedNotAccepted` (`[{ templateId, name, reason }]`; `give-items` also marks its `results` entry `notAccepted: true` and keeps going with the other items). Tags are resolved to catalog item ids in that file; an item id outside the item catalog is allowed on a container that lists a tag (fail open). | same fields as give-item, `confirmation: "FILL ITEM TO STORAGE"` |
+| GET | `/api/bases/{baseId}/land-claim` | A base's land claim, including Sub-Fief segments, vertical level, `maxVerticalLevel` and `maxSegments`. The limits count expansions beyond the original Sub-Fief. `maxSegments` is null when the editor enforces no map-specific segment cap. 501 if the schema lacks the tables | `baseId` |
+| PUT | `/api/bases/{baseId}/land-claim` | Expand a land claim within its map limits. Takes a full-database backup first (`backupCreated: true`). 409 for a queued delete or a backed-up base | `addSegments[]?` (`{x,y}` whole numbers within ±128, max 100, no duplicates, edge-connected, not 0,0), `verticalLevel?` (0 through `maxVerticalLevel`, expansion only), `confirmation: "EDIT LAND CLAIM"`. Supply segments, a level or both. |
 | GET | `/api/bases/{baseId}/permissions` | Get a base's permission roster (Owner, Co-Owners, Associates) | `baseId` |
 | POST | `/api/bases/{baseId}/system-custodian` | Transfer ownership to the Server or detected GM system custodian while preserving the roster; provisions Server when no custodian exists | `baseId` |
 | PUT | `/api/bases/{baseId}/permissions` | Replace a base's permission roster | `baseId`, `entries[]` (`playerId`, `rank`) |
@@ -592,7 +763,7 @@ tab can offer a retry only where retrying could actually help.
 | GET | `/api/storage` | List all storage containers | None |
 | GET | `/api/storage/{storageId}` | Get storage details | `storageId` |
 | GET | `/api/storage/{storageId}/items` | Get storage inventory | `storageId` |
-| POST | `/api/storage/{storageId}/give-item` | Add item to storage | `itemName`\|`itemId`, `quantity?` (1-1000000, default 1), `quality?`, `augments?`, `augmentQuality?`, `confirmation: "GIVE ITEM TO STORAGE"` |
+| POST | `/api/storage/{storageId}/give-item` | Add item to storage. The six type-restricted 1.6.0 containers (Schematic Archive, Mineral Vault, Sand Silo, Salvage Locker, Medical Storage Bin, Ammunition Chest) skip an item that is not on their allowed list (`runtime/data/typed-container-rules.json`): nothing is written for it, and it is named in `skippedNotAccepted` (`[{ templateId, name, reason }]`; `give-items` also marks its `results` entry `notAccepted: true` and keeps going with the other items). Tags are resolved to catalog item ids in that file; an item id outside the item catalog is allowed on a container that lists a tag (fail open). | `itemName`\|`itemId`, `quantity?` (1-1000000, default 1), `quality?`, `augments?`, `augmentQuality?`, `confirmation: "GIVE ITEM TO STORAGE"` |
 | GET | `/api/storage/{storageId}/export` | Export storage as JSON | `storageId` |
 
 ---
@@ -607,6 +778,7 @@ tab can offer a retry only where retrying could actually help.
 | PUT | `/api/vehicles/{vehicleId}/permissions` | Replace a vehicle's permission roster | `vehicleId`, `entries[]` (`playerId`, `rank`) |
 | POST | `/api/vehicles/{vehicleId}/system-custodian` | Transfer ownership to the Server or detected GM system custodian while preserving the roster; provisions Server when no custodian exists | `vehicleId` |
 | GET | `/api/vehicles/permission-candidates` | Search players eligible to be added to a vehicle roster | `q?`, `limit?` |
+| GET | `/api/vehicles/{vehicleId}/appearance` | Read-only: the vehicle's look (paint) and a count of parts per dye. See [Appearance](#appearance-read-only-routes-for-players-vehicles-and-bases) | `vehicleId` |
 | GET | `/api/vehicles/{vehicleId}/storage` | Read a vehicle's cargo hold slot by slot (read-only): capacity, per-slot item, quantity, grade, durability and augments | `vehicleId` |
 | DELETE | `/api/vehicles/{vehicleId}/storage/items/{itemId}` | Delete one stack from a vehicle's cargo hold, or part of it with `count`. Requires `{ confirmation: "DELETE ITEM" }` | `vehicleId`, `itemId`, `count?` |
 | DELETE | `/api/vehicles/{vehicleId}/storage/items` | Delete a chosen set of whole stacks (max 200). Requires `{ confirmation: "DELETE ITEMS" }` | `vehicleId`, `itemIds[]` |
@@ -762,10 +934,11 @@ blacklist behaves.
 | POST | `/api/exchange/market/seed/run` | Run a market reseed now with the saved schedule (backup → clear bot listings → seed) | None |
 | POST | `/api/exchange/market/seed/clear` | Remove the bot's NPC listings from one exchange without reseeding (probe → backup → clear; no backup when the bot has none). Player listings and pending seller payments are never touched. Requires `exchange:market-write`. Rate-limited. | body: `exchangeId?` (defaults to the saved seed schedule's exchange) |
 | POST | `/api/exchange/market/settings` | Save bot-wide Market Bot settings. `safetyBackups: false` skips the pre-write backup for buyback, reseed, and clear runs (scheduled and manual) and requires `confirmation: "DISABLE MARKET BOT BACKUPS"`; re-enabling needs no phrase. `contentPacks` lists the optional content packs to include (default none). Current settings are returned as `settings` by `GET /api/exchange/market`, which also lists the packs as `contentPacks` (`id`, `label`, `items`, `enabled`). Requires `exchange:market-write`. Audited, rate-limited. | body: `safetyBackups?` (boolean; omitted keeps the current value), `contentPacks?` (array of known pack ids, currently `1.6.0`; replaces the list, omitted keeps it), `confirmation?` (`DISABLE MARKET BOT BACKUPS`, required only when turning backups off) |
-| GET | `/api/exchange/market/plans/csv` | Download the selected (or active) seed plan as CSV | query: `planId?` |
+| GET | `/api/exchange/market/plans/csv` | Download the selected (or active) seed plan as CSV, with the Items editor's price/listings/enabled edits and added items applied (`enabled` column) | query: `planId?` |
 | POST | `/api/exchange/market/plans/csv` | Upload a UTF-8 CSV as the current seeding list: creates or replaces a named custom plan and makes it active. Only the documented seed-plan columns (names and numbers) are accepted; extra columns, SQL/JSON/HTML, formulas, and non-numeric cells are rejected. The bundled plan is never overwritten. Requires `exchange:market-write`. Rate-limited. | multipart: `file` (`.csv`), `name?` (friendly name; required when creating a plan), `planId?` (existing custom plan to replace) |
 | POST | `/api/exchange/market/plans/active` | Set the active seed plan used by reseed and buyback | body: `planId` (`bundled` or a custom plan id) |
 | POST | `/api/exchange/market/plans/name` | Rename a custom seed plan | body: `planId`, `name` |
+| POST | `/api/exchange/market/plans/save-as` | Save a plan (including `bundled`) plus the Items editor's edits as a new named custom plan. Does not change the active plan. Rejects a name already in use. Requires `exchange:market-write`. Rate-limited. | body: `planId`, `name` |
 | GET | `/api/exchange/market/items` | Merged, display-ready bot item catalog (bundled plan rows + admin-added new items), annotated with `overridden`/`isNew`/`unsafe`/`content` per row, plus `contentPacks` | None |
 | GET | `/api/exchange/market/items/catalog` | Item picker for "add item": `admin-items.json` filtered to allowed categories and unsafe-id-free | query: `q?`, `category?` |
 | POST | `/api/exchange/market/items` | Save per-item overrides/new items/removals in one batch (audited, rate-limited). Requires `exchange:market-write`. | body: `overrides?` (object of templateId → qualityLevel `0`-`5` → `{enabled?, price? (1-999999999), listings? (integer 1-99)}`; an empty patch removes the override), `newItems?` (object of templateId → `{name?, price (1-999999999), listings (integer 1-99), enabled?, qualityLevel? (0-5), stackSize?}`; ids already in the bundled plan are rejected), `removedNewItems?` (array of templateId) |
@@ -846,7 +1019,7 @@ See [blueprints.md](blueprints.md) for the full import/export design.
 | GET | `/api/map/status` | Get structured status of all maps | `raw?` (`0` omits legacy command output) |
 | GET | `/api/maps/mode` | Get map mode (static/dynamic) | `map?` (query param) |
 | POST | `/api/maps/mode` | Set map mode | `map`, `mode` (`dynamic`\|`always-on`\|`overmap-active`\|`disabled`), `confirmation: "SET MAP MODE"` |
-| POST | `/api/maps/settings` | Save map settings | `map`, `partitionId?`, `mode?` (as `/api/maps/mode`; used when `modeChanged`), `memory?` (e.g. `12G`; used when `memoryChanged`), `modeChanged?`, `memoryChanged?` (at least one must be true, else 400), `confirmation: "SAVE MAP SETTINGS"` |
+| POST | `/api/maps/settings` | Save map settings | `map`, `partitionId?`, `mode?` (as `/api/maps/mode`; used when `modeChanged`), `memory?` (e.g. `12G`; used when `memoryChanged`), `modeChanged?`, `memoryChanged?` (at least one must be true, else 400), `confirmation: "SAVE MAP SETTINGS"`. For `PolarCap_1`, sending `memoryChanged` with `partitionId` returns 400 (`Set Memory per World on Polar Sink to update all its worlds.`) |
 | GET | `/api/maps/runtime-settings` | Get runtime configuration | None |
 | POST | `/api/maps/runtime-settings` | Save runtime configuration. 400 unless `hostMemoryProtectionEnabled` is a boolean | `alwaysOnStartupParallelism`, `hostMemoryProtectionEnabled` (required boolean), `hostMemoryReserveGiB?` (whole GB below physical RAM; `null` or empty for Automatic) |
 | POST | `/api/maps/reconcile` | Reconcile map state | `confirmation: "RECONCILE MAPS"` |
@@ -956,7 +1129,7 @@ terminal. Without it the save only changes what the next install writes, and the
 |--------|-------|-------------|------------|
 | GET | `/api/sietches` | List sietches | None |
 | GET | `/api/sietches/dimensions` | Get sietch dimensions | `map?` (default `Survival_1`), `ids?` (`1` returns ids only) |
-| POST | `/api/sietches/update` | Update sietch config | `action` plus its fields. `set-max`, `set-active`: `map`, `count` (1-64). `set-display`: `partitionId`, `displayName`. `set-password`: `partitionId`, `password?`. `set-settings`: `partitionId`, `displayName`, `password?`. `restart`: `partitionId`. `reconcile`: `map`. `sync`, `validate`: nothing. `confirmation`: `UPDATE SIETCHES` for `set-active`, `set-display`, `set-password`, `set-settings` and `reconcile`; `RESTART SIETCH` for `restart`; none otherwise |
+| POST | `/api/sietches/update` | Update sietch config | `action` plus its fields. `set-max`, `set-active`: `map`, `count` (1-64); `set-max` also accepts `combatModes?` (`[{ world, mode }]`, `mode` `pve`\|`pvp`, `PolarCap_1` only, at most one entry per `world` 1..`count`, so at most `count` entries). `set-display`: `partitionId`, `displayName`. `set-password`: `partitionId`, `password?`. `set-settings`: `partitionId`, `displayName`, `password?`. `restart`: `partitionId`. `reconcile`: `map`. `sync`, `validate`: nothing. `confirmation`: `UPDATE SIETCHES` for `set-active`, `set-display`, `set-password`, `set-settings` and `reconcile`, and for `set-max` when `map` is `PolarCap_1`; `RESTART SIETCH` for `restart`; none otherwise |
 | GET | `/api/deepdesert` | Get Deep Desert status | None |
 | POST | `/api/deepdesert/update` | Update Deep Desert | `action` (`enable`\|`disable`\|`bootstrap`\|`repair`; required unless `instances` is sent), `instances?` (integer 1-3; when sent `action` is ignored), `thirdRole?` (`pve`\|`pvp`, default `pve`; used with `instances`), `confirmation: "UPDATE DEEP DESERT"` |
 
@@ -1003,8 +1176,8 @@ coordinate conversion.
 | GET | `/api/map/markers` | Get map markers & configuration (actors, merged with spice/POI rows; response also includes `coriolisSeed`, `coriolisNextCycleAt`, `coriolisSeedStaleSince`, and `coriolisLayout`) | `map?`, `partitionId?`, `static?` (`0` omits static archive/POI rows for lightweight live refreshes) |
 | GET | `/api/map/spice` | Get spice/flour-sand layers (static pool, active blows, flour sand) for a map/partition | `map?`, `partitionId?` (query params) |
 | GET | `/api/map/owned` | Positions of ONE account's own bases and vehicles (rank 1 only; name, map and x/y/z, nothing else), for the public map's Steam sign-in layer. The account is named in the `x-account-hash` request header (never the URL, so it stays out of access logs; a hash in the query is refused with 400), the SHA-256 of its SteamID64; an unknown hash and an unspawned character answer the same `{ found: false, points: [] }`. Own namespace, not `maps:read`; see [api-keys.md](api-keys.md) | `x-account-hash` (request header, 64 hex) |
-| GET | `/api/map/poi` | Get registry-driven POI layers (ore, scrap, flora, poi, house_representative, trainer, fortress, hazard, enemy) for a map | `map?` (query param) |
-| POST | `/api/map/teleport-player` | Teleport a player to coordinates in the player's current ready partition; this never starts a dynamic map or crosses partitions | `playerId`, `x`, `y`, `z?` (default 5000), `yaw?` (default 0), `partitionId?` (omitted or 0 = player's current partition), `online?` (`true` = live teleport, otherwise offline path) |
+| GET | `/api/map/poi` | Get registry-driven POI layers (ore, scrap, flora, poi, house_representative, trainer, fortress, hazard, enemy) for a map. A row the game's map tooltip data gives a yield to carries `yieldGroup` (by marker kind; on the Polar Sink, by exact place), and the response carries `poiYields`: `{ <group>: [{ id?, name, image? }] }` for the groups the rows use, from `runtime/data/map-poi-yields.json` (absent when that file is missing). `/api/map/markers` always carries `poiYields` (`{}` with `static=0`) | `map?` (query param) |
+| POST | `/api/map/teleport-player` | Teleport a player to coordinates in the player's current ready partition; this never starts a dynamic map or crosses partitions. A position outside the destination map's `teleportBounds` (else its rect) is refused with 400 | `playerId`, `x`, `y`, `z?` (default 5000), `yaw?` (default 0), `partitionId?` (omitted or 0 = player's current partition), `online?` (`true` = live teleport, otherwise offline path) |
 | GET | `/api/map/partitions` | List live-map partitions, including `alive` and `ready` runtime state for stopped dynamic maps | None |
 | GET | `/api/map/players` | Get player positions | `map?` (query param) |
 | GET | `/api/map/bases` | Get base locations | `map?` (query param) |
@@ -1074,10 +1247,11 @@ pre-write backup before the query is rejected.
 
 | Method | Route | Description | Parameters |
 |--------|-------|-------------|------------|
-| GET | `/api/admin/items/catalog` | Item catalog with search | `q?`, `limit?` |
+| GET | `/api/admin/items/catalog` | Item catalog with search. Each row carries `id`, `itemId`, `name`, `category`, `source`, `volume` and `stackSize` when the catalog has them, and `tier` (a whole number 0 to 6) only when the game tagged the item; a row without a tier has no `tier` key. `limit` is at most 10000 (default 500) | `q?`, `limit?` |
+| GET | `/api/admin/items/refining` | Read-only refining recipes from the shipped game data: `{ source, recipes }`. `source` names the game build. Each recipe uses the game export's own field names: `row`, `stations` (a non-empty list of station names), `craftingTimeSec` (a number, may be fractional), `waterIn` and `waterOut` (whole numbers, 0 or more), `ingredients` and `outcome` (non-empty lists of `{ item, amount }`, `amount` a whole number of at least 1, every `item` an id the catalog file knows, which includes grant-id aliases and rows the catalog list hides; no repeated station or item inside one recipe). `recipes` is sorted by `row`. Every load is validated, so a file with an unknown item id, a duplicate or a bad number is refused whole (`500`). A Console without the data file answers `404` with `{ "error": "No refining data is installed on this Console." }`. Scope `admin:items:read`; answers `no-store`; only `GET` is served | None |
 | GET | `/api/admin/items/search` | Search items | `q` (query param) |
 | GET | `/api/admin/items` | List items by category | `category?` (query param) |
-| GET | `/api/admin/vehicles/structured` | Get structured vehicle list | None |
+| GET | `/api/admin/vehicles/structured` | Get structured vehicle list; templates newer than the installed game build (`template_min_build`) are left out | None |
 | GET | `/api/admin/vehicles` | List or search vehicles | `q?` (query param) |
 | GET | `/api/admin/skill-modules` | List or search skill modules | `q?` (query param) |
 
@@ -1093,6 +1267,8 @@ pre-write backup before the query is rejected.
 | POST | `/api/admin/message-of-the-day` | Save/restore MOTD | `settings?` or `restoreDefaults: true` |
 | GET | `/api/admin/player-announcements` | Get announcement settings | None |
 | POST | `/api/admin/player-announcements` | Save/restore announcements | `settings?` or `restoreDefaults: true` |
+| GET | `/api/admin/player-login-messages` | List the private messages queued for players' next login. Needs the named grant `admin:player-login-messages:read` | None |
+| POST | `/api/admin/player-login-messages` | Queue a private message for one or more players (`action: "queue"`) or cancel a queued one (`action: "cancel"`). Needs the named grant `admin:player-login-messages:write`; the answer lists the whole queue only when the caller can also read it, otherwise just the entries this call touched. Audited | `action`, then `playerIds` (or `playerId`) and `message` to queue, or `id` to cancel |
 | GET | `/api/admin/map-chat-schedules` | List scheduled recurring in-map chat messages | None |
 | POST | `/api/admin/map-chat-schedules` | Save, delete, or immediately run a scheduled map message | `action` (`"save"`, `"delete"`, or `"run"`), plus `schedule` (for `save`) or `id` (for `delete`/`run`) |
 
@@ -1177,6 +1353,23 @@ Added with upstream v1.4.58 to v1.4.60. `settings:write` is owner-only by defaul
 | POST | `/api/addons/installed/{id}/bridge` | Addon bridge API | `id`, `action`, payload varies |
 | GET | `/api/addons/installed/{id}/content/{path}` | Get addon content file | `id`, `path` |
 
+### Addon Testing
+
+Upload an addon ZIP and preview it in a sandboxed frame without installing it. Every route needs `addons:testing` **and** an owner or admin browser session: API keys, other tiers and `ADMIN_AUTH_DISABLED=1` get 403. Mutations are rate-limited, and all but `preview` are audited (`addons.testing`). The GET and the other mutating routes return the testing state `{ enabled, current, previous, maxUploadBytes }`, where each build is `{ buildId, id, name, version, permissions, uploadedAt, sha256, approved, previewPermissions }` or `null`. Build routes return 403 while testing is disabled. Upload, approve, rollback and delete return 409 when `buildId` (or `build`) is not the current build or another ZIP is still being validated; `preview` and the bridge return 404 instead for a build that is not current or not approved.
+
+| Method | Route | Description | Parameters |
+|--------|-------|-------------|------------|
+| GET | `/api/addons/testing` | Read the testing state | None |
+| POST | `/api/addons/testing` | Enable or disable Addon Testing. Disabling revokes approval of both kept builds | `enabled` (boolean) |
+| POST | `/api/addons/testing/build` | Upload a ZIP as the new current build (the old current becomes `previous`; older builds are deleted). Body is the raw ZIP with `content-type: application/zip` (415 otherwise). Limits: `maxUploadBytes` (at most 20 MB; 413), 80 MB expanded, 2000 entries, `addon.json` at the root, an HTML entry, safe unique paths and no links (400) | `build` query param: the current `buildId`, omitted when there is none |
+| POST | `/api/addons/testing/approve` | Approve the current build for preview. `permissions` must equal its `previewPermissions` (400 otherwise) | `buildId`, `permissions[]` |
+| POST | `/api/addons/testing/rollback` | Swap the current and previous builds (404 without a previous build) | `buildId` |
+| POST | `/api/addons/testing/preview` | Open a preview of the approved current build (404 if it is not approved). Returns `{ src }`, a `/addon-test-preview/{ticket}/{entry}` URL valid for 15 minutes, for this session only (opening another replaces it; 429 past 64 open previews) | `buildId` |
+| DELETE | `/api/addons/testing/build` | Remove both kept builds and their test storage | `buildId` |
+| POST | `/api/addons/testing/{buildId}/bridge` | Bridge for the approved current build. Only the typed reads (`leadership.players.list`, `players.summary.list`, `players.identity.list`, `players.progression.get`, the `ops.health.*`, `ops.activity.summary`, `ops.resources.summary`, `ops.combat.deaths` and `ops.economy.summary` reads, `server.hardware.status`, `realtime.health`, `realtime.objects`) and `addon.storage.*` (kept per build, separate from installed addon data) are accepted (403 for other actions); each needs one of the build's manifest permissions among `players:read`, `ops:read`, `server:status`, `realtime:read`, `files:addon-data`. Rate-limited per session; audited as `addons.testing.bridge` | `action`, payload varies |
+
+Preview files are served from `/addon-test-preview/{ticket}/...` (outside `/api/`) with a sandboxed CSP limited to that ticket's paths. A ticket stops working when it expires, the build changes or is unapproved, testing is disabled, or the session that opened it can no longer test addons (404).
+
 ### Player Identity Bridge
 
 `players.identity.list` requires an approved `players:read` addon permission. It returns the minimal player identity data needed to correlate addon events: `name`, `actorId`, `controllerId`, `accountId`, `funcomId`, `flsId`, `platformId`, `platformName`, `status`, and `map`. Addons do not need direct access to the Console player REST endpoints.
@@ -1213,11 +1406,23 @@ semantics.
 
 ---
 
+## Chat
+
+Opt-in Map, Guild and Proximity chat history; see [CHAT-HISTORY-RESEARCH.md](../runtime/CHAT-HISTORY-RESEARCH.md). Collection is disabled by default.
+
+| Method | Route | Description | Parameters |
+|--------|-------|-------------|------------|
+| GET | `/api/chat/history` | Read stored chat, newest first. Requires `chat:read`. Returns `{ settings, state, lastCheckedAt, maxRows, maxBytes, channels, rows, total, page, limit, canConfigure }`; 400 on invalid filters | `q?` (truncated to 200 characters), `channel?` (`Map`\|`Guild`\|`Proximity`), `context?` (truncated to 180 characters), `page?` (0-10000, default 0), `limit?` (`25`\|`50`\|`100`\|`200`, default 50) |
+| POST | `/api/chat/settings` | Save collection settings. Requires `chat:configure`; audited. Returns the updated status; 400 on invalid values | `enabled` (boolean), `retentionDays` (integer 1-30). Defaults: disabled, 7 days |
+| DELETE | `/api/chat/history` | Clear stored chat history. Requires `chat:configure`; audited | None |
+
+---
+
 ## Settings & Public Directory
 
 | Method | Route | Description | Parameters |
 |--------|-------|-------------|------------|
-| POST | `/api/settings/admin-password` | Change admin password | `currentPassword`, `newPassword`, plus `totpCode` once a second factor is enrolled |
+| POST | `/api/settings/admin-password` | Change admin password. `newPassword` needs at least 13 characters with a lowercase letter, an uppercase letter, a digit and a symbol. Returns 400 when `ADMIN_PASSWORD` manages the password or admin authentication is disabled | `currentPassword`, `newPassword`, plus `totpCode` once a second factor is enrolled |
 | POST | `/api/auth/2fa/recovery-codes/regenerate` | Issue a fresh set of 10 recovery codes, invalidating the old set. Requires `CONSOLE_TOTP_ENABLED=1` and an enrolled factor. Mapped to `settings:regenerate-recovery-codes`, which the **default** `admin` policy's explicit `Deny settings:*` makes owner-only — that is a default, not an enforced property: `PUT /api/settings/iam/policy` can grant it to another tier (#529). Returns the new codes **once**. Revokes no sessions. | `currentPassword`, `totpCode` |
 | POST | `/api/settings/web-port` | Change web console port | `port` (number 1-65535) |
 | GET | `/api/settings/iam/policies` | Return the active IAM policy store (all tiers) | None |
@@ -1291,7 +1496,7 @@ Named, revocable bearer credentials for calling this API from outside the browse
 |--------|-------|-------------|------------|
 | GET | `/api/settings/api-keys` | List API keys, without any secret or hash | None |
 | GET | `/api/settings/api-keys/catalog` | List the namespaces a key can be scoped to, and whether each supports writes | None |
-| POST | `/api/settings/api-keys` | Create a key. Returns the full key once, in `secret` | `name`, `scopes?` (map of namespace to `"read"` \| `"write"`), `expiresAt?` (ISO date or null), `rateLimitPerMinute?` (1-10000, default 60) |
+| POST | `/api/settings/api-keys` | Create a key. Returns the full key once, in `secret` | `name`, `scopes?` (map of namespace to `"read"` \| `"write"`, or to an array of explicit action names; only the array form can grant actions a level never covers, such as `backups:download-system`), `expiresAt?` (ISO date or null), `rateLimitPerMinute?` (1-10000, default 60) |
 | PUT | `/api/settings/api-keys/{id}` | Update a key. `scopes` replaces wholesale | `id`, `name?`, `scopes?`, `enabled?`, `expiresAt?`, `rateLimitPerMinute?` |
 | DELETE | `/api/settings/api-keys/{id}` | Revoke a key permanently | `id` |
 
@@ -1425,7 +1630,7 @@ Failed requests return error objects:
 List endpoints with paginated results use these query parameters:
 - `q` — search query (optional)
 - `page` — page number (default: 0)
-- `pageSize` — results per page (default: 20)
+- `pageSize` — results per page (default: 50; `/api/players/online` defaults to 200)
 - `sortColumn` — column to sort by
 - `sortDirection` — "asc" or "desc"
 
