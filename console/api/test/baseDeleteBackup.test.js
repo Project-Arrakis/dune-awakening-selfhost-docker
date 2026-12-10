@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { baseBackupDir, parseJsonBackupMode, saveBaseBackupJson } from "../src/services/baseDeleteBackup.js";
@@ -13,6 +13,8 @@ test("jsonBackup defaults to a server-side file, allows an explicit none, and re
   assert.equal(parseJsonBackupMode("server"), "server");
   assert.equal(parseJsonBackupMode("client"), "client");
   assert.throws(() => parseJsonBackupMode("everywhere"), (error) => error.statusCode === 400 && /jsonBackup must be one of/.test(error.message));
+  assert.throws(() => parseJsonBackupMode(5), (error) => error.statusCode === 400);
+  assert.throws(() => parseJsonBackupMode({ mode: "server" }), (error) => error.statusCode === 400);
 });
 
 test("the backup folder is runtime/backups/bases unless CONSOLE_BASE_BACKUP_DIR says otherwise", () => {
@@ -33,7 +35,10 @@ test("saveBaseBackupJson writes a checked, private file and never overwrites", (
     assert.equal(readFileSync(saved.path, "utf8"), text);
     assert.match(saved.sha256, /^[0-9a-f]{64}$/);
     if (process.platform !== "win32") assert.equal(statSync(saved.path).mode & 0o777, 0o600);
-    assert.throws(() => saveBaseBackupJson({ dir: join(dir, "bases"), baseId: 42, text, summary: { ownerName: "Some Owner", name: "My/Base:1" }, now }), /already exists/);
+    // A second save into the same second and name is refused, and the first file is left exactly as it was.
+    assert.throws(() => saveBaseBackupJson({ dir: join(dir, "bases"), baseId: 42, text: JSON.stringify({ other: true }), summary: { ownerName: "Some Owner", name: "My/Base:1" }, now }), /already exists/);
+    assert.equal(readFileSync(saved.path, "utf8"), text);
+    assert.deepEqual(readdirSync(join(dir, "bases")), [saved.file]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -56,7 +61,8 @@ test("saveBaseBackupJson refuses an empty or non-JSON export and leaves nothing 
   try {
     assert.throws(() => saveBaseBackupJson({ dir, baseId: 1, text: "" }), /came back empty/);
     assert.throws(() => saveBaseBackupJson({ dir, baseId: 1, text: "not json {" }), /not valid JSON/);
-    assert.equal(existsSync(join(dir, "x")), false);
+    // Nothing is left in the folder after either refusal (an invalid file is removed again, an empty export never creates one).
+    assert.deepEqual(readdirSync(dir), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -6737,11 +6737,11 @@ async function baseDeleteRoute(req, res, path) {
     }
     duneDb.queueBaseDelete(config.repoRoot, { baseId, map: "", partitionId: 0 });
     let queued = false;
+    let jsonBackup = { mode: jsonBackupMode };
     try {
       // "server" mode: export the live base and write it to disk BEFORE the delete is queued or run. If the export or the
       // write fails (a base with no owner cannot be exported, for example) nothing is deleted or queued, and the operator
       // is told why; the finally below removes the placeholder. A queued delete keeps the file as it was at this moment.
-      let jsonBackup = { mode: jsonBackupMode };
       if (jsonBackupMode === "server") {
         let text; let summary; let saved;
         try {
@@ -6784,9 +6784,16 @@ async function baseDeleteRoute(req, res, path) {
       // and retries against ids that no longer resolve.
       cancelPendingRefillsForBase(baseId);
       return { ...result, backupCreated: true, jsonBackup };
+    } catch (error) {
+      // The file is already on disk when a later step fails; say so, so it is not mistaken for a backup of a deleted base.
+      if (jsonBackup.file && error && !error.conflict && !/base backup file .* was written/.test(String(error.message))) {
+        error.message = `${error.message} A base backup file was written before the failure: ${jsonBackup.file}.`;
+      }
+      throw error;
     } finally {
       if (!queued) {
-        try { duneDb.cancelQueuedBaseDelete(config.repoRoot, baseId); } catch {}
+        // Not swallowed silently: a reservation that stays behind blocks this base until it is cancelled or expires.
+        try { duneDb.cancelQueuedBaseDelete(config.repoRoot, baseId); } catch (error) { console.error(`Could not remove the delete reservation for base ${baseId}: ${String(error?.message || error).slice(0, 200)}`); }
       }
     }
   }, { baseId });

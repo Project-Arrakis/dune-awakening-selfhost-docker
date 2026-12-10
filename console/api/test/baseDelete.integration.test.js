@@ -577,3 +577,47 @@ test("real PostgreSQL: a failed safety backup aborts the whole flush pass, leavi
     });
   });
 });
+
+// A delete request reserves its base (no map, no partition) while it exports the base, writes the base backup file and takes
+// the safety backup. Partition 0 reads as write-safe, so the 5-second flush tick used to delete the base underneath the
+// request, before its backup file existed.
+test("real PostgreSQL: flush never deletes a base that a delete request has only reserved", async (t) => {
+  await withDatabase(t, async (pool) => {
+    await withTempRepoRoot(async (repoRoot) => {
+      _resetRefillPartitionDwellForTests();
+      await pool.query("insert into dune.world_partition (partition_id, map, server_id) values (3, 'Survival_1', null)");
+      queueBaseDelete(repoRoot, { baseId: BUILDING_ACTORS[0], map: "", partitionId: 0 });
+
+      const db = pgTransactionalDb(pool);
+      let backupCalls = 0;
+      const result = await flushBaseDeletes(db, repoRoot, { onBeforeApply: () => { backupCalls += 1; } });
+
+      assert.deepEqual(result.flushed, [], "a reservation is not a delete");
+      assert.equal(backupCalls, 0);
+      assert.equal(listQueuedBaseDeletes(repoRoot).length, 1, "the reservation stays for the request that made it");
+      assert.equal(await actorCount(pool, [CLAIM_ACTOR]), 1, "the base must still exist");
+    });
+  });
+});
+
+test("real PostgreSQL: a reservation nobody finished is dropped after 15 minutes, still without deleting the base", async (t) => {
+  await withDatabase(t, async (pool) => {
+    await withTempRepoRoot(async (repoRoot) => {
+      _resetRefillPartitionDwellForTests();
+      await pool.query("insert into dune.world_partition (partition_id, map, server_id) values (3, 'Survival_1', null)");
+      const queuedAt = Date.parse(queueBaseDelete(repoRoot, { baseId: BUILDING_ACTORS[0], map: "", partitionId: 0 }).queuedAt);
+
+      const db = pgTransactionalDb(pool);
+      const early = await flushBaseDeletes(db, repoRoot, { now: () => queuedAt + 14 * 60 * 1000 });
+      assert.deepEqual(early.flushed, []);
+      assert.equal(listQueuedBaseDeletes(repoRoot).length, 1);
+
+      const late = await flushBaseDeletes(db, repoRoot, { now: () => queuedAt + 16 * 60 * 1000 });
+      assert.equal(late.flushed.length, 1);
+      assert.equal(late.flushed[0].ok, false);
+      assert.equal(late.flushed[0].dropped, true);
+      assert.deepEqual(listQueuedBaseDeletes(repoRoot), []);
+      assert.equal(await actorCount(pool, [CLAIM_ACTOR]), 1, "an abandoned reservation never deletes the base");
+    });
+  });
+});

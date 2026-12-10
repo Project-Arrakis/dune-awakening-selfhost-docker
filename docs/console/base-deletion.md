@@ -220,6 +220,29 @@ when the queue flushes. A base the export cannot describe (for example one with
 no owner) cannot be deleted with `"client"` or `"server"`; choose `"none"` or
 fix the base first.
 
+Things worth knowing:
+
+- **`"client"` is the browser's word, not the server's.** The Console cannot see
+  whether the browser actually saved the file (the person may cancel a Save As
+  prompt or the browser may block it), so a direct API caller who sends
+  `"client"` gets the same result as `"none"`. The audit entry records the mode
+  that was sent. The Delete Base dialog only moves on after the download call
+  has finished; use `"server"` when the Console must hold the copy.
+- **The file is made safe before the delete.** It is written under a temporary
+  name, flushed to disk, read back and parsed, and only then given its final name
+  (it never replaces an existing file), so a full disk or a crash never leaves a
+  truncated file that looks like a backup. If the export or the write fails, the
+  base is not deleted and nothing is queued.
+- **A request reserves the base while it prepares.** From the moment the request
+  starts until the delete is applied or queued, the base is held in the pending
+  queue with no map or partition. The background flush ignores such entries, and
+  removes one nobody finished after 15 minutes, so the delete cannot be applied
+  underneath a request that has not finished its backup.
+- **A file can outlive a failed delete.** If the file was written and a later
+  step (the database backup or the delete itself) fails, the error names the
+  file; the base is still there.
+
+
 ## Transaction atomicity
 
 The delete itself — the `FOR UPDATE` lock on the claim actor's `actors` row,

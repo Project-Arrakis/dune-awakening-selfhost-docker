@@ -99,6 +99,7 @@ const commonRow = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(saveDownload).mockReset(); // some tests give it a pending or failing implementation
   // Instance names are cached at module scope so remounting the panel does not
   // respawn the CLI. That cache outlives a single test, so a case asserting a
   // cold lookup would otherwise read the previous case's resolved names.
@@ -755,6 +756,79 @@ describe("BasesPanel base deletion", () => {
 
     await waitFor(() => expect(props.onError).toHaveBeenCalledWith("This base has no owner to export. Nothing was deleted."));
     expect(basesApi.deleteBase).not.toHaveBeenCalled();
+  });
+
+  it("does not request the delete until the downloaded file has been saved", async () => {
+    vi.mocked(basesApi.list).mockResolvedValue(listResponse(
+      { bases: true, baseDelete: true, baseDeleteQueue: false },
+      { ...deletableBase, base_id: "2108", name: "Sietch Slow Save" }
+    ));
+    let finishSave: () => void = () => {};
+    vi.mocked(saveDownload).mockImplementation(() => new Promise<void>((resolve) => { finishSave = resolve; }));
+    vi.mocked(baseBackupsApi.downloadLiveBase).mockResolvedValue(new Response("{}"));
+    vi.mocked(basesApi.deleteBase).mockResolvedValue({ supported: true, backupCreated: true, result: { ok: true, baseId: 2108, jsonBackup: { mode: "client" } } });
+
+    renderPanel();
+    fireEvent.click(await awaitFreshRows("Sietch Slow Save"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Delete Base" })).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(saveDownload).toHaveBeenCalled());
+    // The save has started but not finished: nothing may have been deleted yet.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(basesApi.deleteBase).not.toHaveBeenCalled();
+    finishSave();
+    await waitFor(() => expect(basesApi.deleteBase).toHaveBeenCalledWith("2108", "client"));
+  });
+
+  it("deletes nothing when saving the downloaded file fails", async () => {
+    vi.mocked(basesApi.list).mockResolvedValue(listResponse(
+      { bases: true, baseDelete: true, baseDeleteQueue: false },
+      { ...deletableBase, base_id: "2109", name: "Sietch Save Fails" }
+    ));
+    vi.mocked(baseBackupsApi.downloadLiveBase).mockResolvedValue(new Response("{}"));
+    vi.mocked(saveDownload).mockRejectedValue(new Error("The browser blocked the download."));
+
+    const props = renderPanel();
+    fireEvent.click(await awaitFreshRows("Sietch Save Fails"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Delete Base" })).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(props.onError).toHaveBeenCalledWith("The browser blocked the download. Nothing was deleted."));
+    expect(basesApi.deleteBase).not.toHaveBeenCalled();
+  });
+
+  it("says the file was downloaded when the delete itself then fails", async () => {
+    vi.mocked(basesApi.list).mockResolvedValue(listResponse(
+      { bases: true, baseDelete: true, baseDeleteQueue: false },
+      { ...deletableBase, base_id: "2110", name: "Sietch Delete Fails" }
+    ));
+    vi.mocked(baseBackupsApi.downloadLiveBase).mockResolvedValue(new Response("{}"));
+    vi.mocked(saveDownload).mockResolvedValue(undefined);
+    vi.mocked(basesApi.deleteBase).mockRejectedValue(new Error("The map is busy."));
+
+    const props = renderPanel();
+    fireEvent.click(await awaitFreshRows("Sietch Delete Fails"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Delete Base" })).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(props.onError).toHaveBeenCalledWith(expect.stringMatching(/The base backup file was downloaded, but the delete failed: The map is busy\./)));
+    expect(screen.queryByText(/was deleted\./)).not.toBeInTheDocument();
+  });
+
+  it("shows the server's own error, with no downloaded-file wording, when a server-side delete fails", async () => {
+    vi.mocked(basesApi.list).mockResolvedValue(listResponse(
+      { bases: true, baseDelete: true, baseDeleteQueue: false },
+      { ...deletableBase, base_id: "2111", name: "Sietch Server Fails" }
+    ));
+    vi.mocked(basesApi.deleteBase).mockRejectedValue(new Error("This base has no owner to export. The base was not deleted."));
+
+    const props = renderPanel();
+    fireEvent.click(await awaitFreshRows("Sietch Server Fails"));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Base" });
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Save a base backup file on the server/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(props.onError).toHaveBeenCalledWith("This base has no owner to export. The base was not deleted."));
+    expect(props.onError).not.toHaveBeenCalledWith(expect.stringMatching(/was downloaded/));
+    expect(baseBackupsApi.downloadLiveBase).not.toHaveBeenCalled();
   });
 
   it("can ask the server to write the base backup file, and reports the file name", async () => {
