@@ -1266,6 +1266,8 @@ pre-write backup before the query is rejected.
 | POST | `/api/admin/message-of-the-day` | Save/restore MOTD | `settings?` or `restoreDefaults: true` |
 | GET | `/api/admin/player-announcements` | Get announcement settings | None |
 | POST | `/api/admin/player-announcements` | Save/restore announcements | `settings?` or `restoreDefaults: true` |
+| GET | `/api/admin/player-login-messages` | List the private messages queued for players' next login. Needs the named grant `admin:player-login-messages:read` | None |
+| POST | `/api/admin/player-login-messages` | Queue a private message for one or more players (`action: "queue"`) or cancel a queued one (`action: "cancel"`). Needs the named grant `admin:player-login-messages:write`; the answer lists the whole queue only when the caller can also read it, otherwise just the entries this call touched. Audited | `action`, then `playerIds` (or `playerId`) and `message` to queue, or `id` to cancel |
 | GET | `/api/admin/map-chat-schedules` | List scheduled recurring in-map chat messages | None |
 | POST | `/api/admin/map-chat-schedules` | Save, delete, or immediately run a scheduled map message | `action` (`"save"`, `"delete"`, or `"run"`), plus `schedule` (for `save`) or `id` (for `delete`/`run`) |
 
