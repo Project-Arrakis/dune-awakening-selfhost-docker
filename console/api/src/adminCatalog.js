@@ -259,8 +259,9 @@ function isValidStackSize(value) {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
 }
 
-// The catalog's item ids (a Map keyed by id, including grant ids). The same object comes back until
-// admin-items.json changes, so a caller can tell a changed catalog by identity.
+// The catalog's item ids (a Map keyed by id, including grant ids). READ-ONLY: this is the cache's own map, so a caller
+// must never set or delete on it. The same object comes back until admin-items.json changes, so a caller can tell a
+// changed catalog by identity.
 export function catalogItemIds(repoRoot) {
   return loadAdminItemsCatalog(repoRoot).byId;
 }

@@ -50,6 +50,16 @@ test("an item the catalog does not have is refused, and a catalog that loses an 
   assert.throws(() => loadRefiningRecipes(root), /CopperBar is not an item in the catalog/);
 });
 
+test("a rejected file is judged once, until the file or the catalog changes", () => {
+  const bad = { source: "x", recipes: [] };
+  const root = installRoot({ refining: bad });
+  let first;
+  assert.throws(() => loadRefiningRecipes(root), (error) => { first = error; return true; });
+  assert.throws(() => loadRefiningRecipes(root), (error) => error === first, "the same rejection, not a new parse");
+  writeFileSync(join(root, "runtime/data/refining-recipes.json"), JSON.stringify({ source: "fixed", recipes: [recipe()] }));
+  assert.equal(loadRefiningRecipes(root).source, "fixed", "a changed file is read again");
+});
+
 test("a file that fails its checks is refused whole", () => {
   const root = installRoot({ refining: { source: "x", recipes: [] } });
   assert.throws(() => loadRefiningRecipes(root), /recipes must be a non-empty list/);
@@ -79,6 +89,11 @@ test("the validator accepts a good file and refuses each way it can be wrong", (
     ["no outcome", (f) => { f.recipes[0].outcome = []; }, /outcome must be a non-empty list/],
     ["ingredients not a list", (f) => { f.recipes[0].ingredients = { AzuriteOre: 2 }; }, /ingredients must be a non-empty list/],
     ["entry not an object", (f) => { f.recipes[0].outcome = ["CopperBar"]; }, /must be an object/],
+    ["path-like row", (f) => { f.recipes[0].row = "../x"; }, /row is invalid/],
+    ["ampersand in station", (f) => { f.recipes[0].stations = ["a&b"]; }, /stations must be a non-empty list/],
+    ["duplicate station", (f) => { f.recipes[0].stations = ["LargeOreRefinery", "LargeOreRefinery"]; }, /stations has a duplicate/],
+    ["duplicate ingredient", (f) => { f.recipes[0].ingredients.push({ item: "AzuriteOre", amount: 3 }); }, /ingredients has a duplicate/],
+    ["duplicate outcome", (f) => { f.recipes[0].outcome.push({ item: "CopperBar", amount: 1 }); }, /outcome has a duplicate/],
     ["bad item id", (f) => { f.recipes[0].ingredients[0].item = "Azurite Ore"; }, /item is invalid/],
     ["unknown item", (f) => { f.recipes[0].ingredients[0].item = "jasmiumCrystal"; }, /is not an item in the catalog/],
     ["None as an item", (f) => { f.recipes[0].outcome[0].item = "None"; }, /is not an item in the catalog/],

@@ -2153,7 +2153,7 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/vehicles\/[^/]+\/stored$/) && req.method === "DELETE") return vehicleStoredDeleteRoute(req, res, path);
   if (path.match(/^\/api\/vehicles\/[^/]+$/) && req.method === "DELETE") return vehicleDeleteRoute(req, res, path);
   if (path === "/api/admin/items/catalog") return json(res, 200, { rows: listCatalogItems(config.repoRoot, { q: url.searchParams.get("q") || "", limit: url.searchParams.get("limit") || 500 }) });
-  if (path === "/api/admin/items/refining") return refiningRecipesRoute(req, res);
+  if (path === "/api/admin/items/refining") return refiningRecipesRoute(res);
   if (path === "/api/admin/items/search") return commandJson(res, "adminItemSearch", { q: url.searchParams.get("q") || "" });
   if (path === "/api/admin/items") return commandJson(res, url.searchParams.get("category") ? "adminItemListCategory" : "adminItemList", { category: url.searchParams.get("category") || "" });
   if (path === "/api/admin/vehicles/structured") return structuredVehiclesRoute(res);
@@ -5880,11 +5880,10 @@ async function playerLoginMessagesRoute(req, res) {
   }
 }
 
-// Read-only: the shipped refining data (see refiningRecipes.js); 404 when the Console has none. Only GET is served; the route table also
-// authorizes GET alone, so anything else is refused before it gets here and this check is a second guard.
-function refiningRecipesRoute(req, res) {
+// Read-only: the shipped refining data (see refiningRecipes.js); 404 when the Console has none. Only GET is served: ROUTE_ACTIONS
+// has a row for GET alone, so the router refuses every other verb before it gets here.
+function refiningRecipesRoute(res) {
   const headers = { "cache-control": "no-store" };
-  if (req.method !== "GET") return json(res, 405, { error: "Method not allowed" }, headers);
   try {
     const answer = loadRefiningRecipes(config.repoRoot);
     if (!answer) return json(res, 404, { error: "No refining data is installed on this Console." }, headers);

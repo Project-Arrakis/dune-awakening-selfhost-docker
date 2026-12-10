@@ -18,12 +18,12 @@ const FIXTURE = {
 
 // The harness links runtime/data to the real data directory; a test that wants its own refining file
 // replaces the link with a directory that has the real catalog and the fixture.
-function withRefiningFile({ root }) {
+function withRefiningFile({ root }, file = FIXTURE) {
   const data = join(root, "runtime/data");
   rmSync(data, { recursive: true, force: true });
   mkdirSync(data, { recursive: true });
   copyFileSync(join(REAL_DATA, "admin-items.json"), join(data, "admin-items.json"));
-  writeFileSync(join(data, "refining-recipes.json"), JSON.stringify(FIXTURE));
+  writeFileSync(join(data, "refining-recipes.json"), JSON.stringify(file));
 }
 
 test("real HTTP, no refining file installed: GET answers 404 with a plain message, not a 500", { timeout: 90000 }, async (t) => {
@@ -32,6 +32,18 @@ test("real HTTP, no refining file installed: GET answers 404 with a plain messag
     assert.equal(response.status, 404, `${response.text}\n${logs()}`);
     assert.deepEqual(response.body, { error: "No refining data is installed on this Console." });
     assert.equal(response.headers.get("cache-control"), "no-store");
+  });
+});
+
+test("real HTTP, an invalid refining file: GET answers 500 with a fixed message, no-store, and nothing from the file", { timeout: 90000 }, async (t) => {
+  const bad = { ...FIXTURE, recipes: [{ ...FIXTURE.recipes[0], ingredients: [{ item: "NoSuchItemAnywhere", amount: 2 }] }] };
+  await withConsole(t, { beforeStart: (context) => withRefiningFile(context, bad) }, async ({ call, logs }) => {
+    const response = await call("GET", "/api/admin/items/refining");
+    assert.equal(response.status, 500, `${response.text}
+${logs()}`);
+    assert.deepEqual(response.body, { error: "Refining data is unavailable." });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.equal(response.text.includes("NoSuchItemAnywhere"), false, "the client is not told which id failed");
   });
 });
 
