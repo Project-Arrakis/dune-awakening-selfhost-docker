@@ -187,8 +187,8 @@ test("a malformed recovery code is rejected without a server error", async () =>
   }
 });
 
-// Regression test for the exact sequence the reviewer reported on upstream PR
-// #201 (2026-09-06): two outstanding recovery sessions, opened with two
+// Regression test for the exact sequence reported on upstream PR
+// #201: two outstanding recovery sessions, opened with two
 // different recovery codes, both complete "confirm" -- the first legitimately
 // replaces the authenticator, and the second (now stale) must NOT be able to
 // silently overwrite it. Before the fix both confirms returned 200 and the
@@ -202,7 +202,7 @@ test("a second recovery code is rejected once one is already pending, and the ol
   // structurally impossible -- the first successful recovery-code
   // consumption wipes every sibling code atomically, so a second code is
   // rejected immediately, never mints a session at all. This test covers
-  // both halves of the RFC's atomic-invalidation promise the reviewer's report
+  // both halves of the RFC's atomic-invalidation promise the review report
   // named directly: sibling-code rejection, and the old TOTP being dead for
   // normal login during the pending window (not just after commit()).
   const port = await getFreePort();
@@ -308,7 +308,7 @@ test("a standing session's own credential-proof actions report the accurate mid-
 });
 
 test("the recovery-pending state persists across a process restart", async () => {
-  // The reviewer explicitly asked for this: the atomic invalidation must be a
+  // The review explicitly asked for this: the atomic invalidation must be a
   // real, persisted store write, not in-memory-only state a restart would
   // silently lose (which would resurrect the old TOTP secret and let a
   // second sibling code succeed again).
@@ -344,8 +344,8 @@ test("the recovery-pending state persists across a process restart", async () =>
 });
 
 test("a normal session created BEFORE recovery re-setup is revoked once the re-setup completes", async () => {
-  // The resetup half of the reviewer's session-lifecycle report (review
-  // finding, upstream PR #201, 2026-09-08) -- the enrollment half is covered
+  // The resetup half of the session-lifecycle review report (upstream
+  // PR #201) -- the enrollment half is covered
   // in enrollmentFlow.integration.test.js.
   const port = await getFreePort();
   const tempDir = mkdtempSync(join(tmpdir(), "recovery-e2e-session-revoke-"));
@@ -378,7 +378,7 @@ test("a normal session created BEFORE recovery re-setup is revoked once the re-s
     assert.equal((await confirm.json()).reconfigured, true);
 
     // The cookie from BEFORE the recovery must now be dead -- this is
-    // exactly the attack the reviewer described: a session hijacked before the
+    // exactly the attack the review described: a session hijacked before the
     // operator noticed and recovered must not survive the recovery.
     const meAfter = await api(port, "/api/auth/me", { method: "GET", cookie: preCookie });
     assert.equal(meAfter.status, 401, "a session that predates the authenticator replacement must not survive it");

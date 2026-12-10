@@ -527,3 +527,96 @@ test("the documented restore preview window is forwarded into the console contai
   assert.match(compose, /^\s+ADMIN_RESTORE_PREVIEW_TTL_MS:\s+"\$\{ADMIN_RESTORE_PREVIEW_TTL_MS:-900000\}"$/m);
   assert.match(envExample, /^ADMIN_RESTORE_PREVIEW_TTL_MS=900000$/m);
 });
+
+test("the Discord session re-check interval cannot be turned off", () => {
+  const repoRoot = mkdtempSync(join(tmpdir(), "arrakis-config-"));
+  const saved = { dir: process.env.DUNE_DOCKER_DIR, value: process.env.DISCORD_SESSION_REVALIDATE_SECONDS };
+  process.env.DUNE_DOCKER_DIR = repoRoot;
+  try {
+    const intervalFor = (value) => {
+      if (value === undefined) delete process.env.DISCORD_SESSION_REVALIDATE_SECONDS;
+      else process.env.DISCORD_SESSION_REVALIDATE_SECONDS = value;
+      return loadConfig().discordSessionRevalidateMs;
+    };
+    assert.equal(intervalFor(undefined), 30_000);
+    assert.equal(intervalFor("0"), 30_000, "0 must not switch re-validation off");
+    assert.equal(intervalFor("-5"), 30_000);
+    assert.equal(intervalFor("soon"), 30_000);
+    assert.equal(intervalFor("1"), 5_000, "a positive value is raised to the 5 second floor");
+    assert.equal(intervalFor("60"), 60_000);
+  } finally {
+    if (saved.dir === undefined) delete process.env.DUNE_DOCKER_DIR; else process.env.DUNE_DOCKER_DIR = saved.dir;
+    if (saved.value === undefined) delete process.env.DISCORD_SESSION_REVALIDATE_SECONDS; else process.env.DISCORD_SESSION_REVALIDATE_SECONDS = saved.value;
+    rmSync(repoRoot, { recursive: true, force: true });
+  }
+});
+
+test("an ignored Discord session re-check interval is reported once at boot, a valid or unset one is not", () => {
+  const repoRoot = mkdtempSync(join(tmpdir(), "arrakis-config-"));
+  const saved = { dir: process.env.DUNE_DOCKER_DIR, value: process.env.DISCORD_SESSION_REVALIDATE_SECONDS };
+  const originalWarn = console.warn;
+  process.env.DUNE_DOCKER_DIR = repoRoot;
+  try {
+    const warningsFor = (value) => {
+      if (value === undefined) delete process.env.DISCORD_SESSION_REVALIDATE_SECONDS;
+      else process.env.DISCORD_SESSION_REVALIDATE_SECONDS = value;
+      const lines = [];
+      console.warn = (...args) => { lines.push(args.join(" ")); };
+      try { loadConfig(); } finally { console.warn = originalWarn; }
+      return lines.filter((line) => line.includes("DISCORD_SESSION_REVALIDATE_SECONDS"));
+    };
+    for (const bad of ["0", "-5", "soon"]) {
+      const lines = warningsFor(bad);
+      assert.equal(lines.length, 1, `one warning for ${bad}`);
+      assert.match(lines[0], /was ignored/);
+      assert.match(lines[0], /default of 30 seconds/);
+    }
+    assert.deepEqual(warningsFor(undefined), []);
+    assert.deepEqual(warningsFor(""), []);
+    assert.deepEqual(warningsFor("60"), []);
+    assert.deepEqual(warningsFor("1"), []);
+  } finally {
+    console.warn = originalWarn;
+    if (saved.dir === undefined) delete process.env.DUNE_DOCKER_DIR; else process.env.DUNE_DOCKER_DIR = saved.dir;
+    if (saved.value === undefined) delete process.env.DISCORD_SESSION_REVALIDATE_SECONDS; else process.env.DISCORD_SESSION_REVALIDATE_SECONDS = saved.value;
+    rmSync(repoRoot, { recursive: true, force: true });
+  }
+});
+
+test("an ignored Discord session max-age is reported once at boot with a bounded echo, a valid or unset one is not", () => {
+  const repoRoot = mkdtempSync(join(tmpdir(), "arrakis-config-"));
+  const saved = { dir: process.env.DUNE_DOCKER_DIR, value: process.env.DISCORD_SESSION_MAX_AGE_MINUTES };
+  const originalWarn = console.warn;
+  process.env.DUNE_DOCKER_DIR = repoRoot;
+  try {
+    const run = (value) => {
+      if (value === undefined) delete process.env.DISCORD_SESSION_MAX_AGE_MINUTES;
+      else process.env.DISCORD_SESSION_MAX_AGE_MINUTES = value;
+      const lines = [];
+      console.warn = (...args) => { lines.push(args.join(" ")); };
+      let config;
+      try { config = loadConfig(); } finally { console.warn = originalWarn; }
+      return { ms: config.discordSessionMaxAgeMs, lines: lines.filter((line) => line.includes("DISCORD_SESSION_MAX_AGE_MINUTES")) };
+    };
+    for (const bad of ["-1", "soon"]) {
+      const { ms, lines } = run(bad);
+      assert.equal(ms, 60 * 60 * 1000, `${bad} falls back to the default`);
+      assert.equal(lines.length, 1, `one warning for ${bad}`);
+      assert.match(lines[0], /was ignored/);
+      assert.match(lines[0], /default of 60 minutes/);
+    }
+    const long = run("x".repeat(200)).lines[0];
+    assert.ok(long.length < 300, "only a bounded slice of the value is echoed");
+    assert.doesNotMatch(long, /x{41}/);
+    assert.deepEqual(run(undefined).lines, []);
+    assert.deepEqual(run("").lines, []);
+    assert.deepEqual(run("0").lines, [], "0 is a valid way to turn the cap off");
+    assert.deepEqual(run("90").lines, []);
+    assert.equal(run("0").ms, 0);
+  } finally {
+    console.warn = originalWarn;
+    if (saved.dir === undefined) delete process.env.DUNE_DOCKER_DIR; else process.env.DUNE_DOCKER_DIR = saved.dir;
+    if (saved.value === undefined) delete process.env.DISCORD_SESSION_MAX_AGE_MINUTES; else process.env.DISCORD_SESSION_MAX_AGE_MINUTES = saved.value;
+    rmSync(repoRoot, { recursive: true, force: true });
+  }
+});
