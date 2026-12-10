@@ -31,14 +31,17 @@ import { adminBuildingMetadata, baseIsBackedUp, columnsFor, resolvePlayerTarget,
 // four tokens separated by single spaces are allowed.
 const SAFE_NAME_PATTERN = /^[A-Za-z0-9_.:-]+(?: [A-Za-z0-9_.:-]+){0,3}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// Safe means: only name characters, and nothing shaped like an identifier (a run
-// of 8 or more digits, or a UUID). The same rule runs in SQL and in JS.
+// Keep the SQL and JS checks aligned for content names stored as JSON or text.
 export function isSafeName(value) {
-  return typeof value === "string" && value.length <= 128 && SAFE_NAME_PATTERN.test(value) && !/[0-9]{8,}/.test(value.replace(/ /g, "")) && !UUID_PATTERN.test(value);
+  if (typeof value !== "string" || value.length > 128 || !SAFE_NAME_PATTERN.test(value)) return false;
+  const compact = value.replace(/ /g, "");
+  return !/[0-9]{8,}|^[0-9]+$|^[0-9a-f]{16,}$/i.test(compact) && !UUID_PATTERN.test(compact);
 }
 function safeNameSql(expr) {
-  return `(length(${expr}) <= 128 and ${expr} ~ '^[A-Za-z0-9_.:-]+( [A-Za-z0-9_.:-]+){0,3}$' and replace(${expr}, ' ', '') !~ '[0-9]{8,}'
-     and ${expr} !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')`;
+  const compact = `replace(${expr}, ' ', '')`;
+  return `(length(${expr}) <= 128 and ${expr} ~ '^[A-Za-z0-9_.:-]+( [A-Za-z0-9_.:-]+){0,3}$'
+     and ${compact} !~* '[0-9]{8,}|^[0-9]+$|^[0-9a-f]{16,}$'
+     and ${compact} !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')`;
 }
 
 // ADMIN_APPEARANCE_STATEMENT_TIMEOUT_MS exists so a test can force the timeout
@@ -230,7 +233,7 @@ export async function playerAppearance(db, id) {
   const flagsMissing = await capabilitiesFor(db, [{ table: "actors", columns: ["id", "properties"] }]);
   const wornMissing = await capabilitiesFor(db, [
     { table: "inventories", columns: ["id", "actor_id", "inventory_type"] },
-    { table: "items", columns: ["inventory_id", "template_id", "stats"] }
+    { table: "items", columns: ["id", "inventory_id", "template_id", "stats"] }
   ]);
   const capabilities = {
     helmetShown: flagsMissing.length === 0,
@@ -432,8 +435,7 @@ export async function baseAppearance(db, id) {
   ]);
   if (missing.length) {
     const reason = unsupportedReason(missing);
-    // buildings itself missing: nothing to resolve a base against.
-    if (missing.includes("dune.buildings")) {
+    if (missing.includes("dune.buildings") || missing.includes("dune.buildings.id")) {
       return shapeResponse({ dyed: false, dyes: false }, {}, { dyed: reason, dyes: reason });
     }
     const known = await readSnapshot(db, async (tx) => {
@@ -557,10 +559,21 @@ export async function baseAppearance(db, id) {
 // are not cached.
 export function createBaseAppearanceReader({ ttlMs = BASE_CACHE_MS, maxEntries = BASE_CACHE_ENTRIES, now = () => Date.now() } = {}) {
   const entries = new Map();
+  let cachedDb;
+  let cachedGeneration;
   return function readBaseAppearance(db, id) {
     // Validation runs before the cache so a bad id never creates an entry.
     const key = parseEntityId(id, "base id");
-    if (!(ttlMs > 0)) return baseAppearance(db, key);
+    const schemaCache = db.schemaCache;
+    // Sample the restore flag before returning a cached answer. The generation
+    // also changes when a restore task completes or the watcher observes one.
+    const restoring = schemaCache?.refresh();
+    if (db !== cachedDb || schemaCache?.generation !== cachedGeneration) {
+      entries.clear();
+      cachedDb = db;
+      cachedGeneration = schemaCache?.generation;
+    }
+    if (restoring || schemaCache?.enabled === false || !(ttlMs > 0)) return baseAppearance(db, key);
     const current = entries.get(key);
     if (current && current.expires > now()) return current.promise;
     const promise = baseAppearance(db, key);
