@@ -1,4 +1,4 @@
-// Shared response walker for the three appearance leaves (fork issues #1525-#1527).
+// Shared response walker for the three appearance leaves.
 //
 // The hosted portal drops any response key whose lower-cased name, ignoring "_"
 // and "-", ends in "id". That filter lives outside this repository, so this file

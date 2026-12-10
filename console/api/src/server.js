@@ -12,6 +12,7 @@ import { loadConfig, publicConfig, parseAllowedIps, resolvePorts } from "./confi
 import { createAuth, setSessionCookie, clearSessionCookie, json, withSecurityHeaders, parseCookies } from "./auth.js";
 import { createLoginRateLimiter, createMutationRateLimiter, resolveClientIp, createApiKeyRateLimiter } from "./rateLimit.js";
 import { createApiKeyStore, GLOBAL_RATE_LIMIT_PER_MINUTE } from "./apiKeys.js";
+import { createApiKeyDenialRecorder } from "./apiKeyDenials.js";
 import { scopeCatalog } from "./apiKeyScopes.js";
 import { createBridgeRateLimiter } from "./bridgeRateLimit.js";
 import { createInFlightShare } from "./inFlightShare.js";
@@ -79,7 +80,7 @@ import { actionForRoute, ROUTE_ACTIONS, NAMESPACES } from "./actions.js";
 import { resolvePlayerScope } from "./playerScope.js";
 import { evaluate, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
-import { AppearanceError, appearanceCacheMs, createAppearanceGate, createBaseAppearanceReader, isDatabaseUnavailable, isStatementTimeout, playerAppearance, vehicleAppearance } from "./appearance.js";
+import { AppearanceError, appearanceCacheMs, createAppearanceGate, createBaseAppearanceReader, isDatabaseUnavailable, isStatementTimeout, parseEntityId, playerAppearance, vehicleAppearance } from "./appearance.js";
 import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, ownedAccountHashFrom, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
 import { createPlatformLookupRoute } from "./playerPlatformLookup.js";
 import { discordAdapterEnabled, discordWritesEnabled } from "./integrations/discord/adapter.js";
@@ -122,7 +123,7 @@ import { ensureExchangeHistory, listExchangeTransactions } from "./services/exch
 import { listMarketExchanges, marketBotStatus, saveMarketBuybackSchedule, saveMarketSeedSchedule, decodeSeedPlanCsvUpload, exportMarketSeedPlanCsv, importMarketSeedPlanFromCsv, renameMarketSeedPlan, saveMarketSeedPlanAs, setActiveMarketSeedPlan } from "./services/exchangeMarket.js";
 import { saveMarketBotSettings } from "./services/marketBotSettings.js";
 import { loadMarketSeedPlan } from "./addonSeedJob.js";
-import { readMarketItemOverrides, saveMarketItemOverrides, readUnsafeTemplateIds, readContentByTemplate, marketContentPackStatus, listBotItemCatalogPickerItems, getOverrideRow, isRowEnabled, newItemKey } from "./services/marketItemOverrides.js";
+import { readMarketItemOverrides, saveMarketItemOverrides, readUnsafeTemplateIds, readVendorOnlyTemplateIds, readContentByTemplate, marketContentPackStatus, listBotItemCatalogPickerItems, getOverrideRow, isRowEnabled, newItemKey } from "./services/marketItemOverrides.js";
 import { autoRefillPublicState, clampAutoRefillNextRun, createAutoRefillScheduler, setBaseAutoRefill } from "./services/autoRefill.js";
 import { autoRefillWaterPublicState, clampAutoRefillWaterNextRun, createAutoRefillWaterScheduler, setBaseAutoRefillWater } from "./services/autoRefillWater.js";
 import { autoRefillSettingsView, saveAutoRefillSettings } from "./services/autoRefillSettings.js";
@@ -419,6 +420,8 @@ const playerByPlatformRoute = createPlatformLookupRoute({
   send: json,
   errorPayload: apiErrorPayload
 });
+// Every API key refusal (scope, unknown route, rate limit) goes through here.
+const apiKeyDenials = createApiKeyDenialRecorder({ audit, config, apiKeys });
 const realtime = createRealtime();
 const realtimeAgent = createRealtimeAgent({ repoRoot: config.repoRoot, health: () => realtime.health() });
 const encryptedApi = createEncryptedApi({ repoRoot: config.repoRoot });
@@ -583,8 +586,8 @@ const combatAvailability = createCombatAvailability(config, db);
 // dashboard polling many bases off the shared connection pool. 0 turns the cache
 // off (ADMIN_APPEARANCE_BASE_CACHE_MS, parsed in appearance.js). The gate caps how
 // many appearance answers hold a pooled connection at once.
-const readBaseAppearance = createBaseAppearanceReader({ ttlMs: appearanceCacheMs(process.env.ADMIN_APPEARANCE_BASE_CACHE_MS) });
 const runAppearanceGated = createAppearanceGate();
+const readBaseAppearance = createBaseAppearanceReader({ ttlMs: appearanceCacheMs(process.env.ADMIN_APPEARANCE_BASE_CACHE_MS), run: runAppearanceGated });
 const appearanceWarned = new Map();
 // One line per cause per minute, so an outage is visible in the log without a
 // line for every poll.
@@ -854,6 +857,9 @@ const server = createServer((req, res) => {
   });
 }).listen(config.port, config.host, () => {
   console.log(`${config.appName} API listening on http://${config.host}:${server.address().port}`);
+  // Its own line: tests and outside scripts parse the URL out of the one above.
+  const keyCount = apiKeys.list().length;
+  console.log(`Console ${config.version} started; ${keyCount} API key${keyCount === 1 ? "" : "s"} loaded`);
   if (config.host === "0.0.0.0") {
     console.warn("Warning: ADMIN_BIND_HOST is 0.0.0.0 — the Web Console is reachable on all network interfaces.");
     console.warn("Set ADMIN_BIND_HOST to a specific LAN IP and/or set ADMIN_ALLOWED_IPS to restrict access.");
@@ -1246,7 +1252,7 @@ function requireAction(req, res, action) {
     return false;
   }
   if (req.authApiKey && !apiKeys.allows(req.authApiKey, action)) {
-    json(res, 403, { error: "This API key is not permitted to use this endpoint." });
+    apiKeyDenials.refuse(req, res, json, req.authApiKey, action);
     return false;
   }
   return true;
@@ -1575,7 +1581,7 @@ async function handleApi(req, res, path) {
     return handleDiscordAdapterRoute({ req, res, path, config, readJson, json, db });
   }
   if (isPublicOrMeshI18nRoute(path, req.method)) {
-    return handleI18nRoute({ req, res, path, url, config, auth, apiKeys, readJson, json });
+    return handleI18nRoute({ req, res, path, url, config, auth, apiKeys, refuseApiKeyScope: apiKeyDenials.refuse, readJson, json });
   }
 
   // Runs BEFORE requireAuth: that couples session lookup with a CSRF check,
@@ -1610,6 +1616,7 @@ async function handleApi(req, res, path) {
   if (bearer) {
     const rate = apiKeyRateLimiter.record(bearer.key.id, bearer.key.rateLimitPerMinute);
     if (!rate.allowed) {
+      apiKeyDenials.rateLimited(req, bearer.key, rate);
       return json(res, 429, { error: "This API key has exceeded its request limit. Try again shortly." }, { "retry-after": String(rate.retryAfterSeconds) });
     }
   }
@@ -1633,6 +1640,9 @@ async function handleApi(req, res, path) {
   req.authApiKey = bearer?.key || null;
 
   const action = actionForRoute(path, req.method);
+  // A key gets its own answer for a route the console does not know: the
+  // account message below sent key owners looking at the wrong thing.
+  if (bearer && !action) return apiKeyDenials.refuse(req, res, json, bearer.key, null);
   if (!action || !evaluate(session, action)) {
     return json(res, 403, { error: "Your account does not have permission to access this resource." });
   }
@@ -1646,7 +1656,7 @@ async function handleApi(req, res, path) {
   // reach the routes below that mint, list or revoke keys.
   if (bearer) {
     if (!apiKeys.allows(bearer.key, action)) {
-      return json(res, 403, { error: "This API key is not permitted to use this endpoint." });
+      return apiKeyDenials.refuse(req, res, json, bearer.key, action);
     }
     apiKeys.recordUse(bearer.key.id, remoteIpOf(req));
   }
@@ -4080,14 +4090,19 @@ async function systemBackupCreateRoute(req, res) {
   // leaves another archive of every credential on disk.
   if (!applyMutationRateLimit(req, res, "backups.system.create")) return;
   const body = await readJson(req);
+  if (body?.includeDiagnosticLogs !== undefined && typeof body.includeDiagnosticLogs !== "boolean") {
+    return json(res, 400, { error: "Include Diagnostic Logs must be true or false." });
+  }
+  const includeDiagnosticLogs = body?.includeDiagnosticLogs === true;
+  const diagnosticLogsEnv = { DUNE_SYSTEM_BACKUP_INCLUDE_DIAGNOSTIC_LOGS: includeDiagnosticLogs ? "1" : "0" };
   if (body?.useSavedPassphrase === true) {
     if (!systemBackupPassphraseStatus(config).saved) {
       return json(res, 400, { error: "No passphrase is saved. Save one under Automatic System Backups first." });
     }
-    audit(config, req, "backup.create-system", { passphraseSource: "saved" });
+    audit(config, req, "backup.create-system", { passphraseSource: "saved", includeDiagnosticLogs });
     // The path, not the secret: db.sh reads the file itself.
     return task(req, res, "backup", "backupSystemCreate", {}, {
-      env: { DUNE_SYSTEM_BACKUP_PASSPHRASE: "", DUNE_SYSTEM_BACKUP_PASSPHRASE_FILE: systemBackupPassphrasePaths(config).file }
+      env: { ...diagnosticLogsEnv, DUNE_SYSTEM_BACKUP_PASSPHRASE: "", DUNE_SYSTEM_BACKUP_PASSPHRASE_FILE: systemBackupPassphrasePaths(config).file }
     });
   }
   const passphrase = typeof body?.passphrase === "string" ? body.passphrase : "";
@@ -4095,10 +4110,10 @@ async function systemBackupCreateRoute(req, res) {
   const problem = systemBackupPassphraseProblem(passphrase);
   if (problem) return json(res, 400, { error: problem });
 
-  audit(config, req, "backup.create-system", {});
+  audit(config, req, "backup.create-system", { includeDiagnosticLogs });
   // The passphrase goes in options.env -- never the payload, which is audited,
   // and never argv, which appears in the task result and in ps output.
-  return task(req, res, "backup", "backupSystemCreate", {}, { env: { DUNE_SYSTEM_BACKUP_PASSPHRASE: passphrase } });
+  return task(req, res, "backup", "backupSystemCreate", {}, { env: { ...diagnosticLogsEnv, DUNE_SYSTEM_BACKUP_PASSPHRASE: passphrase } });
 }
 
 // Accepts the same .tar the download hands out, or a bare .tar.gz.enc for an
@@ -4383,7 +4398,7 @@ async function systemBackupAutoStatusRoute(res) {
   const totals = automaticSystemBackupTotals(listSystemBackups(config));
   const extra = { passphraseSaved: passphrase.saved, passphraseSavedAt: passphrase.savedAt, ...totals };
   if (config.mockMode) {
-    return json(res, 200, { ...mockCommand("backupSystemAutoStatus"), status: { ok: true, enabled: false, backupTime: "04:30", intervalHours: "24", keep: "7", execution: "", timer: "not installed", nextRun: "", lastRunAt: "", lastResult: "", lastMessage: "", lastArchive: "", reason: "", ...extra } });
+    return json(res, 200, { ...mockCommand("backupSystemAutoStatus"), status: { ok: true, enabled: false, backupTime: "04:30", intervalHours: "24", keep: "7", includeDiagnosticLogs: false, execution: "", timer: "not installed", nextRun: "", lastRunAt: "", lastResult: "", lastMessage: "", lastArchive: "", reason: "", ...extra } });
   }
   const result = await safeCommand("backupSystemAutoStatus");
   return json(res, 200, { ...result, status: { ...parseSystemBackupAutoStatus(result), ...extra } });
@@ -4391,11 +4406,14 @@ async function systemBackupAutoStatusRoute(res) {
 
 async function systemBackupAutoRoute(req, res) {
   const body = await readJson(req);
+  if (body?.includeDiagnosticLogs !== undefined && typeof body.includeDiagnosticLogs !== "boolean") {
+    return json(res, 400, { error: "Include Diagnostic Logs must be true or false." });
+  }
   if (body?.enabled === true && !systemBackupPassphraseStatus(config).saved) {
     return json(res, 400, { error: "Save a passphrase before enabling scheduled system backups." });
   }
   const operation = body?.enabled === true ? "backupSystemAutoEnable" : "backupSystemAutoDisable";
-  return task(req, res, "backup", operation, { time: body?.time, intervalHours: body?.intervalHours, keep: body?.keep });
+  return task(req, res, "backup", operation, { time: body?.time, intervalHours: body?.intervalHours, keep: body?.keep, includeDiagnosticLogs: body?.includeDiagnosticLogs });
 }
 
 // Write-only: no route reads the passphrase back, so a stolen session can
@@ -4680,14 +4698,14 @@ async function marketUnseedRoute(req, res) {
   }
 }
 
-// Bot-wide settings (safety backups, content packs). Turning backups off requires the
+// Bot-wide settings (safety backups, content packs, vendor-only buyback). Turning backups off requires the
 // confirmation phrase, checked server-side in saveMarketBotSettings.
 async function marketSettingsSaveRoute(req, res) {
   const body = await readJson(req);
   if (!applyMutationRateLimit(req, res, "exchange.market.settings")) return;
   try {
     const result = saveMarketBotSettings(config, body || {});
-    audit(config, req, "exchange.market", { op: "settings", safetyBackups: result.safetyBackups, contentPacks: result.contentPacks, ok: true });
+    audit(config, req, "exchange.market", { op: "settings", safetyBackups: result.safetyBackups, contentPacks: result.contentPacks, vendorOnlyBuyback: result.vendorOnlyBuyback, ok: true });
     return json(res, 200, result);
   } catch (error) {
     audit(config, req, "exchange.market", { op: "settings", ok: false, error: redact(error?.message || "Unexpected error.") });
@@ -4829,8 +4847,13 @@ async function marketItemsListRoute(res) {
     const overrides = readMarketItemOverrides(config.repoRoot);
     const unsafeIds = readUnsafeTemplateIds(config.repoRoot);
     const contentByTemplate = readContentByTemplate(config.repoRoot);
+    const vendorOnly = new Set(readVendorOnlyTemplateIds(config.repoRoot));
     const rows = buildBotItemRows(plan, overrides, unsafeIds, duneDb.adminItemMetadata())
-      .map((row) => ({ ...row, content: contentByTemplate.get(row.templateId) || "" }));
+      .map((row) => ({
+        ...row,
+        content: contentByTemplate.get(row.templateId) || "",
+        ...(vendorOnly.has(row.templateId) ? { vendorOnly: true } : {})
+      }));
     return json(res, 200, { capabilities: { exchangeMarket: true }, rows, contentPacks: marketContentPackStatus(config) });
   } catch (error) {
     const payload = apiErrorPayload(error, 400);
@@ -5247,12 +5270,22 @@ async function apiKeyItemRoute(req, res, path) {
   if (req.method === "PUT") {
     const body = await readJson(req);
     const patch = {};
-    for (const field of ["name", "scopes", "enabled", "expiresAt", "rateLimitPerMinute"]) {
+    for (const field of ["name", "scopes", "enabled", "expiresAt", "rateLimitPerMinute", "clearLastDenied"]) {
       if (body[field] !== undefined) patch[field] = body[field];
     }
+    // Read first so the row shows what the edit changed, not only the result.
+    const previous = apiKeys.get(id);
     const updated = await apiKeys.update(id, patch);
     if (!updated) return json(res, 404, { error: "That API key no longer exists." });
-    audit(config, req, "settings.api-key-update", { id: updated.id, name: updated.name, scopes: updated.scopes, enabled: updated.enabled });
+    audit(config, req, "settings.api-key-update", {
+      id: updated.id,
+      name: updated.name,
+      scopes: updated.scopes,
+      enabled: updated.enabled,
+      previousScopes: previous?.scopes ?? null,
+      previousEnabled: previous?.enabled ?? null,
+      ...(patch.clearLastDenied === true ? { clearedLastDenied: previous?.lastDeniedAction ?? null } : {})
+    });
     return json(res, 200, { key: updated });
   }
 
@@ -5882,14 +5915,24 @@ async function playerLoginMessagesRoute(req, res) {
 
 // Read-only: the shipped refining data (see refiningRecipes.js); 404 when the Console has none. Only GET is served: ROUTE_ACTIONS
 // has a row for GET alone, so the router refuses every other verb before it gets here.
+// A file found wrong is judged once and the same error comes back until it changes, so it is logged once too. Failures that are
+// not remembered (a read error, a missing catalog) make a new Error on every request, so the log line is deduplicated on its
+// text, not on the Error object, and starts again after a request that worked.
+let lastRefiningMessage = null;
 function refiningRecipesRoute(res) {
   const headers = { "cache-control": "no-store" };
   try {
     const answer = loadRefiningRecipes(config.repoRoot);
+    lastRefiningMessage = null;
     if (!answer) return json(res, 404, { error: "No refining data is installed on this Console." }, headers);
     return json(res, 200, answer, headers);
   } catch (error) {
-    console.warn("Refining data could not be served.", error?.message || "");
+    // The text can carry bytes of the file (a parse error quotes some): control characters are dropped, the length is capped.
+    const message = redact(String(error?.message || "Unexpected error.")).replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").slice(0, 500);
+    if (message !== lastRefiningMessage) {
+      lastRefiningMessage = message;
+      console.warn(`Refining data could not be served: ${message}`);
+    }
     return json(res, 500, { error: "Refining data is unavailable." }, headers);
   }
 }
@@ -8701,8 +8744,8 @@ async function buildingUnlockGrantAllRoute(req, res, path) {
   }
 }
 
-// GET /api/{players,vehicles,bases}/{id}/appearance (fork issues #1525-#1527).
-// Read-only. The contract (status codes, headers) is the shared design in #1525:
+// GET /api/{players,vehicles,bases}/{id}/appearance.
+// Read-only. The contract (status codes, headers):
 // 200 with per-section capabilities; 400 malformed id; 404 unknown id or an id of
 // another kind; 503 + retry-after when the database is slow or restoring; 500
 // with a fixed message otherwise (never database text, never "unsupported").
@@ -8712,9 +8755,12 @@ async function appearanceRoute(res, path, kind) {
   try {
     let raw;
     try { raw = decodeURIComponent(path.split("/")[3]); } catch { raw = ""; }
-    const body = await runAppearanceGated(() => kind === "player" ? playerAppearance(db, raw)
-      : kind === "vehicle" ? vehicleAppearance(db, raw)
-        : readBaseAppearance(db, raw));
+    // The id is checked before the gate, so a malformed one is answered 400 even
+    // when the gate is busy. The base reader takes its own place in the gate,
+    // and only for a read that is not cached or already running.
+    const id = parseEntityId(raw, kind === "player" ? "player id" : kind === "vehicle" ? "vehicle id" : "base id");
+    const body = kind === "base" ? await readBaseAppearance(db, id)
+      : await runAppearanceGated(() => kind === "player" ? playerAppearance(db, id) : vehicleAppearance(db, id));
     return json(res, 200, body, APPEARANCE_HEADERS);
   } catch (error) {
     if (error instanceof AppearanceError) {

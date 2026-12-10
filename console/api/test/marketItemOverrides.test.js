@@ -11,38 +11,49 @@ import {
   readBaseMarketTemplateIds,
   readContentByTemplate,
   readMarketVendorCaps,
+  readVendorOnlyTemplateIds,
   mergeMarketSeedPlanWithOverrides,
   mergeBuybackSeedPlanWithOverrides,
   listBotItemCatalogPickerItems
 } from "../src/services/marketItemOverrides.js";
 import { loadMarketSeedPlan } from "../src/addonSeedJob.js";
 
-test("bundled plan leaves out vendor-only Polar Cap schematics and preserves their custom-plan content flag", () => {
+test("bundled plan ships vendor-only Polar Cap schematics switched off, tagged with their content pack", () => {
   const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
   const basePlan = loadMarketSeedPlan({ repoRoot });
   const { vendor_pricing: pricing } = JSON.parse(readFileSync(join(repoRoot, "runtime/data/market-seed-plan.json"), "utf8"));
-  const contents = readContentByTemplate(repoRoot);
-  const ids = new Set(basePlan.rows.map(row => row.templateId));
+  const contents = readContentByTemplate(repoRoot, { bundledOnly: true });
+  const vendorOnly = new Set(readVendorOnlyTemplateIds(repoRoot));
   assert.equal(pricing.polar_cap_scrip_or_ice_templates.length, 33);
+  assert.equal(vendorOnly.size, 33);
   for (const templateId of pricing.polar_cap_scrip_or_ice_templates) {
-    assert.equal(ids.has(templateId), false, templateId);
+    const rows = basePlan.rows.filter(row => row.templateId === templateId);
+    assert.ok(rows.length > 0, templateId);
+    for (const row of rows) assert.equal(row.enabled, false, `${templateId} q${row.qualityLevel}`);
     assert.equal(contents.get(templateId), "1.6.0", templateId);
   }
-  assert.ok(ids.has("CobaltBar"));
-  assert.ok(ids.has("Silicone"));
+  assert.ok(basePlan.rows.filter(row => row.enabled === false).every(row => vendorOnly.has(row.templateId)), "only vendor-only rows start off");
+  const seeded = new Set(mergeMarketSeedPlanWithOverrides(basePlan, {}).rows.map(row => row.templateId));
+  for (const templateId of vendorOnly) assert.equal(seeded.has(templateId), false, templateId);
+  assert.ok(seeded.has("CobaltBar"));
+  assert.ok(seeded.has("Silicone"));
 });
 
-test("native vendor prices are read from the bundled plan only for their matching installed game build", () => {
+test("native vendor prices apply to the reference build and explicitly listed compatible builds", () => {
   withRepo(repo => {
     const dir = join(repo, "runtime/generated");
     mkdirSync(dir, { recursive: true });
     seedPlanFile(repo);
     const path = join(repo, "runtime/data/market-seed-plan.json");
     const plan = JSON.parse(readFileSync(path, "utf8"));
-    plan.vendor_pricing = { world_image_build: 2196818, solari_prices: [["Existing1", 2, 20]] };
+    plan.vendor_pricing = {
+      world_image_build: 2196818,
+      assumed_compatible_world_image_builds: [2201293],
+      solari_prices: [["Existing1", 2, 20]]
+    };
     writeFileSync(path, JSON.stringify(plan));
     assert.equal(readMarketVendorCaps(repo).size, 0);
-    for (const [build, expected] of [[2194562, undefined], [2196818, 19], [2196819, undefined]]) {
+    for (const [build, expected] of [[2194562, undefined], [2196818, 19], [2196819, undefined], [2201293, 19], [2201294, undefined]]) {
       writeFileSync(join(dir, "image-tags.env"), `DUNE_WORLD_IMAGE_TAG=${build}-0-shipping\n`);
       const caps = readMarketVendorCaps(repo);
       assert.equal(caps.get("Existing1\0" + "2"), expected);
