@@ -26,8 +26,26 @@ function withRefiningFile({ root }, file = FIXTURE) {
   writeFileSync(join(data, "refining-recipes.json"), JSON.stringify(file));
 }
 
-test("real HTTP, no refining file installed: GET answers 404 with a plain message, not a 500", { timeout: 90000 }, async (t) => {
+// A data directory that has the real catalog and no refining file.
+function withoutRefiningFile({ root }) {
+  const data = join(root, "runtime/data");
+  rmSync(data, { recursive: true, force: true });
+  mkdirSync(data, { recursive: true });
+  copyFileSync(join(REAL_DATA, "admin-items.json"), join(data, "admin-items.json"));
+}
+
+test("real HTTP, the shipped data: GET answers the 59 shipped recipes", { timeout: 90000 }, async (t) => {
   await withConsole(t, {}, async ({ call, logs }) => {
+    const response = await call("GET", "/api/admin/items/refining");
+    assert.equal(response.status, 200, `${response.text}\n${logs()}`);
+    assert.equal(response.body.source, "1.6.0.1");
+    assert.equal(response.body.recipes.length, 59);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  });
+});
+
+test("real HTTP, no refining file installed: GET answers 404 with a plain message, not a 500", { timeout: 90000 }, async (t) => {
+  await withConsole(t, { beforeStart: withoutRefiningFile }, async ({ call, logs }) => {
     const response = await call("GET", "/api/admin/items/refining");
     assert.equal(response.status, 404, `${response.text}\n${logs()}`);
     assert.deepEqual(response.body, { error: "No refining data is installed on this Console." });
