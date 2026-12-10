@@ -118,10 +118,10 @@ import { createPublicDirectoryReporter, normalizeDiscordInvite, readDirectorySet
 import { choamTerminalOverview, installChoamTerminals, removeChoamTerminals, setChoamTerminalPosition, clearChoamTerminalPosition, derivePlacementFromPlayer, evaluateCaptureFreshness } from "./services/choamTerminals.js";
 import { exchangeStats, listExchangeItems, listExchangeListings, readExchangeConfig, saveExchangeConfig } from "./services/exchange.js";
 import { ensureExchangeHistory, listExchangeTransactions } from "./services/exchangeHistory.js";
-import { listMarketExchanges, marketBotStatus, saveMarketBuybackSchedule, saveMarketSeedSchedule, decodeSeedPlanCsvUpload, exportMarketSeedPlanCsv, importMarketSeedPlanFromCsv, renameMarketSeedPlan, setActiveMarketSeedPlan } from "./services/exchangeMarket.js";
+import { listMarketExchanges, marketBotStatus, saveMarketBuybackSchedule, saveMarketSeedSchedule, decodeSeedPlanCsvUpload, exportMarketSeedPlanCsv, importMarketSeedPlanFromCsv, renameMarketSeedPlan, saveMarketSeedPlanAs, setActiveMarketSeedPlan } from "./services/exchangeMarket.js";
 import { saveMarketBotSettings } from "./services/marketBotSettings.js";
 import { loadMarketSeedPlan } from "./addonSeedJob.js";
-import { readMarketItemOverrides, saveMarketItemOverrides, readUnsafeTemplateIds, readContentByTemplate, marketContentPackStatus, listBotItemCatalogPickerItems, getOverrideRow } from "./services/marketItemOverrides.js";
+import { readMarketItemOverrides, saveMarketItemOverrides, readUnsafeTemplateIds, readContentByTemplate, marketContentPackStatus, listBotItemCatalogPickerItems, getOverrideRow, isRowEnabled, newItemKey } from "./services/marketItemOverrides.js";
 import { autoRefillPublicState, clampAutoRefillNextRun, createAutoRefillScheduler, setBaseAutoRefill } from "./services/autoRefill.js";
 import { autoRefillWaterPublicState, clampAutoRefillWaterNextRun, createAutoRefillWaterScheduler, setBaseAutoRefillWater } from "./services/autoRefillWater.js";
 import { autoRefillSettingsView, saveAutoRefillSettings } from "./services/autoRefillSettings.js";
@@ -140,6 +140,7 @@ import { readSelfUpdateStatus } from "./services/selfUpdateStatus.js";
 import { validateDiscordRoleIds, readDiscordBotSettingsState, applyDiscordBotEnableRequest, discordAdminRoleIdsChanged, updateDiscordBotRoleIds, regenerateDiscordBotToken, persistHostedBotConnectedGuild, disableDiscordBotAdapter, setDeploymentChoice } from "./integrations/discord/adapterSettings.js";
 import { createWebhookNotifier } from "./services/webhookNotifier.js";
 import { createScheduledMapMessageScheduler } from "./services/scheduledMapMessages.js";
+import { createPlayerLoginMessages } from "./services/playerLoginMessages.js";
 import { createDockerCleanupSchedule } from "./services/dockerCleanupSchedule.js";
 import { createQaUpdates } from "./services/qaUpdates.js";
 import { SETUP_CONFIG_KEYS, validHostDatacenterId } from "./services/setupConfig.js";
@@ -630,6 +631,17 @@ const scheduledMapMessages = createScheduledMapMessageScheduler(config, {
     recordAdminHistory(config, { command, target, friendly: schedule.name || "Scheduled Map Message", path: "rmq:chat.map", result: outcome, message: schedule.message });
   }
 });
+const playerLoginMessages = createPlayerLoginMessages(config, {
+  async resolveRecipients(actorIds) {
+    const result = await duneDb.listPlayers(db, { actorIds, pageSize: actorIds.length, includeTotals: false });
+    return result.rows || [];
+  },
+  async loadOnlinePlayers() {
+    const result = await shareInFlight("online-players-10s", () => duneDb.listAllPlayers(db, { status: "online" }));
+    return result.capabilities?.players && result.capabilities.statusFilterApplied ? result.rows : null;
+  },
+  resolveSender: () => ensureCarePackageServerPersona(db)
+});
 
 process.on("unhandledRejection", (error) => {
   console.error(`Unhandled background rejection: ${redact(error?.message || "Unexpected error.")}`);
@@ -949,6 +961,7 @@ setInterval(() => {
   runBackgroundTick("Player playtime tracker", () => duneDb.trackPlayerPlaytime(db));
   runBackgroundTick("Care Package auto-grant", carePackageAutoTick);
   runBackgroundTick("Message of the Day", messageOfTheDayAutoTick);
+  runBackgroundTick("Player login messages", () => playerLoginMessages.tick());
   runBackgroundTick("Player announcements", playerAnnouncementsAutoTick);
   runBackgroundTick("Addon scheduled jobs", () => addonJobScheduler.tick());
   runBackgroundTick("Addon queued deliveries", () => addonDeliveryService.tick());
@@ -1769,10 +1782,14 @@ async function handleApi(req, res, path) {
   if (path === "/api/updates/stack-progress") {
     try {
       const taskStartedAt = url.searchParams.get("startedAt");
-      const progress = readSelfUpdateStatus(config.repoRoot, url.searchParams.get("runId"), {
-        taskStartedAt,
-        consoleStartedAt: CONSOLE_PROCESS_STARTED_AT
-      });
+      const runId = url.searchParams.get("runId");
+      const options = { taskStartedAt, consoleStartedAt: CONSOLE_PROCESS_STARTED_AT };
+      let progress = readSelfUpdateStatus(config.repoRoot, runId, options);
+      if (progress.state === "running" && progress.stage !== "launching" && !(await tasks.isSelfUpdateHelperActive())) {
+        // Read again after checking Docker. The helper may have written its
+        // final status and exited while this request was in progress.
+        progress = readSelfUpdateStatus(config.repoRoot, runId, { ...options, helperActive: false });
+      }
       const taskStartedAtMs = Date.parse(String(taskStartedAt || progress.startedAt || ""));
       return json(res, 200, {
         ...progress,
@@ -2144,6 +2161,7 @@ async function handleApi(req, res, path) {
   if (path === "/api/admin/history/clear" && req.method === "POST") return clearAdminHistoryRoute(req, res);
   if (path === "/api/admin/character-transfer-settings") return characterTransferSettingsRoute(req, res);
   if (path === "/api/admin/message-of-the-day") return messageOfTheDayRoute(req, res);
+  if (path === "/api/admin/player-login-messages") return playerLoginMessagesRoute(req, res);
   if (path === "/api/admin/player-announcements") return playerAnnouncementsRoute(req, res);
   if (path === "/api/admin/map-chat-schedules") return scheduledMapMessagesRoute(req, res);
   if (path === "/api/admin/landsraad") return landsraadRoute(req, res, "overview");
@@ -2425,6 +2443,7 @@ async function handleApi(req, res, path) {
   if (path === "/api/exchange/market/plans/csv" && req.method === "POST") return marketSeedPlanCsvUploadRoute(req, res);
   if (path === "/api/exchange/market/plans/active" && req.method === "POST") return marketSeedPlanActiveRoute(req, res);
   if (path === "/api/exchange/market/plans/name" && req.method === "POST") return marketSeedPlanRenameRoute(req, res);
+  if (path === "/api/exchange/market/plans/save-as" && req.method === "POST") return marketSeedPlanSaveAsRoute(req, res);
   if (path === "/api/exchange/market/items" && req.method === "GET") return marketItemsListRoute(res);
   if (path === "/api/exchange/market/items" && req.method === "POST") return marketItemsSaveRoute(req, res);
   if (path === "/api/exchange/market/items/catalog" && req.method === "GET") return marketItemsCatalogRoute(res, url);
@@ -4741,6 +4760,20 @@ async function marketSeedPlanRenameRoute(req, res) {
   }
 }
 
+async function marketSeedPlanSaveAsRoute(req, res) {
+  const body = await readJson(req);
+  if (!applyMutationRateLimit(req, res, "exchange.market.plans.save-as")) return;
+  try {
+    const result = saveMarketSeedPlanAs(config, { planId: body?.planId, name: body?.name });
+    audit(config, req, "exchange.market", { op: "seed-plan-save-as", sourcePlanId: body?.planId, planId: result.id, name: result.name, rows: result.rows, ok: true });
+    return json(res, 200, result);
+  } catch (error) {
+    audit(config, req, "exchange.market", { op: "seed-plan-save-as", ok: false, error: redact(error?.message || "Unexpected error.") });
+    const payload = apiErrorPayload(error, 400);
+    return json(res, payload.status, payload.body);
+  }
+}
+
 // Merged, display-ready view of the bot's item catalog: the bundled plan's
 // rows plus any admin-added newItems, annotated with override/unsafe state.
 // Unlike the seed/buyback merge (which drops unsafe/disabled rows so the bot
@@ -4759,13 +4792,15 @@ function buildBotItemRows(plan, overrides, unsafeIds, metadata) {
       qualityLevel: row.qualityLevel,
       price: o?.price ?? row.price,
       listings: o?.listings ?? row.listings,
-      enabled: o?.enabled !== false,
+      enabled: isRowEnabled(overrideMap, row),
       overridden: Boolean(o),
       isNew: false,
       unsafe: unsafeSet.has(row.templateId)
     };
   });
+  const planKeys = new Set(plan.rows.map((row) => `${row.templateId}\0${row.qualityLevel}`));
   for (const [templateId, item] of Object.entries(overrides.newItems || {})) {
+    if (planKeys.has(newItemKey(templateId, item))) continue;
     rows.push({
       templateId,
       displayName: item.name,
@@ -5820,6 +5855,26 @@ async function messageOfTheDayRoute(req, res) {
   } catch (error) {
     audit(config, req, "admin.message-of-the-day.save", { supported: false, error: redact(error?.message || "Unexpected error.") });
     return json(res, error.statusCode || 400, { error: redact(error?.message || "Unexpected error.") });
+  }
+}
+
+async function playerLoginMessagesRoute(req, res) {
+  const headers = { "cache-control": "no-store" };
+  try {
+    if (req.method === "GET") return json(res, 200, { messages: playerLoginMessages.list() }, headers);
+    if (req.method !== "POST") return json(res, 405, { error: "Method not allowed" }, headers);
+    const body = await readJson(req);
+    let entries;
+    if (body?.action === "queue") entries = await playerLoginMessages.queue({ playerIds: body.playerIds ?? [body.playerId], message: body.message });
+    else if (body?.action === "cancel") entries = [playerLoginMessages.cancel(body.id)];
+    else return json(res, 400, { error: "Choose whether to queue or cancel a player message." }, headers);
+    audit(config, req, `admin.player-login-messages.${body.action}`, { ids: entries.map((entry) => entry.id) });
+    const readAction = "admin:player-login-messages:read";
+    const canReadQueue = evaluate(req.authSession, readAction) && (!req.authApiKey || apiKeys.allows(req.authApiKey, readAction));
+    return json(res, 200, { messages: canReadQueue ? playerLoginMessages.list() : entries }, headers);
+  } catch (error) {
+    const payload = apiErrorPayload(error);
+    return json(res, payload.status, payload.body, headers);
   }
 }
 
