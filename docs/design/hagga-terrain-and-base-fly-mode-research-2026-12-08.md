@@ -1,9 +1,9 @@
 # Hagga Basin Terrain, Base Rendering and Fly Mode — Research
 
-**Status:** Research, not a commitment. Nothing in this document is built. | **Date:** 2026-12-08
+**Status:** Research, not a commitment. Nothing in this document is built. | **Date:** 2026-12-08, updated 2026-12-10 with Phase 0 results (section 8)
 
-**Question:** can the console draw a player's base on real, game-accurate terrain (the example: character
-"Dark Dante", base in the Western Shield Wall on top of a rock formation), and can it offer a fly mode to move
+**Question:** can the console draw a player's base on real, game-accurate terrain (the example: a base on top of a rock
+formation in the Shield Wall), and can it offer a fly mode to move
 freely around the base and see inside it?
 
 **Short answer:** yes to both, with one real caveat. The terrain half is the same job the console already did for
@@ -13,10 +13,11 @@ cheaper if it is scoped to a few hundred metres around one base rather than the 
 the rock formation under the base is almost certainly a placed static mesh, not part of the height field, so a
 height-field-only terrain would put the base in the wrong place vertically.
 
-**What this research could not do.** This container has neither the game files nor a database, so no asset was
-opened and no query was run. Everything marked *verified* below comes from this repository's own docs, code and
-tests (which record measurements made by the people who built them). Everything marked *unverified* needs the
-Phase 0 checks in section 6 before anyone builds on it.
+**How this was researched.** Sections 1 to 7 were written from this repository's own docs, code and tests, without
+the game files or a database; where a claim was not checked it is marked *unverified*. Phase 0 (section 6) was then
+run on the maintainer's machine, and section 8 records the results. **Where section 8 contradicts an earlier
+section, section 8 is right**: the Hagga tile names and sizes, and the Nanite and world-space questions, differ
+from what sections 2 and 3 assumed.
 
 ## 1. What already exists
 
@@ -81,7 +82,7 @@ works there and is the cheapest way to catch a wrong decode, offset or scale.
 
 ## 3. Finding and placing the base
 
-Dark Dante's base is a claim actor plus pieces. The console already joins these:
+A player's base is a claim actor plus pieces. The console already joins these:
 `buildings -> building_instances -> actor_fgl_entities -> actors`, with ownership from `permission_actor_rank`
 at rank 1.
 
@@ -94,10 +95,10 @@ from dune.player_state ps
 join dune.actors pl on pl.owner_account_id = ps.account_id
 join dune.permission_actor_rank par on par.player_id = pl.id and par.rank = 1
 join dune.actors a on a.id = par.permission_actor_id
-where ps.character_name = 'Dark Dante';
+where ps.character_name = '<character name>';
 ```
 
-The region check is free: the point should fall in area id 8 (Western Shield Wall).
+The region check is free: the console labels a position by the area of its nearest `dune.markers` row, and `hagga-regions.json` maps area ids to names (8 is the Western Shield Wall, 5 the Eastern).
 
 **Pieces.** A blueprint export lists every piece as `{ building_type, x, y, z, rotation, provides_stability }` and
 every placeable the same way; a real base is thousands of them (the docs' example has 2,217 pieces and 188
@@ -113,7 +114,7 @@ placeables). Rotation is yaw only in that format. Two things are *unverified* an
 
 **Why the rock matters.** "On top of a rock formation" means the foundations sit at the rock's height, not the
 ground's. The Deep Desert docs already record this exact failure: a marker with no height of its own stands on the
-sand, and on a rock top it is drawn at the rock's foot, under the rock. A Tier 1 terrain would show Dark Dante's
+sand, and on a rock top it is drawn at the rock's foot, under the rock. A Tier 1 terrain would show such a
 base floating above or buried in the ground. Tier 2 is required for this base to look right.
 
 ## 4. Fly mode
@@ -157,8 +158,8 @@ base only if the first proves too tilted toward top-down assumptions.
 |---|---|---|
 | 0 | The checks in section 6, against the real paks and one database | A go/no-go on Tier 2, and the coordinate tie-out |
 | 1 | Hagga height field plus HLOD colour as tiled assets, drawn by the existing tilt renderer; validated with resource markers | Hagga Basin in 3D, top-down and tilted |
-| 2 | Rock and structure meshes for the Western Shield Wall (and then the rest of Hagga) | Foundations land on the rock |
-| 3 | Base pieces overlay from `building_instances`, with the `building_type` to mesh table | Dark Dante's base on the terrain, tilted |
+| 2 | Terrain blocks and rock meshes for the Shield Wall (and then the rest of Hagga) | Foundations land on the rock |
+| 3 | Base pieces overlay from `building_instances`, with the `building_type` to mesh table | The base on the terrain, tilted |
 | 4 | Free camera, reversed-Z, local-radius terrain, cutaway | Fly mode |
 
 Phases 1 to 3 are useful on their own and carry most of the risk. Phase 4 is cheaper than it looks once 1 to 3 exist.
@@ -169,9 +170,9 @@ Phases 1 to 3 are useful on their own and carry most of the risk. Phase 4 is che
    BGRA8 block). Confirm tile grid, tile size and the landscape actor's scale and offset.
 2. Overlay 50 permanent Hagga resource markers on the decoded height field and measure the median error. Polar
    Sink's was 5 uu.
-3. Open one rock mesh from the Western Shield Wall cells. Is it Nanite-only, or does it keep a plain mesh or an
+3. Open one rock mesh from the Shield Wall cells. Is it Nanite-only, or does it keep a plain mesh or an
    `SM_PROXY_*` stand-in?
-4. Run the claim-actor query for Dark Dante, then read that base's `building_instances` rows. Are transforms world
+4. Run the claim-actor query for the example character, then read that base's `building_instances` rows. Are transforms world
    space? Does a foundation's z agree with the height field or a rock mesh beneath it?
 5. Map ten distinct `building_type` values to meshes through their `DA_BLD_*` assets.
 
@@ -190,3 +191,53 @@ pad with a stated vertical error. That is honest and still useful, but it is not
   See the [Unreal landscape heightmap documentation](https://dev.epicgames.com/documentation/unreal-engine/importing-and-exporting-landscape-heightmaps-in-unreal-engine)
   for how World Partition splits a landscape into streaming proxies.
 - Game8's guide places the Western Shield Wall as a Hagga Basin subregion; it gave no coordinates.
+
+## 8. Phase 0 results (2026-12-10)
+
+Run on the maintainer's machine against a read-only database and the game client install (58 pak files, 42 GB),
+using the existing extraction stack (CUE4Parse and the local Oodle DLL). Nothing was written to production and no
+player data or game assets were published. The numbers below are for the example base and are not repeated here
+with its identity.
+
+**Hagga terrain, as it really is**
+
+- The tiles are not `heightmap_x*_y*` (that name is Polar Sink only). Hagga has 64 tile levels in an 8x8 grid,
+  `Maps/Arrakis/SOC_1/Tiles/SOS-MinorErg_x{0-7}_y{0-7}`, each with a `.ubulk`. One landscape streaming proxy per
+  tile, rooted at `-457200 + 101600 * tile` in x and y, scale 100, root z 0. A quad is 100 cm and a tile is 1,016
+  quads (101,600 cm), so the grid spans -457,200 to +355,600.
+- Each tile has 64 components of 127 quads. The height map is one 1024x1024 BGRA8 texture, mip 0 at `.ubulk`
+  offset 0, checked byte for byte against the engine's own decode. It is the same two-byte scheme as Polar Sink:
+  `z_cm = ((R<<8 | G) - 32768) / 128 * 100`. Components repeat their shared edge vertex; dropping the repeats gives
+  1017x1017 vertices per tile.
+- **The tile landscape alone is wrong on the Shield Wall.** Against permanent resource markers it was off by a
+  median 193 m, with no constant offset or scale. The plateau and the rocks are not in the tile landscape.
+- They are in **terrain blocks**: about 600 `BP_TerrainBlockActor` placements in the region sublevels (for the
+  Shield Wall, `Survival_1_ShieldWall`). Each block names a base level and an `_Art` level, and the `_Art` level
+  carries its own landscape (for example 36 components of 126 quads, two subsections) plus static meshes.
+- Composing block placements, block landscapes and rock meshes matched the markers: of the 36 markers within 400 m
+  of the example base, median error 1 cm, 30 within 1 cm, 35 within 1 m, no offset or scale. The block frame needs
+  no extra transform. (The one miss was a marker 289 m away whose supporting block was not loaded.)
+- This settles the Nanite risk in section 2 in the good direction: all 87 distinct rock meshes near the base load
+  as plain triangle lists, single level of detail, about 180 to 11,000 vertices. None is Nanite or an `SM_PROXY_*`
+  stand-in. All are exportable.
+
+**Base pieces**
+
+- `building_instances.transform` is `real[]` with lower bound 0, `[x, y, z, qx, qy, qz, qw]` in Unreal centimetres,
+  and it is **world space**, not relative to the claim actor. Placeable positions (`dune.actors.transform`) are
+  world space too. Unlike the blueprint export format, the database keeps the full quaternion, not yaw alone.
+- Pieces link to a base through `building_instances.owner_entity_id` to `actor_fgl_entities.entity_id` to
+  `actor_id` (the claim totem); placeables link the same way.
+- `DA_BLD_*` assets do not hold meshes (they are tech-tree nodes). The mapping is the `DT_BuildingData_*` tables
+  (Atreides, Harkonnen, Sardaukar, Smugglers, Watershippers, Choam and variants, MiniSets, Blockout), keyed by
+  `building_type`, field `m_StaticMesh`. All 228 distinct types across four real bases resolved and load as
+  triangle lists, cosmetics included.
+
+**Still open**
+
+- Foundation heights against the surface below are plausible but not clean: median 3.4 m above the highest surface,
+  with the top tenth up to 36.8 m (ledges and overhangs). Not yet explained.
+- Piece rotation has not been checked against Unreal's coordinate conventions, so placement is unproven.
+- No render has been made yet, and the output so far is OBJ, not glTF. No Hagga area outline was computed.
+- The plan in section 5 still holds, with one change: Phases 1 and 2 must handle terrain blocks and their own
+  landscapes, not just the tile grid, and the console loader must tolerate missing assets as the Deep Desert's does.
