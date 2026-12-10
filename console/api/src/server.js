@@ -5880,13 +5880,15 @@ async function playerLoginMessagesRoute(req, res) {
   }
 }
 
-// Read-only: the shipped refining data (see refiningRecipes.js). Only GET is served; the route table also
+// Read-only: the shipped refining data (see refiningRecipes.js); 404 when the Console has none. Only GET is served; the route table also
 // authorizes GET alone, so anything else is refused before it gets here and this check is a second guard.
 function refiningRecipesRoute(req, res) {
   const headers = { "cache-control": "no-store" };
   if (req.method !== "GET") return json(res, 405, { error: "Method not allowed" }, headers);
   try {
-    return json(res, 200, loadRefiningRecipes(config.repoRoot), headers);
+    const answer = loadRefiningRecipes(config.repoRoot);
+    if (!answer) return json(res, 404, { error: "No refining data is installed on this Console." }, headers);
+    return json(res, 200, answer, headers);
   } catch (error) {
     console.warn("Refining data could not be served.", error?.message || "");
     return json(res, 500, { error: "Refining data is unavailable." }, headers);

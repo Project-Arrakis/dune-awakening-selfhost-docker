@@ -1,21 +1,49 @@
 import assert from "node:assert/strict";
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { createApiKeyStore } from "../src/apiKeys.js";
 import { withConsole } from "../test-support/appearanceConsole.js";
 
-// The refining route over real HTTP: the shipped data, the items read scope, GET only.
+// The refining route over real HTTP: absent data, shipped data, the items read scope, GET only.
 
-test("real HTTP, authentication off: GET answers the shipped refining data", { timeout: 90000 }, async (t) => {
+const REAL_DATA = resolve(import.meta.dirname, "../../../runtime/data");
+const FIXTURE = {
+  source: "game build test",
+  recipes: [
+    { row: "ZetaRecipe", stations: ["LargeOreRefinery"], craftingTimeSec: 3, waterIn: 0, waterOut: 0, ingredients: [{ item: "AzuriteOre", amount: 2 }], outcome: [{ item: "CopperBar", amount: 1 }] },
+    { row: "AlphaRecipe", stations: ["MediumOreRefinery"], craftingTimeSec: 30, waterIn: 150, waterOut: 0, ingredients: [{ item: "BauxiteOre", amount: 7 }], outcome: [{ item: "AluminiumBar", amount: 1 }] }
+  ]
+};
+
+// The harness links runtime/data to the real data directory; a test that wants its own refining file
+// replaces the link with a directory that has the real catalog and the fixture.
+function withRefiningFile({ root }) {
+  const data = join(root, "runtime/data");
+  rmSync(data, { recursive: true, force: true });
+  mkdirSync(data, { recursive: true });
+  copyFileSync(join(REAL_DATA, "admin-items.json"), join(data, "admin-items.json"));
+  writeFileSync(join(data, "refining-recipes.json"), JSON.stringify(FIXTURE));
+}
+
+test("real HTTP, no refining file installed: GET answers 404 with a plain message, not a 500", { timeout: 90000 }, async (t) => {
   await withConsole(t, {}, async ({ call, logs }) => {
+    const response = await call("GET", "/api/admin/items/refining");
+    assert.equal(response.status, 404, `${response.text}\n${logs()}`);
+    assert.deepEqual(response.body, { error: "No refining data is installed on this Console." });
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  });
+});
+
+test("real HTTP, authentication off: GET answers the recipes sorted by row with the export's field names", { timeout: 90000 }, async (t) => {
+  await withConsole(t, { beforeStart: withRefiningFile }, async ({ call, logs }) => {
     const response = await call("GET", "/api/admin/items/refining");
     assert.equal(response.status, 200, `${response.text}\n${logs()}`);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.deepEqual(Object.keys(response.body), ["source", "refined", "recipes"]);
-    assert.ok(response.body.refined.includes("CopperBar"));
-    const copper = response.body.recipes.find((row) => row.recipe === "LargeCopperBar_Recipe");
-    assert.deepEqual(copper, { recipe: "LargeCopperBar_Recipe", station: "LargeOreRefinery", seconds: 3, water: 0, inputs: { AzuriteOre: 2 }, outputs: { CopperBar: 1 } });
+    assert.deepEqual(response.body, {
+      source: "game build test",
+      recipes: [FIXTURE.recipes[1], FIXTURE.recipes[0]]
+    });
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       const refused = await call(method, "/api/admin/items/refining");
       assert.ok(refused.status >= 400 && refused.status < 500, `${method} answered ${refused.status}`);
@@ -27,9 +55,10 @@ test("real HTTP with authentication on: no credentials 401, a key without the it
   const keys = {};
   await withConsole(t, {
     env: { ADMIN_AUTH_DISABLED: "0", ADMIN_PASSWORD: "Fixture-Refining-Password-123", ADMIN_ALLOWED_IPS: "", DUNE_CONFIGURED_ADMIN_ALLOWED_IPS: "", ADMIN_SECURE_COOKIES: "0" },
-    beforeStart: async ({ root }) => {
-      mkdirSync(join(root, "runtime/secrets"), { recursive: true });
-      const store = createApiKeyStore({ file: join(root, "runtime/secrets/api-keys.json") });
+    beforeStart: async (context) => {
+      withRefiningFile(context);
+      mkdirSync(join(context.root, "runtime/secrets"), { recursive: true });
+      const store = createApiKeyStore({ file: join(context.root, "runtime/secrets/api-keys.json") });
       keys.read = (await store.create({ name: "admin read", scopes: { admin: "read" } })).secret;
       keys.playersOnly = (await store.create({ name: "players only", scopes: { players: "read" } })).secret;
     }
@@ -39,7 +68,7 @@ test("real HTTP with authentication on: no credentials 401, a key without the it
     assert.equal((await call("GET", path)).status, 401, `no credentials\n${logs()}`);
     const ok = await call("GET", path, as(keys.read));
     assert.equal(ok.status, 200, `${ok.text}\n${logs()}`);
-    assert.ok(ok.body.recipes.length > 0);
+    assert.equal(ok.body.recipes.length, 2);
     assert.equal((await call("GET", path, as(keys.playersOnly))).status, 403);
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       const refused = await call(method, path, as(keys.read));

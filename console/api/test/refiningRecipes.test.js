@@ -3,89 +3,99 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { loadRefiningRecipes, validateRefiningRecipes } from "../src/refiningRecipes.js";
 import { listCatalogItems } from "../src/adminCatalog.js";
 import { ROUTE_ACTIONS } from "../src/actions.js";
 
-const REAL_REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
+const KNOWN = new Map([["AzuriteOre", {}], ["CopperBar", {}], ["BauxiteOre", {}], ["AluminiumBar", {}]]);
 
-function good() {
-  return {
-    source: "test",
-    refined: ["CopperBar"],
-    recipes: [{ recipe: "CopperRecipe", station: "LargeOreRefinery", seconds: 3, water: 0, inputs: { AzuriteOre: 2 }, outputs: { CopperBar: 1 } }]
-  };
+function recipe(row = "CopperRecipe") {
+  return { row, stations: ["LargeOreRefinery"], craftingTimeSec: 3, waterIn: 0, waterOut: 0, ingredients: [{ item: "AzuriteOre", amount: 2 }], outcome: [{ item: "CopperBar", amount: 1 }] };
 }
 
-test("the shipped refining file passes its own checks and has the shape the route promises", () => {
-  const answer = loadRefiningRecipes(REAL_REPO_ROOT);
-  assert.ok(answer.recipes.length > 0 && answer.refined.length > 0);
-  for (const row of answer.recipes) {
-    assert.deepEqual(Object.keys(row).filter((key) => !["waterOut"].includes(key)), ["recipe", "station", "seconds", "water", "inputs", "outputs"]);
-    assert.match(row.station, /Refinery$/, `${row.recipe} is not a refinery recipe`);
-  }
-  // A recipe whose numbers are checked by hand against the game data.
-  const copper = answer.recipes.find((row) => row.recipe === "LargeCopperBar_Recipe");
-  assert.deepEqual(copper, { recipe: "LargeCopperBar_Recipe", station: "LargeOreRefinery", seconds: 3, water: 0, inputs: { AzuriteOre: 2 }, outputs: { CopperBar: 1 } });
-  assert.deepEqual(answer.refined, [...answer.refined].sort(), "refined is sorted");
-  const keys = answer.recipes.map((row) => `${row.station}/${row.recipe}`);
-  assert.deepEqual(keys, [...keys].sort(), "recipes are sorted by station, then recipe");
+function good() {
+  return { source: "game build test", recipes: [recipe()] };
+}
+
+function installRoot({ catalogIds = ["AzuriteOre", "CopperBar", "BauxiteOre", "AluminiumBar"], refining } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "refining-root-"));
+  mkdirSync(join(root, "runtime/data"), { recursive: true });
+  writeFileSync(join(root, "runtime/data/admin-items.json"), JSON.stringify(catalogIds.map((id) => ({ id, name: id, category: "resources", source: "Resources" }))));
+  if (refining !== undefined) writeFileSync(join(root, "runtime/data/refining-recipes.json"), JSON.stringify(refining));
+  return root;
+}
+
+test("a Console without the refining file answers null, not an error", () => {
+  assert.equal(loadRefiningRecipes(installRoot()), null);
 });
 
-test("the loader returns the same object until the file changes", () => {
-  assert.equal(loadRefiningRecipes(REAL_REPO_ROOT), loadRefiningRecipes(REAL_REPO_ROOT));
+test("the loader returns the recipes sorted by row, with the export's own field names, and caches until the files change", () => {
+  const file = { source: "game build test", recipes: [recipe("ZetaRecipe"), recipe("AlphaRecipe"), recipe("MidRecipe")] };
+  file.recipes[1].waterIn = 150;
+  file.recipes[2].waterOut = 25;
+  const root = installRoot({ refining: file });
+  const answer = loadRefiningRecipes(root);
+  assert.deepEqual(Object.keys(answer), ["source", "recipes"]);
+  assert.deepEqual(answer.recipes.map((row) => row.row), ["AlphaRecipe", "MidRecipe", "ZetaRecipe"]);
+  assert.deepEqual(Object.keys(answer.recipes[0]), ["row", "stations", "craftingTimeSec", "waterIn", "waterOut", "ingredients", "outcome"]);
+  assert.equal(answer.recipes[0].waterIn, 150);
+  assert.equal(answer.recipes[1].waterOut, 25);
+  assert.equal(loadRefiningRecipes(root), answer, "the same object until a file changes");
 });
 
-test("a missing file is an error, not an empty answer", () => {
-  const root = mkdtempSync(join(tmpdir(), "refining-missing-"));
-  assert.throws(() => loadRefiningRecipes(root), /ENOENT/);
+test("an item the catalog does not have is refused, and a catalog that loses an item re-checks the data", () => {
+  const root = installRoot({ refining: good() });
+  assert.ok(loadRefiningRecipes(root));
+  writeFileSync(join(root, "runtime/data/admin-items.json"), JSON.stringify([{ id: "AzuriteOre", name: "x", category: "resources", source: "Resources" }]));
+  assert.throws(() => loadRefiningRecipes(root), /CopperBar is not an item in the catalog/);
 });
 
 test("a file that fails its checks is refused whole", () => {
-  const root = mkdtempSync(join(tmpdir(), "refining-bad-"));
-  mkdirSync(join(root, "runtime/data"), { recursive: true });
-  writeFileSync(join(root, "runtime/data/refining-recipes.json"), JSON.stringify({ refined: ["X"], recipes: [] }));
+  const root = installRoot({ refining: { source: "x", recipes: [] } });
   assert.throws(() => loadRefiningRecipes(root), /recipes must be a non-empty list/);
 });
 
-test("the validator accepts a good file and keeps waterOut only when present", () => {
-  assert.deepEqual(validateRefiningRecipes(good()).recipes[0].water, 0);
-  const withWater = good();
-  withWater.recipes[0].waterOut = 25;
-  assert.equal(validateRefiningRecipes(withWater).recipes[0].waterOut, 25);
-  // A recipe that only returns water has no output item.
-  const waterOnly = good();
-  waterOnly.recipes.push({ recipe: "WaterRecipe", station: "IceRefinery", seconds: 1, water: 0, inputs: { GlacialIce: 1 }, outputs: {}, waterOut: 25 });
-  assert.deepEqual(validateRefiningRecipes(waterOnly).recipes[1].outputs, {});
-  assert.equal("waterOut" in validateRefiningRecipes(good()).recipes[0], false);
-});
-
-test("the validator refuses each way a file can be wrong", () => {
+test("the validator accepts a good file and refuses each way it can be wrong", () => {
+  assert.equal(validateRefiningRecipes(good(), KNOWN).recipes.length, 1);
   const mutate = (edit) => { const file = good(); edit(file); return file; };
   const cases = [
     ["not an object", () => [], /must be an object/],
-    ["empty refined", (f) => { f.refined = []; }, /refined must be a non-empty list/],
-    ["refined id with a space", (f) => { f.refined = ["Copper Bar"]; }, /invalid item id/],
-    ["duplicate refined", (f) => { f.refined = ["CopperBar", "CopperBar"]; }, /duplicate/],
-    ["refined not produced", (f) => { f.refined.push("IronBar"); }, /no recipe produces it/],
-    ["produced not refined", (f) => { f.refined = ["IronBar"]; }, /not in refined/],
-    ["duplicate recipe", (f) => { f.recipes.push({ ...f.recipes[0] }); }, /duplicate/],
-    ["bad station", (f) => { f.recipes[0].station = ""; }, /station is invalid/],
-    ["negative seconds", (f) => { f.recipes[0].seconds = -1; }, /seconds/],
-    ["string seconds", (f) => { f.recipes[0].seconds = "3"; }, /seconds/],
-    ["fractional water", (f) => { f.recipes[0].water = 1.5; }, /water/],
-    ["zero waterOut", (f) => { f.recipes[0].waterOut = 0; }, /waterOut/],
-    ["empty outputs without waterOut", (f) => { f.recipes[0].outputs = {}; }, /must not be empty/],
-    ["empty inputs", (f) => { f.recipes[0].inputs = {}; }, /must not be empty/],
-    ["fractional count", (f) => { f.recipes[0].inputs.AzuriteOre = 1.5; }, /whole number/],
-    ["zero count", (f) => { f.recipes[0].outputs.CopperBar = 0; }, /whole number/],
-    ["array for inputs", (f) => { f.recipes[0].inputs = [1]; }, /must be an object/]
+    ["no source", (f) => { delete f.source; }, /source must be a short non-empty string/],
+    ["blank source", (f) => { f.source = "  "; }, /source must be a short non-empty string/],
+    ["no recipes", (f) => { f.recipes = []; }, /recipes must be a non-empty list/],
+    ["recipe not an object", (f) => { f.recipes = [3]; }, /must be an object/],
+    ["bad row id", (f) => { f.recipes[0].row = "a b"; }, /row is invalid/],
+    ["duplicate row", (f) => { f.recipes.push(recipe()); }, /is a duplicate/],
+    ["no stations", (f) => { f.recipes[0].stations = []; }, /stations must be a non-empty list/],
+    ["bad station", (f) => { f.recipes[0].stations = [""]; }, /stations must be a non-empty list/],
+    ["negative time", (f) => { f.recipes[0].craftingTimeSec = -1; }, /craftingTimeSec/],
+    ["string time", (f) => { f.recipes[0].craftingTimeSec = "3"; }, /craftingTimeSec/],
+    ["infinite time", (f) => { f.recipes[0].craftingTimeSec = Infinity; }, /craftingTimeSec/],
+    ["fractional waterIn", (f) => { f.recipes[0].waterIn = 1.5; }, /waterIn/],
+    ["negative waterIn", (f) => { f.recipes[0].waterIn = -1; }, /waterIn/],
+    ["missing waterOut", (f) => { delete f.recipes[0].waterOut; }, /waterOut/],
+    ["fractional waterOut", (f) => { f.recipes[0].waterOut = 0.5; }, /waterOut/],
+    ["no ingredients", (f) => { f.recipes[0].ingredients = []; }, /ingredients must be a non-empty list/],
+    ["no outcome", (f) => { f.recipes[0].outcome = []; }, /outcome must be a non-empty list/],
+    ["ingredients not a list", (f) => { f.recipes[0].ingredients = { AzuriteOre: 2 }; }, /ingredients must be a non-empty list/],
+    ["entry not an object", (f) => { f.recipes[0].outcome = ["CopperBar"]; }, /must be an object/],
+    ["bad item id", (f) => { f.recipes[0].ingredients[0].item = "Azurite Ore"; }, /item is invalid/],
+    ["unknown item", (f) => { f.recipes[0].ingredients[0].item = "jasmiumCrystal"; }, /is not an item in the catalog/],
+    ["None as an item", (f) => { f.recipes[0].outcome[0].item = "None"; }, /is not an item in the catalog/],
+    ["fractional amount", (f) => { f.recipes[0].ingredients[0].amount = 1.5; }, /amount must be a whole number/],
+    ["zero amount", (f) => { f.recipes[0].outcome[0].amount = 0; }, /amount must be a whole number/],
+    ["string amount", (f) => { f.recipes[0].outcome[0].amount = "1"; }, /amount must be a whole number/]
   ];
   for (const [label, edit, pattern] of cases) {
     const file = label === "not an object" ? edit() : mutate(edit);
-    assert.throws(() => validateRefiningRecipes(file), pattern, label);
+    assert.throws(() => validateRefiningRecipes(file, KNOWN), pattern, label);
   }
+});
+
+test("extra fields on a recipe are not passed through", () => {
+  const file = good();
+  file.recipes[0].perQuality = [1, 2, 3];
+  assert.equal("perQuality" in validateRefiningRecipes(file, KNOWN).recipes[0], false);
 });
 
 test("the route is authorized for GET only, under the items read scope", () => {
