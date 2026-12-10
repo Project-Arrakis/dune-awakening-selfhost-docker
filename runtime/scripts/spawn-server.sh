@@ -3,6 +3,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+# shellcheck source=runtime/scripts/lib/postgres.sh
+source runtime/scripts/lib/postgres.sh
+
 usage() {
   cat <<'EOF'
 Usage:
@@ -41,8 +44,9 @@ source runtime/scripts/runtime-env.sh
 source runtime/scripts/image-tags.sh
 source runtime/scripts/sietch-login-password-args.sh
 source runtime/scripts/fake-k8s-serviceaccount.sh
+# shellcheck source=runtime/scripts/lib/game-container.sh
+source runtime/scripts/lib/game-container.sh
 
-IMAGE="$(resolve_game_server_image)"
 
 TOKEN_FILE="runtime/secrets/funcom-token.txt"
 RMQ_SECRET_FILE="runtime/secrets/rmq-http-token-auth-secret.txt"
@@ -90,10 +94,6 @@ if ! docker ps --format '{{.Names}}' | grep -qx dune-postgres; then
   exit 1
 fi
 
-psql_value() {
-  docker exec dune-postgres psql -U postgres -d dune -Atc "$1"
-}
-
 container_name_for_map_partition() {
   local map="$1"
   local partition_id="$2"
@@ -108,7 +108,7 @@ rebuild_port_reservation_file() {
   local rows partition_id map game_port igw_port container_name
 
   : >"$output_path"
-  rows="$(docker exec dune-postgres psql -U postgres -d dune -At -F '|' -c "
+  rows="$(dune_psql -At -F '|' -c "
     select
       wp.partition_id,
       wp.map,
@@ -219,6 +219,13 @@ reserve_port_pair() {
 }
 
 spawn_cleanup() {
+  local rc=$?
+  # A start that got as far as `docker run` and then failed is worth knowing
+  # about (webhooks report it); earlier refusals (disabled map, busy lock) are not.
+  if [ "$SPAWN_SUCCESS" -ne 1 ] && [ "${DOCKER_RUN_ATTEMPTED:-0}" = "1" ] && [ "$rc" -ne 0 ]; then
+    runtime/scripts/map-instance-history.sh record start-failed "${MAP_NAME:-}" "${PARTITION_ID:-}" "${LABEL:-}" \
+      "${DUNE_MAP_EVENT_SOURCE:-Runtime}" "Start failed (exit $rc)" >/dev/null 2>&1 || true
+  fi
   if [ "$SPAWN_SUCCESS" -eq 1 ] || [ "$PORTS_RESERVED" -eq 0 ]; then
     return 0
   fi
@@ -233,7 +240,7 @@ purge_stale_farm_rows_for_map() {
   local safe_map
   safe_map="${map//\'/\'\'}"
 
-  docker exec dune-postgres psql -U postgres -d dune -v ON_ERROR_STOP=1 -c "
+  dune_psql -v ON_ERROR_STOP=1 -c "
 begin;
 delete from dune.farm_state fs
 where fs.map = '$safe_map'
@@ -266,7 +273,7 @@ clear_dead_partition_assignment() {
     return 1
   fi
 
-  docker exec dune-postgres psql -U postgres -d dune -v ON_ERROR_STOP=1 -c "
+  dune_psql -v ON_ERROR_STOP=1 -c "
 begin;
 update dune.world_partition
 set server_id = null
@@ -307,7 +314,7 @@ bind_partition_to_live_server() {
     " | tr -d '\r[:space:]')"
 
     if [ -n "$live_server_id" ]; then
-      if live_server_id="$(docker exec dune-postgres psql -U postgres -d dune -Atq -v ON_ERROR_STOP=1 -c "
+      if live_server_id="$(dune_psql -Atq -v ON_ERROR_STOP=1 -c "
 begin;
 set local lock_timeout = '5s';
 lock table dune.world_partition in share row exclusive mode;
@@ -372,6 +379,10 @@ if [ -z "$ROW" ]; then
 fi
 
 IFS='|' read -r PARTITION_ID MAP_NAME DIMENSION_INDEX LABEL ASSIGNED_SERVER <<< "$ROW"
+if [ -f runtime/generated/experimental-tanks.json ]; then
+  python3 runtime/scripts/experimental_tanks.py launch-guard "$MAP_NAME"
+fi
+IMAGE="$(resolve_game_server_image "$MAP_NAME")"
 
 mkdir -p runtime/generated
 PARTITION_SPAWN_LOCK_FILE="runtime/generated/spawn-partition-${PARTITION_ID}.lock"
@@ -551,20 +562,21 @@ purge_stale_farm_rows_for_map "$MAP_NAME"
 runtime/scripts/network-addresses.sh reconcile >/dev/null 2>&1 || true
 prepare_fake_k8s_serviceaccount "$FAKE_K8S_SERVICEACCOUNT_DIR" "funcom-seabass-$BATTLEGROUP_ID"
 
-docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
+remove_existing_game_container "$CONTAINER_NAME"
 runtime/scripts/repair-map-settings-permissions.sh "$safe_name"
 python3 runtime/scripts/usersettings.py materialize "$MAP_NAME" "$PWD/runtime/game/$safe_name/Saved" "$PARTITION_ID"
 ensure_host_latency_tuned
 mapfile -t MEMORY_SWAP_ARGS < <(memory_swap_docker_args "$MEMORY")
+mapfile -t GAME_CONTAINER_SECURITY_ARGS < <(game_container_security_args)
+GAME_SECRET_ENV_FILE="$(prepare_game_container_secret_file "$safe_name")"
 
+DOCKER_RUN_ATTEMPTED=1
 docker run -d \
   "${DUNE_DOCKER_LOG_ARGS[@]}" \
   --name "$CONTAINER_NAME" \
   --network host \
   --restart unless-stopped \
-  --privileged \
-  --cap-add SYS_ADMIN \
-  --security-opt seccomp=unconfined \
+  "${GAME_CONTAINER_SECURITY_ARGS[@]}" \
   --memory "$MEMORY" \
   "${MEMORY_SWAP_ARGS[@]}" \
   --memory-reservation "$MEMORY" \
@@ -572,6 +584,7 @@ docker run -d \
   -v "$(host_path "$PWD/runtime/game/artifacts"):/home/dune/artifacts" \
   -v "$(host_path "$PWD/runtime/container"):/opt/dune-local:ro" \
   -v "$(host_path "$FAKE_K8S_SERVICEACCOUNT_DIR"):/run/secrets/kubernetes.io/serviceaccount:ro" \
+  -v "$(host_path "$GAME_SECRET_ENV_FILE"):/run/secrets/dune-game-env:ro" \
   -e "POD_UID=docker-$safe_name" \
   -e "POD_NAME=${BATTLEGROUP_ID}-sg-${safe_name}-pod-${PARTITION_ID}" \
   -e "POD_IP=$MULTIHOME_IP" \
@@ -584,40 +597,7 @@ docker run -d \
   -e "BATTLEGROUP_DISPLAY_NAME=$BATTLEGROUP_ID" \
   -e "BATTLEGROUP_TITLE=$SERVER_TITLE" \
   -e "FC_CRASHREPORTER_LOGS=/home/dune/server/DuneSandbox/Saved/CrashReporterLogs" \
-  -e "FuncomLiveServices__ServiceAuthToken=$FUNCOM_TOKEN" \
   -e "FuncomLiveServices__RmqTlsEnabled=true" \
-  -e "RMQ_HTTP_TOKEN_AUTH_SECRET=$RMQ_HTTP_TOKEN_AUTH_SECRET" \
-  -e "DUNE_SERVER_LOGIN_PASSWORD_SECRET=$SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "DUNE_USERNAME_SERVER_LOGIN_SECRET=$USERNAME_SERVER_LOGIN_SECRET" \
-  -e "DUNE_LOGIN_PASSWORD_SKEW_SECONDS=$LOGIN_PASSWORD_SKEW_SECONDS" \
-  -e "ServerLoginPasswordSecret=$SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "UsernameServerLoginSecret=$USERNAME_SERVER_LOGIN_SECRET" \
-  -e "LoginPasswordSkew=$LOGIN_PASSWORD_SKEW_SECONDS" \
-  -e "BackendLoginConfiguration__ServerLoginPasswordSecret=$SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "BackendLoginConfiguration__UsernameServerLoginSecret=$USERNAME_SERVER_LOGIN_SECRET" \
-  -e "BackendLoginConfiguration__LoginPasswordSkew=$LOGIN_PASSWORD_SKEW_SECONDS" \
-  -e "BackendLoginConfiguration__ServerLoginPasswordSecretEnvironmentVariable=DUNE_SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "BackendLoginConfiguration__UsernameServerLoginSecretEnvironmentVariable=DUNE_USERNAME_SERVER_LOGIN_SECRET" \
-  -e "BackendLoginConfiguration__LoginPasswordSkewEnvironmentVariable=DUNE_LOGIN_PASSWORD_SKEW_SECONDS" \
-  -e "AuthenticationConfiguration__BackendLoginConfiguration__ServerLoginPasswordSecret=$SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "AuthenticationConfiguration__BackendLoginConfiguration__UsernameServerLoginSecret=$USERNAME_SERVER_LOGIN_SECRET" \
-  -e "AuthenticationConfiguration__BackendLoginConfiguration__LoginPasswordSkew=$LOGIN_PASSWORD_SKEW_SECONDS" \
-  -e "AuthenticationConfiguration__BackendLoginConfiguration__ServerLoginPasswordSecretEnvironmentVariable=DUNE_SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "AuthenticationConfiguration__BackendLoginConfiguration__UsernameServerLoginSecretEnvironmentVariable=DUNE_USERNAME_SERVER_LOGIN_SECRET" \
-  -e "AuthenticationConfiguration__BackendLoginConfiguration__LoginPasswordSkewEnvironmentVariable=DUNE_LOGIN_PASSWORD_SKEW_SECONDS" \
-  -e "Secret=$USERNAME_SERVER_LOGIN_SECRET" \
-  -e "UsernameSecret=$USERNAME_SERVER_LOGIN_SECRET" \
-  -e "ServerLoginSecret=$SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "ChecksumSecret=$SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "BackendLoginConfiguration__Secret=$USERNAME_SERVER_LOGIN_SECRET" \
-  -e "BackendLoginConfiguration__UsernameSecret=$USERNAME_SERVER_LOGIN_SECRET" \
-  -e "BackendLoginConfiguration__ServerLoginSecret=$SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "BackendLoginConfiguration__ChecksumSecret=$SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "AuthenticationConfiguration__BackendLoginConfiguration__Secret=$USERNAME_SERVER_LOGIN_SECRET" \
-  -e "AuthenticationConfiguration__BackendLoginConfiguration__UsernameSecret=$USERNAME_SERVER_LOGIN_SECRET" \
-  -e "AuthenticationConfiguration__BackendLoginConfiguration__ServerLoginSecret=$SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "AuthenticationConfiguration__BackendLoginConfiguration__ChecksumSecret=$SERVER_LOGIN_PASSWORD_SECRET" \
-  -e "fls-apikey=$FLS_APIKEY" \
   "${SIETCH_LOGIN_PASSWORD_ARGS[@]}" \
   "$IMAGE" \
   /opt/dune-local/run-server.sh \
@@ -686,7 +666,7 @@ if [ "$MAP_NAME" != "Survival_1" ]; then
           break
         fi
 
-        if docker exec dune-postgres psql -U postgres -d dune -Atc "
+        if dune_psql -Atc "
           select exists (
             select 1
             from dune.world_partition wp
@@ -707,3 +687,7 @@ if [ "$MAP_NAME" != "Survival_1" ]; then
 fi
 
 SPAWN_SUCCESS=1
+# Journal for Console webhooks. DUNE_MAP_EVENT_SOURCE says who asked
+# (Autoscaler, Console); a bare `dune spawn` from a shell is "Runtime".
+runtime/scripts/map-instance-history.sh record started "$MAP_NAME" "$PARTITION_ID" "$LABEL" \
+  "${DUNE_MAP_EVENT_SOURCE:-Runtime}" "${DUNE_MAP_EVENT_REASON:-}" >/dev/null 2>&1 || true

@@ -84,7 +84,16 @@ function stubMapsApi() {
   return api;
 }
 
+// The Maps page remembers its tab and open groups per viewer; every test
+// starts on the Overview tab with all map groups open.
+function resetMapsPageStorage() {
+  localStorage.removeItem("arrakis.mapsTab");
+  sessionStorage.removeItem("arrakis.mapsModeDrafts");
+  localStorage.setItem("arrakis.mapsOpenGroups", JSON.stringify(["core", "worlds", "hubs", "dungeons", "story", "dlc", "ecolab", "overland", "events"]));
+}
+
 function renderMapsPanel() {
+  resetMapsPageStorage();
   const props = {
     onError: vi.fn(),
     confirmAction: vi.fn().mockResolvedValue(true),
@@ -128,6 +137,21 @@ beforeEach(() => {
 });
 
 describe("MapsPanel sietch drafts", () => {
+  it("warns about the coordinated primary restart before reducing active Sietches", async () => {
+    const api = stubMapsApi();
+    const props = renderMapsPanel();
+    props.confirmAction.mockResolvedValue(false);
+    await waitFor(() => expect(sietchRow("31")).toBeTruthy());
+    const row = [...document.querySelectorAll("tr")].find((node) =>
+      node.querySelector("td.actions-column") && !node.querySelector(".sietch-child-meta"));
+    expect(row).toBeTruthy();
+    fireEvent.click(within(row as HTMLElement).getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Active Sietches"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Map Settings" }));
+    await waitFor(() => expect(props.confirmAction).toHaveBeenCalledWith(expect.stringContaining("Director and primary Sietch will restart")));
+    expect(api.updateSietches).not.toHaveBeenCalled();
+  });
+
   it("keeps a fallback row's pending edit when another sietch is saved", async () => {
     const api = stubMapsApi();
     renderMapsPanel();

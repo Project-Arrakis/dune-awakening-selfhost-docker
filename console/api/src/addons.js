@@ -2,12 +2,14 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, relative, resolve } from "node:path";
+import { addonUninstallNotice, cleanupAddonCompanions } from "./services/addonUninstall.js";
 
 export const COMMUNITY_ADDONS_INDEX_URL = "https://raw.githubusercontent.com/Red-Blink/dune-docker-addons/main/index.json";
 
 const MAX_COMMUNITY_ADDONS = 200;
 const MAX_ADDON_ARCHIVE_BYTES = 50 * 1024 * 1024;
-const COMMUNITY_CACHE_TTL_MS = 5 * 60 * 1000;
+const COMMUNITY_CACHE_TTL_MS = 60 * 60 * 1000;
+const MANUAL_REFRESH_COOLDOWN_MS = 30_000;
 const COMMUNITY_CACHE_STALE_MS = 24 * 60 * 60 * 1000;
 const GITHUB_API_VERSION = "2022-11-28";
 const GITHUB_USER_AGENT = "redblink-dune-docker-console";
@@ -28,20 +30,26 @@ const ALLOWED_ADDON_PERMISSIONS = new Set([
   "players:message",
   "server:status",
   "server:restart",
+  "realtime:read",
   "files:addon-data",
   "broadcast:send",
   "scheduler:server"
 ]);
 const communityCatalogCaches = new WeakMap();
 
-export async function fetchCommunityAddons(fetchImpl = globalThis.fetch, indexUrl = COMMUNITY_ADDONS_INDEX_URL) {
+export async function fetchCommunityAddons(fetchImpl = globalThis.fetch, indexUrl = COMMUNITY_ADDONS_INDEX_URL, { refresh = false } = {}) {
   if (typeof fetchImpl !== "function") throw new Error("Fetch is unavailable in this runtime.");
   const cache = communityCatalogCache(fetchImpl, indexUrl);
   const now = Date.now();
-  if (cache.value && cache.expiresAt > now) return cache.value;
   if (cache.inFlight) return cache.inFlight;
+  if (cache.error && cache.retryAt > now) {
+    if (cache.value && cache.staleUntil > now && isTransientCommunityFetchError(cache.error)) return staleCatalog(cache);
+    throw cache.error;
+  }
+  if (cache.value && cache.expiresAt > now && (!refresh || cache.nextManualRefresh > now)) return cache.value;
 
-  cache.inFlight = refreshCommunityAddons(fetchImpl, indexUrl, cache);
+  if (refresh) cache.nextManualRefresh = now + MANUAL_REFRESH_COOLDOWN_MS;
+  cache.inFlight = refreshCommunityAddons(fetchImpl, indexUrl, cache, refresh);
   try {
     return await cache.inFlight;
   } finally {
@@ -49,29 +57,36 @@ export async function fetchCommunityAddons(fetchImpl = globalThis.fetch, indexUr
   }
 }
 
-async function refreshCommunityAddons(fetchImpl, indexUrl, cache) {
+function staleCatalog(cache) {
+  return { ...cache.value, stale: true, retryAt: new Date(cache.retryAt).toISOString() };
+}
+
+async function refreshCommunityAddons(fetchImpl, indexUrl, cache, refresh) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const response = await fetchCommunityJson(fetchImpl, indexUrl, { signal: controller.signal, etag: cache.etag });
-    if (response?.status === 304 && cache.value) {
-      cache.expiresAt = Date.now() + COMMUNITY_CACHE_TTL_MS;
-      cache.staleUntil = Date.now() + COMMUNITY_CACHE_STALE_MS;
-      return cache.value;
+    const response = await fetchCommunityJson(fetchImpl, indexUrl, { signal: controller.signal, etag: cache.etag, refresh });
+    if (response?.status !== 304 || !cache.index) {
+      if (!response?.ok) throw communityFetchError("Community addons index", response);
+      cache.index = normalizeCommunityAddonsIndex(await response.json(), indexUrl);
+      cache.etag = responseHeader(response, "etag");
     }
-    if (!response?.ok) throw communityFetchError("Community addons index", response);
-    const data = await response.json();
-    const index = normalizeCommunityAddonsIndex(data, indexUrl);
-    const value = await enrichCommunityAddonSourceUrls(index, fetchImpl, controller.signal);
+    const index = await enrichCommunityAddonSourceUrls(cache.index, fetchImpl, controller.signal, cache.manifests);
+    const value = { ...index, checkedAt: new Date(Date.now()).toISOString() };
+    cache.error = null;
     cache.value = value;
-    cache.etag = responseHeader(response, "etag");
     cache.expiresAt = Date.now() + COMMUNITY_CACHE_TTL_MS;
     cache.staleUntil = Date.now() + COMMUNITY_CACHE_STALE_MS;
     return value;
   } catch (error) {
+    cache.error = error;
+    cache.expiresAt = 0;
+    cache.retryAt = Date.now() + Math.min(COMMUNITY_CACHE_STALE_MS, Math.max(60_000, retryDelayMs(error)));
+    if (error.retryAfter || error.rateLimitRemaining === "0") {
+      error.message += ` Try again after ${new Date(cache.retryAt).toISOString()}.`;
+    }
     if (cache.value && cache.staleUntil > Date.now() && isTransientCommunityFetchError(error)) {
-      cache.expiresAt = Date.now() + Math.min(COMMUNITY_CACHE_TTL_MS, retryDelayMs(error));
-      return cache.value;
+      return staleCatalog(cache);
     }
     throw error;
   } finally {
@@ -79,28 +94,37 @@ async function refreshCommunityAddons(fetchImpl, indexUrl, cache) {
   }
 }
 
-async function enrichCommunityAddonSourceUrls(index, fetchImpl, signal) {
+async function enrichCommunityAddonSourceUrls(index, fetchImpl, signal, manifests) {
+  const ids = new Set(index.addons.map(addon => addon.id));
+  for (const id of manifests.keys()) if (!ids.has(id)) manifests.delete(id);
   const addons = await Promise.all(index.addons.map(async (addon) => {
     if (addon.sourceUrl && addon.permissions.length) return addon;
+    const previous = manifests.get(addon.id);
+    const entry = previous?.version === addon.version && previous?.manifestUrl === addon.manifestUrl ? previous : null;
+    const enriched = (manifest) => manifest ? {
+      ...addon, sourceUrl: manifest.sourceUrl, permissions: manifest.permissions,
+      provenance: communityAddonProvenance(index.sourceUrl, addon, manifest)
+    } : addon;
+    if (entry && entry.expiresAt > Date.now()) return enriched(entry.manifest);
     try {
-      const response = await fetchCommunityJson(fetchImpl, addon.manifestUrl, { signal });
-      if (!response?.ok) {
-        const error = communityFetchError("Addon manifest", response);
-        if (isTransientCommunityFetchError(error)) throw error;
-        return addon;
+      const response = await fetchCommunityJson(fetchImpl, addon.manifestUrl, { signal, etag: entry?.etag || "" });
+      if (response?.status === 304 && entry?.manifest) {
+        entry.expiresAt = Date.now() + COMMUNITY_CACHE_TTL_MS;
+        return enriched(entry.manifest);
       }
+      if (!response?.ok) throw communityFetchError("Addon manifest", response);
       const manifest = normalizeCommunityAddonManifest(await response.json());
-      return manifest.id === addon.id
-        ? {
-          ...addon,
-          sourceUrl: manifest.sourceUrl,
-          permissions: manifest.permissions,
-          provenance: communityAddonProvenance(index.sourceUrl, addon, manifest)
-        }
-        : addon;
+      if (manifest.id !== addon.id || manifest.version !== addon.version) throw new Error("Addon manifest does not match its catalog entry.");
+      manifests.set(addon.id, { version: addon.version, manifestUrl: addon.manifestUrl, manifest,
+        etag: responseHeader(response, "etag"), expiresAt: Date.now() + COMMUNITY_CACHE_TTL_MS });
+      return enriched(manifest);
     } catch (error) {
-      if (isTransientCommunityFetchError(error)) throw error;
-      return addon;
+      // Optional catalog enrichment must not discard the valid index and all
+      // other addons. Installation still fetches and validates its manifest.
+      const manifest = isTransientCommunityFetchError(error) ? entry?.manifest : null;
+      manifests.set(addon.id, { version: addon.version, manifestUrl: addon.manifestUrl, manifest,
+        etag: manifest ? entry.etag : "", expiresAt: Date.now() + Math.max(60_000, retryDelayMs(error)) });
+      return enriched(manifest);
     }
   }));
   return { ...index, addons };
@@ -114,25 +138,44 @@ function communityCatalogCache(fetchImpl, indexUrl) {
   }
   let cache = caches.get(indexUrl);
   if (!cache) {
-    cache = { value: null, etag: "", expiresAt: 0, staleUntil: 0, inFlight: null };
+    cache = { value: null, index: null, manifests: new Map(), etag: "", expiresAt: 0, nextManualRefresh: 0,
+      staleUntil: 0, inFlight: null, error: null, retryAt: 0 };
     caches.set(indexUrl, cache);
   }
   return cache;
 }
 
-function fetchCommunityJson(fetchImpl, url, { signal, etag = "" } = {}) {
+async function fetchCommunityJson(fetchImpl, url, { signal, etag = "", refresh = false } = {}) {
   const githubUrl = githubContentsApiUrl(url);
-  const headers = githubUrl
+  const token = String(process.env.DUNE_SELF_UPDATE_TOKEN || "").trim();
+  const useApi = Boolean(githubUrl && token);
+  const headers = useApi
     ? {
       accept: "application/vnd.github.raw+json",
       "user-agent": GITHUB_USER_AGENT,
       "x-github-api-version": GITHUB_API_VERSION
     }
     : { accept: "application/json" };
-  const token = String(process.env.DUNE_SELF_UPDATE_TOKEN || "").trim();
-  if (githubUrl && token) headers.authorization = `Bearer ${token}`;
+  if (useApi) headers.authorization = `Bearer ${token}`;
   if (etag) headers["if-none-match"] = etag;
-  return fetchImpl(githubUrl || url, { headers, signal });
+  if (refresh) headers["cache-control"] = "no-cache";
+  const response = await fetchImpl(useApi ? githubUrl : url, { headers, signal });
+  if (githubUrl && [403, 429].includes(response?.status)) {
+    // One alternative host only; ETags and credentials never cross hosts.
+    const fallbackHeaders = useApi ? { accept: "application/json" } : {
+      accept: "application/vnd.github.raw+json", "user-agent": GITHUB_USER_AGENT,
+      "x-github-api-version": GITHUB_API_VERSION
+    };
+    if (refresh) fallbackHeaders["cache-control"] = "no-cache";
+    try {
+      const fallback = await fetchImpl(useApi ? url : githubUrl, { headers: fallbackHeaders, signal });
+      if (fallback?.ok) return fallback;
+    } catch {
+      // The primary response still carries useful retry/reset advice.
+    }
+    // Preserve the primary provider's reset/retry advice for backoff.
+  }
+  return response;
 }
 
 function githubContentsApiUrl(value) {
@@ -178,6 +221,10 @@ function isTransientCommunityFetchError(error) {
 function retryDelayMs(error) {
   const retryAfterSeconds = Number(error?.retryAfter || 0);
   if (Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0) return retryAfterSeconds * 1000;
+  if (error?.retryAfter && !Number.isFinite(retryAfterSeconds)) {
+    const delay = Date.parse(error.retryAfter) - Date.now();
+    if (delay > 0) return delay;
+  }
   const resetSeconds = Number(error?.rateLimitReset || 0) - Math.floor(Date.now() / 1000);
   if (Number.isFinite(resetSeconds) && resetSeconds > 0) return resetSeconds * 1000;
   return 60 * 1000;
@@ -226,7 +273,8 @@ export function listInstalledAddons(config) {
           entryPath: manifest.entry.path,
           permissions: manifest.permissions,
           approvedPermissions,
-          provenance: normalizeAddonProvenance(addonState)
+          provenance: normalizeAddonProvenance(addonState),
+          uninstallNotice: addonUninstallNotice(manifest.id)
         };
       } catch {
         return {
@@ -241,7 +289,8 @@ export function listInstalledAddons(config) {
           entryPath: "",
           permissions: [],
           approvedPermissions: [],
-          provenance: {}
+          provenance: {},
+          uninstallNotice: addonUninstallNotice(entry.name)
         };
       }
     })
@@ -505,10 +554,14 @@ export function setInstalledAddonEnabled(config, addonId, enabled) {
   };
 }
 
-export function removeInstalledAddon(config, addonId) {
+export async function removeInstalledAddon(config, addonId, options = {}) {
   const id = normalizeAddonId(addonId);
   const addonDir = resolve(addonsInstalledRoot(config), id);
   if (!existsSync(addonDir)) throw new Error(`Installed addon not found: ${id}`);
+  // Stop future bridge/job deliveries immediately. A cleanup failure leaves
+  // the addon visible and disabled, with its files available for a retry.
+  setAddonEnabled(config, id, false);
+  await cleanupAddonCompanions(config, id, options);
   removeAddonJobState(config, id);
   removeAddonOwnedState(config, id);
   rmSync(addonDir, { recursive: true, force: true });
@@ -791,7 +844,7 @@ function normalizeAddonId(value) {
   return id;
 }
 
-function safeAddonRelativePath(value, name) {
+export function safeAddonRelativePath(value, name) {
   const text = stringField(value, name);
   const normalized = text.replaceAll("\\", "/");
   if (normalized.startsWith("/") || normalized.includes("\0")) throw new Error(`Addon ${name} is unsafe.`);

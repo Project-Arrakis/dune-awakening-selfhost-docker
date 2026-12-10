@@ -1,7 +1,11 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Trash2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
-import { addonsApi, type AddonLifecycle, type CommunityAddonSummary, type InstalledAddon } from "../../api/addons";
+import { addonTestingApi, addonsApi, type AddonLifecycle, type AddonTestingState, type CommunityAddonSummary, type InstalledAddon } from "../../api/addons";
+import { AddonTestingPanel } from "./AddonTestingPanel";
+import { formatAddonError, formatPermissionLabel, formatPermissionPart, normalizeAddonBridgeRequest } from "./addonUi";
 import { addonUpdateAvailable, hasAddonUpdates } from "./addonVersions";
+const PreviewAddon = import.meta.env.VITE_CONSOLE_PREVIEW === "true" ? lazy(() => import("../../../preview/AddonSample")) : null;
 import type { PinnedAddon } from "./pinnedAddons";
 
 type AddonsPanelProps = {
@@ -23,24 +27,31 @@ export function AddonsPanel({ pinnedAddons, setPinnedAddons, selectedAddonId, cl
   const [openAddonId, setOpenAddonId] = useState("");
   const [expandedDescriptions, setExpandedDescriptions] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState<{ title: string; message: string; tone: "ok" | "fail" } | null>(null);
+  const [testing, setTesting] = useState<AddonTestingState | null>(null);
+  const [testingOpen, setTestingOpen] = useState(false);
+  const [testingEnabling, setTestingEnabling] = useState(false);
+  const addonFrameRef = useRef<HTMLIFrameElement | null>(null);
 
-  async function load() {
+  async function load(refresh = false) {
     setLoading(true);
     setNotice(null);
     try {
-      const [result, installedResult] = await Promise.all([addonsApi.community(), addonsApi.installed()]);
+      const [result, installedResult] = await Promise.all([addonsApi.community(refresh), addonsApi.installed()]);
       const catalogAddons = result.addons || [];
       const installedAddons = installedResult.addons || [];
       setAddons(catalogAddons);
       setAddonUpdateAvailable(hasAddonUpdates(catalogAddons, installedAddons));
       setInstalled(installedAddons);
       setInstalledLoaded(true);
+      if (result.checkedAt && (refresh || result.stale)) {
+        const checked = new Date(result.checkedAt).toLocaleString();
+        const retry = result.retryAt ? ` Try again after ${new Date(result.retryAt).toLocaleString()}.` : "";
+        setNotice(result.stale
+          ? { title: "Catalog Refresh Delayed", message: `Showing the catalog last checked at ${checked}.${retry}`, tone: "fail" }
+          : { title: "Catalog Is Up to Date", message: `Last checked at ${checked}.`, tone: "ok" });
+      }
     } catch (err) {
       setNotice({ title: "Addons Unavailable", message: formatAddonError(err), tone: "fail" });
-      setAddons([]);
-      setAddonUpdateAvailable(false);
-      setInstalled([]);
-      setInstalledLoaded(false);
     } finally {
       setLoading(false);
     }
@@ -114,7 +125,7 @@ export function AddonsPanel({ pinnedAddons, setPinnedAddons, selectedAddonId, cl
   }
 
   async function removeAddon(addon: InstalledAddon) {
-    if (!(await confirmAction(`Uninstall ${addon.name}? This deletes the local installed addon files.`, { danger: true, confirmLabel: "Uninstall" }))) return;
+    if (!(await confirmAction(`Uninstall ${addon.name}? ${addon.uninstallNotice || "This removes the addon files, Console jobs, and stored addon data. Any manually installed external services must be removed separately."}`, { danger: true, confirmLabel: "Uninstall" }))) return;
     setBusyAddonId(addon.id);
     setNotice(null);
     try {
@@ -123,6 +134,7 @@ export function AddonsPanel({ pinnedAddons, setPinnedAddons, selectedAddonId, cl
       await load();
       setNotice({ title: "Addon Uninstalled", message: `${addon.name} was uninstalled.`, tone: "ok" });
     } catch (err) {
+      await load();
       setNotice({ title: "Uninstall Failed", message: formatAddonError(err), tone: "fail" });
     } finally {
       setBusyAddonId("");
@@ -142,6 +154,32 @@ export function AddonsPanel({ pinnedAddons, setPinnedAddons, selectedAddonId, cl
   useEffect(() => {
     void load();
   }, []);
+
+  useEffect(() => {
+    if (PreviewAddon || selectedAddonId) return;
+    let active = true;
+    void addonTestingApi.status().then((state) => {
+      if (active) setTesting(state);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [selectedAddonId]);
+
+  async function openAddonTesting() {
+    if (testing?.enabled) {
+      setTestingOpen((open) => !open);
+      return;
+    }
+    if (!(await confirmAction("Enable Addon Testing for Console administrators? Only preview ZIPs you trust.", { confirmLabel: "Enable Addon Testing" }))) return;
+    setTestingEnabling(true);
+    try {
+      setTesting(await addonTestingApi.setEnabled(true));
+      setTestingOpen(true);
+    } catch (error) {
+      setNotice({ title: "Addon Testing Unavailable", message: formatAddonError(error), tone: "fail" });
+    } finally {
+      setTestingEnabling(false);
+    }
+  }
 
   useEffect(() => {
     if (selectedAddonId) setOpenAddonId(selectedAddonId);
@@ -171,17 +209,21 @@ export function AddonsPanel({ pinnedAddons, setPinnedAddons, selectedAddonId, cl
     if (!openAddon) return undefined;
     const activeAddon = openAddon;
     function onMessage(event: MessageEvent) {
-      if (event.origin !== window.location.origin) return;
+      if (!addonFrameRef.current || event.source !== addonFrameRef.current.contentWindow) return;
+      const fromSameOrigin = event.origin === window.location.origin;
+      const fromSandboxedFrame = event.origin === "null" && Boolean(addonFrameRef.current && event.source === addonFrameRef.current.contentWindow);
+      if (!fromSameOrigin && !fromSandboxedFrame) return;
       const request = normalizeAddonBridgeRequest(event.data);
       if (!request || request.addonId !== activeAddon.id) return;
       const source = event.source as Window | null;
       if (!source) return;
+      const targetOrigin = event.origin === "null" ? "*" : event.origin;
       void (async () => {
         try {
           const response = await addonsApi.bridge(activeAddon.id, request.action, request.payload);
-          source.postMessage({ type: "dune-addon-response", requestId: request.requestId, ok: true, result: response.result }, event.origin);
+          source.postMessage({ type: "dune-addon-response", requestId: request.requestId, ok: true, result: response.result }, targetOrigin);
         } catch (err) {
-          source.postMessage({ type: "dune-addon-response", requestId: request.requestId, ok: false, error: formatAddonError(err) }, event.origin);
+          source.postMessage({ type: "dune-addon-response", requestId: request.requestId, ok: false, error: formatAddonError(err) }, targetOrigin);
         }
       })();
     }
@@ -219,14 +261,22 @@ export function AddonsPanel({ pinnedAddons, setPinnedAddons, selectedAddonId, cl
       {openAddon
         ? <>
           <div className="panel-title"><h2>{openAddon.name}</h2></div>
-          <iframe className="addon-frame" title={openAddon.name} src={addonContentUrl(openAddon)} />
+          {PreviewAddon ? <Suspense fallback={<p>Loading...</p>}><PreviewAddon id={openAddon.id} /></Suspense> : <iframe ref={addonFrameRef} className="addon-frame" title={openAddon.name} src={addonContentUrl(openAddon)} sandbox="allow-scripts" referrerPolicy="no-referrer" />}
         </>
         : <div className="result-panel result-fail"><strong>Addon unavailable.</strong><p>This pinned addon is not installed, enabled, or fully loaded yet.</p></div>}
     </section>;
   }
 
   return <section className="panel">
-    <div className="panel-title addons-page-header"><h2>Addons <span className="addons-title-status">Experimental: Permissioned</span></h2><div className="addons-title-actions"><a className="button-link" href="https://github.com/Red-Blink/dune-docker-addon-template" target="_blank" rel="noreferrer">For Developers</a><button disabled={loading} onClick={() => void load()}>{loading ? "Refreshing..." : "Refresh Addons"}</button></div></div>
+    <div className="panel-title addons-page-header"><h2>Addons <span className="addons-title-status">Experimental: Permissioned</span></h2><div className="addons-title-actions">
+      <a className="button-link" href="https://github.com/Red-Blink/dune-docker-addon-template" target="_blank" rel="noreferrer">For Developers</a>
+      {testing && <button type="button" disabled={testingEnabling} aria-expanded={testingOpen && testing.enabled} onClick={() => void openAddonTesting()}>{testing.enabled ? "Addon Testing" : "Enable Addon Testing"}</button>}
+      <button disabled={loading} onClick={() => void load(true)}>{loading ? "Refreshing..." : "Refresh Addons"}</button>
+    </div></div>
+    {testingOpen && testing?.enabled && <AddonTestingPanel state={testing} onState={(state) => {
+      setTesting(state);
+      if (!state.enabled) setTestingOpen(false);
+    }} confirmAction={confirmAction} />}
     <section className="action-section info-panel addons-intro-panel">
       <h4>Community Addons</h4>
       <div className="addons-owner-copy">
@@ -256,13 +306,12 @@ export function AddonsPanel({ pinnedAddons, setPinnedAddons, selectedAddonId, cl
     />
     {openAddon && <section className="action-section">
       <div className="panel-title"><h4>{openAddon.name}</h4></div>
-      <iframe className="addon-frame" title={openAddon.name} src={addonContentUrl(openAddon)} />
+      {PreviewAddon ? <Suspense fallback={<p>Loading...</p>}><PreviewAddon id={openAddon.id} /></Suspense> : <iframe ref={addonFrameRef} className="addon-frame" title={openAddon.name} src={addonContentUrl(openAddon)} sandbox="allow-scripts" referrerPolicy="no-referrer" />}
     </section>}
   </section>;
 }
 
 type AddonTableRow = CommunityAddonSummary & { status: string; installedOnly: boolean };
-const ADDON_DESCRIPTION_EXPAND_THRESHOLD = 48;
 
 function AddonsTable({ rows, loading, installedById, pinnedAddons, installingId, busyAddonId, openAddonId, expandedDescriptions, setExpandedDescriptions, installAddon, updateAddon, setAddonEnabled, removeAddon, setOpenAddonId, toggleAddonPin }: {
   rows: AddonTableRow[];
@@ -282,17 +331,15 @@ function AddonsTable({ rows, loading, installedById, pinnedAddons, installingId,
   toggleAddonPin: (addon: InstalledAddon, pinned: boolean) => void;
 }) {
   if (!rows.length) return <div className="empty addons-empty-state">{loading ? "Loading community addons..." : "No community addons are listed yet."}</div>;
-  return <div className="table-wrap addons-table-wrap"><table className="addons-table">
+  return <div className="table-wrap addons-table-wrap"><table className="addons-table" aria-label="Addons">
     <colgroup>
       <col className="addon-col-identity" />
-      <col className="addon-col-author" />
       <col className="addon-col-version" />
       <col className="addon-col-permissions" />
       <col className="addon-col-status" />
       <col className="addon-col-actions" />
-      <col className="addon-col-submenu" />
     </colgroup>
-    <thead><tr><th>Addon</th><th>Author</th><th>Version</th><th>Permissions</th><th>Status</th><th className="backup-table-actions">Actions</th><th className="addon-pin-column">Sub-Menu</th></tr></thead><tbody>{rows.map((row) => {
+    <thead><tr><th scope="col">Addon</th><th scope="col">Version</th><th scope="col">Permissions</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>{rows.map((row) => {
     const installedAddon = installedById.get(row.id);
     const busy = busyAddonId === row.id;
     const pinned = Boolean(installedAddon && pinnedAddons.some((addon) => addon.id === installedAddon.id));
@@ -300,25 +347,24 @@ function AddonsTable({ rows, loading, installedById, pinnedAddons, installingId,
     return <tr key={row.id}>
       <td data-label="Addon" className="addon-identity-cell">
         <div className="addon-identity-content">
-          <div className="addon-name-line"><AddonNameCell addon={row} />{row.lifecycle !== "active" && <LifecyclePill lifecycle={installedAddon?.lifecycle || row.lifecycle} />}</div>
+          <div className="addon-name-line"><AddonNameCell addon={row} />{row.lifecycle !== "active" && (installedAddon || !isInstallBlocked(row.lifecycle)) && <LifecyclePill lifecycle={installedAddon?.lifecycle || row.lifecycle} />}</div>
+          <small className="addon-author-cell">{row.author}</small>
           <AddonDescriptionCell addon={row} expanded={Boolean(expandedDescriptions[row.id])} onToggle={() => setExpandedDescriptions((current) => ({ ...current, [row.id]: !current[row.id] }))} />
         </div>
       </td>
-      <td data-label="Author" className="addon-author-cell">{row.author}</td>
-      <td data-label="Version"><AddonVersionCell catalogVersion={row.version} installedAddon={installedAddon} updateAvailable={updateAvailable} /></td>
+      <td data-label="Version" className="addon-version-column"><AddonVersionCell catalogVersion={row.version} installedAddon={installedAddon} updateAvailable={updateAvailable} /></td>
       <td data-label="Permissions" className="addon-permissions-cell"><PermissionList permissions={updateAvailable ? row.permissions || [] : installedAddon?.permissions || row.permissions || []} approvedPermissions={installedAddon?.approvedPermissions || []} /></td>
-      <td data-label="Status">
-        {installedAddon ? <div className="addon-status-cell"><label className={`switch-checkbox addon-status-toggle ${installedAddon.enabled ? "enabled" : "disabled"}`}><input type="checkbox" disabled={busy || installedAddon.lifecycle === "blocked"} checked={installedAddon.enabled} onChange={(event) => void setAddonEnabled(installedAddon, event.target.checked)} /><span className="switch-label">{busy ? "Working" : installedAddon.enabled ? "Enabled" : "Disabled"}</span><strong className="switch-state">{installedAddon.enabled ? "ON" : "OFF"}</strong></label></div> : <div className="addon-status-cell"><StatusPill value="Available" /></div>}
+      <td data-label="Status" className="addon-status-column">
+        {installedAddon ? <div className="addon-status-cell"><label className={`switch-checkbox addon-status-toggle ${installedAddon.enabled ? "enabled" : "disabled"}`}><input type="checkbox" disabled={busy || installedAddon.lifecycle === "blocked"} checked={installedAddon.enabled} onChange={(event) => void setAddonEnabled(installedAddon, event.target.checked)} /><span className="switch-label">{busy ? "Working" : installedAddon.enabled ? "Enabled" : "Disabled"}</span><strong className="switch-state" aria-hidden="true" /></label></div> : <div className="addon-status-cell">{isInstallBlocked(row.lifecycle) ? <LifecyclePill lifecycle={row.lifecycle} /> : <StatusPill value="Available" />}</div>}
       </td>
-      <td data-label="Actions" className="backup-table-actions"><div className="service-actions">
+      <td data-label="Actions" className="addon-actions-column"><div className="addon-actions-cell"><div className="service-actions">
         {!installedAddon && <button disabled={installingId === row.id || isInstallBlocked(row.lifecycle)} title={isInstallBlocked(row.lifecycle) ? lifecycleInstallMessage(row) : undefined} onClick={() => void installAddon(row)}>{installingId === row.id ? "Installing..." : "Install"}</button>}
         {installedAddon && updateAvailable && <button disabled={busy || isInstallBlocked(row.lifecycle)} title={isInstallBlocked(row.lifecycle) ? lifecycleInstallMessage(row) : `Update ${installedAddon.version} to ${row.version}`} onClick={() => void updateAddon(row, installedAddon)}>{busy ? "Updating..." : "Update"}</button>}
         {installedAddon?.enabled && <button disabled={busy} onClick={() => setOpenAddonId(openAddonId === installedAddon.id ? "" : installedAddon.id)}>{openAddonId === installedAddon.id ? "Close" : "Open"}</button>}
-        {installedAddon && <button className="danger" disabled={busy} onClick={() => void removeAddon(installedAddon)}>Uninstall</button>}
+        {installedAddon && <button className="danger addon-uninstall-button" aria-label="Uninstall" title="Uninstall" disabled={busy} onClick={() => void removeAddon(installedAddon)}><Trash2 size={16} aria-hidden="true" /></button>}
+      </div>
+      {installedAddon?.enabled && <label className={`switch-checkbox addon-pin-toggle ${pinned ? "enabled" : "disabled"}`}><input type="checkbox" checked={pinned} onChange={(event) => toggleAddonPin(installedAddon, event.target.checked)} /><span className="switch-label">Sub-Menu</span><strong className="switch-state">{pinned ? "ON" : "OFF"}</strong></label>}
       </div></td>
-      <td data-label="Sub-Menu" className="addon-pin-column">{installedAddon?.enabled
-        ? <label className={`switch-checkbox addon-pin-toggle ${pinned ? "enabled" : "disabled"}`}><input type="checkbox" checked={pinned} onChange={(event) => toggleAddonPin(installedAddon, event.target.checked)} /><strong className="switch-state">{pinned ? "ON" : "OFF"}</strong></label>
-        : <span className="muted">-</span>}</td>
     </tr>;
   })}</tbody></table></div>;
 }
@@ -367,16 +413,6 @@ function groupPermissions(permissions: string[]) {
   }));
 }
 
-function formatPermissionPart(value: string) {
-  return value.replaceAll("-", " ").replace(/\b\w/g, (character) => character.toUpperCase());
-}
-
-function formatPermissionLabel(permission: string) {
-  const [scope, action] = String(permission || "").split(":");
-  if (!scope || !action) return permission;
-  return `${formatPermissionPart(scope)} ${formatPermissionPart(action)}`;
-}
-
 function StatusPill({ value }: { value: unknown }) {
   const text = String(value ?? "");
   const normalized = text.toLowerCase();
@@ -386,28 +422,28 @@ function StatusPill({ value }: { value: unknown }) {
   return <span className={`badge ${kind}`}>{text || "Unknown"}</span>;
 }
 
-function normalizeAddonBridgeRequest(value: unknown) {
-  if (!value || typeof value !== "object") return null;
-  const record = value as Record<string, unknown>;
-  if (record.type !== "dune-addon-request") return null;
-  const addonId = typeof record.addonId === "string" ? record.addonId : "";
-  const requestId = typeof record.requestId === "string" ? record.requestId : "";
-  const action = typeof record.action === "string" ? record.action : "";
-  if (!addonId || !requestId || !action) return null;
-  const payload = record.payload && typeof record.payload === "object" && !Array.isArray(record.payload) ? record.payload as Record<string, unknown> : {};
-  return { addonId, requestId, action, payload };
-}
-
 function AddonDescriptionCell({ addon, expanded, onToggle }: { addon: Pick<AddonTableRow, "description" | "lifecycle" | "lifecycleMessage" | "lifecycleUrl" | "installedOnly">; expanded: boolean; onToggle: () => void }) {
   const text = String(addon.description ?? "").trim();
   const lifecycleText = addonLifecycleMessage(addon);
   const fullText = [text, lifecycleText].filter(Boolean).join(" ");
+  const measureRef = useRef<HTMLSpanElement>(null);
+  const [overflows, setOverflows] = useState(false);
+  useEffect(() => {
+    const element = measureRef.current;
+    if (!element) return;
+    const measure = () => setOverflows(element.scrollWidth > element.clientWidth + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    let active = true;
+    void document.fonts?.ready.then(() => { if (active) measure(); });
+    return () => { active = false; observer.disconnect(); };
+  }, [fullText]);
   if (!fullText) return "";
-  const canExpand = fullText.length > ADDON_DESCRIPTION_EXPAND_THRESHOLD;
-  const preview = canExpand && !expanded ? `${fullText.slice(0, ADDON_DESCRIPTION_EXPAND_THRESHOLD).replace(/\s+\S*$/, "")}.....` : fullText;
   return <div className={`addon-description-field ${expanded ? "expanded" : ""} ${addon.lifecycle !== "active" ? "addon-lifecycle-description" : ""}`}>
-    {canExpand ? <button className="playerAdmin_expanderButton addon-description-toggle" type="button" onClick={onToggle}>{expanded ? "-" : "+"}</button> : <span className="playerAdmin_expanderSpacer addon-description-spacer" />}
-    <span>{preview}{addon.lifecycleUrl && expanded ? <> <a href={addon.lifecycleUrl} target="_blank" rel="noreferrer">Details</a></> : null}</span>
+    <span className="addon-description-measure" ref={measureRef} aria-hidden="true">{fullText}</span>
+    <span className="addon-description-text" title={fullText}>{fullText}{addon.lifecycleUrl && expanded ? <> <a href={addon.lifecycleUrl} target="_blank" rel="noreferrer">Details</a></> : null}</span>
+    {overflows ? <button className="addon-description-more" type="button" aria-expanded={expanded} onClick={onToggle}>{expanded ? "Less" : "More"}</button> : null}
   </div>;
 }
 
@@ -462,14 +498,4 @@ function formatLifecycleLabel(lifecycle: AddonLifecycle) {
 
 function addonContentUrl(addon: InstalledAddon) {
   return `/api/addons/installed/${encodeURIComponent(addon.id)}/content/${addon.entryPath.split("/").map(encodeURIComponent).join("/")}`;
-}
-
-function formatAddonError(value: unknown) {
-  if (value instanceof Error) return value.message;
-  if (typeof value === "string") return value;
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return "Action failed.";
-  }
 }

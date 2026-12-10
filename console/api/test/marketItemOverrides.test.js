@@ -1,17 +1,66 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, renameSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   readMarketItemOverrides,
   saveMarketItemOverrides,
   readUnsafeTemplateIds,
   readBaseMarketTemplateIds,
+  readContentByTemplate,
+  readMarketVendorCaps,
+  readVendorOnlyTemplateIds,
   mergeMarketSeedPlanWithOverrides,
   mergeBuybackSeedPlanWithOverrides,
   listBotItemCatalogPickerItems
 } from "../src/services/marketItemOverrides.js";
+import { loadMarketSeedPlan } from "../src/addonSeedJob.js";
+
+test("bundled plan ships vendor-only Polar Cap schematics switched off, tagged with their content pack", () => {
+  const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+  const basePlan = loadMarketSeedPlan({ repoRoot });
+  const { vendor_pricing: pricing } = JSON.parse(readFileSync(join(repoRoot, "runtime/data/market-seed-plan.json"), "utf8"));
+  const contents = readContentByTemplate(repoRoot, { bundledOnly: true });
+  const vendorOnly = new Set(readVendorOnlyTemplateIds(repoRoot));
+  assert.equal(pricing.polar_cap_scrip_or_ice_templates.length, 33);
+  assert.equal(vendorOnly.size, 33);
+  for (const templateId of pricing.polar_cap_scrip_or_ice_templates) {
+    const rows = basePlan.rows.filter(row => row.templateId === templateId);
+    assert.ok(rows.length > 0, templateId);
+    for (const row of rows) assert.equal(row.enabled, false, `${templateId} q${row.qualityLevel}`);
+    assert.equal(contents.get(templateId), "1.6.0", templateId);
+  }
+  assert.ok(basePlan.rows.filter(row => row.enabled === false).every(row => vendorOnly.has(row.templateId)), "only vendor-only rows start off");
+  const seeded = new Set(mergeMarketSeedPlanWithOverrides(basePlan, {}).rows.map(row => row.templateId));
+  for (const templateId of vendorOnly) assert.equal(seeded.has(templateId), false, templateId);
+  assert.ok(seeded.has("CobaltBar"));
+  assert.ok(seeded.has("Silicone"));
+});
+
+test("native vendor prices apply to the reference build and explicitly listed compatible builds", () => {
+  withRepo(repo => {
+    const dir = join(repo, "runtime/generated");
+    mkdirSync(dir, { recursive: true });
+    seedPlanFile(repo);
+    const path = join(repo, "runtime/data/market-seed-plan.json");
+    const plan = JSON.parse(readFileSync(path, "utf8"));
+    plan.vendor_pricing = {
+      world_image_build: 2196818,
+      assumed_compatible_world_image_builds: [2201293],
+      solari_prices: [["Existing1", 2, 20]]
+    };
+    writeFileSync(path, JSON.stringify(plan));
+    assert.equal(readMarketVendorCaps(repo).size, 0);
+    for (const [build, expected] of [[2194562, undefined], [2196818, 19], [2196819, undefined], [2201293, 19], [2201294, undefined]]) {
+      writeFileSync(join(dir, "image-tags.env"), `DUNE_WORLD_IMAGE_TAG=${build}-0-shipping\n`);
+      const caps = readMarketVendorCaps(repo);
+      assert.equal(caps.get("Existing1\0" + "2"), expected);
+      assert.equal(caps.get("Existing1\0" + "0"), undefined);
+    }
+  });
+});
 
 function withRepo(run) {
   const repo = mkdtempSync(join(tmpdir(), "market-item-overrides-"));
@@ -35,6 +84,23 @@ function seedPlanFile(repo, { unsafeTemplateIds = [] } = {}) {
     unsafe_template_ids: unsafeTemplateIds
   }));
 }
+
+test('cached market lists cannot be changed by callers and follow plan updates', () => {
+  withRepo(repo => {
+    seedPlanFile(repo, { unsafeTemplateIds: ['BadItem1'] });
+    readUnsafeTemplateIds(repo).splice(0);
+    readBaseMarketTemplateIds(repo).push('Injected');
+    assert.deepEqual(readUnsafeTemplateIds(repo), ['BadItem1']);
+    assert.deepEqual(readBaseMarketTemplateIds(repo), ['Existing1']);
+    const path = join(repo, 'runtime/data/market-seed-plan.json');
+    const before = statSync(path);
+    const next = readFileSync(path, 'utf8').replace('BadItem1', 'BadItem2');
+    writeFileSync(`${path}.new`, next);
+    utimesSync(`${path}.new`, before.atime, before.mtime);
+    renameSync(`${path}.new`, path);
+    assert.deepEqual(readUnsafeTemplateIds(repo), ['BadItem2']);
+  });
+});
 
 test("readMarketItemOverrides returns empty defaults when no file exists", () => {
   withRepo((repo) => {
@@ -152,7 +218,7 @@ test("saveMarketItemOverrides remaps legacy depth-2 ranged masks on new items", 
         }
       }
     });
-    assert.equal(saved.newItems.ChoamSda9.categoryMask, 0x01010200);
+    assert.equal(saved.newItems.ChoamSda9.categoryMask, 0x01010000);
     assert.equal(saved.newItems.ChoamSda9.categoryDepth, 3);
   });
 });

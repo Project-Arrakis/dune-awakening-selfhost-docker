@@ -1,6 +1,6 @@
 # Generator fuel burn rates
 
-**Status:** Current | **Last Updated:** August 2026
+**Status:** Current | **Last Updated:** December 2026
 
 `FUEL_BURN_SECONDS` in `console/api/src/duneDb.js` stores the normal, per-unit
 uptime for each supported generator consumable. The values match the persisted
@@ -30,17 +30,34 @@ https://duneawakening.com/news/dune-awakening-1-4-10-0-patch-notes/
 
 ## Effective uptime by power source
 
-| Power source | Accepted consumable | Normal | July-August 2026 event |
+| Power source | Accepted consumable | Normal | July-August 2026 event (ended 2026-08-31) |
 |---|---|---:|---:|
 | Fuel-Powered Generator | Fuel Cell (`Oil`) | 1 hour | 2 hours |
 | Omnidirectional Wind Turbine | Low-grade Lubricant (`WindTurbineLubricant1`) | 1 hour | 2 hours |
 | Directional Wind Turbine | Industrial-grade Lubricant (`WindTurbineLubricant2`) | 1 hour 30 minutes | 3 hours |
 | Spice-Powered Generator | Spice-infused Fuel Cell (`SpicedFuelCell`) | 1 hour 30 minutes | 3 hours |
+| Isotope Generator (1.6.0) | Isotope Fuel (`IsotopeFuel`) | 2 hours | 2 hours (not covered) |
+| Industrial Cooling System (1.6.0) | Processed Ice (`ProcessedIce`) | 2.5 seconds | 2.5 seconds (not covered) |
+| Windtrap | Makeshift Filter (`WindTrapFilter1`) | 3 hours | 3 hours (not covered) |
+| Windtrap | Standard Filter (`WindTrapFilter2`) | 8 hours | 8 hours (not covered) |
+| Large Windtrap | Particulate Filter (`WindTrapFilter3`) | 12 hours | 12 hours (not covered) |
+| Large Windtrap | Advanced Particulate Filter (`WindTrapFilter4`) | 24 hours | 24 hours (not covered) |
 
 The lubricant grades are not interchangeable for reserve calculations. An
 incompatible item present in a turbine inventory must not count as usable fuel.
 
-This re-run confirms all four normal `FUEL_BURN_SECONDS` values against the live
+Windtrap filters were never covered by the 2x uptime event, so the console
+applies no multiplier to them. Regular windtraps were only ever seen holding
+tiers 1-2 and Large Windtraps tiers 3-4, never a mix. Measured
+2026-09-26: Filter1/2 on dune2 (9 windtraps), Filter2/3/4 on the kovalt
+test dump (28 windtraps).
+
+Isotope Fuel's 2 hours and Processed Ice's 2.5 seconds are not measured. They
+are `SolidFuelStats.BurnTime` in `DT_ItemTableSolidFuel` from the 1.6.0 public
+test client. That table gives exactly the measured duration for every other
+fuel and filter above, but re-measure both once a 1.6.0 server runs.
+
+This re-run confirms the four generator and turbine `FUEL_BURN_SECONDS` values against the live
 server, including spice: a `SpiceGenerator_Placeable` burning `SpicedFuelCell`
 was observed at 5400s, matching the constant that was previously an
 unverified inheritance rather than a direct measurement. Its building type
@@ -58,6 +75,21 @@ queued in each generator's inventory into a queued reserve. It deliberately
 does not call that value an exact depletion countdown: the active burn marker
 and its timestamps can remain stale after a restart or base load, so they do
 not reliably prove whether a partially consumed unit is still active.
+
+## Fuel capacity
+
+Next to fuel held, `portalGeneratorFuel()` reports how much the devices could
+hold: the shipped full-load cap (`GENERATOR_TYPES[type].refill.totalCap`, what
+a refill writes; 499 for fuel and spice generators and both wind turbines)
+times the device count. `GET /api/bases` rows carry the base sum as
+`generatorFuelCapacity`, and each `generators[]` entry its own `fuelCapacity`.
+A type with no shipped cap (the isotope generator, not yet confirmed on a 1.6.0
+server) reports `fuelCapacity: null` and sets the base's
+`generatorFuelCapacityComplete` to `false`, so the sum is a floor. Operator
+overrides in `generator-refill-caps.json` are refill settings and are not
+applied to the capacity. Windtraps and the cooling system stay out of the base
+sum, as they do for `fuelCells`. The Console UI does not display these fields
+yet.
 
 ## Re-verification query
 

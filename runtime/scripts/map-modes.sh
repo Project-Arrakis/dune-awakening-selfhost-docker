@@ -3,9 +3,19 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+# Journal source for map starts/stops (map-instance-history.sh); a caller
+# that already set one (the autoscaler) keeps it.
+export DUNE_MAP_EVENT_SOURCE="${DUNE_MAP_EVENT_SOURCE:-Map modes}"
+
 set -a
 [ -f .env ] && . ./.env
 set +a
+
+# shellcheck source=runtime/scripts/lib/postgres.sh
+source runtime/scripts/lib/postgres.sh
+
+# shellcheck source=runtime/scripts/lib/polar-worlds.sh
+source runtime/scripts/lib/polar-worlds.sh
 
 STATE_FILE="${DUNE_MAP_MODES_FILE:-runtime/generated/map-runtime-modes.json}"
 STATE_VERSION=3
@@ -73,6 +83,7 @@ Usage:
   dune maps set <map> overmap-active
   dune maps set <map> disabled
   dune maps reconcile
+  dune maps always-on-maps
 
 Survival_1 and Overmap are protected always-on maps and are not configurable here.
 Use overmap-active explicitly for maps that should only run while Overmap has demand.
@@ -112,7 +123,7 @@ canonical_map() {
     printf '%s' "$input"
     return 0
   fi
-  docker exec dune-postgres psql -U postgres -d dune -At -v ON_ERROR_STOP=1 -c "
+  dune_psql -At -v ON_ERROR_STOP=1 -c "
     select map
     from dune.world_partition
     where lower(map) = lower('${input//\'/\'\'}')
@@ -307,7 +318,7 @@ list_maps() {
   local mode memory_status state available requested reserve required swap_free
   require_postgres
   ensure_state_file
-  docker exec dune-postgres psql -U postgres -d dune -At -F '|' -c "
+  dune_psql -At -F '|' -c "
     select
       wp.map,
       count(*) as partitions,
@@ -432,7 +443,7 @@ recent_spawn_blocking() {
 warming_always_on_count() {
   local rows map partition_id server_id container logs warming=0
 
-  rows="$(docker exec dune-postgres psql -U postgres -d dune -At -F '|' -c "
+  rows="$(dune_psql -At -F '|' -c "
     select wp.map, wp.partition_id, wp.server_id
     from dune.world_partition wp
     left join dune.farm_state fs on fs.server_id = wp.server_id
@@ -506,7 +517,7 @@ adopt_live_unassigned_server() {
   local map="$1"
   local partition_id="$2"
 
-  docker exec dune-postgres psql -U postgres -d dune -At -v ON_ERROR_STOP=1 -c "
+  dune_psql -At -v ON_ERROR_STOP=1 -c "
 with candidate as (
   select fs.server_id
   from dune.farm_state fs
@@ -546,7 +557,7 @@ returning wp.server_id;
 assigned_server_for_partition() {
   local partition_id="$1"
 
-  docker exec dune-postgres psql -U postgres -d dune -At -c "
+  dune_psql -At -c "
     select coalesce(server_id, '')
     from dune.world_partition
     where partition_id = $partition_id
@@ -556,15 +567,18 @@ assigned_server_for_partition() {
 
 reconcile_map() {
   local map="$1"
-  local rows assigned running container age adopted spawned=0
+  local rows assigned running container age adopted spawned=0 order_clause="partition_id"
 
   require_postgres
-  rows="$(docker exec dune-postgres psql -U postgres -d dune -At -F '|' -c "
+  if [ "$map" = "PolarCap_1" ]; then
+    order_clause="dimension_index, partition_id limit $(polar_world_count active_dimensions)"
+  fi
+  rows="$(dune_psql -At -F '|' -c "
     select partition_id, coalesce(server_id, '')
     from dune.world_partition
     where map = '${map//\'/\'\'}'
       and coalesce(blocked, false) = false
-    order by partition_id;
+    order by $order_clause;
   ")"
 
   if [ -z "$rows" ]; then
@@ -669,7 +683,7 @@ despawn_map() {
   local rows partition_id assigned running
 
   require_postgres
-  rows="$(docker exec dune-postgres psql -U postgres -d dune -At -F '|' -c "
+  rows="$(dune_psql -At -F '|' -c "
     select partition_id, coalesce(server_id, '')
     from dune.world_partition
     where map = '${map//\'/\'\'}'
@@ -687,23 +701,51 @@ despawn_map() {
   done <<< "$rows"
 }
 
-reconcile_all() {
-  local maps=() map
+# Machine-readable roster for status reporting.  Emits:
+#
+#   concurrency <n>
+#   map <MapName>
+#
+# Deliberately read-only.  It must NOT call require_postgres, canonical_map or
+# ensure_state_file: ensure_state_file WRITES $STATE_FILE (it creates the file
+# and runs the v1->v2 migration), and status.sh polls this every few seconds --
+# a read path must never mutate runtime state.  For the same reason callers must
+# not use `is-always-on` in a loop; each invocation is a docker exec plus python
+# and writes state.
+#
+# The effective-mode downgrade is reproduced here without mode_for_map: only
+# persisted "always-on" maps are selected, and that is never "disabled", so
+# effective_mode_for_map's rule collapses to requires_fresh_process alone.
+always_on_maps() {
+  local map
 
-  require_postgres
-  ensure_state_file
+  printf 'concurrency %s\n' "$MAX_WARMING_SERVERS"
+  [ -s "$STATE_FILE" ] || return 0
+
   while read -r map; do
     [ -n "$map" ] || continue
     protected_map "$map" && continue
-    # The persisted candidate list can contain a mode retired by a newer
-    # lifecycle policy.  Never reconcile it unless the effective policy still
-    # agrees that it is Always On.
-    [ "$(effective_mode_for_map "$map")" = "always-on" ] || continue
-    maps+=("$map")
-  done < <(python3 - "$STATE_FILE" "$STARTUP_PRIORITY" <<'PY'
+    requires_fresh_process "$map" && continue
+    printf 'map %s\n' "$map"
+  done < <(always_on_names_from_state 2>/dev/null || true)
+}
+
+# Shared by always_on_maps and reconcile_all: the persisted always-on names in
+# startup-priority order.  Pure read of $STATE_FILE; a missing or corrupt file
+# yields nothing rather than failing.
+always_on_names_from_state() {
+  python3 - "$STATE_FILE" "$STARTUP_PRIORITY" <<'PY'
 import json
 import sys
 from pathlib import Path
+
+# Emit LF regardless of platform: the shell callers read these with `read -r`,
+# and a translated CRLF would leave a trailing CR on every name, silently
+# defeating the protected_map / requires_fresh_process filters.
+try:
+    sys.stdout.reconfigure(newline="\n")
+except Exception:
+    pass
 
 try:
     data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
@@ -719,7 +761,22 @@ always_on = [
 for map_name in sorted(always_on, key=lambda name: (priority_index.get(name, len(priority)), name)):
     print(map_name)
 PY
-  )
+}
+
+reconcile_all() {
+  local maps=() map
+
+  require_postgres
+  ensure_state_file
+  while read -r map; do
+    [ -n "$map" ] || continue
+    protected_map "$map" && continue
+    # The persisted candidate list can contain a mode retired by a newer
+    # lifecycle policy.  Never reconcile it unless the effective policy still
+    # agrees that it is Always On.
+    [ "$(effective_mode_for_map "$map")" = "always-on" ] || continue
+    maps+=("$map")
+  done < <(always_on_names_from_state)
 
   reconcile_maps "${maps[@]}"
 }
@@ -772,6 +829,42 @@ dynamic_grace_remaining() {
   fi
 }
 
+running_polar_worlds() {
+  docker ps --format '{{.Names}}' | sed -n 's/^dune-server-polarcap-1-\([0-9][0-9]*\)$/\1/p' | sort -n
+}
+
+spawn_polar_world() {
+  local partition="$1"
+  [[ "$partition" =~ ^[1-9][0-9]*$ ]] || return 2
+  if runtime/scripts/spawn-server.sh "$partition"; then
+    return 0
+  fi
+  # The Autoscaler may have already started this world since it was stopped.
+  [ "$(docker inspect --format '{{.State.Running}}' "dune-server-polarcap-1-$partition" 2>/dev/null)" = "true" ]
+}
+
+wait_for_polar_world() {
+  local partition="$1" attempt ready
+  [[ "$partition" =~ ^[1-9][0-9]*$ ]] || return 2
+  require_postgres
+  for attempt in {1..60}; do
+    ready="$(dune_psql -At -c "
+      select exists (
+        select 1 from dune.world_partition wp
+        join dune.farm_state fs on fs.server_id = wp.server_id and fs.map = wp.map
+        where wp.partition_id = $partition and wp.map = 'PolarCap_1' and fs.alive and fs.ready
+      );
+    " 2>/dev/null)" || ready=""
+    if [ "$ready" = "t" ] && [ "$(docker inspect --format '{{.State.Running}}' "dune-server-polarcap-1-$partition" 2>/dev/null)" = "true" ]; then
+      echo "Polar Sink partition $partition is ready."
+      return 0
+    fi
+    sleep 5
+  done
+  echo "Polar Sink partition $partition did not become ready. Remaining worlds were left running." >&2
+  return 1
+}
+
 cmd="${1:-help}"
 case "$cmd" in
   list) list_maps ;;
@@ -781,6 +874,9 @@ case "$cmd" in
     set_mode "$2" "$3"
     ;;
   reconcile) shift || true; with_reconcile_lock "$@" ;;
+  running-polar-worlds) running_polar_worlds ;;
+  spawn-polar-world) [ "$#" -eq 2 ] || exit 2; spawn_polar_world "$2" ;;
+  wait-polar-world) [ "$#" -eq 2 ] || exit 2; wait_for_polar_world "$2" ;;
   is-always-on)
     map="$(canonical_map "${2:-}")"
     [ "$(effective_mode_for_map "$map")" = "always-on" ]
@@ -801,6 +897,7 @@ case "$cmd" in
     map="$(canonical_map "${2:-}")"
     dynamic_grace_remaining "$map"
     ;;
+  always-on-maps) always_on_maps ;;
   help|--help|-h) usage ;;
   *) echo "Unknown maps command: $cmd"; usage; exit 2 ;;
 esac

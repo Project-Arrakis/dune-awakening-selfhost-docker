@@ -9,13 +9,42 @@ import { CURRENT_GAME_LOG_SCRIPT, appendBoundedOutput, buildDuneArgs, dockerCont
 import { redact } from "../src/redact.js";
 import { taskOperations } from "../src/tasks.js";
 
+test("passes the scheduled backup diagnostic log setting and preserves a bare disable", () => {
+  const schedule = { time: "04:30", intervalHours: 24, keep: 7 };
+  assert.deepEqual(buildDuneArgs("backupSystemAutoEnable", { ...schedule, includeDiagnosticLogs: true }),
+    ["db", "auto-system", "enable", "04:30", "24", "7", "1"]);
+  assert.deepEqual(buildDuneArgs("backupSystemAutoDisable", { ...schedule, includeDiagnosticLogs: false }),
+    ["db", "auto-system", "disable", "04:30", "24", "7", "0"]);
+  assert.deepEqual(buildDuneArgs("backupSystemAutoDisable", { includeDiagnosticLogs: true }),
+    ["db", "auto-system", "disable", "", "", "", "1"]);
+  assert.deepEqual(buildDuneArgs("backupSystemAutoDisable"), ["db", "auto-system", "disable"]);
+});
+
+test("validates Polar Sink combat configuration before dispatching it", () => {
+  const payload = { map: "PolarCap_1", count: 2, combatModes: [{ world: 2, mode: "pvp" }] };
+  assert.deepEqual(buildDuneArgs("sietchesSetMax", payload), ["sietches", "set-max", "PolarCap_1", "2", "2:pvp"]);
+  assert.throws(() => buildDuneArgs("sietchesSetMax", { ...payload, map: "Survival_1" }), /Invalid Polar Sink/);
+  assert.throws(() => buildDuneArgs("sietchesSetMax", { ...payload, count: 1 }), /one combat mode/);
+  assert.throws(() => buildDuneArgs("sietchesSetMax", { ...payload, combatModes: [...payload.combatModes, ...payload.combatModes] }), /one combat mode/);
+});
+
 test("validates known service names and aliases", () => {
   assert.equal(validateServiceName("gateway"), "gateway");
   assert.equal(validateServiceName("sgw"), "gateway");
   assert.equal(validateServiceName("coriolis"), "coriolis");
   assert.equal(dockerContainerForLogService("coriolis"), "dune-coriolis-coordinator");
+  assert.equal(dockerContainerForLogService("console"), "redblink-dune-docker-console");
+  assert.throws(() => validateServiceName("console"), "Console log access must not grant generic service control");
   assert.equal(validateServiceName("dune-server-survival-1-43"), "dune-server-survival-1-43");
   assert.throws(() => validateServiceName("gateway; rm -rf /"));
+});
+
+test("Experimental Tanks require an explicit Hagga restart confirmation", () => {
+  assert.deepEqual(buildDuneArgs("experimentalTanksStatus"), ["experimental-tanks", "status"]);
+  assert.deepEqual(buildDuneArgs("experimentalTanksApply", { enabled: true, confirmRestart: true }), ["experimental-tanks", "apply", "true"]);
+  assert.deepEqual(buildDuneArgs("experimentalTanksApply", { enabled: false, confirmRestart: true }), ["experimental-tanks", "apply", "false"]);
+  assert.throws(() => buildDuneArgs("experimentalTanksApply", { enabled: true }));
+  assert.throws(() => buildDuneArgs("experimentalTanksApply", { enabled: "true", confirmRestart: true }));
 });
 
 test("bounds captured child-process output while retaining its newest tail", () => {
@@ -119,7 +148,7 @@ test("builds allowlisted command arguments without shell interpolation", () => {
   assert.deepEqual(buildDuneArgs("status"), ["status"]);
   assert.deepEqual(buildDuneArgs("doctor"), ["doctor"]);
   assert.deepEqual(buildDuneArgs("networkBindFix"), ["network", "fix"]);
-  assert.deepEqual(buildDuneArgs("storageCleanupImages"), ["storage", "cleanup"]);
+  assert.deepEqual(buildDuneArgs("storageCleanupImages"), ["storage", "cleanup", "--unused-images"]);
   assert.deepEqual(buildDuneArgs("storageCleanupBuildCache"), ["storage", "cleanup", "--build-cache"]);
   assert.deepEqual(buildDuneArgs("restartService", { service: "director" }), ["restart", "director"]);
   assert.deepEqual(buildDuneArgs("restartServiceStop", { service: "survival" }), ["stop-service", "survival"]);
@@ -139,7 +168,7 @@ test("builds allowlisted command arguments without shell interpolation", () => {
   assert.deepEqual(buildDuneArgs("updateApply"), ["update", "--yes"]);
   assert.deepEqual(buildDuneArgs("updateInstallAssets"), ["update", "install-assets"]);
   assert.deepEqual(buildDuneArgs("updateAutoStatus"), ["update", "auto", "status"]);
-  assert.deepEqual(buildDuneArgs("updateAutoEnable"), ["update", "auto", "enable", "60", "1", "1", "15,10,5,1", "0", "360"]);
+  assert.deepEqual(buildDuneArgs("updateAutoEnable"), ["update", "auto", "enable", "60", "1", "1", "15,10,5,1", "0", "360", "0", "0"]);
   assert.deepEqual(buildDuneArgs("updateAutoEnable", {
     intervalMinutes: 30,
     applyEnabled: true,
@@ -147,14 +176,18 @@ test("builds allowlisted command arguments without shell interpolation", () => {
     notifyMinutes: "10, 5, 1",
     waitUntilEmpty: true,
     maxWaitMinutes: 240
-  }), ["update", "auto", "enable", "30", "1", "1", "10,5,1", "1", "240"]);
+  }), ["update", "auto", "enable", "30", "1", "1", "10,5,1", "1", "240", "0", "0"]);
+  assert.deepEqual(buildDuneArgs("updateAutoEnable", { updateConsole: true, manageTanks: true }),
+    ["update", "auto", "enable", "60", "1", "1", "15,10,5,1", "0", "360", "1", "1"]);
+  assert.throws(() => buildDuneArgs("updateAutoEnable", { updateConsole: "false" }), /updateConsole must be true or false/);
+  assert.throws(() => buildDuneArgs("updateAutoEnable", { manageTanks: 1 }), /manageTanks must be true or false/);
   assert.deepEqual(buildDuneArgs("updateAutoDisable"), ["update", "auto", "disable"]);
   assert.deepEqual(buildDuneArgs("selfUpdateApply"), ["self-update", "install", "latest"]);
   assert.deepEqual(buildDuneArgs("selfUpdateQaApply", { sha: "a".repeat(40) }), ["self-update", "install-qa", "a".repeat(40)]);
   assert.throws(() => buildDuneArgs("selfUpdateQaApply", { sha: "main; touch /tmp/nope" }), /Invalid QA build/);
   assert.deepEqual(buildDuneArgs("backupAutoStatus"), ["db", "auto", "status"]);
-  assert.deepEqual(buildDuneArgs("backupAutoEnable", { time: "05:30", retentionDays: 14 }), ["db", "auto", "enable", "05:30", "14"]);
-  assert.deepEqual(buildDuneArgs("backupAutoEnable", { time: "05:30", retentionDays: 0 }), ["db", "auto", "enable", "05:30"]);
+  assert.deepEqual(buildDuneArgs("backupAutoEnable", { time: "05:30", retentionDays: 14 }), ["db", "auto", "enable", "05:30", "14", "24"]);
+  assert.deepEqual(buildDuneArgs("backupAutoEnable", { time: "05:30", retentionDays: 0 }), ["db", "auto", "enable", "05:30", "0", "24"]);
   assert.deepEqual(buildDuneArgs("backupAutoEnable", { time: "05:30", retentionDays: 0, intervalHours: 12 }), ["db", "auto", "enable", "05:30", "0", "12"]);
   assert.deepEqual(buildDuneArgs("backupAutoDisable"), ["db", "auto", "disable"]);
   assert.deepEqual(buildDuneArgs("restartScheduleStatus"), ["restart-schedule", "status"]);
@@ -170,6 +203,11 @@ test("builds allowlisted command arguments without shell interpolation", () => {
   assert.deepEqual(buildDuneArgs("adminGiveItem", { playerId: "FLS_TEST", itemName: "Water", quantity: 2, quality: 3 }), ["admin", "grant-item", "FLS_TEST", "Water", "2", "1", "3"]);
   assert.deepEqual(buildDuneArgs("adminGiveItemId", { playerId: "FLS_TEST", itemId: "WaterBottle_1", quantity: 2, quality: 0 }), ["admin", "grant-item-id", "FLS_TEST", "WaterBottle_1", "2", "1", "0"]);
   assert.deepEqual(buildDuneArgs("adminGiveItemId", { playerId: "FLS_TEST", itemId: "WaterBottle_1", quantity: 2, durability: 0.5, quality: 5 }), ["admin", "grant-item-id", "FLS_TEST", "WaterBottle_1", "2", "1", "5"]);
+  // Some 1.6.0 Building Sets ids contain "&"; argv and JSON carry it as plain text.
+  assert.deepEqual(buildDuneArgs("adminGiveItemId", { playerId: "FLS_TEST", itemId: "MTX_Leto_Chair_&_Desk_pack_Patent", quantity: 1 }), ["admin", "grant-item-id", "FLS_TEST", "MTX_Leto_Chair_&_Desk_pack_Patent", "1", "1", "0"]);
+  for (const itemId of ["Water;id", "Water|id", "Water$(id)", "Water`id`", "Water id", "Water\nid"]) {
+    assert.throws(() => buildDuneArgs("adminGiveItemId", { playerId: "FLS_TEST", itemId, quantity: 1 }), /Invalid item id/);
+  }
   assert.deepEqual(buildDuneArgs("adminGiveItems", { playerId: "FLS_TEST", template: "scout-ornithopter-mk6" }), ["admin", "grant-template", "FLS_TEST", "scout-ornithopter-mk6"]);
   assert.deepEqual(buildDuneArgs("adminSetSkillPoints", { playerId: "FLS_TEST", points: 12 }), ["admin", "skill-points", "FLS_TEST", "12"]);
   assert.deepEqual(buildDuneArgs("adminSetSkillModule", { playerId: "FLS_TEST", module: "Training_Test", level: 2 }), ["admin", "skill-module", "FLS_TEST", "Training_Test", "2"]);

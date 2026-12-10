@@ -3,10 +3,18 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+# POSTGRES_PORT and DUNE_PSQL_TRANSPORT from here configure the Postgres seam.
+[ -f .env ] && . ./.env
+
 # shellcheck source=runtime/scripts/sietch-name.sh
 source runtime/scripts/sietch-name.sh
 # shellcheck source=runtime/scripts/host-file-ownership.sh
 source runtime/scripts/host-file-ownership.sh
+
+# shellcheck source=runtime/scripts/lib/postgres.sh
+source runtime/scripts/lib/postgres.sh
+# shellcheck source=runtime/scripts/lib/polar-worlds.sh
+source runtime/scripts/lib/polar-worlds.sh
 
 PARTITION_CATALOG="runtime/generated/partition-catalog.json"
 SERVER_CATALOG="runtime/generated/server-catalog.json"
@@ -69,7 +77,7 @@ sync_sietch_config_from_db() {
   local db_json=""
 
   if docker_postgres_running; then
-    db_rows="$(docker exec dune-postgres psql -U postgres -d dune -At -F $'\t' -c "
+    db_rows="$(dune_psql -At -F $'\t' -c "
       select partition_id,
              map,
              dimension_index,
@@ -375,6 +383,7 @@ Usage:
   dune sietches show <map-name>
   dune sietches dimensions <map-name> [--active-only] [--numbered|--labels|--ids|--partition-at=N]
   dune sietches set-max <map-name> <count>
+  dune sietches set-max PolarCap_1 <count> [<world-number>:pve|pvp ...]
   dune sietches ensure-pool <map-name> <count>
   dune sietches set-active <map-name> <count> [--defer-start]
   dune sietches set-display <partition-id> <display-name>
@@ -502,16 +511,12 @@ docker_postgres_running() {
   docker ps --format '{{.Names}}' 2>/dev/null | grep -x dune-postgres >/dev/null
 }
 
-psql_value() {
-  docker exec dune-postgres psql -U postgres -d dune -Atc "$1"
-}
-
 python_common() {
   local db_rows=""
   local db_json=""
 
   if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx dune-postgres; then
-    db_rows="$(docker exec dune-postgres psql -U postgres -d dune -At -F $'\t' -c "
+    db_rows="$(dune_psql -At -F $'\t' -c "
       select partition_id, map, dimension_index, coalesce(label, ''), blocked, coalesce(server_id, '')
       from dune.world_partition
       order by partition_id;
@@ -598,12 +603,15 @@ for name in order:
     partition_rows = grouped[name]
     catalog_max = len(partition_rows)
     map_config = config.get("maps", {}).get(name, {})
-    max_dimensions = int(map_config.get("max_dimensions") or catalog_max)
+    max_dimensions = int(map_config.get("max_dimensions") or (1 if name == "PolarCap_1" else catalog_max))
     raw = server_by_map.get(name, {}).get("raw", {})
     dedicated = bool(raw.get("dedicatedScaling"))
     if name == "Overmap":
         active_dimensions = "1"
         kind = "Always-On"
+    elif name == "PolarCap_1":
+        active_dimensions = str(int(map_config.get("active_dimensions") or 1))
+        kind = "Shared Worlds"
     elif dedicated and name != "DeepDesert_1":
         active_dimensions = "Managed"
         kind = "Dedicated Scaling"
@@ -697,10 +705,13 @@ rows = maps[name]
 raw = server_by_map.get(name, {}).get("raw", {})
 dedicated = bool(raw.get("dedicatedScaling"))
 map_config = config.get("maps", {}).get(name, {})
-max_dimensions = int(map_config.get("max_dimensions") or len(rows))
+max_dimensions = int(map_config.get("max_dimensions") or (1 if name == "PolarCap_1" else len(rows)))
 if name == "Overmap":
     kind = "Always-On"
     active = "1"
+elif name == "PolarCap_1":
+    kind = "Shared Worlds"
+    active = str(int(map_config.get("active_dimensions") or 1))
 elif dedicated and name != "DeepDesert_1":
     kind = "Dedicated Scaling"
     active = "Managed"
@@ -722,18 +733,32 @@ map_default_overrides = {
 }
 memory = env.get(env_key(name)) or map_default_overrides.get(name) or catalog_memory or env.get("DUNE_MEMORY_DEFAULT") or "default"
 
-partition_config = config.get("partitions", {})
 def default_display_name(row):
     label = str(row.get("label") or "").strip()
     if not label:
         return "(unset)"
     return label if label.lower().startswith("sietch ") else f"Sietch {label}"
 
-display_values = [
-    partition_config.get(str(row.get("id")), {}).get("display_name") or default_display_name(row)
-    for row in rows
-]
-password_set = [bool(partition_config.get(str(row.get("id")), {}).get("password")) for row in rows]
+import subprocess
+server_engine_values = {}
+partition_ids = [str(row.get("id")) for row in rows]
+if partition_ids:
+    try:
+        proc = subprocess.run(
+            ["python3", "runtime/scripts/usersettings.py", "partition-engine-values-many", name, *partition_ids],
+            capture_output=True, text=True, timeout=10,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            server_engine_values = json.loads(proc.stdout)
+    except Exception:
+        pass
+
+display_values = []
+password_set = []
+for row in rows:
+    values = server_engine_values.get(str(row.get("id")), {}) or {}
+    display_values.append(str(values.get("server_display_name") or "").strip() or default_display_name(row))
+    password_set.append(bool(values.get("server_login_password")))
 display_summary = "(mixed)" if len(set(display_values)) > 1 else display_values[0]
 password_summary = "(set)" if any(password_set) else "(unset)"
 
@@ -798,18 +823,20 @@ rows.sort(key=lambda row: (int(row.get("dimension", 0)), int(row.get("id", 0))))
 server_by_map = {str(s.get("map", "")): s for s in servers if s.get("map")}
 raw = server_by_map.get(rows[0].get("map"), {}).get("raw", {})
 dedicated = bool(raw.get("dedicatedScaling"))
-map_config = config.get("maps", {}).get(rows[0].get("map"), {})
+map_name = rows[0].get("map")
+map_config = config.get("maps", {}).get(map_name, {})
 max_dimensions = int(map_config.get("max_dimensions") or len(rows))
-if rows[0].get("map") == "Overmap":
+if map_name == "Overmap":
     active_dimensions = 1
-elif dedicated and rows[0].get("map") != "DeepDesert_1":
+elif map_name == "PolarCap_1":
+    active_dimensions = int(map_config.get("active_dimensions") or 1)
+elif dedicated and map_name != "DeepDesert_1":
     active_dimensions = len(rows)
 else:
     active_dimensions = int(map_config.get("active_dimensions") or min(max_dimensions, len(rows)))
 if active_only:
     rows = rows[:max(0, active_dimensions)]
 
-partition_config = config.get("partitions", {})
 def default_display_name(row):
     label = str(row.get("label") or "").strip()
     if not label:
@@ -822,7 +849,7 @@ def default_display_name(row):
 # into this same field). It must win over the legacy sietch-config.json mirror and
 # the DB-label-derived generic name below.
 import subprocess
-server_display_names = {}
+server_engine_values = {}
 partition_ids = [str(row.get("id")) for row in rows]
 if partition_ids:
     try:
@@ -832,17 +859,21 @@ if partition_ids:
         )
         if proc.returncode == 0 and proc.stdout.strip():
             for pid, values in json.loads(proc.stdout).items():
-                name = str((values or {}).get("server_display_name") or "").strip()
-                if name:
-                    server_display_names[pid] = name
+                values = values or {}
+                server_engine_values[pid] = {
+                    "display_name": str(values.get("server_display_name") or "").strip(),
+                    "password": str(values.get("server_login_password") or ""),
+                }
     except Exception:
         pass
 
-def resolved_display_name(row, cfg):
-    configured = server_display_names.get(str(row.get("id")))
-    if configured:
-        return configured
-    return cfg.get("display_name") or default_display_name(row)
+def resolved_display_name(row):
+    identity = server_engine_values.get(str(row.get("id")), {})
+    return identity.get("display_name") or default_display_name(row)
+
+def resolved_password_state(row):
+    identity = server_engine_values.get(str(row.get("id")), {})
+    return "(set)" if identity.get("password") else "(unset)"
 
 if mode == "--ids":
     for row in rows:
@@ -854,27 +885,21 @@ elif mode.startswith("--partition-at="):
     print(rows[index - 1].get("id"))
 elif mode == "--numbered":
     for idx, row in enumerate(rows, 1):
-        pid = str(row.get("id"))
-        cfg = partition_config.get(pid, {})
-        display = resolved_display_name(row, cfg)
-        password = "(set)" if cfg.get("password") else "(unset)"
+        display = resolved_display_name(row)
+        password = resolved_password_state(row)
         print(f"{idx}) {row.get('map')} Dimension {row.get('dimension', 0)}")
         print(f"   Display Name: {display}")
         print(f"   Password: {password}")
 elif mode == "--labels":
     for row in rows:
-        pid = str(row.get("id"))
-        cfg = partition_config.get(pid, {})
-        display = resolved_display_name(row, cfg)
-        password = "(set)" if cfg.get("password") else "(unset)"
+        display = resolved_display_name(row)
+        password = resolved_password_state(row)
         print(f"{row.get('map')} Dimension {row.get('dimension', 0)}  Display Name: {display}  Password: {password}")
 else:
     print(f"{'DIMENSION':<10} {'DISPLAY NAME':<32} PASSWORD")
     for row in rows:
-        pid = str(row.get("id"))
-        cfg = partition_config.get(pid, {})
-        display = resolved_display_name(row, cfg)
-        password = "(set)" if cfg.get("password") else "(unset)"
+        display = resolved_display_name(row)
+        password = resolved_password_state(row)
         print(f"{str(row.get('dimension', 0)):<10} {display:<32} {password}")
 PY
 }
@@ -915,16 +940,19 @@ if not name:
 catalog_max = len(maps[name])
 maps_cfg = config.setdefault("maps", {})
 entry = maps_cfg.setdefault(name, {})
-max_dimensions = int(entry.get("max_dimensions") or catalog_max)
+max_dimensions = int(entry.get("max_dimensions") or (1 if name == "PolarCap_1" else catalog_max))
 raw = next((server.get("raw", {}) for server in servers if str(server.get("map", "")).lower() == name.lower()), {})
 if name == "Overmap":
     print("Overmap must remain at one dimension.", file=sys.stderr)
     raise SystemExit(1)
 if key == "active_dimensions":
-    if raw.get("dedicatedScaling") and name != "DeepDesert_1":
+    if raw.get("dedicatedScaling") and name not in {"DeepDesert_1", "PolarCap_1"}:
         print(f"{name} has dedicated scaling enabled; active dimensions are managed at runtime.", file=sys.stderr)
         raise SystemExit(1)
-can_create_dimensions = name in {"Survival_1", "DeepDesert_1"} or bool(raw.get("dedicatedScaling"))
+can_create_dimensions = name in {"Survival_1", "DeepDesert_1", "PolarCap_1"} or bool(raw.get("dedicatedScaling"))
+if name == "PolarCap_1" and value > 64:
+    print("Polar Sink supports up to 64 configured worlds.", file=sys.stderr)
+    raise SystemExit(1)
 if value > catalog_max and not (
     (key == "max_dimensions" and can_create_dimensions)
     or (key == "active_dimensions" and can_create_dimensions and value <= max_dimensions)
@@ -940,7 +968,7 @@ if key == "active_dimensions":
     entry["active_dimensions_explicit"] = True
 entry[key] = value
 if key == "max_dimensions":
-    active = int(entry.get("active_dimensions") or min(value, catalog_max))
+    active = int(entry.get("active_dimensions") or (1 if name == "PolarCap_1" else min(value, catalog_max)))
     if active > value:
         entry["active_dimensions"] = value
 config_path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n")
@@ -954,23 +982,22 @@ sync_partition_catalog_from_db() {
     return 0
   fi
 
-  python3 - <<'PY'
+  local db_rows
+  db_rows="$(dune_psql -At -F $'\t' -c "
+select partition_id, map, dimension_index, blocked, partition_definition::text
+from dune.world_partition
+order by partition_id;
+")"
+
+  DUNE_PARTITION_CATALOG_ROWS="$db_rows" python3 - <<'PY'
 import json
-import subprocess
+import os
 from pathlib import Path
 
-out = subprocess.check_output([
-    "docker", "exec", "dune-postgres", "psql",
-    "-U", "postgres", "-d", "dune", "-At", "-F", "\t",
-    "-c",
-    "select partition_id, map, dimension_index, blocked, partition_definition::text "
-    "from dune.world_partition order by partition_id;"
-], text=True)
-
 rows = []
-for line in out.splitlines():
+for line in os.environ["DUNE_PARTITION_CATALOG_ROWS"].splitlines():
     if not line.strip():
-      continue
+        continue
     partition_id, map_name, dimension_index, blocked, definition = line.split("\t", 4)
     payload = json.loads(definition)
     box = payload.get("box", {})
@@ -1054,7 +1081,7 @@ for partition_id in expected:
 
   # Labels are globally unique. Move all managed rows through temporary
   # partition-specific labels and assign the resolved values in one transaction.
-  docker exec dune-postgres psql -U postgres -d dune -v ON_ERROR_STOP=1 -c "
+  dune_psql -v ON_ERROR_STOP=1 -c "
 begin;
 update dune.world_partition
 set label = 'DualDeepDesert_' || partition_id::text
@@ -1163,7 +1190,7 @@ relocate_survival_port_conflicts() {
   first_igw=$((igw_base + 2))
   last_igw=$((igw_base + target))
 
-  conflicts="$(docker exec dune-postgres psql -U postgres -d dune -At -F $'\t' -c "
+  conflicts="$(dune_psql -At -F $'\t' -c "
 select
   wp.partition_id,
   wp.map,
@@ -1305,7 +1332,7 @@ apply_survival_sietch_labels_from_config() {
   while IFS=$'\t' read -r partition_id display_name; do
     [ -n "${partition_id:-}" ] || continue
     [ -n "${display_name:-}" ] || continue
-    docker exec dune-postgres psql -U postgres -d dune -v ON_ERROR_STOP=1 -c "
+    dune_psql -v ON_ERROR_STOP=1 -c "
 update dune.world_partition
 set label = '${display_name//\'/\'\'}'
 where partition_id = ${partition_id}
@@ -1358,14 +1385,34 @@ refresh_survival_control_plane_state() {
 refresh_survival_sietch_metadata_state() {
   sync_survival_usersettings_state
   apply_survival_sietch_labels_from_config
+  # The selected map has already been restarted with the canonical identity.
+  # Forward its new state through the existing publisher: the running Director
+  # consumes it and publishes FLS settings/heartbeats, while Gateway discovers
+  # server replacements through its live DB monitor. Replacing Director here
+  # unnecessarily replaces primary Survival_1 too and invalidates registrations.
+  # Keep coordinated Director recovery in restart-director.sh, not this path.
   refresh_survival_browser_state
-  refresh_survival_director_state
-  refresh_survival_gateway_state
 }
 
 sync_survival_sietch_topology_state() {
   sync_survival_usersettings_state
   apply_survival_sietch_labels_from_config
+}
+
+refresh_survival_topology_publication() {
+  local removed_partitions="${1:-0}"
+
+  sync_survival_sietch_topology_state
+  if [ "$removed_partitions" = "1" ]; then
+    # Director retains Server references in pending FLS declarations. Removing
+    # a partition clears their LastServerState but does not remove those pending
+    # references; subsequent heartbeat preparation fails indefinitely. Rebuild
+    # its registry after contraction using the existing coordinated lifecycle,
+    # which also re-registers primary Survival_1. Additions and identity updates
+    # do not need this topology reset. Gateway discovers removals from the DB.
+    refresh_survival_director_state
+  fi
+  refresh_survival_browser_state
 }
 
 restart_survival_server_if_running() {
@@ -1536,7 +1583,7 @@ ensure_map_partitions() {
   [ -n "$next_dim" ] || next_dim=0
 
   while [ "$current" -lt "$wanted" ]; do
-    docker exec dune-postgres psql -U postgres -d dune -v ON_ERROR_STOP=1 -c "
+    dune_psql -v ON_ERROR_STOP=1 -c "
 set search_path = dune, public;
 
 with template as (
@@ -1565,7 +1612,18 @@ select
   null
 from template;
 
-select dune.update_partition_labels(true);
+-- The insert trigger assigns the native label. Keep the native fallback for
+-- a single partition whose map has no label, without relabeling other worlds.
+update dune.world_partition wp
+set label = wp.map || '_' || wp.dimension_index
+where lower(wp.map) = lower('$safe_map')
+  and wp.dimension_index = $next_dim
+  and wp.label is null
+  and not exists (
+    select 1 from dune.world_partition sibling
+    where sibling.map = wp.map and sibling.dimension_index = wp.dimension_index
+      and sibling.partition_id <> wp.partition_id
+  );
 " >/dev/null
     if [ "$map" = "DeepDesert_1" ]; then
       normalize_deepdesert_labels
@@ -1622,10 +1680,74 @@ PY
   ensure_map_partitions "$map" "$wanted"
 }
 
+set_polar_maximum_worlds() {
+  local count="$1" previous running entry world partition partitions
+  shift
+  local -a partition_ids=() combat_modes=()
+  local -A seen_worlds=()
+  [ "$count" -le 64 ] || { echo "Polar Sink supports up to 64 configured worlds." >&2; return 1; }
+  for entry in "$@"; do
+    if [[ ! "$entry" =~ ^([1-9][0-9]?):(pve|pvp)$ ]]; then
+      echo "Invalid Polar Sink world combat mode." >&2
+      return 1
+    fi
+    world="${BASH_REMATCH[1]}"
+    if [ "$world" -gt "$count" ] || [ -n "${seen_worlds[$world]:-}" ]; then
+      echo "Select one combat mode per configured Polar Sink world." >&2
+      return 1
+    fi
+    seen_worlds[$world]=1
+  done
+  docker_postgres_running || { echo "Start PostgreSQL before changing Polar Sink world limits." >&2; return 1; }
+  mkdir -p runtime/generated
+  exec 8>runtime/generated/dynamic-instance-pool-polarcap-1.lock
+  flock 8
+
+  previous="$(polar_world_count max_dimensions)"
+  ensure_map_partitions PolarCap_1 "$count" || return 1
+  if [ "$#" -gt 0 ]; then
+    partitions="$(psql_value "select partition_id from dune.world_partition where map = 'PolarCap_1' order by dimension_index, partition_id limit $count;")" || return 1
+    mapfile -t partition_ids <<<"$partitions"
+    for entry in "$@"; do
+      world="${entry%:*}"
+      partition="${partition_ids[world-1]:-}"
+      [[ "$partition" =~ ^[1-9][0-9]*$ ]] || { echo "Polar Sink World $world has no registered partition." >&2; return 1; }
+      combat_modes+=("$partition:${entry#*:}")
+    done
+    python3 runtime/scripts/usersettings.py polar-combat-set "${combat_modes[@]}" || return 1
+  fi
+  if [ "$count" -gt "$previous" ] || [ "$ENSURE_MAP_PARTITIONS_CHANGED" -eq 1 ] || [ "$#" -gt 0 ]; then
+    running="$(docker ps --format '{{.Names}}')" || return 1
+    if grep -qxE 'dune-director|dune-server-survival-1|dune-server-overmap' <<<"$running"; then
+      echo "Refreshing the server so it can route players with the updated Polar Sink settings..."
+      # The primary Sietch may fail to republish after a Director-only restart.
+      # Use the normal coordinated restart. Keep the saved maximum unchanged
+      # until it succeeds so retrying the same settings retries registration.
+      runtime/scripts/restart-director.sh || return 1
+      docker inspect -f '{{.State.Running}}' dune-director | grep -qx true || {
+        echo "Polar Sink worlds could not be registered. Retry saving the settings." >&2
+        return 1
+      }
+      if grep -qx dune-server-survival-1 <<<"$running"; then
+        docker inspect -f '{{.State.Running}}' dune-server-survival-1 | grep -qx true || {
+          echo "Hagga Basin could not restart after registering the new worlds. Retry saving the settings." >&2
+          return 1
+        }
+      fi
+    fi
+  fi
+  set_map_value PolarCap_1 max_dimensions "$count" || return 1
+  echo "Maximum Worlds for Polar Sink set to $count."
+  for entry in "${combat_modes[@]}"; do
+    echo "POLAR_COMBAT_PARTITION=${entry%:*}"
+  done
+}
+
 reconcile_map_dimensions() {
   local map="$1"
   local safe_map target target_state target_explicit available base_partition assigned_count initial_assigned_count
   local topology_changed=0
+  local topology_removed=0
 
   ensure_config
 
@@ -1750,7 +1872,7 @@ PY
         limit 1;
       " | tr -d '[:space:]')"
       if [ -n "$base_server_id" ]; then
-        docker exec dune-postgres psql -U postgres -d dune -v ON_ERROR_STOP=1 -c "
+        dune_psql -v ON_ERROR_STOP=1 -c "
 update dune.encrypted_player_state
 set
   server_id = '$base_server_id',
@@ -1764,9 +1886,10 @@ where previous_server_partition_id = $remove_partition
       log_sietch_lifecycle "reconcile_despawn" "{\"map\":\"$map\",\"partition\":$remove_partition}"
       assigned_count=$((assigned_count - 1))
       topology_changed=1
+      topology_removed=1
     done
 
-    if [ "$target_explicit" = "1" ] && docker exec dune-postgres psql -U postgres -d dune -Atc "
+    if [ "$target_explicit" = "1" ] && dune_psql -Atc "
 with ranked as (
   select
     partition_id,
@@ -1781,10 +1904,11 @@ where ord > $target
   and server_id = '';
 " | grep -qv '^0$'; then
       topology_changed=1
+      topology_removed=1
     fi
 
     if [ "$target_explicit" = "1" ]; then
-      docker exec dune-postgres psql -U postgres -d dune -v ON_ERROR_STOP=1 -c "
+      dune_psql -v ON_ERROR_STOP=1 -c "
 set search_path = dune, public;
 
 with ranked as (
@@ -1800,8 +1924,6 @@ using ranked
 where wp.partition_id = ranked.partition_id
   and ranked.ord > $target
   and ranked.server_id = '';
-
-select dune.update_partition_labels(true);
 " >/dev/null
       if [ "$map" = "DeepDesert_1" ]; then
         normalize_deepdesert_labels
@@ -1810,7 +1932,7 @@ select dune.update_partition_labels(true);
       echo "Preserving inactive $map partition rows because the active target was not explicitly saved."
     fi
   else
-    docker exec dune-postgres psql -U postgres -d dune -v ON_ERROR_STOP=1 -c "
+    dune_psql -v ON_ERROR_STOP=1 -c "
 with ranked as (
   select
     partition_id,
@@ -1835,10 +1957,8 @@ where wp.partition_id = ranked.partition_id;
     sync_survival_sietch_topology_state
   fi
   if [ "$map" = "Survival_1" ] && [ "$topology_changed" -eq 1 ]; then
-    # Running Director and primary Survival_1 receive server-state changes
-    # dynamically. A count change must not replace either one: additions can
-    # register directly, and removals are withdrawn by despawning/deleting the
-    # secondary before publishing the final topology.
+    # Additions register dynamically. Contraction must reset Director's pending
+    # FLS references after the removed partitions are gone from the database.
     (
       topology_maintenance_file="runtime/generated/sietch-topology-maintenance"
       mkdir -p "$(dirname "$topology_maintenance_file")"
@@ -1847,8 +1967,7 @@ where wp.partition_id = ranked.partition_id;
       # be mistaken for stale browser state immediately after reconciliation.
       trap 'touch "$topology_maintenance_file"' EXIT
 
-      sync_survival_sietch_topology_state
-      refresh_survival_browser_state
+      refresh_survival_topology_publication "$topology_removed"
       runtime/scripts/publish-sietch-overrides.sh once >/dev/null 2>&1 || true
     )
   fi
@@ -1913,7 +2032,7 @@ set_partition_label_if_possible() {
   local label="$2"
 
   docker_postgres_running || return 0
-  docker exec dune-postgres psql -U postgres -d dune -v ON_ERROR_STOP=1 -c "
+  dune_psql -v ON_ERROR_STOP=1 -c "
 update dune.world_partition
 set label = '${label//\'/\'\'}'
 where partition_id = ${partition_id};
@@ -1949,7 +2068,7 @@ reset_partition_label_if_possible() {
   fi
 
   if [ -n "$default_label" ]; then
-    docker exec dune-postgres psql -U postgres -d dune -v ON_ERROR_STOP=1 -c "
+    dune_psql -v ON_ERROR_STOP=1 -c "
 update dune.world_partition
 set label = '${default_label//\'/\'\'}'
 where partition_id = ${partition_id};
@@ -1957,12 +2076,18 @@ where partition_id = ${partition_id};
     return 0
   fi
 
-  docker exec dune-postgres psql -U postgres -d dune -v ON_ERROR_STOP=1 -c "
+  dune_psql -v ON_ERROR_STOP=1 -c "
 set search_path = dune, public;
-update dune.world_partition
-set label = null
-where partition_id = ${partition_id};
-select dune.update_partition_labels(true);
+update dune.world_partition wp
+set label = coalesce(
+  dune.determine_partition_label(wp.map, wp.dimension_index, null, true, wp.partition_id),
+  case when not exists (
+    select 1 from dune.world_partition sibling
+    where sibling.map = wp.map and sibling.dimension_index = wp.dimension_index
+      and sibling.partition_id <> wp.partition_id
+  ) then wp.map || '_' || wp.dimension_index end
+)
+where wp.partition_id = ${partition_id};
 " >/dev/null
 }
 
@@ -2011,11 +2136,8 @@ import os
 import sys
 from pathlib import Path
 
-config_path = Path(sys.argv[3])
 partition_id = str(sys.argv[5])
 partition_path = Path(sys.argv[1])
-config = json.loads(config_path.read_text()) if config_path.exists() else {"maps": {}, "partitions": {}}
-entry = config.get("partitions", {}).get(partition_id, {})
 db_partitions = os.environ.get("SIETCH_DB_PARTITIONS_JSON")
 partitions = json.loads(db_partitions) if db_partitions else (json.loads(partition_path.read_text()) if partition_path.exists() else [])
 row = next((item for item in partitions if str(item.get("id")) == partition_id), {})
@@ -2029,32 +2151,34 @@ def default_display_name(partition_row):
         return ""
     return label if label.lower().startswith("sietch ") else f"Sietch {label}"
 
-def effective_display_name(map_name, pid):
-    # The merged Bgd.ServerDisplayName (partition -> map -> global UserEngine.ini)
-    # already reflects any per-partition name set via "sietches set-display", so it
-    # must win over the legacy sietch-config.json mirror and the DB-label fallback.
+def effective_identity(map_name, pid):
+    # Resolve both identity fields from the same merged UserEngine.ini source that
+    # is materialized for the game server. This keeps restart arguments aligned
+    # with the global -> map -> partition precedence shown in the Console.
     import subprocess
+    values = {}
     try:
         proc = subprocess.run(
             ["python3", "runtime/scripts/usersettings.py", "partition-engine-values", map_name, pid],
             capture_output=True, text=True, timeout=10,
         )
         if proc.returncode != 0:
-            return ""
+            return values
         for line in proc.stdout.splitlines():
             key, _, value = line.partition("\t")
-            if key == "server_display_name":
-                return value.strip()
+            if key in {"server_display_name", "server_login_password"}:
+                values[key] = value
     except Exception:
         pass
-    return ""
+    return values
 
 args = []
-display_name = effective_display_name(sys.argv[4], partition_id) or entry.get("display_name") or default_display_name(row)
+identity = effective_identity(sys.argv[4], partition_id)
+display_name = str(identity.get("server_display_name") or "").strip() or default_display_name(row)
 if display_name:
     args.append(f"-ServerDisplayName={ini_quote(display_name)}")
-if entry.get("password"):
-    password = ini_quote(entry['password'])
+if identity.get("server_login_password"):
+    password = ini_quote(identity["server_login_password"])
     args.append(f"-ServerLoginPassword={password}")
     args.append(f"-ServerPassword={password}")
 
@@ -2180,9 +2304,25 @@ case "$cmd" in
     dimensions "$@"
     ;;
   set-max)
-    [ "$#" -eq 3 ] || { usage; exit 2; }
+    [ "$#" -ge 3 ] || { usage; exit 2; }
     count="$(sanitize_positive_integer_arg "$3")"
     validate_positive_integer "$count" || { echo "Max dimensions must be a positive integer."; exit 1; }
+    if [ "${2,,}" = "polarcap_1" ]; then
+      if [ "${DUNE_BATTLEGROUP_LIFECYCLE_LOCK_HELD:-0}" != "1" ]; then
+        lock_file="${DUNE_BATTLEGROUP_LIFECYCLE_LOCK_FILE:-runtime/generated/battlegroup-lifecycle.lock}"
+        mkdir -p runtime/generated
+        if flock -n -E 75 -o "$lock_file" env DUNE_BATTLEGROUP_LIFECYCLE_LOCK_HELD=1 "$0" "$@"; then
+          exit 0
+        else
+          rc=$?
+          [ "$rc" -ne 75 ] || echo "Another battlegroup operation is running. Retry saving when it finishes." >&2
+          exit "$rc"
+        fi
+      fi
+      set_polar_maximum_worlds "$count" "${@:4}"
+      exit 0
+    fi
+    [ "$#" -eq 3 ] || { usage; exit 2; }
     set_map_value "$2" max_dimensions "$count"
     if docker_postgres_running; then
       ensure_map_partitions "$2" "$count"
@@ -2202,9 +2342,19 @@ case "$cmd" in
     [ "$#" -eq 3 ] || { [ "$#" -eq 4 ] && [ "$4" = "--defer-start" ]; } || { usage; exit 2; }
     count="$(sanitize_positive_integer_arg "$3")"
     validate_positive_integer "$count" || { echo "Active dimensions must be a positive integer."; exit 1; }
+    if [ "${2,,}" = "polarcap_1" ]; then
+      docker_postgres_running || { echo "Start PostgreSQL before changing Polar Sink world limits."; exit 1; }
+      mkdir -p runtime/generated
+      exec 8>runtime/generated/dynamic-instance-pool-polarcap-1.lock
+      flock 8
+    fi
     set_map_value "$2" active_dimensions "$count"
     if docker_postgres_running; then
-      if [ "${4:-}" = "--defer-start" ]; then
+      if [ "${2,,}" = "polarcap_1" ]; then
+        # Always On reconciliation starts the pinned worlds. Leave existing
+        # partitions intact when the target goes down.
+        ensure_map_partitions "$2" "$count"
+      elif [ "${4:-}" = "--defer-start" ]; then
         ensure_map_partitions "$2" "$count"
       else
         reconcile_map_dimensions "$2"

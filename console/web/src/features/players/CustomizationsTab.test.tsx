@@ -26,7 +26,154 @@ beforeEach(() => {
   vi.mocked(playersApi.customizations).mockResolvedValue({ groups, rows, capabilities: { customizationOwnership: false, customizationPending: true } });
 });
 
+it("unlocks Halloween cosmetics directly with an offline confirmation and ownership status", async () => {
+  const itemId = "Halloween2026_Radsuit_Variant";
+  vi.mocked(playersApi.customizations).mockResolvedValue({
+    groups: [{ id: "halloween-2026", name: "Halloween 2026", count: 1 }],
+    rows: [{ itemId, name: "Derelict Recovery Suit", groupId: "halloween-2026", group: "Halloween 2026", directUnlock: true, status: "Available" }],
+    capabilities: {}
+  });
+  vi.mocked(playersApi.grantCustomizations).mockResolvedValue({
+    ok: true, delivered: 0, unlocked: 1, granted: 1, requested: 0, skipped: 0, failed: 0,
+    results: [{ itemId, status: "Unlocked", ok: true, ownershipVerified: true }]
+  });
+  const confirmAction = vi.fn().mockResolvedValue(true);
+  render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={confirmAction} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Grant" }));
+  await waitFor(() => expect(confirmAction).toHaveBeenCalledWith(expect.stringMatching(/1 event cosmetic will be unlocked directly.*fully offline/is), expect.anything()));
+  expect(await screen.findByText(/1 unlocked/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Unlocked" })).toBeDisabled();
+});
+
 describe("CustomizationsTab", () => {
+  it("shows Available customizations in green while pending delivery stays a warning", async () => {
+    render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={vi.fn()} />);
+    expect((await screen.findAllByText("Available"))[0]).toHaveClass("ok");
+    expect(screen.getByText("Pending Login")).toHaveClass("warn");
+  });
+  it("shows the Unlocked state, the library count and keeps an Unlocked row Unlocked after a grant", async () => {
+    vi.mocked(playersApi.customizations).mockResolvedValue({
+      groups: [{ id: "atreides", name: "Atreides", count: 2 }],
+      rows: [
+        { itemId: "B1C3_Atre_Maula_Pistol", name: "Atreides Pistol", groupId: "atreides", group: "Atreides", status: "Unlocked" },
+        { itemId: "B1C3_Atre_Sword", name: "Atreides Sword", groupId: "atreides", group: "Atreides", status: "Available" }
+      ],
+      capabilities: { customizationOwnership: false, customizationPending: true },
+      libraryAvailable: true,
+      libraryCount: 5
+    });
+    vi.mocked(playersApi.grantCustomizations).mockResolvedValue({
+      ok: true, delivered: 1, granted: 1, requested: 0, skipped: 1, failed: 0,
+      results: [
+        { itemId: "B1C3_Atre_Maula_Pistol", status: "Unlocked", ok: true, skipped: true },
+        { itemId: "B1C3_Atre_Sword", status: "Pending", ok: true }
+      ]
+    });
+    const confirmAction = vi.fn().mockResolvedValue(true);
+    render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={confirmAction} />);
+    expect(await screen.findByText(/holds 5 unlocked customization ids/)).toBeVisible();
+    expect(screen.getByText(/1 Unlocked/)).toBeVisible();
+    const badge = screen.getAllByText("Unlocked").find((element) => element.classList.contains("badge"))!;
+    expect(badge).not.toHaveClass("ok");  // neutral, not the green of Available
+    expect(badge).not.toHaveClass("warn");
+    expect(screen.getByText(/Pending: a token is already waiting/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Grant Set" }));
+    await waitFor(() => expect(confirmAction).toHaveBeenCalledWith(expect.stringMatching(/1 already unlocked will be skipped/), expect.anything()));
+    expect(await screen.findByText(/1 delivered/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Unlocked" })).toBeDisabled();
+  });
+  it("keeps an Unlocked row Unlocked when a response calls it Pending, and marks the other row Pending", async () => {
+    vi.mocked(playersApi.customizations).mockResolvedValue({
+      groups: [{ id: "atreides", name: "Atreides", count: 2 }],
+      rows: [
+        { itemId: "B1C3_Atre_Maula_Pistol", name: "Atreides Pistol", groupId: "atreides", group: "Atreides", status: "Unlocked" },
+        { itemId: "B1C3_Atre_Sword", name: "Atreides Sword", groupId: "atreides", group: "Atreides", status: "Available" }
+      ],
+      capabilities: {}, libraryAvailable: true, libraryCount: 1
+    });
+    vi.mocked(playersApi.grantCustomizations).mockResolvedValue({
+      ok: true, delivered: 1, granted: 1, requested: 0, skipped: 0, failed: 0,
+      results: [
+        { itemId: "B1C3_Atre_Maula_Pistol", status: "Pending", ok: true },
+        { itemId: "B1C3_Atre_Sword", status: "Pending", ok: true }
+      ]
+    });
+    render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={vi.fn().mockResolvedValue(true)} />);
+    await screen.findByText("Atreides Pistol");
+    fireEvent.click(screen.getByRole("button", { name: "Grant Set" }));
+    expect(await screen.findByText(/1 delivered/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Unlocked" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Pending" })).toBeDisabled();
+    expect(screen.getAllByText("Unlocked").some((element) => element.classList.contains("badge"))).toBe(true);
+    expect(screen.getByText("Pending Login")).toBeVisible();
+    expect(screen.getByText(/This count is from the last load/)).toBeVisible();  // the rows moved on, the library count did not
+  });
+  it("words the library count in the singular, and shows no library note when an older API sends none", async () => {
+    vi.mocked(playersApi.customizations).mockResolvedValue({ groups, rows, capabilities: {}, libraryAvailable: true, libraryCount: 1 });
+    const { unmount } = render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={vi.fn()} />);
+    expect(await screen.findByText("The character's library holds 1 unlocked customization id.")).toBeVisible();
+    unmount();
+    vi.mocked(playersApi.customizations).mockResolvedValue({ groups, rows, capabilities: {} });
+    render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={vi.fn()} />);
+    await screen.findByText("Atreides Pistol");
+    expect(screen.queryByText(/unlocked customization id/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no customization library on record/)).not.toBeInTheDocument();
+  });
+  it("clears the library note while a reload runs and when it fails", async () => {
+    vi.mocked(playersApi.customizations).mockResolvedValueOnce({ groups, rows, capabilities: {}, libraryAvailable: true, libraryCount: 5 });
+    render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={vi.fn()} />);
+    expect(await screen.findByText(/holds 5 unlocked customization ids/)).toBeVisible();
+    let release: (value: Awaited<ReturnType<typeof playersApi.customizations>>) => void = () => {};
+    vi.mocked(playersApi.customizations).mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(screen.queryByText(/unlocked customization ids/)).not.toBeInTheDocument());
+    release({ groups, rows, capabilities: {}, libraryAvailable: true, libraryCount: 7 });
+    expect(await screen.findByText(/holds 7 unlocked customization ids/)).toBeVisible();
+    vi.mocked(playersApi.customizations).mockRejectedValueOnce(new Error("The console could not read the character."));
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(screen.queryByText(/unlocked customization ids/)).not.toBeInTheDocument());
+    expect(screen.queryByText(/no customization library on record/)).not.toBeInTheDocument();
+  });
+  it("explains the Pending Login and Delivered badges in the note", async () => {
+    render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={vi.fn()} />);
+    expect(await screen.findByText(/Pending: a token is already waiting.*\(shown as Pending Login\)/)).toBeVisible();
+    expect(screen.getByText(/Delivered: a token was sent to a character who is online/)).toBeVisible();
+  });
+  it("does not offer Grant All Sets after a failed load, and offers it again once rows load", async () => {
+    vi.mocked(playersApi.customizations).mockRejectedValueOnce(new Error("The console could not read the character."));
+    const confirmAction = vi.fn().mockResolvedValue(true);
+    render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={confirmAction} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reload" })).toBeEnabled());
+    const all = screen.getByRole("button", { name: "Grant All Sets" });
+    expect(all).toBeDisabled();
+    fireEvent.click(all);
+    expect(confirmAction).not.toHaveBeenCalled();
+    expect(playersApi.grantCustomizations).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await screen.findByText("Atreides Pistol");
+    expect(screen.getByRole("button", { name: "Grant All Sets" })).toBeEnabled();
+  });
+  it("words the confirmation without a doubled space when only an unlocked cosmetic is skipped", async () => {
+    vi.mocked(playersApi.customizations).mockResolvedValue({
+      groups: [{ id: "atreides", name: "Atreides", count: 1 }],
+      rows: [{ itemId: "B1C3_Atre_Maula_Pistol", name: "Atreides Pistol", groupId: "atreides", group: "Atreides", status: "Unlocked" }],
+      capabilities: {}, libraryAvailable: true, libraryCount: 1
+    });
+    const confirmAction = vi.fn().mockResolvedValue(false);
+    render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={confirmAction} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Grant Set" }));
+    expect(confirmAction).toHaveBeenCalledWith("Grant Atreides to Chani?\n\n0 tokens will be delivered. 1 already unlocked will be skipped.", expect.anything());
+  });
+  it("says so when the character has no customization library, instead of reading as nothing unlocked", async () => {
+    vi.mocked(playersApi.customizations).mockResolvedValue({ groups, rows, capabilities: { customizationOwnership: false, customizationPending: true }, libraryAvailable: false, libraryCount: 0 });
+    render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={vi.fn()} />);
+    expect(await screen.findByText(/no customization library on record/)).toBeVisible();
+  });
+  it("keeps the complete customization ID available when the column truncates it", async () => {
+    render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={vi.fn()} />);
+    const itemId=rows[0].itemId;
+    expect(await screen.findByText(itemId)).toHaveAttribute('title',itemId);
+  });
   it("shows grouped sets and marks tokens already waiting for login", async () => {
     render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={vi.fn().mockResolvedValue(true)} />);
     expect(await screen.findByText("Atreides Pistol")).toBeInTheDocument();
@@ -83,7 +230,7 @@ describe("CustomizationsTab", () => {
     const confirmAction = vi.fn().mockResolvedValue(false);
     vi.mocked(playersApi.customizations).mockResolvedValue({
       groups: [{ id: "filmic-archive", name: "Filmic Archive", count: 1 }],
-      rows: [{ itemId: "MTX_Fremen_FedaykinArmor_SetVariant", name: "Aegis of an Unwalked Path Armor", groupId: "filmic-archive", group: "Filmic Archive", status: "Available", requiredDlc: "Filmic Archive", image: "/images/items/MTX_Fremen_FedaykinArmor_SetVariant.png" }],
+      rows: [{ itemId: "MTX_Fremen_FedaykinArmor_SetVariant", name: "Aegis of an Unwalked Path", groupId: "filmic-archive", group: "Filmic Archive", status: "Available", requiredDlc: "Filmic Archive", image: "/images/items/MTX_Fremen_FedaykinArmor_SetVariant.png" }],
       capabilities: { customizationOwnership: false, customizationPending: true }
     });
     render(<CustomizationsTab dbPlayerId="123" playerName="Chani" confirmAction={confirmAction} />);

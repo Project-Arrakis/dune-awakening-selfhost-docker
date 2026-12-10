@@ -15,6 +15,7 @@ export type ItemCatalogEntry = {
   category: string;
   source: string;
   image?: string;
+  placeholderName?: boolean;
 };
 
 export type CharacterTransferSettings = {
@@ -49,6 +50,16 @@ export type MessageOfTheDayStatus = {
   lastError: string;
   lastScanAt: string;
   lastScanError: string;
+};
+
+export type PlayerLoginMessage = {
+  id: string;
+  recipientName: string;
+  message: string;
+  status: "pending" | "sending" | "sent" | "failed" | "cancelled";
+  createdAt: string;
+  finishedAt?: string;
+  error?: string;
 };
 
 export type PlayerAnnouncementSettings = {
@@ -138,12 +149,15 @@ export const adminApi = {
   skillModules: (q = "") => api<{ stdout: string }>(`/api/admin/skill-modules${q ? `?q=${encodeURIComponent(q)}` : ""}`),
   history: () => api<{ stdout: string }>("/api/admin/history"),
   clearHistory: (scope: "all" | "admin-tools" = "all") => post<{ ok: boolean }>("/api/admin/history/clear", { scope }),
-  characterTransferSettings: () => api<{ settings: CharacterTransferSettings; defaults: CharacterTransferSettings; policies: IncomingCharacterTransferPolicy[]; customized: boolean; path: string }>("/api/admin/character-transfer-settings"),
-  saveCharacterTransferSettings: (settings: CharacterTransferSettings) => post<{ ok: boolean; settings: CharacterTransferSettings; task: Task }>("/api/admin/character-transfer-settings", { settings }),
-  restoreCharacterTransferSettings: () => post<{ ok: boolean; settings: CharacterTransferSettings; task: Task }>("/api/admin/character-transfer-settings", { restoreDefaults: true }),
+  characterTransferSettings: () => api<{ settings: CharacterTransferSettings; defaults: CharacterTransferSettings; policies: IncomingCharacterTransferPolicy[]; customized: boolean; path: string; applied: boolean | null }>("/api/admin/character-transfer-settings"),
+  saveCharacterTransferSettings: (settings: CharacterTransferSettings) => post<{ ok: boolean; settings: CharacterTransferSettings; applied: true }>("/api/admin/character-transfer-settings", { settings }),
+  restoreCharacterTransferSettings: () => post<{ ok: boolean; settings: CharacterTransferSettings; applied: true }>("/api/admin/character-transfer-settings", { restoreDefaults: true }),
   messageOfTheDay: () => api<{ settings: MessageOfTheDaySettings; defaults: MessageOfTheDaySettings; status: MessageOfTheDayStatus }>("/api/admin/message-of-the-day"),
   saveMessageOfTheDay: (settings: MessageOfTheDaySettings) => post<{ ok: boolean; settings: MessageOfTheDaySettings; defaults: MessageOfTheDaySettings; status: MessageOfTheDayStatus; delivery: { primedOnlinePlayers: number; note: string } }>("/api/admin/message-of-the-day", { settings }),
   restoreMessageOfTheDay: () => post<{ ok: boolean; settings: MessageOfTheDaySettings; defaults: MessageOfTheDaySettings; status: MessageOfTheDayStatus; delivery: { primedOnlinePlayers: number; note: string } }>("/api/admin/message-of-the-day", { restoreDefaults: true }),
+  playerLoginMessages: () => api<{ messages: PlayerLoginMessage[] }>("/api/admin/player-login-messages", { cache: "no-store" }),
+  queuePlayerLoginMessage: (playerIds: string[], message: string) => post<{ messages: PlayerLoginMessage[] }>("/api/admin/player-login-messages", { action: "queue", playerIds, message }),
+  cancelPlayerLoginMessage: (id: string) => post<{ messages: PlayerLoginMessage[] }>("/api/admin/player-login-messages", { action: "cancel", id }),
   playerAnnouncements: () => api<{ settings: PlayerAnnouncementSettings; defaults: PlayerAnnouncementSettings }>("/api/admin/player-announcements"),
   savePlayerAnnouncements: (settings: PlayerAnnouncementSettings) => post<{ ok: boolean; settings: PlayerAnnouncementSettings; defaults: PlayerAnnouncementSettings }>("/api/admin/player-announcements", { settings }),
   restorePlayerAnnouncements: () => post<{ ok: boolean; settings: PlayerAnnouncementSettings; defaults: PlayerAnnouncementSettings }>("/api/admin/player-announcements", { restoreDefaults: true }),

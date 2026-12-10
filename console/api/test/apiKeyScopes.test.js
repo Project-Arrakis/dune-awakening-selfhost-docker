@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { allKnownActions } from "../src/policy.js";
+import { actionForRoute } from "../src/actions.js";
 import {
   EXTRA_READ_ACTIONS,
   KEY_DENIED_NAMESPACES,
@@ -52,6 +53,17 @@ test("actions ending in :read are reads, at any depth", () => {
   assert.equal(isReadAction(null), false);
 });
 
+test("Landsraad history and rotation require the Landsraad read scope", () => {
+  for (const resource of ["terms", "decrees"]) {
+    const path = `/api/admin/landsraad/${resource}`;
+    const action = actionForRoute(path, "GET");
+    assert.equal(action, "landsraad:read");
+    assert.equal(keyAllows({ scopes: { landsraad: "read" } }, action), true);
+    assert.equal(keyAllows({ scopes: { players: "read" } }, action), false);
+    assert.notEqual(actionForRoute(path, "POST"), action);
+  }
+});
+
 test("the two POST-shaped read exceptions are reachable by a read grant", () => {
   const exchange = { scopes: { exchange: "read" } };
   assert.equal(keyAllows(exchange, "exchange:read"), true);
@@ -73,11 +85,11 @@ test("carepackage:scan is a write despite its verb-shaped name", () => {
   assert.equal(keyAllows({ scopes: { carepackage: "write" } }, "carepackage:scan"), true);
 });
 
-test("logs, updates and addons are the only namespaces offering no write level", () => {
-  // logs has no write action at all; updates has several but they are denied.
-  // Both render a two-segment None/Read control.
+test("logs, realtime, updates and addons are the only namespaces offering no write level", () => {
+  // logs and realtime have no write action at all; updates has several but
+  // they are denied. All render a two-segment None/Read control.
   const namespaces = selectableNamespaces();
-  const readOnly = new Set(["logs", ...KEY_WRITE_DENIED_NAMESPACES]);
+  const readOnly = new Set(["logs", "realtime", ...KEY_WRITE_DENIED_NAMESPACES]);
   for (const namespace of readOnly) {
     assert.ok(namespaces.includes(namespace), `${namespace} should still be selectable, just not writable`);
     assert.equal(namespaceHasWriteActions(namespace), false, `${namespace} offers a write level it should not`);
@@ -116,7 +128,7 @@ test("denied namespaces are absent from the selectable catalog entirely", () => 
     assert.ok(!namespaces.includes(denied), `${denied} must never be offered as a key scope`);
     assert.ok(!actionsByNamespace().has(denied));
   }
-  assert.equal(namespaces.length, 18);
+  assert.equal(namespaces.length, 20);
 });
 
 test("scopeCatalog reports write support for the UI", () => {
@@ -460,16 +472,41 @@ test("every action in the catalog is grantable by name", () => {
 // as { "backups": "write" } gained whole-host takeover on upgrade, with no
 // re-save and nothing for the operator to review.
 test("a stored write level does not reach the whole-host backup actions", () => {
-  for (const action of ["backups:download-system", "backups:import-system", "backups:restore-system"]) {
+  for (const action of ["backups:download-system", "backups:import-system", "backups:restore-system", "backups:set-system-passphrase"]) {
     assert.equal(scopeAllowsAction("backups", "write", action), false, `write must not cover ${action}`);
     assert.equal(scopeAllowsAction("backups", "read", action), false, `read must not cover ${action}`);
   }
 });
 
+test("a stored bases write level does not reach any base-backup transfer or delete action", () => {
+  for (const action of ["bases:import-backup", "bases:edit-backup", "bases:export-backup", "bases:delete-backup"]) {
+    assert.equal(scopeAllowsAction("bases", "write", action), false, `write must not cover ${action}`);
+    assert.equal(scopeAllowsAction("bases", "read", action), false, `read must not cover ${action}`);
+    assert.equal(scopeAllowsAction("bases", [action], action), true);
+  }
+  // Listing stays under bases:read.
+  assert.equal(scopeAllowsAction("bases", "read", "bases:read"), true);
+});
+
+test("a stored vehicles write level does not reach the stored-vehicle delete", () => {
+  // vehicles:delete (junk vehicles) stays covered by the level; taking a
+  // recoverable vehicle away from a player has to be named.
+  assert.equal(scopeAllowsAction("vehicles", "write", "vehicles:stored-delete"), false);
+  assert.equal(scopeAllowsAction("vehicles", "read", "vehicles:stored-delete"), false);
+  assert.equal(scopeAllowsAction("vehicles", ["vehicles:stored-delete"], "vehicles:stored-delete"), true);
+  assert.equal(scopeAllowsAction("vehicles", "write", "vehicles:delete"), true);
+  assert.equal(keyAllows({ scopes: { vehicles: "write" } }, "vehicles:stored-delete"), false);
+  // The route needs both actions, so the explicit list has to carry both.
+  const explicit = { scopes: { vehicles: ["vehicles:delete", "vehicles:stored-delete"] } };
+  assert.equal(keyAllows(explicit, "vehicles:stored-delete"), true);
+  assert.equal(keyAllows(explicit, "vehicles:delete"), true);
+  assert.equal(keyAllows({ scopes: { vehicles: ["vehicles:stored-delete"] } }, "vehicles:delete"), false);
+});
+
 test("the excluded actions can still be granted by naming them", () => {
   // The point is that the operator has to choose them, not that they are
   // unreachable -- an explicit action list is a deliberate act.
-  for (const action of ["backups:download-system", "backups:import-system", "backups:restore-system"]) {
+  for (const action of ["backups:download-system", "backups:import-system", "backups:restore-system", "backups:set-system-passphrase"]) {
     assert.equal(scopeAllowsAction("backups", [action], action), true, `an explicit grant of ${action} must work`);
   }
 });

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, Bell, CalendarClock, ChevronDown, ChevronUp, History, Megaphone, MessageSquare, Radio } from "lucide-react";
+import { PageTabBar, usePageTabs, type PageTab } from "../../components/common/PageTabs";
 import { adminApi } from "../../api/admin";
 import { liveMapApi } from "../../api/liveMap";
 import { mapsApi } from "../../api/maps";
@@ -8,6 +9,8 @@ import { serverApi } from "../../api/server";
 import type { RestartMessages, RestartQueueResponse } from "../../api/server";
 import { RestartMessagesModal } from "./RestartMessagesModal";
 import { ScheduledMapMessages } from "./ScheduledMapMessages";
+import { PlayerLoginMessages } from "./PlayerLoginMessages";
+import { LayoutWidget, LayoutZone } from "../../skins/LayoutZone";
 import { setupApi, type Task } from "../../api/setup";
 import { DataTable } from "../../components/common/DataTable";
 import { KeyValueGrid, TechnicalDetails } from "../../components/common/DisplayPrimitives";
@@ -30,6 +33,20 @@ type AdminToolsPanelProps = {
 
 const DEFAULT_PLAYER_JOIN_MESSAGE = "{playerName} has entered {mapName}, their trail fresh upon the sands.";
 const DEFAULT_PLAYER_LEAVE_MESSAGE = "{playerName} has vanished from {mapName}, their tracks swallowed by the dunes.";
+
+const LIVE_TOOL_GROUPS = [
+  { id: "private", label: "Private Messages", icon: MessageSquare },
+  { id: "broadcasts", label: "Broadcasts", icon: Megaphone },
+  { id: "announcements", label: "Announcements", icon: Bell }
+] as const;
+
+// Admin Tools sections as page tabs (components/common/PageTabs.tsx).
+const ADMIN_TOOLS_TABS: PageTab[] = [
+  { id: "live", label: "Live Tools", icon: Radio, widgets: ["admin.liveTools"] },
+  { id: "schedule", label: "Restart Schedule", icon: CalendarClock, widgets: ["admin.schedule"] },
+  { id: "transfer", label: "Character Transfer", icon: ArrowLeftRight, widgets: ["admin.transfer"] },
+  { id: "history", label: "Command History", icon: History, widgets: ["admin.history"] }
+];
 
 export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps) {
   const [players, setPlayers] = useState<Record<string, unknown>[]>([]);
@@ -67,7 +84,9 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   const [transferDefaults, setTransferDefaults] = useState<CharacterTransferSettings | null>(null);
   const [transferPolicies, setTransferPolicies] = useState<IncomingCharacterTransferPolicy[]>([]);
   const [transferResult, setTransferResult] = useState<TransferResult | null>(null);
-  const [liveToolsOpen, setLiveToolsOpen] = useState(true);
+  const [transferNeedsApply, setTransferNeedsApply] = useState(false);
+  const [liveTool, setLiveTool] = useState<(typeof LIVE_TOOL_GROUPS)[number]["id"]>("private");
+  const [canReadPrivateMessages, setCanReadPrivateMessages] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [broadcastTitle, setBroadcastTitle] = useState("");
   const [broadcastBody, setBroadcastBody] = useState("");
@@ -129,6 +148,10 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   const transferSaving = transferResult?.status === "running";
   const messageOfTheDayDirty = !sameMessageOfTheDay(messageOfTheDay, messageOfTheDayOriginal);
   const playerAnnouncementsDirty = !samePlayerAnnouncements(playerAnnouncements, playerAnnouncementsOriginal);
+  const hidePrivateMessages = useCallback(() => {
+    setCanReadPrivateMessages(false);
+    setLiveTool((current) => current === "private" ? "broadcasts" : current);
+  }, []);
 
   async function run(action: () => Promise<unknown>) {
     onError("");
@@ -466,6 +489,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
       setTransferOriginal(result.settings);
       setTransferDefaults(result.defaults);
       setTransferPolicies(result.policies);
+      setTransferNeedsApply(result.applied !== true);
     } finally {
       setTransferLoading(false);
     }
@@ -494,35 +518,29 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
     onError("");
     try {
       const response = await adminApi.saveCharacterTransferSettings(transferSettings);
-      const final = await waitForTaskSilently(response.task);
-      const details = taskTechnicalDetails(final);
-      if (final.status !== "succeeded") {
-        setTransferResult({ status: "failed", title: "Character Transfer Save Failed", details: details || final.errorMessage || "" });
-        return;
-      }
-      await loadTransferSettings();
-      setTransferResult({ status: "succeeded", title: "Character Transfer Settings Saved", details });
+      setTransferSettings(response.settings);
+      setTransferOriginal(response.settings);
+      setTransferNeedsApply(false);
+      setTransferResult({ status: "succeeded", title: "Character Transfer Settings Applied" });
     } catch (error) {
+      setTransferNeedsApply(true);
       setTransferResult({ status: "failed", title: "Character Transfer Save Failed", details: error instanceof Error ? error.message : String(error) });
     }
   }
 
   async function restoreTransferDefaults() {
-    if (!(await confirmAction("Restore official character transfer defaults and restart the Battlegroup Director?", { title: "Restore Character Transfer Defaults", confirmLabel: "Restore Defaults" }))) return;
+    if (!(await confirmAction("Restore official character transfer defaults and apply them immediately? No services will be restarted.", { title: "Restore Character Transfer Defaults", confirmLabel: "Restore Defaults" }))) return;
+    setTransferSettings(transferDefaults);
     setTransferResult({ status: "running", title: "Restoring Character Transfer Defaults" });
     onError("");
     try {
       const response = await adminApi.restoreCharacterTransferSettings();
       setTransferSettings(response.settings);
-      const final = await waitForTaskSilently(response.task);
-      const details = taskTechnicalDetails(final);
-      if (final.status !== "succeeded") {
-        setTransferResult({ status: "failed", title: "Character Transfer Restore Failed", details: details || final.errorMessage || "" });
-        return;
-      }
-      await loadTransferSettings();
-      setTransferResult({ status: "succeeded", title: "Character Transfer Defaults Restored", details });
+      setTransferOriginal(response.settings);
+      setTransferNeedsApply(false);
+      setTransferResult({ status: "succeeded", title: "Character Transfer Defaults Applied" });
     } catch (error) {
+      setTransferNeedsApply(true);
       setTransferResult({ status: "failed", title: "Character Transfer Restore Failed", details: error instanceof Error ? error.message : String(error) });
     }
   }
@@ -715,85 +733,100 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
     </label>;
   };
 
-  return <section className="panel admin-tools-panel">
-    <h2>Admin Tools</h2>
-    <div className={`playerAdmin_toggle ${liveToolsOpen ? "open" : ""}`}>
-      <button className="playerAdmin_toggleHeader" aria-label={liveToolsOpen ? "Collapse Global Live Tools" : "Expand Global Live Tools"} onClick={() => setLiveToolsOpen(!liveToolsOpen)}>{liveToolsOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}<span>Global Live Tools</span></button>
-      {liveToolsOpen && <div className="playerAdmin_toggleBody"><div className="global-live-tools">
-        <div className="action-line admin-global-actions">
-          <button className="danger" onClick={() => run(kickAllPlayers)}>Kick All</button>
-          <button className="success" onClick={() => run(hydrateOnlinePlayers)}>Hydrate All</button>
-          <InlineActionResult result={actionResult} resultKey="global" />
-        </div>
-        <div className="section-divider" />
-        <div className="action-line broadcast-line motd-line">
-          <div className="panel-title schedule-panel-title motd-panel-title">
-            <h4>Message of the Day</h4>
-            <label className={`switch-checkbox ${messageOfTheDay.enabled ? "enabled" : "disabled"}`}><input type="checkbox" checked={messageOfTheDay.enabled} onChange={(event) => run(() => toggleMessageOfTheDay(event.target.checked))} /><span className="switch-label">MOTD</span><strong className="switch-state">{messageOfTheDay.enabled ? "ON" : "OFF"}</strong></label>
-          </div>
-          {messageOfTheDayDirty && <p className="dirty-note">Unsaved changes: Message of the Day</p>}
-          <p className="muted">Shown as a private in-game message {messageOfTheDayDeliveryDescription(messageOfTheDay.deliveryMode)}. Use <code>{"{playerName}"}</code> to include the recipient's character name. Funcom chat does not support manual line breaks, so messages are saved and sent as a single line. Saving does not send it immediately to players who are already online.</p>
-          {messageOfTheDayStatus.lastScanError && <p className="danger-note">Last MOTD scan was interrupted: {messageOfTheDayStatus.lastScanAt ? new Date(messageOfTheDayStatus.lastScanAt).toLocaleString() : "time unavailable"} ({messageOfTheDayStatus.lastScanError}). It will retry automatically.</p>}
-          {messageOfTheDayStatus.lastAttemptAt && <p className={messageOfTheDayStatus.lastFailed > 0 ? "danger-note" : "muted"}>Last delivery attempt: {new Date(messageOfTheDayStatus.lastAttemptAt).toLocaleString()} — sent {messageOfTheDayStatus.lastSent}, failed {messageOfTheDayStatus.lastFailed}{messageOfTheDayStatus.lastError ? ` (${messageOfTheDayStatus.lastError})` : ""}.</p>}
-          <label className="compact-select motd-delivery-field">Delivery<select value={messageOfTheDay.deliveryMode} onChange={(event) => setMessageOfTheDay((current) => ({ ...current, deliveryMode: event.target.value as MessageOfTheDaySettings["deliveryMode"] }))}><option value="login">Once Per Login</option><option value="daily">Once Per Day</option><option value="map">Every Map Transfer</option></select></label>
-          <label className="broadcast-message">Message<textarea rows={3} value={messageOfTheDay.message} onChange={(event) => setMessageOfTheDay((current) => ({ ...current, message: event.target.value }))} placeholder="Message shown to players" /></label>
-          <div className="broadcast-controls-row">
-            <button disabled={!messageOfTheDayDirty} onClick={() => run(saveMessageOfTheDay)}>Save MOTD</button>
-            <button onClick={() => run(restoreMessageOfTheDay)}>Restore Defaults</button>
-            <InlineActionResult result={actionResult} resultKey="message-of-the-day" />
-          </div>
-        </div>
-        <div className="section-divider" />
-        <div className="action-line broadcast-line">
-          <h4 className="live-tool-section-title">Send Server Broadcast</h4>
-          <label className="broadcast-title">Broadcast Title<input value={broadcastTitle} onChange={(event) => setBroadcastTitle(event.target.value)} placeholder="Title shown in-game" /></label>
-          <label className="broadcast-message">Broadcast Body<textarea rows={3} value={broadcastBody} onChange={(event) => setBroadcastBody(event.target.value)} placeholder="Message shown to online players" /></label>
-          <div className="broadcast-controls-row">
-            <label className="inline-field">Duration Seconds<input type="number" min="1" max="3600" value={broadcastDuration} onChange={(event) => setBroadcastDuration(event.target.value)} /></label>
-            <button onClick={() => run(sendBroadcast)}>Send Broadcast</button>
-            <InlineActionResult result={actionResult} resultKey="broadcast" />
-          </div>
-        </div>
-        <div className="section-divider" />
-        <div className="action-line broadcast-line map-chat-line">
-          <h4 className="live-tool-section-title">Send Map Message</h4>
-          <div className="settings-tabs map-message-tabs"><button className={mapChatMode === "send" ? "active" : ""} onClick={() => setMapChatMode("send")}>Send Now</button><button className={mapChatMode === "schedules" ? "active" : ""} onClick={() => setMapChatMode("schedules")}>Schedules</button></div>
-          {mapChatMode === "send" ? <div className="map-message-send-now">
-            <label className="broadcast-title">Choose Map<select value={mapChatTarget} onChange={(event) => setMapChatTarget(event.target.value)}>
-              {mapChatOptions.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
-            </select></label>
-            <label className="broadcast-message">Message<textarea rows={3} value={mapChatBody} onChange={(event) => setMapChatBody(event.target.value)} placeholder="Message shown in this map chat" /></label>
-            <div className="broadcast-controls-row">
-              <button onClick={() => run(sendMapChat)}>Send Message</button>
-              <InlineActionResult result={actionResult} resultKey="map-chat" />
+  const adminTabs = usePageTabs("arrakis.adminToolsTab", ADMIN_TOOLS_TABS);
+  const shows = adminTabs.shows;
+  return <LayoutZone page="Admin Tools" className="panel admin-tools-panel">
+    <h2 className="wide">Admin Tools</h2>
+    {!adminTabs.layoutEditMode && <PageTabBar tabs={ADMIN_TOOLS_TABS} active={adminTabs.active} onSelect={adminTabs.select} label="Admin Tools sections" idPrefix="admin-tools-tab" />}
+    {shows("admin.liveTools") && <LayoutWidget id="admin.liveTools" widgetTitle="Live Tools">
+      <div className="global-live-tools">
+        <section className="live-player-actions" aria-labelledby="live-player-actions-title">
+          <div className="live-player-action-row">
+            <h4 id="live-player-actions-title" className="live-tool-section-title">Player Actions</h4>
+            <div className="action-line">
+              <button type="button" className="success" onClick={() => run(hydrateOnlinePlayers)}>Hydrate All</button>
+              <button type="button" className="danger" onClick={() => run(kickAllPlayers)}>Kick All</button>
             </div>
-          </div> : <ScheduledMapMessages mapOptions={mapChatOptions} confirmAction={confirmAction} onDelivery={() => loadHistory(true)} />}
-        </div>
-        <div className="section-divider" />
-        <div className="action-line broadcast-line player-announcements-line">
-          <div className="panel-title schedule-panel-title">
-            <h4>Player Arrival & Departure Messages</h4>
           </div>
-          <p className="muted">Funcom chat does not support manual line breaks. Join and leave messages are saved and sent as a single line.</p>
-          {playerAnnouncementsDirty && <p className="dirty-note">Unsaved changes: Player announcements</p>}
-          <label className="checkbox-line">
-            <input type="checkbox" checked={playerAnnouncements.joinEnabled} onChange={(event) => setPlayerAnnouncements((current) => ({ ...current, joinEnabled: event.target.checked }))} />
-            <span>Enable Join Announcements</span>
-          </label>
-          <label className="broadcast-message">Join Message<textarea rows={2} value={playerAnnouncements.joinMessage} onChange={(event) => setPlayerAnnouncements((current) => ({ ...current, joinMessage: event.target.value }))} placeholder={DEFAULT_PLAYER_JOIN_MESSAGE} /></label>
-          <label className="checkbox-line">
-            <input type="checkbox" checked={playerAnnouncements.leaveEnabled} onChange={(event) => setPlayerAnnouncements((current) => ({ ...current, leaveEnabled: event.target.checked }))} />
-            <span>Enable Leave Announcements</span>
-          </label>
-          <label className="broadcast-message">Leave Message<textarea rows={2} value={playerAnnouncements.leaveMessage} onChange={(event) => setPlayerAnnouncements((current) => ({ ...current, leaveMessage: event.target.value }))} placeholder={DEFAULT_PLAYER_LEAVE_MESSAGE} /></label>
-          <div className="broadcast-controls-row">
-            <button disabled={!playerAnnouncementsDirty} onClick={() => run(savePlayerAnnouncements)}>Save</button>
-            <button onClick={() => run(restorePlayerAnnouncements)}>Restore Defaults</button>
-            <InlineActionResult result={actionResult} resultKey="player-announcements" />
-          </div>
+          <InlineActionResult result={actionResult} resultKey="global" />
+        </section>
+        <nav className="live-tools-nav" aria-label="Live Tools Sections">
+          {LIVE_TOOL_GROUPS.filter(({ id }) => id !== "private" || canReadPrivateMessages).map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-pressed={liveTool === id}
+            aria-controls={`live-tools-${id}`} onClick={() => setLiveTool(id)}>
+            <Icon size={17} aria-hidden="true" />
+            <span>{label}</span>
+          </button>)}
+        </nav>
+        <div className="live-tools-group" id="live-tools-private" hidden={liveTool !== "private"}>
+          <PlayerLoginMessages active={liveTool === "private"} onAccessDenied={hidePrivateMessages} />
         </div>
-      </div></div>}
-    </div>
+        <div className="live-tools-group" id="live-tools-announcements" hidden={liveTool !== "announcements"}>
+          <section className="broadcast-line motd-line">
+            <div className="panel-title schedule-panel-title motd-panel-title">
+              <h4>Message of the Day</h4>
+              <label className={`switch-checkbox ${messageOfTheDay.enabled ? "enabled" : "disabled"}`}><input type="checkbox" checked={messageOfTheDay.enabled} onChange={(event) => run(() => toggleMessageOfTheDay(event.target.checked))} /><span className="switch-label">MOTD</span><strong className="switch-state">{messageOfTheDay.enabled ? "ON" : "OFF"}</strong></label>
+            </div>
+            {messageOfTheDayDirty && <p className="dirty-note">Unsaved changes: Message of the Day</p>}
+            <p className="muted">Private message shown {messageOfTheDayDeliveryDescription(messageOfTheDay.deliveryMode)}. Use <code>{"{playerName}"}</code> for the character's name.</p>
+            {messageOfTheDayStatus.lastScanError && <p className="danger-note">Last MOTD scan was interrupted: {messageOfTheDayStatus.lastScanAt ? new Date(messageOfTheDayStatus.lastScanAt).toLocaleString() : "time unavailable"} ({messageOfTheDayStatus.lastScanError}). It will retry automatically.</p>}
+            {messageOfTheDayStatus.lastAttemptAt && <p className={messageOfTheDayStatus.lastFailed > 0 ? "danger-note" : "muted"}>Last delivery attempt: {new Date(messageOfTheDayStatus.lastAttemptAt).toLocaleString()} — sent {messageOfTheDayStatus.lastSent}, failed {messageOfTheDayStatus.lastFailed}{messageOfTheDayStatus.lastError ? ` (${messageOfTheDayStatus.lastError})` : ""}.</p>}
+            <label className="compact-select motd-delivery-field">Delivery<select value={messageOfTheDay.deliveryMode} onChange={(event) => setMessageOfTheDay((current) => ({ ...current, deliveryMode: event.target.value as MessageOfTheDaySettings["deliveryMode"] }))}><option value="login">Once Per Login</option><option value="daily">Once Per Day</option><option value="map">Every Map Transfer</option></select></label>
+            <label className="broadcast-message">Message<textarea rows={3} value={messageOfTheDay.message} onChange={(event) => setMessageOfTheDay((current) => ({ ...current, message: event.target.value }))} placeholder="Message shown to players" /></label>
+            <div className="broadcast-controls-row">
+              <button disabled={!messageOfTheDayDirty} onClick={() => run(saveMessageOfTheDay)}>Save MOTD</button>
+              <button onClick={() => run(restoreMessageOfTheDay)}>Restore Defaults</button>
+              <InlineActionResult result={actionResult} resultKey="message-of-the-day" />
+            </div>
+          </section>
+          <section className="broadcast-line player-announcements-line">
+            <h4 className="live-tool-section-title">Join & Leave Announcements</h4>
+            {playerAnnouncementsDirty && <p className="dirty-note">Unsaved changes: Player announcements</p>}
+            <label className="checkbox-line">
+              <input type="checkbox" checked={playerAnnouncements.joinEnabled} onChange={(event) => setPlayerAnnouncements((current) => ({ ...current, joinEnabled: event.target.checked }))} />
+              <span>Enable Join Announcements</span>
+            </label>
+            <label className="broadcast-message">Join Message<textarea rows={2} value={playerAnnouncements.joinMessage} onChange={(event) => setPlayerAnnouncements((current) => ({ ...current, joinMessage: event.target.value }))} placeholder={DEFAULT_PLAYER_JOIN_MESSAGE} /></label>
+            <label className="checkbox-line">
+              <input type="checkbox" checked={playerAnnouncements.leaveEnabled} onChange={(event) => setPlayerAnnouncements((current) => ({ ...current, leaveEnabled: event.target.checked }))} />
+              <span>Enable Leave Announcements</span>
+            </label>
+            <label className="broadcast-message">Leave Message<textarea rows={2} value={playerAnnouncements.leaveMessage} onChange={(event) => setPlayerAnnouncements((current) => ({ ...current, leaveMessage: event.target.value }))} placeholder={DEFAULT_PLAYER_LEAVE_MESSAGE} /></label>
+            <div className="broadcast-controls-row">
+              <button disabled={!playerAnnouncementsDirty} onClick={() => run(savePlayerAnnouncements)}>Save</button>
+              <button onClick={() => run(restorePlayerAnnouncements)}>Restore Defaults</button>
+              <InlineActionResult result={actionResult} resultKey="player-announcements" />
+            </div>
+          </section>
+        </div>
+        <div className="live-tools-group" id="live-tools-broadcasts" hidden={liveTool !== "broadcasts"}>
+          <section className="broadcast-line">
+            <h4 className="live-tool-section-title">Server Broadcast</h4>
+            <label className="broadcast-title">Broadcast Title<input value={broadcastTitle} onChange={(event) => setBroadcastTitle(event.target.value)} placeholder="Title shown in-game" /></label>
+            <label className="broadcast-message">Broadcast Body<textarea rows={3} value={broadcastBody} onChange={(event) => setBroadcastBody(event.target.value)} placeholder="Message shown to online players" /></label>
+            <div className="broadcast-controls-row">
+              <label className="inline-field">Duration Seconds<input type="number" min="1" max="3600" value={broadcastDuration} onChange={(event) => setBroadcastDuration(event.target.value)} /></label>
+              <button onClick={() => run(sendBroadcast)}>Send Broadcast</button>
+              <InlineActionResult result={actionResult} resultKey="broadcast" />
+            </div>
+          </section>
+          <section className="broadcast-line map-chat-line">
+            <h4 className="live-tool-section-title">Map Chat</h4>
+            <div className="settings-tabs map-message-tabs"><button className={mapChatMode === "send" ? "active" : ""} onClick={() => setMapChatMode("send")}>Send Now</button><button className={mapChatMode === "schedules" ? "active" : ""} onClick={() => setMapChatMode("schedules")}>Schedules</button></div>
+            {mapChatMode === "send" ? <div className="map-message-send-now">
+              <label className="broadcast-title">Choose Map<select value={mapChatTarget} onChange={(event) => setMapChatTarget(event.target.value)}>
+                {mapChatOptions.map((option) => <option key={option.key} value={option.key}>{option.label}</option>)}
+              </select></label>
+              <label className="broadcast-message">Message<textarea rows={3} value={mapChatBody} onChange={(event) => setMapChatBody(event.target.value)} placeholder="Message shown in this map chat" /></label>
+              <div className="broadcast-controls-row">
+                <button onClick={() => run(sendMapChat)}>Send Message</button>
+                <InlineActionResult result={actionResult} resultKey="map-chat" />
+              </div>
+            </div> : <ScheduledMapMessages mapOptions={mapChatOptions} confirmAction={confirmAction} onDelivery={() => loadHistory(true)} />}
+          </section>
+        </div>
+      </div>
+    </LayoutWidget>}
+    {shows("admin.schedule") && <LayoutWidget id="admin.schedule" widgetTitle="Schedule Server Restart & Queue">
     <div className={`playerAdmin_toggle ${scheduleOpen ? "open" : ""}`}>
       <button className="playerAdmin_toggleHeader" aria-label={scheduleOpen ? "Collapse Schedule Server Restart" : "Expand Schedule Server Restart"} onClick={() => setScheduleOpen(!scheduleOpen)}>{scheduleOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}<span>Schedule Server Restart</span></button>
       {scheduleOpen && <div className="playerAdmin_toggleBody">
@@ -897,11 +930,14 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
         {shutdownProtectionResult?.status === "failed" && shutdownProtectionValues.manual_install_command && <p className="danger-note">If automatic install is not available in this environment, run this on the Linux host: <code>{shutdownProtectionValues.manual_install_command}</code></p>}
       </div>}
     </div>
+    </LayoutWidget>}
+    {shows("admin.transfer") && <LayoutWidget id="admin.transfer" widgetTitle="Character Transfer Settings">
     <div className={`playerAdmin_toggle ${transferOpen ? "open" : ""}`}>
       <button className="playerAdmin_toggleHeader" aria-label={transferOpen ? "Collapse Character Transfer Settings" : "Expand Character Transfer Settings"} onClick={() => setTransferOpen(!transferOpen)}>{transferOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}<span>Character Transfer Settings</span></button>
       {transferOpen && <div className="playerAdmin_toggleBody">
         {transferDirty && <p className="dirty-note">Unsaved changes: Character Transfer Settings</p>}
-        <p className="muted">Battlegroup Director transfer policy. Saving restarts only the Director service so the battlegroup-wide transfer rules are reloaded.</p>
+        <p className="muted">Saving applies these transfer rules immediately without restarting Director or game maps. Settings are also saved for future starts.</p>
+        {transferNeedsApply && !transferSaving && !transferDirty && <p className="dirty-note">Live settings are not confirmed. Save to apply the saved settings again.</p>}
         {transferSettings && <div className="character-transfer-grid">
           {transferBooleanRow("ShouldDeleteOriginCharactersDuringTransfers", "Delete origin character after transfer")}
           <label className="character-transfer-row"><span>Incoming character transfer policy</span><select disabled={transferSaving} value={transferSettings.IncomingCharacterTransfers} onChange={(event) => updateTransferSetting("IncomingCharacterTransfers", Number(event.target.value))}>{transferPolicies.map((policy) => <option key={policy.value} value={policy.value}>{policy.label}</option>)}</select><span className="character-transfer-spacer" /></label>
@@ -915,14 +951,17 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
           {transferBooleanRow("ForceIsWorldClosingSoon", "Force world closing soon")}
         </div>}
         <div className="action-line schedule-action-line">
-          <button disabled={transferLoading || transferSaving || !transferDirty} onClick={() => saveTransferSettings()}>Save</button>
+          <button disabled={transferLoading || transferSaving || !transferSettings || (!transferDirty && !transferNeedsApply)} onClick={() => saveTransferSettings()}>Save</button>
           <button disabled={transferLoading || transferSaving || !transferDefaults} onClick={() => restoreTransferDefaults()}>Restore Defaults</button>
           {transferResult && <span className={`inline-task-result result-${transferResult.status === "succeeded" ? "ok" : transferResult.status === "failed" ? "fail" : "running"}`}>
             <strong className={transferResult.status === "running" ? "loading-dots" : ""}>{formatResultTitle(transferResult.title, transferResult.status === "running")}</strong>
           </span>}
         </div>
+        {transferResult?.status === "failed" && transferResult.details && <p className="danger-note" role="alert">{transferResult.details}</p>}
       </div>}
     </div>
+    </LayoutWidget>}
+    {shows("admin.history") && <LayoutWidget id="admin.history" widgetTitle="Admin Command History">
     <div className={`playerAdmin_toggle admin-history-toggle-panel ${historyOpen ? "open" : ""}`}>
       <button className="playerAdmin_toggleHeader" aria-label={historyOpen ? "Collapse Command History" : "Expand Command History"} onClick={() => setHistoryOpen(!historyOpen)}>{historyOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}<span>Command History</span></button>
       {historyOpen && <div className="playerAdmin_toggleBody"><div className="admin-history-content">
@@ -931,7 +970,8 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
         {history && <TechnicalDetails title="Advanced history output" text={history} />}
       </div></div>}
     </div>
-  </section>;
+    </LayoutWidget>}
+  </LayoutZone>;
 }
 
 function formatResultTitle(value: unknown, pending = false) {
