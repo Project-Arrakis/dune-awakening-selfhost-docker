@@ -225,7 +225,11 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, inclu
                     "%s %d is used by other active players %s: the hand-over to the server is not built yet"
                     % (t["kind"], t["actor"], t["shared_with"]))
             elif t["kind"] == "base":
-                add("standing bases", plan_base.base_roots(t["actor"], query))
+                base = plan_base.base_roots(t["actor"], query)
+                if plan_base.foreign_pieces(t["actor"], base, query):
+                    out["blocks"].append("a building of base %d holds pieces of another owner or of nobody"
+                                         % t["actor"])
+                add("standing bases", base)
             elif t["kind"] == "vehicle":
                 add("vehicles in use", [t["actor"]])
             else:
@@ -266,6 +270,8 @@ def sweep(roots, controllers, query=None):
         ("loose placeables", "select id from dune.placeables where last_placed_by_player_id in (%s) "
                              "and owner_entity_id is null and building_type not ilike '%%Totem%%'" % ctl),
         ("character rows", "select id from dune.encrypted_player_state where id in (%s)" % chars),
+        ("actors of the account", "select id from dune.actors where owner_account_id = %d"
+                                  % int(roots["account"])),
         ("account row", "select id from dune.encrypted_accounts where id = %d" % int(roots["account"])),
     )
     for name, sql in checks:

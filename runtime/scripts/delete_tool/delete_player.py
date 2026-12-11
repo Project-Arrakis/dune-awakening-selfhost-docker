@@ -22,8 +22,9 @@ import os
 
 from . import backup, closure, partition, plan_player, triggers
 from .db import WriteTransaction  # noqa: F401  (kept for symmetry with delete_base)
+from .db import query_rows
 from .delete_base import (BackupInvalid, DeleteError, DeleteTransaction, PreflightRefused,  # noqa: F401
-                          _safe_rollback, measure_delete)
+                          _ownerless, _safe_rollback, measure_delete)
 from .restore import RestoreError, _check_partitions, _partitions_of, reach_tables
 
 
@@ -41,6 +42,28 @@ def _read_manifest(backup_dir):
     except ValueError as exc:
         raise BackupInvalid(str(exc))
     return manifest, info, roots
+
+
+def _stored_orphans(tx):
+    """Stored things without their store row, and the other way round (spec 4.4 rule 4): the same
+    four counts before and after the delete."""
+    return tuple(int(tx.query(sql)[0][0]) for sql in (
+        "select count(*) from dune.actors a where a.state::text = 'VehicleBackup' and not exists "
+        "(select 1 from dune.backup_vehicles v where v.vehicle_id = a.id)",
+        "select count(*) from dune.actors a where a.state::text = 'VehicleRecovery' and not exists "
+        "(select 1 from dune.recovered_vehicles v where v.vehicle_id = a.id)",
+        "select count(*) from dune.actors a where a.state::text = 'BaseBackup' and not exists "
+        "(select 1 from dune.base_backup_linked_actors l where l.actor_id = a.id)",
+        "select count(*) from dune.base_backups b where not exists "
+        "(select 1 from dune.base_backup_linked_actors l where l.id = b.id)"))
+
+
+def _account_rows(query, account):
+    """The account row and its character rows with their row versions: any commit that touched them
+    (a login, an undelete, a state change) changes this."""
+    return (query("select xmin::text from dune.encrypted_accounts where id = %d" % account),
+            query("select id, character_state::text, xmin::text from dune.encrypted_player_state "
+                  "where account_id = %d order by id" % account))
 
 
 def delete_player(backup_dir, partition_checker=None, report=None, progress=None):
@@ -67,6 +90,11 @@ def delete_player(backup_dir, partition_checker=None, report=None, progress=None
             report.extend("trigger fires during delete: " + line for line in fired)
         # The account-row lock of the game's login and undelete functions, then the plan again under it.
         tx.execute_update("select 1 from dune.encrypted_accounts where id = %d for update" % account)
+        # The transaction's snapshot predates the lock. An undelete or login that committed in between
+        # is invisible to tx.query: read the rows again from a fresh session and refuse on any change.
+        if _account_rows(query_rows, account) != _account_rows(tx.query, account):
+            raise PreflightRefused("the account or one of its characters changed while the delete was "
+                                   "starting (a login or undelete): run it again")
         plan = plan_player.plan_player(_character_ident(info), tx.query)
         now = plan_player.delete_roots(plan, tx.query, raw_only=True, partition_checker=checker,
                                        include_active=bool(info.get("include_active")))
@@ -84,6 +112,9 @@ def delete_player(backup_dir, partition_checker=None, report=None, progress=None
         if (backup.digest(rows) != manifest["rows_sha256"]
                 or backup.digest(nulled_lines) != manifest["nulled_sha256"]):
             raise PreflightRefused("the player changed since the backup: row contents differ from the backup")
+        if any(k.split("(")[0] in ("placeables", "building_instances") for k in manifest["nulled_rows"]):
+            raise PreflightRefused("another base's pieces or placeables point at this player's things: not deleted")
+        ownerless_before, orphans_before = _ownerless(tx), _stored_orphans(tx)
         partitions = _partitions_of(tx, by_table)
         try:
             _check_partitions(partitions, checker)           # first write is next
@@ -100,6 +131,10 @@ def delete_player(backup_dir, partition_checker=None, report=None, progress=None
         left = plan_player.sweep(now, info["controllers"], tx.query)
         if left:
             raise DeleteError("the sweep after the delete found: " + "; ".join(left))
+        if _ownerless(tx) != ownerless_before:
+            raise DeleteError("the delete left placeables or pieces without an owner")
+        if _stored_orphans(tx) != orphans_before:
+            raise DeleteError("the delete left stored vehicles or backed-up bases without their store rows")
         _check_partitions(partitions, checker)               # again, right before the commit
         progress["phase"] = "commit"
         tx.commit()

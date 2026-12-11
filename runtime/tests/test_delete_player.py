@@ -203,6 +203,56 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
             roots = plan_player.delete_roots(plan, q, raw_only=True, partition_checker=self.OK)
         self.assertTrue(any("used by other active players" in b for b in roots["blocks"]))
 
+    def test_a_building_holding_foreign_pieces_blocks_a_player_delete(self):
+        import unittest.mock as mock
+        from delete_tool import online, plan_base
+
+        def q(sql):
+            if "player_pawn_id" in sql:
+                return [["100", "101", "102"]]
+            if "RedBlink Console" in sql:
+                return [["0"]]
+            return [["100"], ["101"], ["102"]] if "from dune.actors where id in" in sql else []
+        char = {"character_id": 5, "controller": 100, "state": "Deleted", "online": "Offline",
+                "owned": [{"actor": 300, "kind": "base", "name": "", "shared_with": []}],
+                "stored_vehicles": [], "backed_up_bases": [], "loose_placeables": [], "guilds": [],
+                "party_with_others": 0, "loose_foreign_owner": []}
+        plan = {"found": True, "account": 4, "characters": [char]}
+        with mock.patch.object(online, "evaluate", lambda cid, chk: {"refusals": [], "notices": []}), \
+                mock.patch.object(plan_base, "base_roots", lambda t, query=None: [300, 301]), \
+                mock.patch.object(plan_base, "foreign_pieces", lambda t, r, query=None: 2):
+            roots = plan_player.delete_roots(plan, q, raw_only=True, partition_checker=self.OK)
+        self.assertTrue(any("holds pieces of another owner" in b for b in roots["blocks"]), roots["blocks"])
+
+    def test_a_login_or_undelete_between_snapshot_and_lock_refuses(self):
+        import unittest.mock as mock
+        from delete_tool import closure
+        out, _ = self._backup("race")
+        real = closure.read_fks
+        cid = self.plan["characters"][0]["character_id"]
+
+        def late(query=None):
+            fks = real(query)
+            # another session commits a change to the account's character after the snapshot was taken
+            self._helper("update dune.encrypted_player_state set online_status = online_status where id = %d" % cid)
+            return fks
+        progress = {}
+        with mock.patch.object(closure, "read_fks", late):
+            with self.assertRaises(delete_player.PreflightRefused) as ctx:
+                delete_player.delete_player(out, partition_checker=self.OK, progress=progress)
+        self.assertIn("changed while the delete was starting", str(ctx.exception))
+        self.assertEqual(progress["phase"], "before")
+        self.assertTrue(self._present())
+
+    def test_the_stored_orphan_counts_are_readable_and_the_stores_have_no_orphan_actors(self):
+        tx = delete_player.DeleteTransaction()
+        try:
+            got = delete_player._stored_orphans(tx)          # 4th: base_backups already without rows
+            self.assertEqual(got[:3], (0, 0, 0))
+            self.assertEqual(len(got), 4)
+        finally:
+            tx.close()
+
     def test_grace_times_are_read_as_utc(self):
         cid = self.plan["characters"][0]["character_id"]
         from delete_tool import online
