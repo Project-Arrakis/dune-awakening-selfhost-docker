@@ -61,9 +61,18 @@ def entry(plan, roots, query=None):
 def plan_hash(entries):
     """Eight hex characters over what a delete would remove: accounts, characters with their state,
     the actors, and the blocks."""
-    keep = sorted(({k: e[k] for k in ("account", "characters", "actors_sha", "blocks", "guild_disbands")} for e in entries),
+    keep = sorted(({k: e[k] for k in ("account", "characters", "actors_sha", "blocks", "guild_disbands",
+                                         "last_login", "guilds", "active")} for e in entries),
                   key=lambda e: (e["account"] or 0, json.dumps(e, sort_keys=True)))
     return hashlib.sha256(json.dumps(keep, sort_keys=True).encode("utf-8")).hexdigest()[:8]
+
+
+def step_digest(plan, roots):
+    """What one player's step re-checks right before its backup: the same account, characters (state and
+    exact last login), actors and no block. Guild membership is checked by the guild step itself."""
+    chars = sorted([c["character_id"], c["state"], c["last_login"]] for c in plan["characters"])
+    return hashlib.sha256(json.dumps([roots["account"], chars, roots["actors"], roots["blocks"]],
+                                     sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def _row(e):
@@ -104,12 +113,15 @@ def render(entries, selection=()):
     return lines
 
 
-def confirm(entries, word, count, given_hash, interactive, prompt):
+def confirm(entries, word, count, given_hash, interactive, prompt, require_hash=False):
     """(ok, message). Interactive: the word, then (when any player is Active) the one total count.
-    Not interactive: --confirm delete, and for Active players --confirm-count N and --plan-hash H."""
+    Not interactive: --confirm delete, and for Active players --confirm-count N and --plan-hash H.
+    A given hash is always checked; `require_hash` (players chosen by a selector) makes it mandatory."""
     n = len([e for e in entries if e["account"] is not None])
     needs_count = any(e["active"] for e in entries)
     now = plan_hash(entries)
+    if given_hash and given_hash != now:
+        return False, "the plan changed since it was listed (plan hash is %s now, not %s)" % (now, given_hash)
     if interactive:
         if (prompt("Type delete to continue: ") or "").strip().lower() != "delete":
             return False, "not confirmed: the word was not delete"
@@ -125,6 +137,6 @@ def confirm(entries, word, count, given_hash, interactive, prompt):
             return False, "--confirm-count %s does not match the %d players in the plan" % (count, n)
         if not given_hash:
             return False, "Active players are in the plan: add --plan-hash %s (from the plan summary)" % now
-    if given_hash and given_hash != now:
-        return False, "the plan changed since it was listed (plan hash is %s now, not %s)" % (now, given_hash)
+    if require_hash and not given_hash:
+        return False, "the players were chosen by a selector: add --plan-hash %s (from the plan summary)" % now
     return True, ""

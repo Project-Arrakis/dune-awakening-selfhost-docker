@@ -35,8 +35,11 @@ def by_guild(guilds, query=None):
                  "order by 1" % g)
         if not rows:
             raise ValueError("guild %d has no members with a character" % g)
+        total = int(q("select count(*) from dune.guild_members where guild_id = %d" % g)[0][0])
         found += _idents(rows)
-        lines.append("guild %d: %d player(s)" % (g, len(rows)))
+        lines.append("guild %d: %d player(s)%s" % (g, len(rows), (
+            "; %d member(s) have no character and are not listed" % (total - len(rows))
+            if total > len(rows) else "")))
     return found, lines
 
 
@@ -49,13 +52,14 @@ def inactive_since(date_text, include_never=False, query=None):
     except ValueError:
         raise ValueError("--inactive-since must be a date like 2026-09-01")
     lit = day.isoformat()
+    cut = "(timestamp '%s 00:00' at time zone 'UTC')" % lit          # the cut-off is midnight UTC, not session time
     never = " or max(s.last_login_time) is null" if include_never else ""
     base = ("from dune.encrypted_player_state s join dune.encrypted_accounts a on a.id = s.account_id "
             "where " + _NOT_RESERVED + " group by s.account_id having "
             "bool_and(not (s.character_state::text = 'Active' and s.online_status::text <> 'Offline'))")
-    rows = q("select min(s.id) " + base + " and (max(s.last_login_time) < DATE '%s'%s) order by 1" % (lit, never))
-    later = int(q("select count(*) from (select 1 " + base + " and max(s.last_login_time) >= DATE '%s') t" % lit)[0][0])
-    lines = ["inactive since %s: %d account(s); %d account(s) with a login on or after that date are excluded"
+    rows = q("select min(s.id) " + base + " and (max(s.last_login_time) < %s%s) order by 1" % (cut, never))
+    later = int(q("select count(*) from (select 1 " + base + " and max(s.last_login_time) >= %s) t" % cut)[0][0])
+    lines = ["inactive since %s UTC: %d account(s); %d account(s) with a login on or after that date are excluded"
              % (lit, len(rows), later)]
     if not include_never:
         lines.append("accounts that never logged in are not included (add --include-never-logged-in)")
@@ -83,5 +87,7 @@ def banned(path=None, query=None):
         rows += q("select min(s.id) from dune.encrypted_accounts a join dune.encrypted_player_state s "
                   "on s.account_id = a.id where lower(trim(a.\"user\")) in (%s) and %s group by a.id order by 1"
                   % (lits, _NOT_RESERVED))
-    return _idents(rows), ["bans: %d entr%s in the ban list, %d with an account here" % (
-        len(keys), "y" if len(keys) == 1 else "ies", len(rows))]
+    skipped = len([k for k in bans if not (isinstance(k, str) and _FLS.match(k.strip()))])
+    return _idents(rows), ["bans: %d entr%s in the ban list, %d with an account here%s" % (
+        len(keys), "y" if len(keys) == 1 else "ies", len(rows),
+        "; %d entr%s with an unusable id skipped" % (skipped, "y" if skipped == 1 else "ies") if skipped else "")]

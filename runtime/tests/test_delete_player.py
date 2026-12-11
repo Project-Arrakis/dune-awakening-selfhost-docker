@@ -6,6 +6,7 @@
 
 import contextlib
 import io
+import json
 import os
 import shlex
 import subprocess
@@ -479,7 +480,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(run, "plan.txt")))
         dirs = sorted(os.listdir(os.path.join(run, "players")))
         self.assertEqual(len(dirs), 2)
-        order = open(os.path.join(run, "RESTORE-ORDER.txt")).read().splitlines()[1:]
+        order = open(os.path.join(run, "RESTORE-ORDER.txt")).read().splitlines()[2:]
         self.assertEqual(order, ["players/" + d for d in reversed(dirs)])
         self.assertNotRegex(stdout + err + open(os.path.join(run, "run.json")).read(), r"7656119[0-9]{10}")
         for d in order:
@@ -502,7 +503,8 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         with mock.patch.object(delete_player, "delete_player", second_fails):
             code, stdout, err = self._cli(*self._batch_args(cids, run))
         self.assertEqual(code, 3, err)
-        self.assertIn("run stopped at player 2 of 3", err)
+        self.assertIn("RUN STOPPED AFTER PARTIAL WORK at player 2 of 3", err)
+        self.assertIn("1 player(s) after it were not touched", err)
         state = json.load(open(os.path.join(run, "run.json")))
         self.assertEqual([p["status"] for p in state["players"]], ["done", "failed", "pending"])
         self.assertEqual(state["status"], "stopped")
@@ -544,7 +546,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         out = os.path.join(self.tmp.name, name)
         with db.Snapshot() as snap:
             backup.write_backup(snap, [], out, "guild %d" % guild,
-                                extra={"guild": {"guild": guild, "members": members}},
+                                extra={"guild": {"guild": guild, "members": members, "batch": members}},
                                 roots=[("guilds", "guild_id", [guild])])
         return out
 
@@ -578,6 +580,189 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         self.assertIn("changed since they were reviewed", str(ctx.exception))
         self.assertEqual(db.query_rows("select count(*) from dune.guilds where guild_id = 16")[0][0], "1")
 
+    def test_the_function_pin_covers_the_whole_body_not_its_first_line(self):
+        import hashlib
+        import json
+        from delete_tool import delete_guild, functions
+        sig = "dune.disband_guild(bigint)"
+        first = db.query_rows("select pg_get_functiondef(to_regprocedure('%s'))" % sig)[0][0]
+        pinned = json.load(open(functions.ALLOWLIST_FILE))["functions"][sig]
+        self.assertNotEqual(pinned, hashlib.sha256(first.encode("utf-8")).hexdigest())
+        functions.check(functions.GUILD_DISBAND)
+        out = self._guild_backup(16, "g16d")
+        self._helper("alter function %s set application_name = 'tampered'" % sig)    # a body-level change
+        try:
+            with self.assertRaises(delete_guild.PreflightRefused):
+                delete_guild.delete_guild(out, partition_checker=self.OK)
+        finally:
+            self._helper("alter function %s reset application_name" % sig)
+        functions.check(functions.GUILD_DISBAND)
+        self.assertEqual(db.query_rows("select count(*) from dune.guilds where guild_id = 16")[0][0], "1")
+
+    def test_a_guild_with_a_member_outside_the_run_is_not_disbanded_by_the_guild_step(self):
+        from delete_tool import delete_guild
+        out = self._guild_backup(16, "g16e")
+        info = json.load(open(os.path.join(out, "manifest.json")))["guild"]
+        self.assertEqual(info["batch"], info["members"])
+        # the same backup, but the run it belongs to did not include one of the members
+        manifest = json.load(open(os.path.join(out, "manifest.json")))
+        self._helper("insert into dune.guild_members (guild_id, player_id, role_id) values (16, 15452, 1)")
+        try:
+            out2 = self._guild_backup(16, "g16f")
+            m2 = json.load(open(os.path.join(out2, "manifest.json")))
+            self.assertEqual(sorted(m2["guild"]["members"]), [15452, 40328])
+            # a manifest whose batch lacks a member (what a run that planned a sole-member guild writes)
+            m2["guild"]["batch"] = [40328]
+            with self.assertRaises(delete_guild.PreflightRefused) as ctx:
+                delete_guild._check_batch(m2["guild"], [15452, 40328])
+            self.assertIn("not in the run", str(ctx.exception))
+        finally:
+            self._helper("delete from dune.guild_members where guild_id = 16 and player_id = 15452")
+        self.assertTrue(manifest)
+
+    def test_a_player_who_logged_in_after_the_plan_is_refused_at_their_step(self):
+        import unittest.mock as mock
+        cid = self.player
+        orig = db.query_rows("select last_login_time::text from dune.encrypted_player_state where id = %d" % cid)[0][0]
+
+        def touch(dest):
+            self._stub_full_backup(dest)
+            self._helper("update dune.encrypted_player_state set last_login_time = now() where id = %d" % cid)
+        run = os.path.join(self.tmp.name, "late")
+        self.full_backups = []
+        args = self._batch_args([cid], run)
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = cli.main(args, partition_checker=self.OK, full_backup=touch)
+        finally:
+            self._helper("update dune.encrypted_player_state set last_login_time = '%s' where id = %d" % (orig, cid))
+        self.assertEqual(code, 3, err.getvalue())
+        self.assertIn("differs from the plan that was confirmed", err.getvalue())
+        self.assertTrue(self._present())
+
+    def test_an_unknown_outcome_step_is_in_the_restore_guide(self):
+        import json
+        import unittest.mock as mock
+        real = cli._backup_and_delete
+        cids = self._deletable(2)
+
+        def says_unknown(*a, **k):
+            real(*a, **k)
+            return 7
+        run = os.path.join(self.tmp.name, "unknown")
+        with mock.patch.object(cli, "_backup_and_delete", says_unknown):
+            code, stdout, err = self._cli(*self._batch_args(cids, run))
+        self.assertEqual(code, 7, err)
+        state = json.load(open(os.path.join(run, "run.json")))
+        self.assertEqual([p["status"] for p in state["players"]], ["deleted-unverified", "pending"])
+        guide = open(os.path.join(run, "RESTORE-ORDER.txt")).read()
+        self.assertIn("OUTCOME UNKNOWN", guide)
+        self.assertIn("players/001-", guide)
+        self.assertIn("RUN STOPPED AFTER PARTIAL WORK", err)
+        restore.restore(self._pdir(run), partition_checker=self.OK)
+
+    def test_an_interrupt_between_steps_is_written_down(self):
+        import json
+        import unittest.mock as mock
+        cids = self._deletable(2)
+        real = plan_player.plan_player
+        calls = []
+
+        def second_step_interrupted(ident, *a, **k):
+            calls.append(ident)
+            if len(calls) > 4:                      # collect() twice (plan + batch args), step 1, then step 2
+                raise KeyboardInterrupt()
+            return real(ident, *a, **k)
+        run = os.path.join(self.tmp.name, "intr")
+        args = self._batch_args(cids, run)
+        calls.clear()
+        with mock.patch.object(plan_player, "plan_player", second_step_interrupted):
+            code, stdout, err = self._cli(*args)
+        self.assertEqual(code, 7, err)
+        self.assertIn("RUN INTERRUPTED", err)
+        state = json.load(open(os.path.join(run, "run.json")))
+        self.assertEqual(state["status"], "interrupted")
+        self.assertIn("players/001-", open(os.path.join(run, "RESTORE-ORDER.txt")).read())
+        restore.restore(self._pdir(run), partition_checker=self.OK)
+
+    def test_a_second_run_in_the_same_parent_is_refused_and_the_run_is_owner_only(self):
+        import stat
+        from delete_tool import lock
+        run = os.path.join(self.tmp.name, "owner")
+        lock.acquire(self.tmp.name)
+        try:
+            code, stdout, err = self._cli(*self._batch_args([self.player], run))
+        finally:
+            lock.release(self.tmp.name)
+        self.assertEqual(code, 3, err)
+        self.assertFalse(os.path.exists(run))
+        code, stdout, err = self._cli(*self._batch_args([self.player], run))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(stat.S_IMODE(os.stat(run).st_mode), 0o700)
+        for name in ("plan.txt", "run.json", "RESTORE-ORDER.txt"):
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(run, name)).st_mode), 0o600, name)
+        restore.restore(self._pdir(run), partition_checker=self.OK)
+
+    def test_the_hash_is_checked_whenever_given_and_required_for_selectors(self):
+        entries = [v["entry"] for v in self._view()]
+        h = plan_view.plan_hash(entries)
+        stale = "0" * 8 if h != "0" * 8 else "1" * 8
+        self.assertFalse(plan_view.confirm(entries, None, None, stale, True, lambda _p: "delete")[0])
+        deleted_only = [dict(e, active=False) for e in entries]
+        ok, why = plan_view.confirm(deleted_only, "delete", None, None, False, None, require_hash=True)
+        self.assertFalse(ok)
+        self.assertIn("--plan-hash", why)
+        self.assertTrue(plan_view.confirm(deleted_only, "delete", None, None, False, None)[0])
+
+    def test_empty_selector_values_and_a_missing_players_file_are_errors(self):
+        run = os.path.join(self.tmp.name, "empty")
+        for argv in (("--guild", ""), ("--inactive-since", ""), ("--banned", ""),
+                     ("--players-file", "nonexistent-players.txt")):
+            code, stdout, err = self._cli("player", *argv, "--out", run, "--raw-only", "--plan-only")
+            self.assertEqual(code, 2, (argv, err))
+            self.assertNotIn("Traceback", err)
+
+    def test_inactive_since_cuts_at_midnight_utc_whatever_the_session_zone(self):
+        from delete_tool import picks
+        acct = db.query_rows("select account_id from dune.encrypted_player_state where id = 105")[0][0]
+        saved = db.query_rows("select id, last_login_time::text from dune.encrypted_player_state where account_id = %s" % acct)
+        first = min(int(r[0]) for r in saved)
+        old_tz = os.environ.get("PGTZ")
+        try:
+            for tz in ("Pacific/Auckland", "America/Los_Angeles", "UTC"):
+                os.environ["PGTZ"] = tz
+                self._helper("update dune.encrypted_player_state set last_login_time = timestamptz '2020-01-01 03:00+00' "
+                             "where account_id = %s" % acct)
+                got, _l = picks.inactive_since("2020-01-01")
+                self.assertNotIn("char:%d" % first, got, tz)         # 03:00 UTC on the cut-off day is NOT before it
+                self._helper("update dune.encrypted_player_state set last_login_time = timestamptz '2019-12-31 23:00+00' "
+                             "where account_id = %s" % acct)
+                got, _l = picks.inactive_since("2020-01-01")
+                self.assertIn("char:%d" % first, got, tz)
+        finally:
+            if old_tz is None:
+                os.environ.pop("PGTZ", None)
+            else:
+                os.environ["PGTZ"] = old_tz
+            for cid, ts in saved:
+                self._helper("update dune.encrypted_player_state set last_login_time = %s where id = %s"
+                             % ("'%s'" % ts if ts else "null", cid))
+
+    def test_a_guild_restore_over_a_newer_membership_is_refused(self):
+        from delete_tool import delete_guild
+        out = self._guild_backup(16, "g16g")
+        delete_guild.delete_guild(out, partition_checker=self.OK)
+        self._helper("insert into dune.guild_members (guild_id, player_id, role_id) values (17, 40328, 1)")
+        try:
+            with self.assertRaises(restore.RestoreError) as ctx:
+                restore.restore(out, partition_checker=self.OK)
+            self.assertIn("belong to a guild now", str(ctx.exception))
+        finally:
+            self._helper("delete from dune.guild_members where guild_id = 17 and player_id = 40328")
+        restore.restore(out, partition_checker=self.OK)
+        self.assertEqual(db.query_rows("select count(*) from dune.guilds where guild_id = 16")[0][0], "1")
+
     def test_a_guild_whose_members_changed_since_the_backup_is_not_disbanded(self):
         from delete_tool import delete_guild
         out = self._guild_backup(16, "g16c")
@@ -602,7 +787,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         self.assertTrue(any(l.startswith("PLAN SUMMARY") and "2 guilds disbanded" in l for l in stdout.splitlines()))
         state = json.load(open(os.path.join(run, "run.json")))
         self.assertEqual([g["status"] for g in state["guilds"]], ["done", "done"])
-        order = open(os.path.join(run, "RESTORE-ORDER.txt")).read().splitlines()[1:]
+        order = open(os.path.join(run, "RESTORE-ORDER.txt")).read().splitlines()[2:]
         self.assertEqual([d.split("/")[0] for d in order], ["players", "players", "guilds", "guilds"])
         for d in order:
             restore.restore(os.path.join(run, d), partition_checker=self.OK)

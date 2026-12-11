@@ -190,6 +190,11 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
             report.extend("trigger not fired during restore: " + line for line in skipped)
         if "guild" in manifest:         # a guild has no actors of its own: its members' partitions must be down
             members = [int(m) for m in manifest["guild"]["members"]]
+            taken = tx.query("select player_id from dune.guild_members where player_id in (%s)" % ",".join(
+                str(m) for m in members)) if members else []
+            if taken:
+                raise RestoreError("%d member(s) of this guild belong to a guild now: the old guild is not restored "
+                                   "over a newer membership" % len(taken))
             actors = [int(r[0]) for r in tx.query("select id from dune.actors where id in (%s)" % ",".join(
                 str(m) for m in members))] if members else []
             partitions = partitions_of_roots(actors) if actors else set()

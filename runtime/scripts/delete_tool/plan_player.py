@@ -25,7 +25,8 @@ class NoController(ValueError):
 def _characters_of_account(account, query=None):
     q = query or query_rows
     rows = q("select id, player_controller_id, character_state::text, online_status::text, "
-             "coalesce(last_login_time::text, '') from dune.encrypted_player_state "
+             "coalesce(to_char(last_login_time at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), '') "
+             "from dune.encrypted_player_state "
              "where account_id = %d order by id" % account)
     for r in rows:
         if r[1] == "":
@@ -173,7 +174,7 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, batch
     from . import online, plan_base          # online needs the database layer; keep imports local
     query = query or query_rows
     out = {"characters": [], "account": plan.get("account"), "actors": set(), "kinds": {},
-           "blocks": [], "notices": [], "guild_disbands": set()}
+           "blocks": [], "notices": [], "guild_disbands": set(), "guild_members": {}}
     if not plan.get("found"):
         out["blocks"].append("player not found")
         out["actors"] = []
@@ -264,6 +265,10 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, batch
                     "would also notify the servers)" % g["guild"])
     out["actors"] = sorted(out["actors"])
     out["guild_disbands"] = sorted(out["guild_disbands"])
+    out["guild_members"] = {g: sorted(int(r[0]) for r in query(
+        "select player_id from dune.guild_members where guild_id = %d" % g)) for g in out["guild_disbands"]}
+    if not out["actors"] and plan.get("found"):
+        out["blocks"].append("the account has no actors, so there is nothing to back up or delete here")
     out["notices"] += _leftover_notices(plan, out["actors"], totems, query)
     return out
 

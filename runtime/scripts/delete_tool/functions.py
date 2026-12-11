@@ -4,7 +4,6 @@ reviewed refuses the delete, like a changed trigger does.
 The hash is over pg_get_functiondef (source, language, security mode, settings). The reviewed list
 is function-allowlist.json; regenerate it only after reading what changed."""
 
-import hashlib
 import json
 import os
 
@@ -25,10 +24,12 @@ def read(signatures, query=None):
     q = query or query_rows
     out = {}
     for sig in signatures:
-        rows = q("select pg_get_functiondef(to_regprocedure('%s'))" % sig.replace("'", ""))
-        if not rows or rows[0][0] in ("", None):
+        # Hashed in SQL: the definition has many lines and the row reader splits on newlines.
+        rows = q("select encode(sha256(convert_to(pg_get_functiondef(to_regprocedure('%s')), 'UTF8')), 'hex')"
+                 % sig.replace("'", ""))
+        if not rows or not rows[0] or len(rows[0][0]) != 64:
             raise FunctionError("function %s does not exist" % sig)
-        out[sig] = hashlib.sha256(rows[0][0].encode("utf-8")).hexdigest()
+        out[sig] = rows[0][0]
     return out
 
 

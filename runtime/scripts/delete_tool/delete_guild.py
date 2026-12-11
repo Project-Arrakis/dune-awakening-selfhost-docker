@@ -33,6 +33,11 @@ def _read_manifest(backup_dir):
     return manifest, info, roots
 
 
+def _check_batch(info, members):
+    if not set(members) <= {int(b) for b in info.get("batch") or []}:
+        raise PreflightRefused("a member of the guild is not in the run that disbands it")
+
+
 def delete_guild(backup_dir, partition_checker=None, report=None, progress=None):
     """Disband the guild `backup_dir` records. Returns rows deleted. `progress`: see delete_base."""
     progress = progress if progress is not None else {}
@@ -60,6 +65,7 @@ def delete_guild(backup_dir, partition_checker=None, report=None, progress=None)
             "select player_id from dune.guild_members where guild_id = %d" % guild))
         if now != members:
             raise PreflightRefused("the guild's members changed since the backup")
+        _check_batch(info, now)
         before = closure.collect_roots(tx, roots, fks)
         counts = {t: len(k) for t, k in before["deleted"].items() if k}
         ncounts = {"%s(%s)" % (t, ",".join(c)): len(k) for (t, c), k in before["nulled"].items()}
