@@ -77,15 +77,15 @@ def _check_partitions(ids, checker):
             "partition %s %s (%s)" % (p, state, why) for p, state, why in results if state != partition.DOWN))
 
 
-def reach_tables(fks):
-    """Every table a delete of an actor can delete from or clear a reference in."""
-    tables, nulled_edges, _ = closure.reach(fks)
+def reach_tables(fks, roots=("actors",)):
+    """Every table a delete of these root tables' rows can delete from or clear a reference in."""
+    tables, nulled_edges, _ = closure.reach(fks, list(roots))
     return set(tables) | {c for c, _cc, _p, _pc in nulled_edges}
 
 
 def _validate_layout(manifest, rows_by_table, nulled, fks):
     """Raises RestoreError on any difference; returns the set of tables the closure can touch."""
-    tables, nulled_edges, _ = closure.reach(fks)
+    tables, nulled_edges, _ = closure.reach(fks, [r[0] for r in backup.manifest_roots(manifest)])
     allowed = set(tables) | {c for c, _cc, _p, _pc in nulled_edges}
     named = set(rows_by_table) | {t for t, _c, _r in nulled}
     for t in named:
@@ -111,6 +111,59 @@ def _validate_layout(manifest, rows_by_table, nulled, fks):
     return allowed
 
 
+# Leaf tables whose outside parent the game itself removes in normal play (a Landsraad term ends,
+# the map's markers are cleared): rows of these whose parent is gone are skipped and reported, never
+# a reason to refuse the whole restore. Guild rows are NOT here: a guild is restored first.
+SKIPPABLE = frozenset({"player_markers", "landsraad_task_player_contributions",
+                       "landsraad_task_progress_player", "dungeon_completion_players"})
+
+
+_KEY_TEXT = re.compile(r"[A-Za-z0-9_.:\- ]{0,100}")
+
+
+def _key_of(parsed_row, cols):
+    """The text of a foreign key's value, or None when it cannot be compared safely (a null part means
+    the key is not enforced; an unusual value means we do not guess)."""
+    out = []
+    for c in cols:
+        v = parsed_row.get(c)
+        if isinstance(v, bool) or not isinstance(v, (int, str)) or not _KEY_TEXT.fullmatch(str(v)):
+            return None
+        out.append(str(v))
+    return tuple(out)
+
+
+def _drop_rows_of_vanished_parents(tx, fks, rows_by_table):
+    """Returns {table: rows dropped}; `rows_by_table` is changed in place. Only leaf tables in
+    SKIPPABLE. A parent counts as present when its row is in the backup or in the database; a key that
+    cannot be compared safely counts as present (the foreign-key check then decides)."""
+    skipped = {}
+    for table in sorted(SKIPPABLE & set(rows_by_table)):
+        if any(p == table for _c, _cc, p, _pc, _a in fks):
+            continue                                    # something hangs from these rows: all or nothing
+        parsed = [json.loads(r) for r in rows_by_table[table]]
+        dead = set()
+        for child, ccols, parent, pcols, _a in fks:
+            if child != table:
+                continue
+            keys = {i: _key_of(p, ccols) for i, p in enumerate(parsed)}
+            have = {_key_of(json.loads(r), pcols) for r in rows_by_table.get(parent, [])}
+            need = sorted({k for k in keys.values() if k is not None and k not in have})
+            live = set()
+            for i in range(0, len(need), 300):
+                lits = ",".join("(" + ",".join("'%s'" % v for v in k) + ")" for k in need[i:i + 300])
+                got = tx.query('select %s from dune."%s" where (%s) in (%s)' % (
+                    ",".join('"%s"::text' % c for c in pcols), parent,
+                    ",".join('"%s"::text' % c for c in pcols), lits))
+                live |= {tuple(r) for r in got}
+            gone = set(need) - live
+            dead |= {i for i, k in keys.items() if k in gone}
+        if dead:
+            rows_by_table[table] = [r for i, r in enumerate(rows_by_table[table]) if i not in dead]
+            skipped[table] = len(dead)
+    return skipped
+
+
 def restore(directory, partition_checker=None, fk_edges=None, report=None):
     """Restore the backup in `directory`. Returns {table: rows inserted}.
 
@@ -126,7 +179,7 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
     nulled = backup.read_nulled(directory)
     fks = fk_edges if fk_edges is not None else closure.read_fks()
     allowed = _validate_layout(manifest, rows_by_table, nulled, fks)
-    roots = manifest["root_actors"]
+    roots = backup.manifest_roots(manifest)
 
     tx = WriteTransaction()
     try:
@@ -135,12 +188,35 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
         skipped = triggers.check(allowed, query=tx.query)    # refuses on any unreviewed trigger or rule
         if report is not None:
             report.extend("trigger not fired during restore: " + line for line in skipped)
-        partitions = _partitions_of(tx, rows_by_table)
-        present = tx.query("select count(*) from dune.actors where id in (%s)" % ",".join(
-            str(int(i)) for i in roots))[0][0]
-        if int(present) != 0:
-            raise RestoreError("%s of the backup's actors already exist: nothing restored" % present)
+        if "guild" in manifest:         # a guild has no actors of its own: its members' partitions must be down
+            members = [int(m) for m in manifest["guild"]["members"]]
+            taken = tx.query("select player_id from dune.guild_members where player_id in (%s)" % ",".join(
+                str(m) for m in members)) if members else []
+            if taken:
+                raise RestoreError("%d member(s) of this guild belong to a guild now: the old guild is not restored "
+                                   "over a newer membership" % len(taken))
+            actors = [int(r[0]) for r in tx.query("select id from dune.actors where id in (%s)" % ",".join(
+                str(m) for m in members))] if members else []
+            partitions = partitions_of_roots(actors) if actors else set()
+        else:
+            partitions = _partitions_of(tx, rows_by_table)
+        for table, column, ids in roots:
+            present = tx.query("select count(*) from dune.%s where %s in (%s)" % (
+                table, column, ",".join(str(int(i)) for i in ids)))[0][0]
+            if int(present) != 0:
+                raise RestoreError("%s of the backup's %s rows already exist: nothing restored" % (present, table))
+        if any(t == "encrypted_accounts" for t, _c, _i in roots):
+            user = json.loads(rows_by_table["encrypted_accounts"][0]).get("user")
+            if isinstance(user, str) and re.fullmatch(r"[A-Za-z0-9]{1,64}", user):
+                again = tx.query("select id from dune.encrypted_accounts where \"user\" = '%s'" % user)
+                if again:
+                    raise RestoreError("this player has logged in again (account %s exists for the same "
+                                       "identity): delete that account first, then restore" % again[0][0])
         _check_partitions(partitions, checker)          # first write is next
+        dropped = _drop_rows_of_vanished_parents(tx, fks, rows_by_table)
+        if dropped and report is not None:
+            report.extend("skipped %d row(s) of %s: the row they belong to no longer exists" % (n, t)
+                          for t, n in sorted(dropped.items()))
         inserted = {}
         for table in sorted(rows_by_table):
             keys, rows = [], rows_by_table[table]
@@ -152,12 +228,17 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
         _check_foreign_keys(tx, fks, inserted)
         touched = _put_back_nulled(tx, nulled)
         _check_foreign_keys(tx, fks, touched)
-        res = closure.collect(tx, roots, fks)
+        res = closure.collect_roots(tx, roots, fks)
         counts = {t: len(k) for t, k in res["deleted"].items() if k}
         ncounts = {"%s(%s)" % (t, ",".join(c)): len(k) for (t, c), k in res["nulled"].items()}
-        if counts != manifest["deleted_rows"] or ncounts != manifest["nulled_rows"]:
+        want = dict(manifest["deleted_rows"])
+        for t, n in dropped.items():
+            want[t] -= n
+            if want[t] == 0:
+                del want[t]
+        if counts != want or ncounts != manifest["nulled_rows"]:
             raise RestoreError("restored closure differs from the backup: %s %s vs %s %s"
-                               % (counts, ncounts, manifest["deleted_rows"], manifest["nulled_rows"]))
+                               % (counts, ncounts, want, manifest["nulled_rows"]))
         _check_partitions(partitions, checker)          # again, right before the commit
         tx.commit()
         return {t: len(k) for t, k in inserted.items()}
@@ -184,8 +265,12 @@ def _check_foreign_keys(tx, fks, inserted):
                 'and not exists (select 1 from dune."%s" p where %s)'
                 % (child, closure._tids(part), cond, parent, match))[0][0]
             if int(bad) != 0:
-                raise RestoreError("%s row(s) of %s point at %s rows that do not exist"
-                                   % (bad, child, parent))
+                hint = (": restore the guild first (see RESTORE-ORDER.txt in the run directory)"
+                        if parent == "guilds" else
+                        ": restore the players first (see RESTORE-ORDER.txt in the run directory)"
+                        if child == "guild_members" and parent == "actors" else "")
+                raise RestoreError("%s row(s) of %s point at %s rows that do not exist%s"
+                                   % (bad, child, parent, hint))
 
 
 def _put_back_nulled(tx, nulled):

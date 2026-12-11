@@ -110,6 +110,8 @@ def delete_base(backup_dir, partition_checker=None, report=None, progress=None):
         raise BackupInvalid("no verified backup: " + "; ".join(problems))
     with open(os.path.join(backup_dir, "manifest.json"), encoding="utf-8") as f:
         manifest = json.load(f)
+    if manifest.get("player") is not None or [r[0] for r in backup.manifest_roots(manifest)] != ["actors"]:
+        raise BackupInvalid("this backup was not taken for a base delete")
     roots = manifest["root_actors"]
     by_table = backup.read_rows(backup_dir)
     tx = DeleteTransaction()

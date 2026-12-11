@@ -84,17 +84,46 @@ def digest(lines):
     return h.hexdigest()
 
 
-def write_backup(snap, root_actor_ids, directory, description, extra=None):
-    """Back up the closure of `root_actor_ids` into a new directory; return the manifest dict."""
+# The tables a backup may start from, with their key column. A manifest naming any other root is
+# refused, so a forged manifest cannot widen what a restore or delete is allowed to touch.
+ROOT_TABLES = {"actors": "id", "encrypted_player_state": "id", "encrypted_accounts": "id", "guilds": "guild_id"}
+
+
+def manifest_roots(manifest):
+    """[(table, key column, ids)] a backup started from. A base backup records only its actors."""
+    named = manifest.get("roots")
+    if named is None:
+        return [("actors", "id", [int(i) for i in manifest["root_actors"]])]
+    out = []
+    for r in named:
+        if ROOT_TABLES.get(r.get("table")) != r.get("column"):
+            raise ValueError("the manifest names a root table that is not allowed: %r" % (r.get("table"),))
+        out.append((r["table"], r["column"], [int(i) for i in r["ids"]]))
+    if not out:
+        raise ValueError("the manifest names no root")
+    return out
+
+
+def write_backup(snap, root_actor_ids, directory, description, extra=None, roots=None):
+    """Back up the closure of `root_actor_ids` (a base), or of `roots` ([(table, column, ids)], a
+    player), into a new directory; return the manifest dict."""
     os.makedirs(directory, mode=0o700)
-    res = closure.collect(snap, root_actor_ids)
+    if roots is None:
+        roots = [("actors", "id", root_actor_ids)]
+        res = closure.collect(snap, root_actor_ids)
+    else:
+        for table, column, _ids in roots:
+            if ROOT_TABLES.get(table) != column:
+                raise ValueError("not a root table: %r" % (table,))
+        res = closure.collect_roots(snap, roots)
     rows, counts, nulled_lines, nulled_counts = closure_lines(snap, res)
     involved = sorted(set(counts) | {t for (t, _c) in res["nulled"]})
     manifest = {
         "format": FORMAT,
         "created": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "description": description,
-        "root_actors": sorted({int(i) for i in root_actor_ids}),
+        "root_actors": sorted({int(i) for t, _c, ids in roots if t == "actors" for i in ids}),
+        "roots": [{"table": t, "column": c, "ids": sorted({int(i) for i in ids})} for t, c, ids in roots],
         "deleted_rows": counts,
         "nulled_rows": nulled_counts,
         "rows_sha256": _write(os.path.join(directory, "rows.jsonl"), rows),

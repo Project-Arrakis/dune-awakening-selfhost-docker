@@ -21,7 +21,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
-from delete_tool import backup, closure, db, lock, partition, plan_base, plan_player, restore, schema, triggers   # noqa: E402
+from delete_tool import backup, closure, db, lock, online, partition, plan_base, plan_player, restore, schema, triggers   # noqa: E402
 
 SCRATCH = bool(os.environ.get("DUNE_DELETE_PSQL"))
 
@@ -190,6 +190,79 @@ class ClosureRules(unittest.TestCase):
     def test_unknown_action_is_refused(self):
         with self.assertRaises(closure.ClosureError):
             closure.reach([("a", ("id",), "actors", ("id",), "d")])
+
+    def test_several_roots_are_unioned_and_a_set_null_edge_to_a_root_is_not_a_put_back_table(self):
+        fks = [("pawn", ("actor_id",), "actors", ("id",), "c"),
+               ("chars", ("controller",), "actors", ("id",), "n"),       # actors only null the character
+               ("wallet", ("char_id",), "chars", ("id",), "c"),
+               ("unrelated", ("x",), "other", ("id",), "c")]
+        deleted, nulled, cascade = closure.reach(fks, ["actors", "chars"])
+        self.assertEqual(deleted, {"actors", "chars", "pawn", "wallet"})
+        # the edge is still listed (table level); the row-level walk drops rows that are deleted anyway
+        self.assertEqual([n[0] for n in nulled], ["chars"])
+        self.assertEqual(sorted(c[0] for c in cascade), ["pawn", "wallet"])
+        self.assertEqual(closure.reach(fks, "actors")[0], {"actors", "pawn"})
+
+    def test_a_blocking_edge_into_any_root_is_refused(self):
+        fks = [("blocker", ("c",), "chars", ("id",), "a")]
+        with self.assertRaises(closure.ClosureError):
+            closure.reach(fks, ["actors", "chars"])
+        closure.reach(fks, ["actors"])          # not reached from actors alone
+
+    def test_no_root_table_is_refused(self):
+        with self.assertRaises(closure.ClosureError):
+            closure.reach([], [])
+
+
+class OnlineRule(unittest.TestCase):
+    """The online rule on fixtures (public spec 4.3); no database needed."""
+    BASE = {"state": "Active", "online": "Offline", "grace_future": False,
+            "logoff_future": False, "login_after_delete": False}
+
+    def verdict(self, ok=True, problems=(), known=True, **kw):
+        return online.decide(dict(self.BASE, **kw), ok, list(problems), known)
+
+    def test_active_offline_with_everything_down_is_allowed(self):
+        v = self.verdict()
+        self.assertTrue(v["allowed"])
+        self.assertEqual(v["notices"], [])
+
+    def test_stale_online_on_a_deleted_character_is_allowed_with_a_notice(self):
+        v = self.verdict(state="Deleted", online="Online")
+        self.assertTrue(v["allowed"])
+        self.assertEqual(len(v["notices"]), 1)
+        self.assertIn("stale", v["notices"][0])
+        self.assertTrue(self.verdict(state="Deleted", online="LoggingOut")["allowed"])
+
+    def test_active_online_is_refused_even_when_partitions_look_down(self):
+        for status in ("Online", "LoggingOut"):
+            v = self.verdict(online=status)
+            self.assertFalse(v["allowed"])
+            self.assertIn("Active and not Offline", v["refusals"][0])
+
+    def test_a_grace_time_in_the_future_refuses_in_every_state(self):
+        for state in ("Active", "Deleted"):
+            self.assertFalse(self.verdict(state=state, grace_future=True)["allowed"])
+            self.assertFalse(self.verdict(state=state, logoff_future=True)["allowed"])
+
+    def test_a_partition_that_is_not_down_or_unknown_refuses(self):
+        v = self.verdict(state="Deleted", online="Online", ok=False,
+                         problems=[(3, "running", "its game container is up")])
+        self.assertFalse(v["allowed"])
+        self.assertIn("partition 3 running", v["refusals"][0])
+        self.assertFalse(self.verdict(ok=False)["allowed"])      # not shown to be down, no detail
+
+    def test_an_actor_with_no_partition_and_no_dimension_refuses(self):
+        v = self.verdict(state="Deleted", known=False)
+        self.assertFalse(v["allowed"])
+        self.assertIn("neither a partition nor a dimension", v["refusals"][0])
+
+    def test_a_deleted_character_that_logged_in_after_its_deletion_refuses(self):
+        v = self.verdict(state="Deleted", online="Online", login_after_delete=True)
+        self.assertFalse(v["allowed"])
+
+    def test_other_states_refuse(self):
+        self.assertFalse(self.verdict(state="Transferring")["allowed"])
 
 
 class PartitionDecision(unittest.TestCase):
@@ -371,6 +444,80 @@ class OnScratchDatabase(unittest.TestCase):
 
     def test_unknown_player_is_reported_not_raised(self):
         self.assertFalse(plan_player.plan_player(999999999999)["found"])
+
+    def test_player_roots_delete_the_character_row_and_put_nothing_back_for_it(self):
+        row = db.query_rows(
+            "select s.id, s.player_controller_id, s.player_pawn_id, s.player_state_id, s.account_id "
+            "from dune.encrypted_player_state s where s.character_state::text = 'Active' "
+            "and s.player_controller_id is not null order by s.id limit 1")
+        cid, ctl, pawn, state, acct = [None if v == "" else int(v) for v in row[0]]
+        actors = [i for i in (ctl, pawn, state) if i]
+        with db.Snapshot() as snap:
+            only_actors = closure.collect_roots(snap, [("actors", "id", actors)])
+            both = closure.collect_roots(snap, [("actors", "id", actors),
+                                                ("encrypted_player_state", "id", [cid])])
+        # from the actors alone the character row survives and loses its three references
+        self.assertEqual(only_actors["deleted"].get("encrypted_player_state", set()), set())
+        self.assertEqual(len(only_actors["nulled"][("encrypted_player_state", ("player_controller_id",))]), 1)
+        # with the character as a root it is deleted, nothing is put back for it, its own tables go
+        self.assertEqual(len(both["deleted"]["encrypted_player_state"]), 1)
+        self.assertNotIn("encrypted_player_state", {t for t, _ in both["nulled"]})
+        for t in ("player_respawn_locations", "building_progression"):
+            self.assertGreaterEqual(len(both["deleted"][t]), len(only_actors["deleted"].get(t, set())))
+        # a root that is not there is refused unless the caller opted out
+        with db.Snapshot() as snap:
+            with self.assertRaises(closure.ClosureError):
+                closure.collect_roots(snap, [("encrypted_player_state", "id", [cid, 2 ** 40])])
+            with self.assertRaises(closure.ClosureError):
+                closure.collect_roots(snap, [("actors; drop table x", "id", [1])])
+            closure.collect_roots(snap, [("encrypted_player_state", "id", [cid, 2 ** 40])], strict=False)
+
+    def test_delete_roots_of_a_player_match_the_closure(self):
+        down = lambda ids: (True, [(i, partition.DOWN, "fixture") for i in sorted(ids)])
+        row = db.query_rows(
+            "select s.id from dune.encrypted_player_state s where s.character_state::text = 'Active' "
+            "and s.player_controller_id is not null and exists (select 1 from dune.permission_actor_rank r "
+            "where r.player_id = s.player_controller_id and r.rank = 1) order by s.id limit 1")
+        plan = plan_player.plan_player(int(row[0][0]))
+        roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=down)
+        self.assertTrue(roots["actors"] and roots["characters"] and roots["account"])
+        self.assertEqual(roots["actors"], sorted(set(roots["actors"])))
+        # every character row of the account is listed, soft-deleted ones included
+        self.assertEqual(set(roots["characters"]), {c["character_id"] for c in plan["characters"]})
+        with db.Snapshot() as snap:
+            res = closure.collect_roots(snap, [("actors", "id", roots["actors"]),
+                                               ("encrypted_player_state", "id", roots["characters"]),
+                                               ("encrypted_accounts", "id", [roots["account"]])])
+        self.assertEqual(len(res["deleted"]["encrypted_accounts"]), 1)
+        self.assertEqual(len(res["deleted"]["encrypted_player_state"]), len(roots["characters"]))
+        self.assertEqual(len(res["deleted"]["actors"]) >= len(roots["actors"]), True)
+        # the plan names a guild leader or a shared thing as a block, never as something it deletes
+        for b in roots["blocks"]:
+            self.assertIsInstance(b, str)
+
+    def test_a_missing_player_is_a_block(self):
+        roots = plan_player.delete_roots(plan_player.plan_player(999999999999))
+        self.assertEqual(roots["blocks"], ["player not found"])
+        self.assertEqual(roots["actors"], [])
+
+    def test_online_rule_on_real_character_rows(self):
+        down = lambda ids: (True, [(i, partition.DOWN, "fixture") for i in sorted(ids)])
+        up = lambda ids: (False, [(i, partition.RUNNING, "fixture") for i in sorted(ids)])
+        stale = db.query_rows(
+            "select id from dune.encrypted_player_state where character_state::text = 'Deleted' "
+            "and online_status::text = 'Online' order by id limit 1")
+        active = db.query_rows(
+            "select id from dune.encrypted_player_state where character_state::text = 'Active' "
+            "and online_status::text = 'Offline' and coalesce(reconnect_grace_period_end < localtimestamp, true) "
+            "and coalesce(logoff_persistence_end_time < localtimestamp, true) order by id limit 1")
+        self.assertTrue(stale and active, "the scratch copy has no stale-Online or Active-Offline character")
+        v = online.evaluate(int(stale[0][0]), down)
+        self.assertTrue(v["allowed"], v)
+        self.assertEqual(len(v["notices"]), 1)
+        v = online.evaluate(int(stale[0][0]), up)
+        self.assertFalse(v["allowed"])
+        self.assertTrue(online.evaluate(int(active[0][0]), down)["allowed"])
+        self.assertIsNone(online.evaluate(2 ** 40, down))
 
     def test_closure_counts_equal_the_plan_for_a_base(self):
         row = db.query_rows(
