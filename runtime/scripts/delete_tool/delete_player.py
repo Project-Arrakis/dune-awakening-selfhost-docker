@@ -117,4 +117,4 @@ def delete_player(backup_dir, partition_checker=None, report=None, progress=None
 
 def _character_ident(info):
     """The plan is read by character id: one of the account's characters resolves the account."""
-    return info["characters"][0]
+    return "char:%d" % int(info["characters"][0])

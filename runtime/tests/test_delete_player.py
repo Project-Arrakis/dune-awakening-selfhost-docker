@@ -115,7 +115,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
     def _run(self, name, *extra, **kw):
         out = os.path.join(self.tmp.name, name)
         flags = [] if self.soft else ["--include-active"]
-        code, stdout, err = self._cli("player", "--player", str(self.player), "--out", out,
+        code, stdout, err = self._cli("player", "--player", "char:%d" % self.player, "--out", out,
                                       "--raw-only", *flags, *extra, **kw)
         return out, code, stdout, err
 
@@ -134,13 +134,86 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
     def test_an_active_player_is_refused_unless_include_active_is_named(self):
         before = dict(db.query_rows(self.COUNT_ALL))
         out = os.path.join(self.tmp.name, "act")
-        code, stdout, err = self._cli("player", "--player", str(self.player), "--out", out,
+        code, stdout, err = self._cli("player", "--player", "char:%d" % self.player, "--out", out,
                                       "--raw-only", "--confirm", "delete")
         self.assertEqual(code, 3, err)
         self.assertIn("is Active", err)
         self.assertIn("--include-active", err)
         self.assertEqual(self.full_backups, [])
         self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+
+    def test_reserved_identities_are_never_deletable(self):
+        for ident in ("ctl:900000201", "ctl:900000301"):
+            plan = plan_player.plan_player(ident)
+            if not plan["found"]:
+                continue
+            roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=self.OK, include_active=True)
+            self.assertTrue(any("reserved" in b for b in roots["blocks"]), roots["blocks"])
+            out = os.path.join(self.tmp.name, "res" + ident[-3:])
+            code, _o, err = self._cli("player", "--player", ident, "--out", out, "--raw-only",
+                                      "--include-active", "--confirm", "delete")
+            self.assertEqual(code, 3, err)
+            self.assertEqual(self.full_backups, [])
+            self.assertIn("reserved", err)
+
+    def test_a_bare_number_is_not_a_player(self):
+        out = os.path.join(self.tmp.name, "bare")
+        code, _o, err = self._cli("player", "--player", str(self.player), "--out", out, "--raw-only",
+                                  "--include-active", "--confirm", "delete")
+        self.assertEqual(code, 2, err)
+        self.assertIn("char:N", err)
+        self.assertEqual(self.full_backups, [])
+        self.assertFalse(os.path.exists(out))
+
+    def test_char_and_ctl_forms_resolve_the_same_account(self):
+        ctl = self.plan["characters"][0]["controller"]
+        a = plan_player.plan_player("char:%d" % self.plan["characters"][0]["character_id"])
+        b = plan_player.plan_player("ctl:%d" % ctl)
+        self.assertEqual(a["account"], b["account"])
+        self.assertFalse(plan_player.plan_player("char:999999999999")["found"])
+
+    def test_a_character_without_a_controller_fails_closed(self):
+        with self.assertRaises(plan_player.NoController):
+            plan_player._characters_of_account(5, lambda sql: [["7", "", "Active", "Offline", ""]])
+
+    def test_a_stored_vehicle_with_a_roster_goes_with_its_owner(self):
+        import unittest.mock as mock
+        from delete_tool import online
+
+        def q(sql):
+            if "player_pawn_id" in sql:
+                return [["100", "101", "102"]]
+            if "RedBlink Console" in sql:
+                return [["0"]]
+            if "from dune.actors where id in" in sql:
+                return [["100"], ["101"], ["102"]]
+            return []
+        char = {"character_id": 5, "controller": 100, "state": "Deleted", "online": "Offline",
+                "owned": [{"actor": 77, "kind": "vehicle", "name": "", "shared_with": [9]}],
+                "stored_vehicles": [{"vehicle": 77, "store": "recovery"}], "backed_up_bases": [],
+                "loose_placeables": [], "guilds": [], "party_with_others": 0, "loose_foreign_owner": []}
+        plan = {"found": True, "account": 4, "characters": [char]}
+        with mock.patch.object(online, "evaluate", lambda cid, chk: {"refusals": [], "notices": []}):
+            roots = plan_player.delete_roots(plan, q, raw_only=True, partition_checker=self.OK)
+        self.assertEqual(roots["blocks"], [])
+        self.assertIn(77, roots["actors"])
+        char["owned"][0]["kind"] = "vehicle"
+        char["stored_vehicles"] = []
+        with mock.patch.object(online, "evaluate", lambda cid, chk: {"refusals": [], "notices": []}):
+            roots = plan_player.delete_roots(plan, q, raw_only=True, partition_checker=self.OK)
+        self.assertTrue(any("used by other active players" in b for b in roots["blocks"]))
+
+    def test_grace_times_are_read_as_utc(self):
+        cid = self.plan["characters"][0]["character_id"]
+        from delete_tool import online
+        try:
+            for delta, expect in (("+ interval '10 minutes'", True), ("- interval '10 minutes'", False)):
+                self._helper("update dune.encrypted_player_state set reconnect_grace_period_end = "
+                             "(now() at time zone 'utc') %s where id = %d" % (delta, cid))
+                self.assertEqual(online.read_character(cid)["grace_future"], expect, delta)
+        finally:
+            self._helper("update dune.encrypted_player_state set reconnect_grace_period_end = null "
+                         "where id = %d" % cid)
 
     def test_the_delete_itself_re_checks_the_active_rule_under_the_lock(self):
         import unittest.mock as mock
@@ -255,7 +328,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
     def test_a_character_that_comes_back_online_blocks_the_delete(self):
         before = dict(db.query_rows(self.COUNT_ALL))
         out, _ = self._backup("e")
-        cid = self.roots["characters"][0]
+        cid = self.player          # the Active character (a Deleted one with a stale Online is allowed)
         self._helper("update dune.encrypted_player_state set online_status = 'Online' where id = %d" % cid)
         try:
             with self.assertRaises(delete_player.PreflightRefused) as ctx:

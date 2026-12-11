@@ -39,7 +39,7 @@ def main(argv=None, partition_checker=None, full_backup=None):
 
     pl = sub.add_parser("player", help="back up and DELETE one player with everything of the player "
                                        "(WRITES the database; slice 4 interim form)")
-    pl.add_argument("--player", required=True, metavar="ID", help="character row id or controller id")
+    pl.add_argument("--player", required=True, metavar="ID", help="SteamID64, char:N (character row id) or ctl:N (controller id)")
     pl.add_argument("--out", required=True, metavar="DIR", help="directory to create for the backup")
     pl.add_argument("--confirm", metavar="WORD", help="type: delete")
     pl.add_argument("--raw-only", action="store_true",
@@ -163,7 +163,7 @@ def main(argv=None, partition_checker=None, full_backup=None):
                 print("refusing: the database differs from the tested layout (exit 3)", file=sys.stderr)
                 return 3
         plans = ([("base", plan_base.plan_base(b)) for b in args.base]
-                 + [("player", plan_player.plan_player(x)) for x in args.player])
+                 + [("player", plan_player.plan_player(_ident(x))) for x in args.player])
         if args.json:
             print(json.dumps([p for _, p in plans], indent=1))
         else:
@@ -179,6 +179,15 @@ def main(argv=None, partition_checker=None, full_backup=None):
 
 
 DISK_MARGIN = 256 * 1024 * 1024        # free space kept on top of the size of the database
+
+
+def _ident(text):
+    """A --player value: a SteamID64, char:N or ctl:N. A bare number is refused (it could be a
+    character row or a controller)."""
+    text = str(text).strip()
+    if plan_player.is_steam_id(text) or text.startswith(("char:", "ctl:")):
+        return text
+    raise ValueError("--player must be a SteamID64, char:N (character row id) or ctl:N (controller id)")
 
 
 def _abs(path):
@@ -309,7 +318,7 @@ def _delete_one_player(args, partition_checker, full_backup):
         for line in problems:
             print("SCHEMA MISMATCH: " + line, file=sys.stderr)
         return 3
-    plan = plan_player.plan_player(args.player)
+    plan = plan_player.plan_player(_ident(args.player))
     print(plan_player.format_plan(plan))
     roots = plan_player.delete_roots(plan, raw_only=args.raw_only, partition_checker=partition_checker,
                                      include_active=args.include_active)

@@ -1,7 +1,8 @@
 """Read-only plan for a player (public spec 4.2 to 4.6).
 
-`--player` takes an internal id: a character row id (encrypted_player_state.id)
-or a player controller id. Characters are read from encrypted_player_state, never
+`--player` takes `char:N` (a character row id, encrypted_player_state.id), `ctl:N` (a player
+controller id) or a SteamID64. A bare number is ambiguous (both id spaces start at 1) and is
+refused by the command line; the library keeps accepting it for the read-only plan. Characters are read from encrypted_player_state, never
 from the player_state view, because the view shows active characters only and
 the game's own delete is a soft delete (state 'Deleted', rows kept). Lookup by
 SteamID64 is not in this slice (it needs the account to SteamID mapping).
@@ -17,14 +18,20 @@ RESERVED_IDENTITIES = (SERVER_PLAYER_ID, 900000101, 900000301)   # Server, GM, M
 GUILD_LEADER_ROLE = 100
 
 
+class NoController(ValueError):
+    pass
+
+
 def _characters_of_account(account, query=None):
     q = query or query_rows
+    rows = q("select id, player_controller_id, character_state::text, online_status::text, "
+             "coalesce(last_login_time::text, '') from dune.encrypted_player_state "
+             "where account_id = %d order by id" % account)
+    for r in rows:
+        if r[1] == "":
+            raise NoController("character %s has no controller: the plan fails closed" % r[0])
     return [{"character_id": int(r[0]), "controller": int(r[1]), "state": r[2],
-             "online": r[3], "last_login": r[4]}
-            for r in q(
-                "select id, player_controller_id, character_state::text, online_status::text, "
-                "coalesce(last_login_time::text, '') from dune.encrypted_player_state "
-                "where account_id = %d order by id" % account)]
+             "online": r[3], "last_login": r[4]} for r in rows]
 
 
 _STEAM64 = re.compile(r"^7656119[0-9]{10}$")
@@ -43,12 +50,21 @@ def shown(ident):
 
 def resolve_account(ident, query=None):
     q = query or query_rows
+    text = str(ident).strip()
+    for prefix, column in (("char:", "id"), ("ctl:", "player_controller_id")):
+        if text.startswith(prefix):
+            n = int_id(text[len(prefix):], "player id")
+            accounts = sorted({int(r[0]) for r in q(
+                "select account_id from dune.encrypted_player_state where %s = %d" % (column, n))})
+            return accounts[0] if len(accounts) == 1 else None
     if is_steam_id(ident):
         # dune.accounts.platform_id with platform_name Steam (any letter case), the lookup the Console uses.
         rows = q(
             "select id from dune.accounts where lower(platform_name) = 'steam' and platform_id = '%s'"
             % str(ident).strip())
         return int(rows[0][0]) if len(rows) == 1 else None
+    if not re.fullmatch(r"[0-9]{1,18}", text):
+        raise ValueError("player id must be a SteamID64, char:N or ctl:N")
     n = int_id(ident, "player id")
     rows = q(
         "select account_id from dune.encrypted_player_state "
@@ -87,7 +103,10 @@ def plan_player(ident, query=None):
     if account is None:
         return {"requested": shown(ident), "found": False,
                 "problem": "no single character or controller with that id"}
-    chars = _characters_of_account(account, query)
+    try:
+        chars = _characters_of_account(account, query)
+    except NoController as exc:
+        return {"requested": shown(ident), "found": False, "problem": str(exc)}
     for c in chars:
         k = c["controller"]
         c["wallet"] = [{"currency": r[0], "balance": r[1]} for r in q(
@@ -113,6 +132,12 @@ def plan_player(ident, query=None):
             "select p.id, p.building_type from dune.placeables p "
             "where p.last_placed_by_player_id = %d and p.owner_entity_id is null "
             "and p.building_type not ilike '%%Totem%%' order by p.id" % k)]
+        c["party_with_others"] = int(q(
+            "select count(*) from dune.parties p join dune.party_members m on m.party_id = p.party_id "
+            "where p.party_leader_id = %d and m.player_id <> %d" % (k, k))[0][0])
+        c["loose_foreign_owner"] = [int(p["actor"]) for p in c["loose_placeables"] if q(
+            "select 1 from dune.permission_actor_rank where permission_actor_id = %d and rank = 1 "
+            "and player_id <> %d" % (p["actor"], k))]
         c["warnings"] = []
         if c["state"] == "Active" and c["online"].lower() not in ("offline", ""):
             c["warnings"].append("online: hard block (spec 4.3)")
@@ -162,8 +187,21 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, inclu
         if fresh:
             kinds[kind] = kinds.get(kind, 0) + len(fresh)
 
+    reserved_platform = query("select count(*) from dune.encrypted_accounts "
+                              "where id = %d and platform_name = 'RedBlink Console'" % int(plan["account"]))
+    if int(reserved_platform[0][0]):
+        out["blocks"].append("account %d is a reserved console identity: never deleted" % int(plan["account"]))
     for c in plan["characters"]:
         out["characters"].append(c["character_id"])
+        if c["controller"] in RESERVED_IDENTITIES:
+            out["blocks"].append("character %d is a reserved identity (Server, GM or Message of the Day): "
+                                 "never deleted" % c["character_id"])
+        if c.get("party_with_others"):
+            out["blocks"].append("character %d leads a party with %d other member(s): the game promotes a "
+                                 "new leader, a raw delete would remove the party" % (
+                                     c["character_id"], c["party_with_others"]))
+        for a in c.get("loose_foreign_owner", []):
+            out["blocks"].append("loose placeable %d has a rank-1 owner other than its placer" % a)
         if c["state"] == "Active" and not include_active:
             out["blocks"].append(
                 "character %d is Active: deleting an active player needs --include-active" % c["character_id"])
@@ -178,7 +216,10 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, inclu
                     "from dune.encrypted_player_state where id = %d" % c["character_id"])
         add("character actors", _actor_ids(query, "select id from dune.actors where id in (%s)" % ",".join(
             str(int(x)) for x in [k] + [v for v in own[0] if v != ""])))
+        stored_ids = {v["vehicle"] for v in c["stored_vehicles"]}
         for t in c["owned"]:
+            if t["actor"] in stored_ids:
+                continue                      # a stored vehicle goes with its owner (spec 4.6.3)
             if t["shared_with"]:
                 out["blocks"].append(
                     "%s %d is used by other active players %s: the hand-over to the server is not built yet"

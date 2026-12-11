@@ -65,8 +65,8 @@ def decide(c, partitions_ok, partition_problems, location_known):
 def read_character(character_id):
     rows = query_rows(
         "select character_state::text, online_status::text, "
-        "coalesce(reconnect_grace_period_end > localtimestamp, false), "
-        "coalesce(logoff_persistence_end_time > localtimestamp, false), "
+        "coalesce(reconnect_grace_period_end > (now() at time zone 'utc'), false), "
+        "coalesce(logoff_persistence_end_time > (now() at time zone 'utc'), false), "
         "coalesce(last_login_time > (last_character_state_change at time zone current_setting('TimeZone')) "
         "         + interval '1 day', false), "
         "coalesce(player_controller_id::text, ''), coalesce(player_pawn_id::text, ''), "
