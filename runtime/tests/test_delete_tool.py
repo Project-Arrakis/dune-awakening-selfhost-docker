@@ -20,7 +20,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
-from delete_tool import backup, closure, db, lock, partition, plan_base, plan_player, restore, schema, triggers   # noqa: E402
+from delete_tool import backup, closure, db, lock, online, partition, plan_base, plan_player, restore, schema, triggers   # noqa: E402
 
 SCRATCH = bool(os.environ.get("DUNE_DELETE_PSQL"))
 
@@ -171,6 +171,57 @@ class ClosureRules(unittest.TestCase):
     def test_no_root_table_is_refused(self):
         with self.assertRaises(closure.ClosureError):
             closure.reach([], [])
+
+
+class OnlineRule(unittest.TestCase):
+    """The online rule on fixtures (public spec 4.3); no database needed."""
+    BASE = {"state": "Active", "online": "Offline", "grace_future": False,
+            "logoff_future": False, "login_after_delete": False}
+
+    def verdict(self, ok=True, problems=(), known=True, **kw):
+        return online.decide(dict(self.BASE, **kw), ok, list(problems), known)
+
+    def test_active_offline_with_everything_down_is_allowed(self):
+        v = self.verdict()
+        self.assertTrue(v["allowed"])
+        self.assertEqual(v["notices"], [])
+
+    def test_stale_online_on_a_deleted_character_is_allowed_with_a_notice(self):
+        v = self.verdict(state="Deleted", online="Online")
+        self.assertTrue(v["allowed"])
+        self.assertEqual(len(v["notices"]), 1)
+        self.assertIn("stale", v["notices"][0])
+        self.assertTrue(self.verdict(state="Deleted", online="LoggingOut")["allowed"])
+
+    def test_active_online_is_refused_even_when_partitions_look_down(self):
+        for status in ("Online", "LoggingOut"):
+            v = self.verdict(online=status)
+            self.assertFalse(v["allowed"])
+            self.assertIn("Active and not Offline", v["refusals"][0])
+
+    def test_a_grace_time_in_the_future_refuses_in_every_state(self):
+        for state in ("Active", "Deleted"):
+            self.assertFalse(self.verdict(state=state, grace_future=True)["allowed"])
+            self.assertFalse(self.verdict(state=state, logoff_future=True)["allowed"])
+
+    def test_a_partition_that_is_not_down_or_unknown_refuses(self):
+        v = self.verdict(state="Deleted", online="Online", ok=False,
+                         problems=[(3, "running", "its game container is up")])
+        self.assertFalse(v["allowed"])
+        self.assertIn("partition 3 running", v["refusals"][0])
+        self.assertFalse(self.verdict(ok=False)["allowed"])      # not shown to be down, no detail
+
+    def test_an_actor_with_no_partition_and_no_dimension_refuses(self):
+        v = self.verdict(state="Deleted", known=False)
+        self.assertFalse(v["allowed"])
+        self.assertIn("neither a partition nor a dimension", v["refusals"][0])
+
+    def test_a_deleted_character_that_logged_in_after_its_deletion_refuses(self):
+        v = self.verdict(state="Deleted", online="Online", login_after_delete=True)
+        self.assertFalse(v["allowed"])
+
+    def test_other_states_refuse(self):
+        self.assertFalse(self.verdict(state="Transferring")["allowed"])
 
 
 class PartitionDecision(unittest.TestCase):
@@ -373,6 +424,25 @@ class OnScratchDatabase(unittest.TestCase):
             with self.assertRaises(closure.ClosureError):
                 closure.collect_roots(snap, [("actors; drop table x", "id", [1])])
             closure.collect_roots(snap, [("encrypted_player_state", "id", [cid, 2 ** 40])], strict=False)
+
+    def test_online_rule_on_real_character_rows(self):
+        down = lambda ids: (True, [(i, partition.DOWN, "fixture") for i in sorted(ids)])
+        up = lambda ids: (False, [(i, partition.RUNNING, "fixture") for i in sorted(ids)])
+        stale = db.query_rows(
+            "select id from dune.encrypted_player_state where character_state::text = 'Deleted' "
+            "and online_status::text = 'Online' order by id limit 1")
+        active = db.query_rows(
+            "select id from dune.encrypted_player_state where character_state::text = 'Active' "
+            "and online_status::text = 'Offline' and coalesce(reconnect_grace_period_end < localtimestamp, true) "
+            "and coalesce(logoff_persistence_end_time < localtimestamp, true) order by id limit 1")
+        self.assertTrue(stale and active, "the scratch copy has no stale-Online or Active-Offline character")
+        v = online.evaluate(int(stale[0][0]), down)
+        self.assertTrue(v["allowed"], v)
+        self.assertEqual(len(v["notices"]), 1)
+        v = online.evaluate(int(stale[0][0]), up)
+        self.assertFalse(v["allowed"])
+        self.assertTrue(online.evaluate(int(active[0][0]), down)["allowed"])
+        self.assertIsNone(online.evaluate(2 ** 40, down))
 
     def test_closure_counts_equal_the_plan_for_a_base(self):
         row = db.query_rows(
