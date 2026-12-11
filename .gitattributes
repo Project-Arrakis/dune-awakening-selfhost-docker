@@ -1,0 +1,4 @@
+# dune delete: always LF in the checkout and the repository (CRLF made the whitespace check fail)
+runtime/scripts/delete_tool/** text eol=lf
+runtime/scripts/delete.sh text eol=lf
+runtime/tests/test_delete_*.py text eol=lf
