@@ -16,7 +16,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
-from delete_tool import db, lock, plan_base, plan_player, schema   # noqa: E402
+from delete_tool import db, lock, partition, plan_base, plan_player, schema   # noqa: E402
 
 SCRATCH = bool(os.environ.get("DUNE_DELETE_PSQL"))
 
@@ -80,6 +80,49 @@ class SchemaCompare(unittest.TestCase):
     def test_identical_layout_is_clean(self):
         t = {"a": {"columns": ["x int"]}}
         self.assertEqual(schema.compare(t, t), [])
+
+
+class PartitionDecision(unittest.TestCase):
+    """Fixtures for the partition-down rules; no database or docker needed."""
+    UP = {"mapping_known": True, "state": "running", "down_seconds": None}
+
+    def gone(self, secs):
+        return {"mapping_known": True, "state": "exited", "down_seconds": secs}
+
+    def test_running_container_is_running_even_if_database_says_down(self):
+        self.assertEqual(partition.decide("", False, self.UP)[0], partition.RUNNING)
+
+    def test_alive_row_is_running_even_if_container_is_gone(self):
+        self.assertEqual(partition.decide("s1", True, self.gone(500))[0], partition.RUNNING)
+
+    def test_killed_less_than_grace_ago_is_refused(self):
+        state, why = partition.decide("s1", True, self.gone(2))
+        self.assertEqual(state, partition.RUNNING)          # database still says alive
+        state, why = partition.decide("s1", False, self.gone(5))
+        self.assertEqual(state, partition.REFUSE)
+        self.assertIn("lag", why)
+
+    def test_down_only_after_grace_with_both_signs_down(self):
+        self.assertEqual(partition.decide("", False, self.gone(30))[0], partition.DOWN)
+        self.assertEqual(partition.decide("", False, self.gone(29.9))[0], partition.REFUSE)
+
+    def test_partition_with_no_server_and_no_container_is_down_when_mapping_known(self):
+        c = {"mapping_known": True, "state": "missing", "down_seconds": None}
+        self.assertEqual(partition.decide("", False, c)[0], partition.DOWN)
+
+    def test_unknown_mapping_or_unreadable_docker_refuses(self):
+        self.assertEqual(partition.decide("", False, {"mapping_known": False})[0], partition.REFUSE)
+        self.assertEqual(partition.decide("", False, None)[0], partition.REFUSE)
+
+    def test_unknown_down_time_refuses(self):
+        self.assertEqual(partition.decide("", False, self.gone(None))[0], partition.REFUSE)
+
+    def test_container_names_follow_the_stack(self):
+        self.assertEqual(partition.container_name("Survival_1", 1), "dune-server-survival-1")
+        self.assertEqual(partition.container_name("Overmap", 2), "dune-server-overmap")
+        self.assertEqual(partition.container_name("DeepDesert_1", 8), "dune-server-deepdesert-1-8")
+        self.assertIsNone(partition.container_name("Overmap", 99))
+        self.assertIsNone(partition.container_name("", 3))
 
 
 @unittest.skipUnless(SCRATCH, "needs DUNE_DELETE_PSQL pointing at a scratch database")
