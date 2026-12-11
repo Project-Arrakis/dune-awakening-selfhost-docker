@@ -348,5 +348,62 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
         restore.restore(out, partition_checker=self.OK)
 
 
+    def test_a_change_with_equal_counts_between_backup_and_delete_is_refused(self):
+        out, _ = self._backup("a")
+        ids = ",".join(str(i) for i in self.roots)
+        item = self._helper("select id from dune.items where inventory_id in (select id from dune.inventories "
+                            "where actor_id in (%s)) order by id limit 1" % ids).strip()
+        self._helper("update dune.items set stack_size = stack_size + 1 where id = %s" % item)
+        try:
+            before = dict(db.query_rows(self.COUNT_ALL))
+            with self.assertRaises(delete_base.PreflightRefused) as ctx:
+                delete_base.delete_base(out, partition_checker=self.OK)
+            self.assertIn("row contents differ", str(ctx.exception))
+            self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+        finally:
+            self._helper("update dune.items set stack_size = stack_size - 1 where id = %s" % item)
+
+    def test_a_second_writer_is_refused_at_once_instead_of_waiting(self):
+        import subprocess as sp
+        holder = sp.Popen(shlex.split(WRITE) + ["-X", "-At", "-c",
+                          "select pg_advisory_lock(%d); select pg_sleep(20)" % db.LOCK_KEY],
+                          stdout=sp.DEVNULL, stderr=sp.DEVNULL, stdin=sp.DEVNULL, env=_helper_env())
+        try:
+            import time
+            for _ in range(50):
+                if self._helper("select count(*) from pg_locks where locktype = 'advisory' "
+                                "and objid = %d" % db.LOCK_KEY).strip() != "0":
+                    break
+                time.sleep(0.2)
+            with self.assertRaises(db.LockBusy) as ctx:
+                db.WriteTransaction()
+            self.assertIn("holds the database lock", str(ctx.exception))
+        finally:
+            self._helper("select pg_terminate_backend(pid) from pg_locks where locktype = 'advisory' "
+                         "and objid = %d and pid <> pg_backend_pid()" % db.LOCK_KEY)
+            holder.kill()
+            holder.wait()
+
+    def test_a_building_with_a_piece_of_another_owner_is_refused(self):
+        ent = self._helper("select entity_id from dune.actor_fgl_entities where actor_id = %d "
+                           "and slot_name = 'Actor' limit 1" % self.totem).strip()
+        other = self._helper("select entity_id from dune.fgl_entities where entity_id <> %s limit 1" % ent).strip()
+        ids = ",".join(str(i) for i in self.roots)
+        self.assertEqual(self._helper("select count(*) from dune.building_instances where owner_entity_id = %s "
+                                      "and building_id in (%s)" % (other, ids)).strip(), "0")
+        piece = self._helper("select ctid from dune.building_instances where owner_entity_id = %s "
+                             "and building_id in (%s) limit 1" % (ent, ids)).strip()
+        self._helper("update dune.building_instances set owner_entity_id = %s where ctid = '%s'" % (other, piece))
+        try:
+            out = os.path.join(self.tmp.name, "mixed")
+            code, _, err = self._cli("base", "--base", str(self.totem), "--out", out, "--confirm", "delete")
+            self.assertEqual(code, 3, err)
+            self.assertIn("another owner", err)
+            self.assertTrue(self._present())
+        finally:
+            self._helper("update dune.building_instances set owner_entity_id = %s "
+                         "where owner_entity_id = %s and building_id in (%s)" % (ent, other, ids))
+
+
 if __name__ == "__main__":
     unittest.main()

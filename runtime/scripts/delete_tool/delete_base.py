@@ -12,7 +12,7 @@ Any failed check rolls everything back.
 import json
 import os
 
-from . import backup, closure, partition, triggers
+from . import backup, closure, partition, plan_base, triggers
 from .db import WriteTransaction
 from .restore import RestoreError, _check_partitions, _partitions_of, reach_tables
 
@@ -114,6 +114,18 @@ def delete_base(backup_dir, partition_checker=None, report=None):
         ncounts = {"%s(%s)" % (t, ",".join(c)): len(k) for (t, c), k in before["nulled"].items()}
         if counts != manifest["deleted_rows"] or ncounts != manifest["nulled_rows"]:
             raise PreflightRefused("the base changed since the backup: its rows no longer match the backup")
+        rows, _c, nulled_lines, _n = backup.closure_lines(tx, before)
+        if (backup.digest(rows) != manifest["rows_sha256"]
+                or backup.digest(nulled_lines) != manifest["nulled_sha256"]):
+            raise PreflightRefused("the base changed since the backup: row contents differ from the backup")
+        if any(k.split("(")[0] in ("placeables", "building_instances") for k in manifest["nulled_rows"]):
+            raise PreflightRefused("another base's pieces or placeables point at this base: not deleted")
+        totem = manifest.get("base_totem")
+        if totem is not None:
+            if plan_base.base_roots(totem, tx.query) != sorted(roots):
+                raise PreflightRefused("the base changed since the backup: its building actors differ")
+            if plan_base.foreign_pieces(totem, roots, tx.query):
+                raise PreflightRefused("a building of this base holds pieces of another owner or of nobody")
         ownerless_before = _ownerless(tx)
         try:
             _check_partitions(partitions, checker)           # first write is next

@@ -20,6 +20,10 @@ class QueryRefused(Exception):
     pass
 
 
+class LockBusy(RuntimeError):
+    """Another delete or restore holds the database-wide lock; nothing was changed."""
+
+
 _WRITE_WORDS = re.compile(
     r"\b(insert|update|delete|truncate|drop|alter|create|grant|revoke|copy|call|do|vacuum|"
     r"reindex|cluster|refresh|lock|set|reset|begin|commit|rollback|savepoint|listen|notify|into|"
@@ -91,9 +95,16 @@ class Snapshot:
         self._p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True, env=env)
         self.committed = False
-        if self.pre:
-            self._raw(self.pre)
-        self._raw(self.begin)
+        try:
+            if self.pre:
+                self._after_pre(self._raw(self.pre))
+            self._raw(self.begin)
+        except BaseException:
+            self._p.kill()                    # never leave a half-opened session behind
+            raise
+
+    def _after_pre(self, output):
+        pass
 
     def _raw(self, sql):
         self._p.stdin.write(sql.strip().rstrip(";") + ";\n\\echo " + SENTINEL + "\n")
@@ -156,9 +167,13 @@ class WriteTransaction(Snapshot):
     execute_update()."""
 
     readonly = False
-    pre = "select pg_advisory_lock(%d);" % LOCK_KEY
+    pre = "select pg_try_advisory_lock(%d);" % LOCK_KEY
     begin = ("begin isolation level repeatable read read write; "
              "set local session_replication_role = replica; set local search_path = dune, public;")
+
+    def _after_pre(self, output):
+        if [x.strip() for x in output] != ["t"]:
+            raise LockBusy("another delete or restore holds the database lock; nothing was changed")
 
     def execute_insert(self, table, json_rows):
         """Insert whole rows from JSON text; return the ctid keys of the inserted rows."""

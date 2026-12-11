@@ -31,15 +31,28 @@ def resolve_totem(ident):
     return int(rows[0][0]) if len(rows) == 1 else None
 
 
-def base_roots(totem):
-    """Actors a base delete removes: the totem, its placeables and its building actors."""
+def base_roots(totem, query=None):
+    """Actors a base delete removes: the totem, its placeables and its building actors.
+    `query` lets a caller run the reads inside its own transaction."""
+    query = query or query_rows
     ent = ENTITY.format(actor=int_id(totem))
     ids = {int(totem)}
-    ids.update(int(r[0]) for r in query_rows(
+    ids.update(int(r[0]) for r in query(
         "select id from dune.placeables where owner_entity_id = %s" % ent))
-    ids.update(int(r[0]) for r in query_rows(
+    ids.update(int(r[0]) for r in query(
         "select distinct building_id from dune.building_instances where owner_entity_id = %s" % ent))
     return sorted(ids)
+
+
+def foreign_pieces(totem, roots, query=None):
+    """Pieces inside this base's building actors that belong to someone else or to nobody. A building
+    actor is a root when ANY piece is the totem's, and all its pieces go with it."""
+    query = query or query_rows
+    ent = ENTITY.format(actor=int_id(totem))
+    ids = ",".join(str(int_id(i)) for i in roots)
+    return int(query(
+        "select count(*) from dune.building_instances where building_id in (%s) "
+        "and owner_entity_id is distinct from %s" % (ids, ent))[0][0])
 
 
 def plan_base(ident):

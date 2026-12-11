@@ -215,6 +215,10 @@ def _delete_one_base(args, partition_checker, full_backup):
         print("refused, nothing changed: the base has no single rank-1 owner", file=sys.stderr)
         return 3
     roots = plan_base.base_roots(totem)
+    if plan_base.foreign_pieces(totem, roots):
+        print("refused, nothing changed: a building of this base holds pieces of another owner or of nobody",
+              file=sys.stderr)
+        return 3
     parent = os.path.dirname(out)
     try:
         # Before anything is written: the partitions must already be down, and the disk must hold the backups.
@@ -234,7 +238,8 @@ def _delete_one_base(args, partition_checker, full_backup):
         try:
             full_backup(out + ".full-db")
             with db.Snapshot() as snap:
-                backup.write_backup(snap, roots, out, "base totem %d" % totem)
+                backup.write_backup(snap, roots, out, "base totem %d" % totem,
+                                    extra={"base_totem": totem})
             bad = backup.verify_backup(out)
             if bad:
                 raise RuntimeError("backup not intact: " + "; ".join(bad))
@@ -249,7 +254,7 @@ def _delete_one_base(args, partition_checker, full_backup):
         except triggers.TriggerError as exc:
             print("refused, nothing changed: %s" % exc, file=sys.stderr)
             return 3
-        except delete_base.PreflightRefused as exc:
+        except (delete_base.PreflightRefused, db.LockBusy) as exc:
             print("refused, nothing changed: %s" % exc, file=sys.stderr)
             return 3
         except delete_base.BackupInvalid as exc:

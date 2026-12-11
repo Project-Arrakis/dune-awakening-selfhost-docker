@@ -54,10 +54,9 @@ def _write(path, lines):
     return h.hexdigest()
 
 
-def write_backup(snap, root_actor_ids, directory, description):
-    """Back up the closure of `root_actor_ids` into a new directory; return the manifest dict."""
-    os.makedirs(directory, mode=0o700)
-    res = closure.collect(snap, root_actor_ids)
+def closure_lines(snap, res):
+    """The backup's lines for a collected closure: (rows, counts, nulled lines, nulled counts).
+    The delete re-runs this inside its own transaction and compares the digests."""
     rows, counts = [], {}
     for table in sorted(res["deleted"]):
         keys = res["deleted"][table]
@@ -74,6 +73,22 @@ def write_backup(snap, root_actor_ids, directory, description):
         dumped = _dump_rows(snap, table, keys)
         nulled_counts["%s(%s)" % (table, ",".join(cols))] = len(dumped)
         nulled_lines.extend("%s\t%s\t%s" % (table, ",".join(cols), x) for x in dumped)
+    return rows, counts, nulled_lines, nulled_counts
+
+
+def digest(lines):
+    """sha256 of lines exactly as _write stores them."""
+    h = hashlib.sha256()
+    for line in lines:
+        h.update((line + "\n").encode("utf-8"))
+    return h.hexdigest()
+
+
+def write_backup(snap, root_actor_ids, directory, description, extra=None):
+    """Back up the closure of `root_actor_ids` into a new directory; return the manifest dict."""
+    os.makedirs(directory, mode=0o700)
+    res = closure.collect(snap, root_actor_ids)
+    rows, counts, nulled_lines, nulled_counts = closure_lines(snap, res)
     involved = sorted(set(counts) | {t for (t, _c) in res["nulled"]})
     manifest = {
         "format": FORMAT,
@@ -87,6 +102,7 @@ def write_backup(snap, root_actor_ids, directory, description):
         "schema": schema.table_fingerprints(involved),
         "columns": schema.column_names(involved),
     }
+    manifest.update(extra or {})
     mp = os.path.join(directory, "manifest.json")
     fd = os.open(mp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
