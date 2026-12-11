@@ -104,6 +104,7 @@ import { resolveSandstormStatus } from "./services/sandstormStatus.js";
 import { deliverMapChatToRecipients } from "./services/mapChatDelivery.js";
 import { applySavedLandsraadMilestonePreset, createLandsraadMilestoneReconciler, readLandsraadMilestonePreset, saveLandsraadMilestonePreset } from "./services/landsraadMilestones.js";
 import { exportBlueprint, importBlueprint, listBlueprints, deleteBlueprint } from "./blueprints.js";
+import { baseBackupDir, parseJsonBackupMode, saveBaseBackupJson } from "./services/baseDeleteBackup.js";
 import { BaseBackupError, baseBackupHttpError, checkBaseBackupDeletable, deleteBaseBackup, exportBaseBackup, exportLiveBase, importBaseBackup, listBaseBackups, updateBaseBackup } from "./baseBackups.js";
 import { loadJourneyTagsData } from "./services/journeyTags.js";
 import { journeyCatalogUnverifiedBuild } from "./duneDb/journeyProgress.js";
@@ -6958,7 +6959,10 @@ async function baseDeleteRoute(req, res, path) {
   const baseId = Number(decodeURIComponent(path.split("/")[3]));
   if (!Number.isFinite(baseId) || baseId < 1) return json(res, 400, { error: "Invalid base ID" });
   if (await baseBackedUp(baseId)) return json(res, 409, { error: BASE_BACKED_UP_MESSAGE });
-  return directDbMutation(req, res, "bases.delete", "DELETE BASE", async () => {
+  return directDbMutation(req, res, "bases.delete", "DELETE BASE", async (body) => {
+    // How the base is kept as a JSON file: "none" (default), "client" (the browser downloaded it first) or "server" (written
+    // to runtime/backups/bases below). Checked before anything is reserved or touched.
+    const jsonBackupMode = parseJsonBackupMode(body?.jsonBackup);
     // Reserve the lock synchronously, before the first await: baseDeletePending
     // is a file read, and every other mutation route checks it before doing
     // any of its own work, so a request for this same base landing between
@@ -6967,9 +6971,37 @@ async function baseDeleteRoute(req, res, path) {
     // (map/partitionId unresolved yet) closes that gap immediately; it is
     // either replaced with the real entry (queued path) or removed in the
     // finally below (immediate path, success or failure).
+    // A base that already has a delete queued (or one still being prepared by another request) is left alone: the placeholder
+    // below would replace that entry, and a failed export would then cancel it. Checked in the same tick as the reservation.
+    if (baseDeletePending(baseId)) {
+      const pending = new Error(BASE_DELETE_PENDING_MESSAGE);
+      pending.conflict = true;
+      throw pending;
+    }
     duneDb.queueBaseDelete(config.repoRoot, { baseId, map: "", partitionId: 0 });
     let queued = false;
+    let jsonBackup = { mode: jsonBackupMode };
     try {
+      // "server" mode: export the live base and write it to disk BEFORE the delete is queued or run. If the export or the
+      // write fails (a base with no owner cannot be exported, for example) nothing is deleted or queued, and the operator
+      // is told why; the finally below removes the placeholder. A queued delete keeps the file as it was at this moment.
+      if (jsonBackupMode === "server") {
+        let text; let summary; let saved;
+        try {
+          ({ text, summary } = await exportLiveBase(db, baseId, {
+            gameBuild: readGameBuild(config.repoRoot),
+            steamBuildId: await readSteamBuildId({ repoRoot: config.repoRoot }),
+            consoleVersion: config.version,
+            consoleBuildId: publicConfig(config).buildId
+          }));
+          saved = saveBaseBackupJson({ dir: baseBackupDir(config), baseId, text, summary });
+        } catch (error) {
+          if (!/not deleted/i.test(String(error?.message))) error.message = `${error?.message || "The base backup file could not be made."} The base was not deleted.`;
+          throw error;
+        }
+        jsonBackup = { mode: "server", file: saved.file, bytes: saved.bytes, sha256: saved.sha256 };
+        audit(config, req, "base-backups.export", { baseId, source: "live-base-before-delete", name: summary.name, ownerName: summary.ownerName, file: saved.file, bytes: saved.bytes, sha256: saved.sha256, result: "ok" });
+      }
       const target = await duneDb.baseRefillTarget(db, baseId);
       // Same hazard as a refill: a live game server can rewrite its own copy
       // of this base back to Postgres before the delete is ever seen. Queue
@@ -6982,7 +7014,7 @@ async function baseDeleteRoute(req, res, path) {
           partitionId: target.partitionId
         });
         queued = true;
-        return { ok: true, queued: true, ...entry };
+        return { ok: true, queued: true, ...entry, jsonBackup };
       }
       // Mandatory safety backup before any delete SQL runs, exactly like the
       // raw "Database Query" tool already does for any destructive query --
@@ -6994,10 +7026,17 @@ async function baseDeleteRoute(req, res, path) {
       // to do it after the rows are gone, or a queue entry outlives its base
       // and retries against ids that no longer resolve.
       cancelPendingRefillsForBase(baseId);
-      return { ...result, backupCreated: true };
+      return { ...result, backupCreated: true, jsonBackup };
+    } catch (error) {
+      // The file is already on disk when a later step fails; say so, so it is not mistaken for a backup of a deleted base.
+      if (jsonBackup.file && error && !error.conflict && !/base backup file .* was written/.test(String(error.message))) {
+        error.message = `${error.message} A base backup file was written before the failure: ${jsonBackup.file}.`;
+      }
+      throw error;
     } finally {
       if (!queued) {
-        try { duneDb.cancelQueuedBaseDelete(config.repoRoot, baseId); } catch {}
+        // Not swallowed silently: a reservation that stays behind blocks this base until it is cancelled or expires.
+        try { duneDb.cancelQueuedBaseDelete(config.repoRoot, baseId); } catch (error) { console.error(`Could not remove the delete reservation for base ${baseId}: ${error instanceof Error ? error.message.slice(0, 200) : "unexpected error"}`); }
       }
     }
   }, { baseId });

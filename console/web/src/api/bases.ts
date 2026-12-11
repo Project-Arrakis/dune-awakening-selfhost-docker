@@ -509,7 +509,11 @@ export const basesApi = {
   // full database backup happens automatically, immediately before the
   // delete actually runs (at request time here, or at flush time for a
   // queued one) -- never before, never skipped.
-  deleteBase: (baseId: string) =>
+  // jsonBackup: "server" has the Console write a base backup JSON to its base
+  // backup folder before the delete (nothing is deleted if that fails);
+  // "client" only records that the browser downloaded one first. The dialog
+  // always sends one of those two.
+  deleteBase: (baseId: string, jsonBackup: "none" | "client" | "server" = "server") =>
     api<{
       supported: boolean;
       backupCreated: boolean;
@@ -517,6 +521,7 @@ export const basesApi = {
         ok: boolean;
         baseId: number;
         queued?: boolean;
+        jsonBackup?: { mode: "none" | "client" | "server"; file?: string; bytes?: number; sha256?: string };
         map?: string;
         partitionId?: number;
         actorId?: string;
@@ -525,7 +530,7 @@ export const basesApi = {
         deletedPlaceableCount?: number;
       };
       reason?: string;
-    }>(`/api/bases/${encodeURIComponent(baseId)}`, { method: "DELETE", body: JSON.stringify({ confirmation: "DELETE BASE" }) }),
+    }>(`/api/bases/${encodeURIComponent(baseId)}`, { method: "DELETE", body: JSON.stringify({ confirmation: "DELETE BASE", jsonBackup }) }),
   cancelQueuedDelete: (baseId: string) =>
     api<{ supported: boolean; result?: { ok: boolean; baseId: number; pending: number }; reason?: string }>(
       `/api/bases/${encodeURIComponent(baseId)}/queued-delete`, { method: "DELETE" }),
