@@ -253,6 +253,57 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         finally:
             tx.close()
 
+    def _delete_and_keep(self, name):
+        out, _ = self._backup(name)
+        delete_player.delete_player(out, partition_checker=self.OK)
+        return out
+
+    def test_a_restore_skips_rows_whose_outside_parent_is_gone(self):
+        from delete_tool import closure
+        self.player, self.roots, self.plan = self._pick_player(largest=True)
+        before = dict(db.query_rows(self.COUNT_ALL))
+        out = self._delete_and_keep("skip")
+        rows = backup.read_rows(out).get("player_markers", [])
+        if not rows:
+            self.skipTest("the largest deletable player has no map markers on this copy")
+        import json
+        fk = [f for f in closure.read_fks() if f[0] == "player_markers" and f[2] == "markers"][0]
+        gone = [json.loads(rows[0])[c] for c in fk[1]]
+        cond = " and ".join("\"%s\"::text = '%s'" % (pc, g) for pc, g in zip(fk[3], gone))
+        self._helper("delete from dune.markers where " + cond)
+        notes = []
+        counts = restore.restore(out, partition_checker=self.OK, report=notes)
+        self.assertTrue(any(l.startswith("skipped") and "player_markers" in l for l in notes), notes)
+        self.assertEqual(counts["player_markers"], len(rows) - sum(
+            1 for r in rows if [json.loads(r)[c] for c in fk[1]] == gone))
+        after = dict(db.query_rows(self.COUNT_ALL))
+        self.assertEqual(int(after["markers"]), int(before["markers"]) - 1)
+        self.assertEqual(after["encrypted_accounts"], before["encrypted_accounts"])
+
+    def test_a_restore_after_the_player_logged_in_again_says_so_and_changes_nothing(self):
+        import json
+        out = self._delete_and_keep("relog")
+        user = json.loads(backup.read_rows(out)["encrypted_accounts"][0])["user"]
+        self._helper("insert into dune.encrypted_accounts (id, \"user\", platform_name) "
+                     "values (999999991, '%s', 'Steam')" % user)
+        before = dict(db.query_rows(self.COUNT_ALL))
+        with self.assertRaises(restore.RestoreError) as ctx:
+            restore.restore(out, partition_checker=self.OK)
+        self.assertIn("logged in again", str(ctx.exception))
+        self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+        self._helper("delete from dune.encrypted_accounts where id = 999999991")
+        restore.restore(out, partition_checker=self.OK)       # with the new account gone it comes back
+        self.assertTrue(self._present())
+
+    def test_a_missing_guild_says_restore_the_guild_first(self):
+        class FakeTx:
+            def query(self, sql):
+                return [["1"]]
+        fks = [("guild_members", ["guild_id"], "guilds", ["guild_id"], "c")]
+        with self.assertRaises(restore.RestoreError) as ctx:
+            restore._check_foreign_keys(FakeTx(), fks, {"guild_members": ["(0,1)"]})
+        self.assertIn("restore the guild first", str(ctx.exception))
+
     def test_grace_times_are_read_as_utc(self):
         cid = self.plan["characters"][0]["character_id"]
         from delete_tool import online

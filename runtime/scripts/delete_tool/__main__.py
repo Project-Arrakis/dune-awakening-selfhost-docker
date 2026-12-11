@@ -123,11 +123,18 @@ def main(argv=None, partition_checker=None, full_backup=None):
             parent = os.path.dirname(os.path.abspath(args.directory))
             lock.acquire(parent, break_lock=args.break_lock)
             try:
-                counts = restore.restore(args.directory)
+                notes = []
+                counts = restore.restore(args.directory, report=notes)
             finally:
                 lock.release(parent)
-            print("restored %d rows in %d tables; restart the partition the base belongs to so it loads"
-                  % (sum(counts.values()), len(counts)))
+            for line in notes:
+                if line.startswith("skipped"):
+                    _say(line)
+            with open(os.path.join(args.directory, "manifest.json"), encoding="utf-8") as f:
+                what = ("the partitions the player was on" if "player" in json.load(f)
+                        else "the partition the base belongs to")
+            print("restored %d rows in %d tables; restart %s so it loads"
+                  % (sum(counts.values()), len(counts), what))
             return 0
 
         if args.cmd == "backup":
