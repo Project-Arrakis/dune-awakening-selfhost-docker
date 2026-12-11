@@ -4,12 +4,12 @@
 // Provenance, stated honestly: column names, types and the JSON shapes come from
 // the game's own tables as the Console already reads them (vehicleStorageFixture.js,
 // baseContainerFixture.js, playerBasesAccess.integration.test.js) and from the
-// Layer 1 census and live before/after notes of fork issue #1525 (pawn keys under
+// design census and live before/after notes (pawn keys under
 // BP_DunePlayerCharacter_C, FCustomizationStats as [[], {SwatchId, VariantId}],
 // the vehicle component object keyed by the class name, placeable
 // m_CurrentSwatchCustomization). No database dump was available to copy rows
 // verbatim, so every name and value below is invented to fit those shapes; the
-// change tests of the release gate (#1525) are what prove the real values.
+// live change tests of the release gate are what prove the real values.
 //
 // Everything is named so a test can say which case it exercises.
 

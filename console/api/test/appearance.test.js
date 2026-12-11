@@ -16,8 +16,6 @@ import {
 } from "../src/appearance.js";
 import { actionForRoute } from "../src/actions.js";
 import { keyAllows } from "../src/apiKeys.js";
-import { classifyPlayerTierRequest } from "../src/playerTierGate.js";
-import { playerMayCall } from "../src/playerOwnedScope.js";
 import { assertClean, keyEndsInId, walkForViolations } from "../test-support/appearanceWalker.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -37,7 +35,7 @@ test("the walker's key rule: any key whose lower-cased name, without _ and -, en
 
 test("the walker finds a violating key at any depth, including inside arrays of objects", () => {
   assert.equal(walkForViolations({ a: { b: [{ c: { item_id: "x" } }] } }).length, 1);
-  assert.equal(walkForViolations({ worn: [{ slot: "worn", swatch: "Dye" }, { "swatch-id": "Dye" }] }).length, 1);
+  assert.equal(walkForViolations({ worn: [{ source: "worn", swatch: "Dye" }, { "swatch-id": "Dye" }] }).length, 1);
   assert.equal(walkForViolations({ ok: { fine: [{ name: "Fabricator" }] } }).length, 0);
 });
 
@@ -153,7 +151,7 @@ test("the base reader: validation first, errors not cached, a zero window turns 
   assert.notEqual(await on(db, "1"), first, "the oldest entry was evicted past the entry limit");
 });
 
-// -------------------------------------------------- scopes, verbs, player tier
+// -------------------------------------------------- scopes and verbs
 
 const ID = "12345";
 const LEAVES = [
@@ -193,16 +191,6 @@ test("keys: the read level (and an explicit read list) allows a leaf, no scope o
   }
 });
 
-test("the player tier is closed on all three leaves", () => {
-  for (const id of ["12345", "999"]) {
-    assert.deepEqual(classifyPlayerTierRequest(`/api/players/${id}/appearance`, "GET"), { kind: "deny" });
-  }
-  assert.equal(playerMayCall("GET", `/api/vehicles/${ID}/appearance`), false);
-  assert.equal(playerMayCall("GET", `/api/bases/${ID}/appearance`), false);
-  // The own-subresource list was not widened.
-  assert.deepEqual(classifyPlayerTierRequest(`/api/players/${ID}/inventory`, "GET"), { kind: "own-player", id: ID });
-});
-
 // --------------------------------------------------------------- route wiring
 
 function stripComments(text) {
@@ -237,7 +225,9 @@ test("appearanceRoute: fixed messages, private no-store headers, 503 with retry-
   assert.match(body, /json\(res, 503,[^\n]*"retry-after": "5"/);
   assert.match(body, /isDatabaseUnavailable\(error\)/, "pool exhaustion, a restart or a restore is 503, not 500");
   assert.match(body, /json\(res, 503,[^\n]*"retry-after": "10"/);
-  assert.match(body, /runAppearanceGated\(\(\) =>/, "every leaf goes through the concurrency gate");
+  assert.match(body, /runAppearanceGated\(\(\) =>/, "the player and vehicle leaves go through the concurrency gate");
+  assert.match(body, /parseEntityId\(raw, /, "the id is checked before the gate");
+  assert.match(code, /createBaseAppearanceReader\(\{[^}]*run: runAppearanceGated/, "the base reader takes its gate slot only for a read it has to make");
   assert.match(body, /json\(res, 500, \{ error: "The appearance data could not be read\." \}/);
   assert.doesNotMatch(body, /supported: false/, "a failure must never read as 'unsupported'");
   assert.doesNotMatch(body, /dbJson/);

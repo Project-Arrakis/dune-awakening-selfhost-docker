@@ -247,6 +247,8 @@
     "All routines",
     "All selected cosmetics are already pending or unlocked. No duplicates were added.",
     "All sleeping",
+    "Allow Buyback",
+    "Allow Vendor-Only Buyback",
     "Allowed:",
     "Already Unlocked",
     "Already exists",
@@ -307,6 +309,7 @@
     "Approve & Open Preview",
     "Arabic",
     "Archive passphrase",
+    "Archived game and container logs can make backups much larger.",
     "Armenian",
     "Armor",
     "Arrakis Management",
@@ -516,6 +519,7 @@
     "Bulgarian",
     "Bulk Delete Controls",
     "Bulk delete acts on whole stacks. To remove part of a stack, select it and use the Remove amount instead.",
+    "Buy Back Vendor-Only Schematics",
     "Buyback",
     "Buyback Diagnostics",
     "Buyback Interval Minutes",
@@ -524,7 +528,9 @@
     "Buyback Price Multiplier",
     "Buyback Sweep Log",
     "Buyback Sweeps",
+    "Buyback includes vendor-only schematics you switch on.",
     "Buyback schedule saved (disabled).",
+    "Buyback skips vendor-only schematics.",
     "Buyback sweep log cleared.",
     "Buys complete player-listed stacks when the per-unit ask is within the configured percentage of the selected price basis. A sweep checks eligibility first and, with Safety Backups on, creates a backup only when something qualifies. Seeded pricing follows the reseed augment-pricing choice; category multipliers may be tuned independently.",
     "By default only Battlegroup restarts are announced.",
@@ -1642,6 +1648,7 @@
     "In-Game Notice Before (Min)",
     "In-game notice must be between 0 and 60 minutes.",
     "Inactive",
+    "Include Diagnostic Logs",
     "Include Items",
     "Include Optional Content",
     "Include map and service restarts",
@@ -1771,6 +1778,7 @@
     "Last Seen",
     "Last Used",
     "Last delivery attempt:",
+    "Last refused request",
     "Latest",
     "Latest First",
     "Latest GitHub Pre-Release",
@@ -2503,6 +2511,7 @@
     "Players view",
     "Players → Player → Admin → Spawn Vehicle. Choose Regis Tank and a preset. The player must be online in Hagga.",
     "Please make sure the Funcom token belongs to the current Battlegroup ID, then save it again.",
+    "Polar Cap schematics the game's vendor sells only for Processed Ice or House Scrip. Off by default.",
     "Polar Sink",
     "Polar Sink settings saved. Existing worlds and bases are preserved.",
     "Polish",
@@ -3590,8 +3599,10 @@
     "The game update was cancelled. Review the update log before retrying.",
     "The game writes character positions about once a minute. Capture waits for that write and for the character to hold still across it, so it can take up to two minutes.",
     "The game's base backup data may have changed between these versions. Importing anyway can leave a backup that fails to redeploy or loses parts of the base.",
+    "The game's vendor sells this only for Processed Ice or House Scrip. It starts off; switch it on to list it for Solari. Buyback skips it unless Market Bot settings allow it.",
     "The group entry is marked purchased.",
     "The installer takes care of the Docker check before you get here. If anything was missing on a supported Linux server, it was installed and started for you so you can continue in the browser.",
+    "The key did not have this permission when the request arrived.",
     "The live admin command failed. Make sure the selected player is online and try again.",
     "The login password is managed by",
     "The map badge shows the saved UserGame selection, not a live combat check. Partition PvP and PvE select the same server instance; they do not control separate north and south zones.",
@@ -3918,6 +3929,7 @@
     "Vehicles & Travel",
     "Vehicles are unsupported by the detected database schema.",
     "Vehicles shown",
+    "Vendor-Only",
     "Verified Dune-Docker-Only Pack Exchange",
     "Verify Generated Code",
     "Verifying Console Release",
@@ -4561,7 +4573,7 @@
     "— restore it afterwards, with its passphrase.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 841,
+        "line": 847,
         "nearby": [
           ". It is",
           "stored, not applied",
@@ -4597,7 +4609,7 @@
     "— the Funcom token, admin console password, RMQ credentials, sietch join password and IAM policies. It is encrypted with the passphrase you set here, and": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 755,
+        "line": 757,
         "nearby": [
           "A system backup bundles the database together with",
           "and every file in",
@@ -4633,7 +4645,7 @@
     ", and this is the only copy of what is inside it.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 781,
+        "line": 783,
         "nearby": [
           "Set a passphrase for the new archive. It is entered twice because a typo produces an archive",
           "nobody can ever decrypt",
@@ -4865,7 +4877,7 @@
     ". It is": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 841,
+        "line": 847,
         "nearby": [
           "Upload the",
           "a download produced, or a bare",
@@ -4949,7 +4961,7 @@
     ". Store the passphrase somewhere durable and separate from the archive.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 755,
+        "line": 757,
         "nearby": [
           "— the Funcom token, admin console password, RMQ credentials, sietch join password and IAM policies. It is encrypted with the passphrase you set here, and",
           "there is no way to recover it without that passphrase",
@@ -5045,7 +5057,7 @@
     ". What is replaced is copied to": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 794,
+        "line": 800,
         "nearby": [
           "and",
           "the entire database",
@@ -5715,7 +5727,7 @@
     "% threshold using the": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 812,
+        "line": 831,
         "nearby": [
           "Read-only probe for exchange",
           "at the",
@@ -5891,7 +5903,7 @@
     "100–200. Blank keeps each item's own durability. Applies at the next reseed; listings already on the market are unchanged until then.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 854,
+        "line": 873,
         "nearby": [
           "Seed Listing Durability",
           "per item",
@@ -6096,7 +6108,7 @@
     "a download produced, or a bare": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 841,
+        "line": 847,
         "nearby": [
           "Import System Backup",
           "Upload the",
@@ -6283,7 +6295,7 @@
     "A snapshot of the game database only — characters, bases, vehicles, inventories and world state. These contain no console configuration and no credentials, so restoring one onto a fresh host still leaves every setting to re-enter by hand. Use a System Backup below to move a server to new hardware.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 670,
+        "line": 672,
         "nearby": [
           "Backup type",
           "Funcom Backups",
@@ -6295,7 +6307,7 @@
     "A system backup bundles the database together with": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 755,
+        "line": 757,
         "nearby": [
           "Save Settings",
           "System Backups (Encrypted)",
@@ -6401,7 +6413,7 @@
     "About Exchange Selection": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 724,
+        "line": 739,
         "nearby": [
           "Upload CSV",
           "Exchange",
@@ -6471,7 +6483,7 @@
     "About Market Bot": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 669,
+        "line": 684,
         "nearby": [
           "Market Bot Settings",
           "Market Bot",
@@ -6578,7 +6590,7 @@
     "Above Price Threshold": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 818,
+        "line": 837,
         "nearby": [
           "Eligible to Buy",
           "Waiting Beyond Sweep Limit",
@@ -6889,7 +6901,7 @@
     "actions selected": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 412,
+        "line": 447,
         "nearby": [
           "Custom",
           "of",
@@ -6952,7 +6964,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 146,
+        "line": 147,
         "nearby": [
           "Server Transfer Import",
           "Unavailable",
@@ -7009,7 +7021,7 @@
     "Active": [
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 110,
+        "line": 114,
         "nearby": [
           "Expired",
           "Disabled",
@@ -7018,7 +7030,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 147,
+        "line": 148,
         "nearby": [
           "Activating",
           "Deactivating",
@@ -7038,7 +7050,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 183,
+        "line": 185,
         "nearby": [
           "Schedule Not Saved",
           "Unavailable",
@@ -7120,7 +7132,7 @@
     "Activity": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 762,
+        "line": 781,
         "nearby": [
           "Buyback",
           "Reseed",
@@ -7166,7 +7178,7 @@
     "Adapting imported backup to this Docker battlegroup.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 957,
+        "line": 963,
         "nearby": [
           "Relinking restored characters to current Docker player identities.",
           "Changing Docker to use the backup battlegroup ID.",
@@ -7797,7 +7809,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 142,
+        "line": 146,
         "nearby": [
           "Disabled",
           "Admin",
@@ -7865,7 +7877,7 @@
     "Admin": [
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 141,
+        "line": 145,
         "nearby": [
           "Active",
           "Disabled",
@@ -8179,7 +8191,7 @@
     "After": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 399,
+        "line": 401,
         "nearby": [
           "Backup",
           "Replaces",
@@ -8668,6 +8680,18 @@
         ]
       }
     ],
+    "Allow Buyback": [
+      {
+        "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
+        "line": 496,
+        "nearby": [
+          "Safety backups are off.",
+          "Allow Vendor-Only Buyback",
+          "Buyback includes vendor-only schematics you switch on.",
+          "Buyback skips vendor-only schematics."
+        ]
+      }
+    ],
     "Allow owner bootstrap": [
       {
         "file": "console/web/src/features/settings/SettingsPanel.tsx",
@@ -8689,6 +8713,18 @@
           "Comma-separated Discord user IDs",
           "Discord sign-in will not work until Client ID, Client Secret, and Redirect URI are all provided.",
           "Discord OAuth appears fully configured. Changes will be saved on deploy."
+        ]
+      }
+    ],
+    "Allow Vendor-Only Buyback": [
+      {
+        "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
+        "line": 496,
+        "nearby": [
+          "Safety backups are on.",
+          "Safety backups are off.",
+          "Allow Buyback",
+          "Buyback includes vendor-only schematics you switch on."
         ]
       }
     ],
@@ -9023,7 +9059,7 @@
     "and": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 794,
+        "line": 800,
         "nearby": [
           "Restoring",
           "replaces this server's",
@@ -9057,7 +9093,7 @@
     "and every file in": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 755,
+        "line": 757,
         "nearby": [
           "System Backups (Encrypted)",
           "A system backup bundles the database together with",
@@ -9513,7 +9549,7 @@
     "Apply Restore": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 802,
+        "line": 808,
         "nearby": [
           "Cancel",
           "Preview Restore",
@@ -9704,6 +9740,28 @@
           "Passphrase",
           "The passphrase set when this archive was created. There is no way to open it without that passphrase.",
           "At least 12 characters and 5 different characters."
+        ]
+      }
+    ],
+    "Archived game and container logs can make backups much larger.": [
+      {
+        "file": "console/web/src/features/backups/BackupsPanel.tsx",
+        "line": 788,
+        "nearby": [
+          "Passphrase",
+          "Confirm Passphrase",
+          "Include Diagnostic Logs",
+          "Cancel"
+        ]
+      },
+      {
+        "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
+        "line": 219,
+        "nearby": [
+          "Keep one fewer",
+          "Keep one more",
+          "Include Diagnostic Logs",
+          "Save a passphrase first"
         ]
       }
     ],
@@ -9907,7 +9965,7 @@
     "at the": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 812,
+        "line": 831,
         "nearby": [
           "Why Listings Were Not Bought",
           "Read-only probe for exchange",
@@ -9951,7 +10009,7 @@
     "Attention Required": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 914,
+        "line": 920,
         "nearby": [
           "What went wrong",
           "Technical details",
@@ -10025,7 +10083,7 @@
     "Augment Pricing": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 846,
+        "line": 865,
         "nearby": [
           "Price Multiplier",
           "Seed Price Multiplier",
@@ -10034,7 +10092,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 847,
+        "line": 866,
         "nearby": [
           "Seed Price Multiplier",
           "Cheaper Than Patterns",
@@ -10516,7 +10574,7 @@
     "Automatic archives stored: {count0}. The next run removes {count1} and keeps {count2}": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 226,
+        "line": 232,
         "nearby": [
           "Save Settings",
           "Keep must be a whole number from 1 to 365.",
@@ -10528,7 +10586,7 @@
     "Automatic Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 1035,
+        "line": 1041,
         "nearby": [
           "Unknown",
           "Market Bot Backup",
@@ -10540,7 +10598,7 @@
     "Automatic Backup Passphrase": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 238,
+        "line": 244,
         "nearby": [
           "Replacing it does not re-encrypt older archives. They still need the passphrase they were made with.",
           "New Automatic Backup Passphrase",
@@ -10552,7 +10610,7 @@
     "Automatic Backup Settings Failed": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 502,
+        "line": 504,
         "nearby": [
           "Saving Automatic Backup Settings...",
           "Creating Backup...",
@@ -10561,7 +10619,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 507,
+        "line": 509,
         "nearby": [
           "Daily backup time must be a valid 24-hour time, for example 05:00 or 23:30.",
           "Backup interval must be a whole number from 1 to 168 hours.",
@@ -10572,7 +10630,7 @@
     "Automatic Backups": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 728,
+        "line": 730,
         "nearby": [
           "Metadata File (.yaml)",
           "Import",
@@ -10583,7 +10641,7 @@
     "Automatic backups can't ask for a passphrase, so they use the one saved here. It is stored on this host with owner-only permissions, is never placed inside an archive, and cannot be read back. Only the Owner role can save, replace or remove it.": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 235,
+        "line": 241,
         "nearby": [
           "Not Saved",
           "Saved",
@@ -10655,7 +10713,7 @@
     "Automatic System Backups": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 187,
+        "line": 189,
         "nearby": [
           "Active",
           "Inactive",
@@ -10664,7 +10722,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 189,
+        "line": 191,
         "nearby": [
           "Save a passphrase first",
           "ON"
@@ -10672,7 +10730,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 190,
+        "line": 192,
         "nearby": [
           "Save a passphrase first",
           "ON",
@@ -10862,7 +10920,7 @@
     "Back Up Before Every Write": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 739,
+        "line": 754,
         "nearby": [
           "When on, the console takes a full database backup before every Market Bot write: buyback sweeps, reseeds, and NPC listing removals, scheduled or manual. Only the newest Market Bot backups are kept (DUNE_MARKET_BOT_BACKUP_KEEP, default 5). Turning this off skips those backups; existing backups are kept.",
           "Back Up the Database Before Every Write",
@@ -10874,7 +10932,7 @@
     "Back Up the Database Before Every Write": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 738,
+        "line": 753,
         "nearby": [
           "Safety Backups Off",
           "When on, the console takes a full database backup before every Market Bot write: buyback sweeps, reseeds, and NPC listing removals, scheduled or manual. Only the newest Market Bot backups are kept (DUNE_MARKET_BOT_BACKUP_KEEP, default 5). Turning this off skips those backups; existing backups are kept.",
@@ -10962,7 +11020,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 397,
+        "line": 399,
         "nearby": [
           "Restore System Backup",
           "Restore",
@@ -10972,7 +11030,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 697,
+        "line": 699,
         "nearby": [
           "Restore Backup",
           "Restore",
@@ -11018,7 +11076,7 @@
     "Backup File (.backup)": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 715,
+        "line": 717,
         "nearby": [
           "No database backups have been created yet.",
           "Import Funcom External Backup",
@@ -11042,7 +11100,7 @@
     "Backup Imported Successfully": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 544,
+        "line": 546,
         "nearby": [
           "The metadata file must end with .yaml or .yml.",
           "Importing Backup",
@@ -11054,7 +11112,7 @@
     "Backup interval must be a whole number from 1 to 168 hours.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 507,
+        "line": 509,
         "nearby": [
           "Daily backup time must be a valid 24-hour time, for example 05:00 or 23:30.",
           "Automatic Backup Settings Failed",
@@ -11066,7 +11124,7 @@
     "Backup List Unavailable": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 562,
+        "line": 564,
         "nearby": [
           "Backup Imported Successfully",
           "Import Failed",
@@ -11168,7 +11226,7 @@
     "Backup Restore Failed": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 924,
+        "line": 930,
         "nearby": [
           "Restore Completed",
           "Database restore finished and the Dune console restart completed.",
@@ -11190,7 +11248,7 @@
     "Backup type": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 662,
+        "line": 664,
         "nearby": [
           "Backup List Unavailable",
           "Backups",
@@ -11244,7 +11302,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 143,
+        "line": 147,
         "nearby": [
           "Admin",
           "Addons",
@@ -11254,7 +11312,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 660,
+        "line": 662,
         "nearby": [
           "Import Failed",
           "Backup List Unavailable",
@@ -11761,7 +11819,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 144,
+        "line": 148,
         "nearby": [
           "Addons",
           "Backups",
@@ -11954,7 +12012,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 698,
+        "line": 700,
         "nearby": [
           "Restore",
           "Backup",
@@ -12474,7 +12532,7 @@
     "Blueprints": [
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 145,
+        "line": 149,
         "nearby": [
           "Backups",
           "Bases",
@@ -12987,12 +13045,32 @@
         ]
       }
     ],
+    "Buy Back Vendor-Only Schematics": [
+      {
+        "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
+        "line": 771,
+        "nearby": [
+          "Items from a game update that the bot leaves out of reseeds and buyback until you include them. Your per-item Bot Items settings are kept either way. Excluding a pack does not remove its existing listings; they go on the next reseed or when NPC listings are removed.",
+          "Polar Cap schematics the game's vendor sells only for Processed Ice or House Scrip. Off by default.",
+          "Market Bot Sections"
+        ]
+      },
+      {
+        "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
+        "line": 772,
+        "nearby": [
+          "Polar Cap schematics the game's vendor sells only for Processed Ice or House Scrip. Off by default.",
+          "Market Bot Sections",
+          "Buyback"
+        ]
+      }
+    ],
     "Buyback": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 760,
+        "line": 779,
         "nearby": [
-          "Items from a game update that the bot leaves out of reseeds and buyback until you include them. Your per-item Bot Items settings are kept either way. Excluding a pack does not remove its existing listings; they go on the next reseed or when NPC listings are removed.",
+          "Buy Back Vendor-Only Schematics",
           "Market Bot Sections",
           "Reseed",
           "Activity"
@@ -13002,7 +13080,7 @@
     "Buyback Diagnostics": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 810,
+        "line": 829,
         "nearby": [
           "Running…",
           "Run Sweep Now",
@@ -13011,10 +13089,22 @@
         ]
       }
     ],
+    "Buyback includes vendor-only schematics you switch on.": [
+      {
+        "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
+        "line": 502,
+        "nearby": [
+          "Allow Vendor-Only Buyback",
+          "Allow Buyback",
+          "Buyback skips vendor-only schematics.",
+          "Include Optional Content"
+        ]
+      }
+    ],
     "Buyback Interval Minutes": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 773,
+        "line": 792,
         "nearby": [
           "Schedule",
           "Interval (Minutes)",
@@ -13026,7 +13116,7 @@
     "Buyback Percent": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 787,
+        "line": 806,
         "nearby": [
           "Price Multiplier",
           "Buyback Price Multiplier",
@@ -13035,7 +13125,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 788,
+        "line": 807,
         "nearby": [
           "Buyback Price Multiplier",
           "Price Basis",
@@ -13046,7 +13136,7 @@
     "Buyback Price Basis": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 791,
+        "line": 810,
         "nearby": [
           "Buyback Percent",
           "Price Basis",
@@ -13058,7 +13148,7 @@
     "Buyback Price Multiplier": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 785,
+        "line": 804,
         "nearby": [
           "Pricing and Limits",
           "Price Multiplier",
@@ -13075,6 +13165,18 @@
           "No player sell listings on this exchange.",
           "Reseed schedule saved (disabled).",
           "Disable Safety Backups"
+        ]
+      }
+    ],
+    "Buyback skips vendor-only schematics.": [
+      {
+        "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
+        "line": 502,
+        "nearby": [
+          "Allow Buyback",
+          "Buyback includes vendor-only schematics you switch on.",
+          "Include Optional Content",
+          "Include Items"
         ]
       }
     ],
@@ -13103,7 +13205,7 @@
     "Buyback sweep log cleared.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 535,
+        "line": 550,
         "nearby": [
           "Run Sweep",
           "Nothing eligible; no backup was taken.",
@@ -13115,7 +13217,7 @@
     "Buyback Sweeps": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 768,
+        "line": 787,
         "nearby": [
           "Reseed",
           "Activity",
@@ -13127,7 +13229,7 @@
     "Buys complete player-listed stacks when the per-unit ask is within the configured percentage of the selected price basis. A sweep checks eligibility first and, with Safety Backups on, creates a backup only when something qualifies. Seeded pricing follows the reseed augment-pricing choice; category multipliers may be tuned independently.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 768,
+        "line": 787,
         "nearby": [
           "Activity",
           "Buyback Sweeps",
@@ -13151,17 +13253,17 @@
     "Cancel": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 787,
+        "line": 793,
         "nearby": [
-          "Passphrase",
-          "Confirm Passphrase",
+          "Archived game and container logs can make backups much larger.",
+          "Include Diagnostic Logs",
           "Create the system backup",
           "Create"
         ]
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 800,
+        "line": 806,
         "nearby": [
           "Passphrase",
           "Restore passphrase",
@@ -13171,7 +13273,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 814,
+        "line": 820,
         "nearby": [
           "The Console is still running the configuration from before the restore. Restarting it loads the restored one. If the archive carried a different admin password you will be asked to sign in again.",
           "Cancel the console restart",
@@ -13461,7 +13563,7 @@
     "Cancel the console restart": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 814,
+        "line": 820,
         "nearby": [
           "Restarting The Console",
           "The Console is still running the configuration from before the restore. Restarting it loads the restored one. If the archive carried a different admin password you will be asked to sign in again.",
@@ -13608,7 +13710,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 146,
+        "line": 150,
         "nearby": [
           "Bases",
           "Blueprints",
@@ -13825,7 +13927,7 @@
     "Category Price Tuning": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 802,
+        "line": 821,
         "nearby": [
           "Max Buys Per Sweep",
           "Saving…",
@@ -13834,7 +13936,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 858,
+        "line": 877,
         "nearby": [
           "per item",
           "100–200. Blank keeps each item's own durability. Applies at the next reseed; listings already on the market are unchanged until then.",
@@ -14055,7 +14157,7 @@
     "Changing Docker to use the backup battlegroup ID.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 956,
+        "line": 962,
         "nearby": [
           "Database restore completed successfully. Restarting Dune services.",
           "Relinking restored characters to current Docker player identities.",
@@ -14361,7 +14463,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 154,
+        "line": 158,
         "nearby": [
           "Maps",
           "Realtime Data",
@@ -14443,7 +14545,7 @@
     "Cheaper Than Patterns": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 848,
+        "line": 867,
         "nearby": [
           "Augment Pricing",
           "Original Plan Prices",
@@ -15039,7 +15141,7 @@
     "Choose access for each area. Everything starts at None.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 369,
+        "line": 404,
         "nearby": [
           "The maximum request rate for this key.",
           "Permissions",
@@ -15063,7 +15165,7 @@
     "Choose at least one permission to continue.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 435,
+        "line": 470,
         "nearby": [
           "Create Key",
           "Cancel"
@@ -15525,7 +15627,7 @@
     "Clear All": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 370,
+        "line": 405,
         "nearby": [
           "of",
           "selected",
@@ -15593,7 +15695,7 @@
     "Clear Search": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 428,
+        "line": 463,
         "nearby": [
           "actions selected",
           "No permissions match your search.",
@@ -15769,7 +15871,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 670,
+        "line": 685,
         "nearby": [
           "Market Bot",
           "About Market Bot",
@@ -15779,7 +15881,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 877,
+        "line": 896,
         "nearby": [
           "Removing…",
           "Remove NPC Listings"
@@ -16723,7 +16825,7 @@
     "Commodity Stack Quantities": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 859,
+        "line": 878,
         "nearby": [
           "100–200. Blank keeps each item's own durability. Applies at the next reseed; listings already on the market are unchanged until then.",
           "Category Price Tuning",
@@ -16961,7 +17063,7 @@
     "Configuration, credentials and the database were replaced. Dune services are stopped - start them from Server Controls to bring the restored configuration up. The admin password and database credentials may now differ from the ones this session is using.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 426,
+        "line": 428,
         "nearby": [
           "After",
           "System Backup Restored",
@@ -17075,7 +17177,7 @@
     "Confirm Automatic Backup Passphrase": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 239,
+        "line": 245,
         "nearby": [
           "New Automatic Backup Passphrase",
           "Automatic Backup Passphrase",
@@ -17121,12 +17223,12 @@
     "Confirm Passphrase": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 784,
+        "line": 786,
         "nearby": [
           ", and this is the only copy of what is inside it.",
           "Passphrase",
-          "Cancel",
-          "Create the system backup"
+          "Archived game and container logs can make backups much larger.",
+          "Include Diagnostic Logs"
         ]
       }
     ],
@@ -18101,7 +18203,7 @@
       },
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 303,
+        "line": 333,
         "nearby": [
           "Create Key",
           "Copy this key now. It will not be shown again.",
@@ -18153,7 +18255,7 @@
       },
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 303,
+        "line": 333,
         "nearby": [
           "Copy this key now. It will not be shown again.",
           "Copied",
@@ -18223,7 +18325,7 @@
     "Copy this key now. It will not be shown again.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 293,
+        "line": 323,
         "nearby": [
           "Give external tools their own API keys, with only the permissions they need. You can disable or revoke a key at any time.",
           "Create Key",
@@ -18530,7 +18632,7 @@
     "Create": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 788,
+        "line": 794,
         "nearby": [
           "Cancel",
           "Create the system backup",
@@ -18588,7 +18690,7 @@
     "Create a key to connect an external tool.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 313,
+        "line": 343,
         "nearby": [
           "Loading API Keys...",
           "No API keys yet.",
@@ -18600,7 +18702,7 @@
     "Create API Key": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 361,
+        "line": 396,
         "nearby": [
           "No API keys yet. Create one to call this console from outside the browser.",
           "Revoke this key",
@@ -18612,7 +18714,7 @@
     "Create Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 671,
+        "line": 673,
         "nearby": [
           "A snapshot of the game database only — characters, bases, vehicles, inventories and world state. These contain no console configuration and no credentials, so restoring one onto a fresh host still leaves every setting to re-enter by hand. Use a System Backup below to move a server to new hardware.",
           "Refresh Backups",
@@ -18624,7 +18726,7 @@
     "Create Key": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 282,
+        "line": 312,
         "nearby": [
           "This key has expired. Create a new key to restore access.",
           "Give external tools their own API keys, with only the permissions they need. You can disable or revoke a key at any time.",
@@ -18634,7 +18736,7 @@
       },
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 432,
+        "line": 467,
         "nearby": [
           "Clear Search",
           "Creating...",
@@ -18670,7 +18772,7 @@
     "Create System Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 760,
+        "line": 762,
         "nearby": [
           ". Store the passphrase somewhere durable and separate from the archive.",
           "Refresh Backups",
@@ -18680,7 +18782,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 772,
+        "line": 774,
         "nearby": [
           "Delete All",
           "Delete All Backups",
@@ -18692,9 +18794,9 @@
     "Create the system backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 788,
+        "line": 794,
         "nearby": [
-          "Confirm Passphrase",
+          "Include Diagnostic Logs",
           "Cancel",
           "Create",
           "Restore System Backup"
@@ -18749,7 +18851,7 @@
     "Creating a pre-restore safety backup.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 961,
+        "line": 967,
         "nearby": [
           "Recreating the Dune database before import.",
           "Stopping Dune services before the database restore.",
@@ -18771,7 +18873,7 @@
     "Creating Backup...": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 465,
+        "line": 467,
         "nearby": [
           "Deleting Backup...",
           "Saving Automatic Backup Settings...",
@@ -18794,7 +18896,7 @@
     "Creating System Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 190,
+        "line": 191,
         "nearby": [
           "Active",
           "Inactive",
@@ -18803,7 +18905,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 221,
+        "line": 222,
         "nearby": [
           "System Backup Failed",
           "The two passphrases do not match.",
@@ -18814,7 +18916,7 @@
     "Creating...": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 432,
+        "line": 467,
         "nearby": [
           "No permissions match your search.",
           "Clear Search",
@@ -19076,7 +19178,7 @@
       },
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 393,
+        "line": 428,
         "nearby": [
           "Read",
           "Read+Write",
@@ -19249,7 +19351,7 @@
     "Daily backup time must be a valid 24-hour time, for example 05:00 or 23:30.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 502,
+        "line": 504,
         "nearby": [
           "Creating Backup...",
           "Automatic Backup Settings Failed",
@@ -19522,7 +19624,7 @@
     "Database restore completed successfully. Dune services are restarting.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 935,
+        "line": 941,
         "nearby": [
           "Backup Restore Failed",
           "Restore Successful",
@@ -19532,7 +19634,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 953,
+        "line": 959,
         "nearby": [
           "Restarting Dune Services",
           "Restoring Backup...",
@@ -19554,7 +19656,7 @@
     "Database restore completed successfully. Restarting Dune services.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 954,
+        "line": 960,
         "nearby": [
           "Restoring Backup...",
           "Database restore completed successfully. Dune services are restarting.",
@@ -19588,7 +19690,7 @@
     "Database restore finished and the Dune console restart completed.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 921,
+        "line": 927,
         "nearby": [
           "Funcom token mismatch detected. Please update your token to match the one used with the previous Battlegroup ID from the Server Controls.",
           "Restore Completed",
@@ -19658,7 +19760,7 @@
     "Days": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 742,
+        "line": 744,
         "nearby": [
           "Hours",
           "Keep",
@@ -19733,7 +19835,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 146,
+        "line": 147,
         "nearby": [
           "Unavailable",
           "Activating",
@@ -19767,7 +19869,7 @@
     "Deep Desert": [
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 147,
+        "line": 151,
         "nearby": [
           "Blueprints",
           "Care Package",
@@ -20007,7 +20109,7 @@
     "Delete": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 704,
+        "line": 706,
         "nearby": [
           "Download",
           "Download backup",
@@ -20017,7 +20119,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 763,
+        "line": 765,
         "nearby": [
           "Create System Backup",
           "Delete System Backups",
@@ -20027,7 +20129,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 830,
+        "line": 836,
         "nearby": [
           "Restore",
           "Download archive and metadata (.tar)",
@@ -20036,7 +20138,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 832,
+        "line": 838,
         "nearby": [
           "Delete System Backup",
           "Import System Backup",
@@ -20126,7 +20228,7 @@
     "Delete All": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 767,
+        "line": 769,
         "nearby": [
           "Delete Selected (",
           "Delete All System Backups",
@@ -20175,7 +20277,7 @@
     "Delete All Backups": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 679,
+        "line": 681,
         "nearby": [
           "Create Backup",
           "Delete Selected (",
@@ -20184,7 +20286,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 769,
+        "line": 771,
         "nearby": [
           "Delete All System Backups",
           "Delete All",
@@ -20241,7 +20343,7 @@
     "Delete All System Backups": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 767,
+        "line": 769,
         "nearby": [
           "Delete",
           "Delete Selected (",
@@ -20265,7 +20367,7 @@
     "Delete backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 704,
+        "line": 706,
         "nearby": [
           "Download backup",
           "Delete",
@@ -20458,7 +20560,7 @@
     "Delete Selected (": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 676,
+        "line": 678,
         "nearby": [
           "Refresh Backups",
           "Create Backup",
@@ -20468,7 +20570,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 765,
+        "line": 767,
         "nearby": [
           "Delete System Backups",
           "Delete",
@@ -20568,7 +20670,7 @@
     "Delete System Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 832,
+        "line": 838,
         "nearby": [
           "Download archive and metadata (.tar)",
           "Delete",
@@ -20579,7 +20681,7 @@
     "Delete System Backups": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 763,
+        "line": 765,
         "nearby": [
           "Refresh Backups",
           "Create System Backup",
@@ -20723,7 +20825,7 @@
     "Deleting Backup...": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 465,
+        "line": 467,
         "nearby": [
           "Configuration, credentials and the database were replaced. Dune services are stopped - start them from Server Controls to bring the restored configuration up. The admin password and database credentials may now differ from the ones this session is using.",
           "Restoring Backup...",
@@ -21582,7 +21684,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 110,
+        "line": 114,
         "nearby": [
           "Expired",
           "Active",
@@ -21862,7 +21964,7 @@
       },
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 584,
+        "line": 585,
         "nearby": [
           "Unsaved Change",
           "Save or discard your changes before leaving Bot Items.",
@@ -22280,6 +22382,16 @@
         ]
       },
       {
+        "file": "console/web/src/features/settings/ApiKeysSection.tsx",
+        "line": 232,
+        "nearby": [
+          "Last refused request",
+          "The key did not have this permission when the request arrived.",
+          "Revoke API Key",
+          "Revoke"
+        ]
+      },
+      {
         "file": "console/web/src/components/TaskProgress.tsx",
         "line": 51,
         "nearby": [
@@ -22522,7 +22634,7 @@
     "Download": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 703,
+        "line": 705,
         "nearby": [
           "Backup",
           "Battlegroup",
@@ -22564,7 +22676,7 @@
     "Download archive and metadata (.tar)": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 829,
+        "line": 835,
         "nearby": [
           "Select",
           "Restore",
@@ -22576,7 +22688,7 @@
     "Download backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 703,
+        "line": 705,
         "nearby": [
           "Battlegroup",
           "Download",
@@ -22690,7 +22802,7 @@
     "Download CSV": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 708,
+        "line": 723,
         "nearby": [
           "Save as New Plan",
           "Downloading…",
@@ -22849,7 +22961,7 @@
     "Downloading…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 708,
+        "line": 723,
         "nearby": [
           "Saving…",
           "Save as New Plan",
@@ -23322,7 +23434,7 @@
     "e.g. Map Viewer": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 363,
+        "line": 398,
         "nearby": [
           "Name the key, choose its limits, then select its permissions.",
           "Name",
@@ -23669,7 +23781,7 @@
     "Eligible to Buy": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 816,
+        "line": 835,
         "nearby": [
           "Player Listings Checked",
           "Recognized in Seed Plan",
@@ -24829,7 +24941,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 148,
+        "line": 152,
         "nearby": [
           "Care Package",
           "Deep Desert",
@@ -24859,7 +24971,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 724,
+        "line": 739,
         "nearby": [
           "Upload CSV",
           "About Exchange Selection",
@@ -24868,7 +24980,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 725,
+        "line": 740,
         "nearby": [
           "About Exchange Selection",
           "Exchanges with access points appear first because players can reach them in game. Saving a schedule binds it to the exchange selected here.",
@@ -24932,7 +25044,7 @@
     "Exchanges with access points appear first because players can reach them in game. Saving a schedule binds it to the exchange selected here.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 724,
+        "line": 739,
         "nearby": [
           "Exchange",
           "About Exchange Selection",
@@ -25372,7 +25484,7 @@
     "Expired": [
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 109,
+        "line": 113,
         "nearby": [
           "Active",
           "Disabled"
@@ -25386,13 +25498,13 @@
         "nearby": [
           "Permissions",
           "Last Used",
-          "Revoke API Key",
-          "Revoke"
+          "Last refused request",
+          "The key did not have this permission when the request arrived."
         ]
       },
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 364,
+        "line": 399,
         "nearby": [
           "e.g. Map Viewer",
           "The tool or service that will use this key.",
@@ -26522,7 +26634,7 @@
       },
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 570,
+        "line": 571,
         "nearby": [
           "Showing {count0}-{count1} of {count2} items.",
           "Rows",
@@ -26544,7 +26656,7 @@
     "First Backup Time": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 740,
+        "line": 742,
         "nearby": [
           "ON",
           "OFF",
@@ -26554,7 +26666,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 207,
+        "line": 209,
         "nearby": [
           "OFF",
           "Save a passphrase below before turning on automatic system backups.",
@@ -26612,7 +26724,7 @@
     "first.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 794,
+        "line": 800,
         "nearby": [
           "the entire database",
           ". What is replaced is copied to",
@@ -27139,7 +27251,7 @@
     "Friendly name": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 696,
+        "line": 711,
         "nearby": [
           "Seed Plan Name",
           "Name for a new plan",
@@ -27228,7 +27340,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 669,
+        "line": 671,
         "nearby": [
           "Backups",
           "Backup type",
@@ -27383,7 +27495,7 @@
     "Funcom token mismatch detected. Please update your token to match the one used with the previous Battlegroup ID from the Server Controls.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 915,
+        "line": 921,
         "nearby": [
           "Technical details",
           "Attention Required",
@@ -28057,7 +28169,7 @@
     "Give external tools their own API keys, with only the permissions they need. You can disable or revoke a key at any time.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 280,
+        "line": 310,
         "nearby": [
           "Revoke",
           "This key has expired. Create a new key to restore access.",
@@ -29059,7 +29171,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 149,
+        "line": 153,
         "nearby": [
           "Deep Desert",
           "Exchange",
@@ -29599,7 +29711,7 @@
     "Hours": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 741,
+        "line": 743,
         "nearby": [
           "First Backup Time",
           "Repeat Every",
@@ -29609,7 +29721,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 208,
+        "line": 210,
         "nearby": [
           "First Backup Time",
           "Repeat Every",
@@ -29745,7 +29857,7 @@
     "I've Saved It": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 306,
+        "line": 336,
         "nearby": [
           "Copied",
           "Copy",
@@ -30002,7 +30114,7 @@
     "Import": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 718,
+        "line": 720,
         "nearby": [
           "Backup File (.backup)",
           "Metadata File (.yaml)",
@@ -30011,7 +30123,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 845,
+        "line": 851,
         "nearby": [
           "System Backup File (.tar or .tar.gz.enc)",
           "Import system backup",
@@ -30097,7 +30209,7 @@
     "Import Failed": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 295,
+        "line": 297,
         "nearby": [
           "System Backup Failed",
           "Uploading System Backup",
@@ -30106,7 +30218,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 311,
+        "line": 313,
         "nearby": [
           "System Backup Imported",
           "Install Game Files",
@@ -30115,7 +30227,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 520,
+        "line": 522,
         "nearby": [
           "Automatic Backup Settings Failed",
           "Backup interval must be a whole number from 1 to 168 hours.",
@@ -30124,7 +30236,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 524,
+        "line": 526,
         "nearby": [
           "Select a .backup file.",
           "Select the matching .backup.yaml file."
@@ -30132,7 +30244,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 528,
+        "line": 530,
         "nearby": [
           "Select the matching .backup.yaml file.",
           "The backup file must end with .backup."
@@ -30140,7 +30252,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 532,
+        "line": 534,
         "nearby": [
           "The backup file must end with .backup.",
           "The metadata file must end with .yaml or .yml.",
@@ -30149,7 +30261,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 550,
+        "line": 552,
         "nearby": [
           "Importing Backup",
           "Backup Imported Successfully",
@@ -30161,7 +30273,7 @@
     "Import Funcom External Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 713,
+        "line": 715,
         "nearby": [
           "Loading Backups...",
           "No database backups have been created yet.",
@@ -30197,7 +30309,7 @@
     "Import system backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 845,
+        "line": 851,
         "nearby": [
           "— restore it afterwards, with its passphrase.",
           "System Backup File (.tar or .tar.gz.enc)",
@@ -30209,7 +30321,7 @@
     "Import System Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 840,
+        "line": 846,
         "nearby": [
           "Delete System Backup",
           "Delete",
@@ -30256,7 +30368,7 @@
     "Imported Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 1040,
+        "line": 1046,
         "nearby": [
           "Pre-update Backup",
           "SQL Safety Backup",
@@ -30280,7 +30392,7 @@
     "Importing Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 536,
+        "line": 538,
         "nearby": [
           "Import Failed",
           "The metadata file must end with .yaml or .yml.",
@@ -30462,7 +30574,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 147,
+        "line": 148,
         "nearby": [
           "Deactivating",
           "Active",
@@ -30482,7 +30594,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 183,
+        "line": 185,
         "nearby": [
           "Unavailable",
           "Active",
@@ -30491,12 +30603,34 @@
         ]
       }
     ],
+    "Include Diagnostic Logs": [
+      {
+        "file": "console/web/src/features/backups/BackupsPanel.tsx",
+        "line": 790,
+        "nearby": [
+          "Confirm Passphrase",
+          "Archived game and container logs can make backups much larger.",
+          "Cancel",
+          "Create the system backup"
+        ]
+      },
+      {
+        "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
+        "line": 221,
+        "nearby": [
+          "Keep one more",
+          "Archived game and container logs can make backups much larger.",
+          "Save a passphrase first",
+          "Save Settings"
+        ]
+      }
+    ],
     "Include Items": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 495,
+        "line": 510,
         "nearby": [
-          "Safety backups are off.",
+          "Buyback skips vendor-only schematics.",
           "Include Optional Content",
           "Run Buyback Sweep",
           "Run Sweep"
@@ -30506,10 +30640,10 @@
     "Include Optional Content": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 495,
+        "line": 510,
         "nearby": [
-          "Safety backups are on.",
-          "Safety backups are off.",
+          "Buyback includes vendor-only schematics you switch on.",
+          "Buyback skips vendor-only schematics.",
           "Include Items",
           "Run Buyback Sweep"
         ]
@@ -30695,7 +30829,7 @@
     "Install Game Files": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 351,
+        "line": 353,
         "nearby": [
           "System Backup Imported",
           "Import Failed",
@@ -30985,7 +31119,7 @@
     "Interval (Minutes)": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 772,
+        "line": 791,
         "nearby": [
           "Buys complete player-listed stacks when the per-unit ask is within the configured percentage of the selected price basis. A sweep checks eligibility first and, with Safety Backups on, creates a backup only when something qualifies. Seeded pricing follows the reseed augment-pricing choice; category multipliers may be tuned independently.",
           "Schedule",
@@ -30995,7 +31129,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 831,
+        "line": 850,
         "nearby": [
           "Replaces only the bot's NPC sell listings from the active seed plan. Each write run creates a backup (when Safety Backups are on), clears the bot listings on the selected exchange, and seeds fresh stock; player listings are never touched. Augments use bottom-of-range rolls, with either discounted or original plan pricing.",
           "Schedule",
@@ -31007,7 +31141,7 @@
     "Invalid Price or Empty Stack": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 820,
+        "line": 839,
         "nearby": [
           "Above Price Threshold",
           "Unknown Template",
@@ -31680,12 +31814,12 @@
     "Items from a game update that the bot leaves out of reseeds and buyback until you include them. Your per-item Bot Items settings are kept either way. Excluding a pack does not remove its existing listings; they go on the next reseed or when NPC listings are removed.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 748,
+        "line": 763,
         "nearby": [
           "Market Bot writes run without a restore point. Scheduled and manual runs are affected.",
           "Optional Content",
-          "Market Bot Sections",
-          "Buyback"
+          "Polar Cap schematics the game's vendor sells only for Processed Ice or House Scrip. Off by default.",
+          "Buy Back Vendor-Only Schematics"
         ]
       }
     ],
@@ -31868,7 +32002,7 @@
     "Keep": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 742,
+        "line": 744,
         "nearby": [
           "Repeat Every",
           "Hours",
@@ -31962,7 +32096,7 @@
     "Keep must be a whole number from 1 to 365.": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 224,
+        "line": 230,
         "nearby": [
           "Save a passphrase first",
           "Save Settings",
@@ -31974,7 +32108,7 @@
     "Keep Newest": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 210,
+        "line": 212,
         "nearby": [
           "Repeat Every",
           "Hours",
@@ -31986,24 +32120,24 @@
     "Keep one fewer": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 212,
+        "line": 214,
         "nearby": [
           "Hours",
           "Keep Newest",
           "Keep one more",
-          "Save a passphrase first"
+          "Archived game and container logs can make backups much larger."
         ]
       }
     ],
     "Keep one more": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 214,
+        "line": 216,
         "nearby": [
           "Keep Newest",
           "Keep one fewer",
-          "Save a passphrase first",
-          "Save Settings"
+          "Archived game and container logs can make backups much larger.",
+          "Include Diagnostic Logs"
         ]
       }
     ],
@@ -32267,7 +32401,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 150,
+        "line": 154,
         "nearby": [
           "Exchange",
           "Guilds",
@@ -32435,7 +32569,7 @@
       },
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 574,
+        "line": 575,
         "nearby": [
           "of",
           "Next",
@@ -32555,6 +32689,18 @@
         ]
       }
     ],
+    "Last refused request": [
+      {
+        "file": "console/web/src/features/settings/ApiKeysSection.tsx",
+        "line": 226,
+        "nearby": [
+          "Last Used",
+          "Expires",
+          "The key did not have this permission when the request arrived.",
+          "Dismiss"
+        ]
+      }
+    ],
     "Last Result": [
       {
         "file": "console/web/src/features/adminTools/ScheduledMapMessages.tsx",
@@ -32597,7 +32743,7 @@
           "Prefix",
           "Permissions",
           "Expires",
-          "Revoke API Key"
+          "Last refused request"
         ]
       }
     ],
@@ -32997,7 +33143,7 @@
     "Listing Durability %": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 852,
+        "line": 871,
         "nearby": [
           "Cheaper Than Patterns",
           "Original Plan Prices",
@@ -33087,7 +33233,7 @@
     "Live Market Average": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 793,
+        "line": 812,
         "nearby": [
           "Buyback Price Basis",
           "Seeded NPC Price",
@@ -33099,7 +33245,7 @@
     "Live Market Lowest": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 794,
+        "line": 813,
         "nearby": [
           "Seeded NPC Price",
           "Live Market Average",
@@ -33287,7 +33433,7 @@
     "Loading API Keys...": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 312,
+        "line": 342,
         "nearby": [
           "Copy",
           "I've Saved It",
@@ -33321,7 +33467,7 @@
     "Loading Backups...": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 708,
+        "line": 710,
         "nearby": [
           "Delete",
           "Delete backup",
@@ -34498,7 +34644,7 @@
     "Loading…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 672,
+        "line": 687,
         "nearby": [
           "About Market Bot",
           "Close",
@@ -34829,7 +34975,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 151,
+        "line": 155,
         "nearby": [
           "Guilds",
           "Landsraad",
@@ -34999,7 +35145,7 @@
     "Manual Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 1041,
+        "line": 1047,
         "nearby": [
           "SQL Safety Backup",
           "Imported Backup",
@@ -35538,7 +35684,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 152,
+        "line": 156,
         "nearby": [
           "Landsraad",
           "Logs",
@@ -35642,7 +35788,7 @@
     "Market Bot": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 669,
+        "line": 684,
         "nearby": [
           "No NPC listings to remove; no backup was taken.",
           "Market Bot Settings",
@@ -35654,7 +35800,7 @@
     "Market Bot Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 1034,
+        "line": 1040,
         "nearby": [
           "Unknown",
           "Automatic Backup",
@@ -35665,10 +35811,9 @@
     "Market Bot Sections": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 759,
+        "line": 778,
         "nearby": [
-          "Optional Content",
-          "Items from a game update that the bot leaves out of reseeds and buyback until you include them. Your per-item Bot Items settings are kept either way. Excluding a pack does not remove its existing listings; they go on the next reseed or when NPC listings are removed.",
+          "Buy Back Vendor-Only Schematics",
           "Buyback",
           "Reseed"
         ]
@@ -35689,7 +35834,7 @@
     "Market Bot Settings": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 666,
+        "line": 681,
         "nearby": [
           "The reseed schedule is enabled: the next scheduled run will repopulate this market. Disable the schedule to keep it unseeded.",
           "No NPC listings to remove; no backup was taken.",
@@ -35701,7 +35846,7 @@
     "Market Bot writes run without a restore point. Scheduled and manual runs are affected.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 742,
+        "line": 757,
         "nearby": [
           "Back Up the Database Before Every Write",
           "Back Up Before Every Write",
@@ -35736,7 +35881,7 @@
     "Market Reseed": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 827,
+        "line": 846,
         "nearby": [
           "Unknown Template",
           "Invalid Price or Empty Stack",
@@ -35782,7 +35927,7 @@
     "Max Buys Per Sweep": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 797,
+        "line": 816,
         "nearby": [
           "Live Market Average",
           "Live Market Lowest",
@@ -35791,7 +35936,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 798,
+        "line": 817,
         "nearby": [
           "Live Market Lowest",
           "Category Price Tuning",
@@ -36429,7 +36574,7 @@
     "Metadata File (.yaml)": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 716,
+        "line": 718,
         "nearby": [
           "Import Funcom External Backup",
           "Backup File (.backup)",
@@ -36942,7 +37087,7 @@
       },
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 363,
+        "line": 398,
         "nearby": [
           "Create API Key",
           "Name the key, choose its limits, then select its permissions.",
@@ -36954,7 +37099,7 @@
     "Name for a new plan": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 696,
+        "line": 711,
         "nearby": [
           "Plan Name",
           "Seed Plan Name",
@@ -37010,7 +37155,7 @@
     "Name the key, choose its limits, then select its permissions.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 361,
+        "line": 396,
         "nearby": [
           "Revoke this key",
           "Create API Key",
@@ -37034,7 +37179,7 @@
     "Named seed plans are CSV-backed lists the Market Bot can stock. The bundled catalog stays read-only. Set one plan as active to use it for reseeds and buyback price caps. Download CSV exports the selected plan with your Items edits (prices, listings, on/off switches, added items) applied; Upload CSV imports a UTF-8 CSV of names and numbers only (no extra columns, SQL, JSON, or formulas). Save as New Plan stores the selected plan with your Items edits under the name you enter.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 680,
+        "line": 695,
         "nearby": [
           "The active seed plan could not be read. Choose another plan or upload a CSV.",
           "Seed Plans",
@@ -37302,8 +37447,8 @@
         "nearby": [
           "Remove",
           "Unsafe — Excluded",
-          "Showing {count0}-{count1} of {count2} items.",
-          "Rows"
+          "The game's vendor sells this only for Processed Ice or House Scrip. It starts off; switch it on to list it for Solari. Buyback skips it unless Market Bot settings allow it.",
+          "Vendor-Only"
         ]
       },
       {
@@ -37320,7 +37465,7 @@
     "New Automatic Backup Passphrase": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 238,
+        "line": 244,
         "nearby": [
           "Automatic backups can't ask for a passphrase, so they use the one saved here. It is stored on this host with owner-only permissions, is never placed inside an archive, and cannot be read back. Only the Owner role can save, replace or remove it.",
           "Replacing it does not re-encrypt older archives. They still need the passphrase they were made with.",
@@ -37610,7 +37755,7 @@
       },
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 573,
+        "line": 574,
         "nearby": [
           "Page",
           "of",
@@ -37661,7 +37806,7 @@
     "No access": [
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 169,
+        "line": 173,
         "nearby": [
           "Updates",
           "Vehicles"
@@ -37729,7 +37874,7 @@
     "No API keys yet.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 313,
+        "line": 343,
         "nearby": [
           "I've Saved It",
           "Loading API Keys...",
@@ -37741,7 +37886,7 @@
     "No API keys yet. Create one to call this console from outside the browser.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 327,
+        "line": 362,
         "nearby": [
           "No API keys yet.",
           "Create a key to connect an external tool.",
@@ -38095,7 +38240,7 @@
     "No database backups have been created yet.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 708,
+        "line": 710,
         "nearby": [
           "Delete backup",
           "Loading Backups...",
@@ -38164,7 +38309,7 @@
     "No Exchanges Found": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 726,
+        "line": 741,
         "nearby": [
           "Exchanges with access points appear first because players can reach them in game. Saving a schedule binds it to the exchange selected here.",
           "Exchange",
@@ -38570,7 +38715,7 @@
     "No NPC listings to remove; no backup was taken.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 564,
+        "line": 579,
         "nearby": [
           "Remove Listings",
           "The reseed schedule is enabled: the next scheduled run will repopulate this market. Disable the schedule to keep it unseeded.",
@@ -38674,7 +38819,7 @@
     "No permissions match your search.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 428,
+        "line": 463,
         "nearby": [
           "of",
           "actions selected",
@@ -39075,7 +39220,7 @@
     "No seed plan selected.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 701,
+        "line": 716,
         "nearby": [
           "Name for a new plan",
           "Friendly name",
@@ -39087,7 +39232,7 @@
     "No Seed Plans": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 684,
+        "line": 699,
         "nearby": [
           "Seed Plan",
           "Plan Name",
@@ -39201,7 +39346,7 @@
     "No system backups have been created yet.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 818,
+        "line": 824,
         "nearby": [
           "Cancel the console restart",
           "Cancel",
@@ -39318,7 +39463,7 @@
     "nobody can ever decrypt": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 781,
+        "line": 783,
         "nearby": [
           "The archive is encrypted with the passphrase saved under Automatic System Backups. You need that passphrase to restore it.",
           "Set a passphrase for the new archive. It is entered twice because a typo produces an archive",
@@ -39422,7 +39567,7 @@
       },
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 388,
+        "line": 423,
         "nearby": [
           "Search permissions",
           "Search permissions...",
@@ -39783,7 +39928,7 @@
     "Not Saved": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 232,
+        "line": 238,
         "nearby": [
           "Saved Passphrase",
           "Saved",
@@ -39837,7 +39982,7 @@
     "Nothing changes until you apply.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 794,
+        "line": 800,
         "nearby": [
           ". What is replaced is copied to",
           "first.",
@@ -39849,7 +39994,7 @@
     "Nothing eligible; no backup was taken.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 519,
+        "line": 534,
         "nearby": [
           "Run Buyback Sweep",
           "Run Sweep",
@@ -40217,7 +40362,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 728,
+        "line": 730,
         "nearby": [
           "Automatic Backups",
           "ON",
@@ -40461,7 +40606,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 728,
+        "line": 730,
         "nearby": [
           "Automatic Backups",
           "OFF",
@@ -40676,7 +40821,7 @@
     "Only automatic archives count. Manual and imported archives are never removed by this setting. Saving deletes nothing now; the next scheduled run prunes.": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 228,
+        "line": 234,
         "nearby": [
           "Keep must be a whole number from 1 to 365.",
           "Automatic archives stored: {count0}. The next run removes {count1} and keeps {count2}",
@@ -41021,12 +41166,12 @@
     "Optional Content": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 748,
+        "line": 763,
         "nearby": [
           "Back Up Before Every Write",
           "Market Bot writes run without a restore point. Scheduled and manual runs are affected.",
           "Items from a game update that the bot leaves out of reseeds and buyback until you include them. Your per-item Bot Items settings are kept either way. Excluding a pack does not remove its existing listings; they go on the next reseed or when NPC listings are removed.",
-          "Market Bot Sections"
+          "Polar Cap schematics the game's vendor sells only for Processed Ice or House Scrip. Off by default."
         ]
       }
     ],
@@ -41093,7 +41238,7 @@
     "Optional. Leave blank for no expiry.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 364,
+        "line": 399,
         "nearby": [
           "The tool or service that will use this key.",
           "Expires",
@@ -41149,7 +41294,7 @@
     "Original Plan Prices": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 849,
+        "line": 868,
         "nearby": [
           "Augment Pricing",
           "Cheaper Than Patterns",
@@ -41991,7 +42136,7 @@
       },
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 572,
+        "line": 573,
         "nearby": [
           "First",
           "Previous",
@@ -42188,17 +42333,17 @@
     "Passphrase": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 783,
+        "line": 785,
         "nearby": [
           "nobody can ever decrypt",
           ", and this is the only copy of what is inside it.",
           "Confirm Passphrase",
-          "Cancel"
+          "Archived game and container logs can make backups much larger."
         ]
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 798,
+        "line": 804,
         "nearby": [
           "This archive was encrypted with the saved scheduled-backup passphrase.",
           "Saved",
@@ -42230,7 +42375,7 @@
     "Passphrase Not Removed": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 125,
+        "line": 127,
         "nearby": [
           "Removing Passphrase",
           "Passphrase Removed",
@@ -42242,7 +42387,7 @@
     "Passphrase Not Saved": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 98,
+        "line": 100,
         "nearby": [
           "Saving Passphrase",
           "Passphrase Saved"
@@ -42250,7 +42395,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 108,
+        "line": 110,
         "nearby": [
           "Saving Passphrase",
           "Passphrase Saved",
@@ -42262,7 +42407,7 @@
     "Passphrase Removed": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 122,
+        "line": 124,
         "nearby": [
           "Passphrase Not Saved",
           "Removing Passphrase",
@@ -42274,7 +42419,7 @@
     "Passphrase Saved": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 105,
+        "line": 107,
         "nearby": [
           "Passphrase Not Saved",
           "Saving Passphrase",
@@ -42806,7 +42951,7 @@
     "per item": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 853,
+        "line": 872,
         "nearby": [
           "Listing Durability %",
           "Seed Listing Durability",
@@ -42909,7 +43054,7 @@
       },
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 369,
+        "line": 404,
         "nearby": [
           "Requests per Minute",
           "The maximum request rate for this key.",
@@ -43169,7 +43314,7 @@
     "Plan Name": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 690,
+        "line": 705,
         "nearby": [
           "Seed Plan",
           "No Seed Plans",
@@ -43486,7 +43631,7 @@
     "Player Listings Checked": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 814,
+        "line": 833,
         "nearby": [
           "% threshold using the",
           "price basis.",
@@ -43694,7 +43839,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 155,
+        "line": 159,
         "nearby": [
           "Realtime Data",
           "Chat",
@@ -43896,6 +44041,17 @@
           "Authorization Failed",
           "Unset",
           "Doctor Diagnostics"
+        ]
+      }
+    ],
+    "Polar Cap schematics the game's vendor sells only for Processed Ice or House Scrip. Off by default.": [
+      {
+        "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
+        "line": 770,
+        "nearby": [
+          "Optional Content",
+          "Items from a game update that the bot leaves out of reseeds and buyback until you include them. Your per-item Bot Items settings are kept either way. Excluding a pack does not remove its existing listings; they go on the next reseed or when NPC listings are removed.",
+          "Buy Back Vendor-Only Schematics"
         ]
       }
     ],
@@ -44185,7 +44341,7 @@
     "Pre-update Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 1038,
+        "line": 1044,
         "nearby": [
           "Restore Safety Backup",
           "Vehicle Delete Safety Backup",
@@ -44232,7 +44388,7 @@
     "Preparing database restore.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 962,
+        "line": 968,
         "nearby": [
           "Stopping Dune services before the database restore.",
           "Creating a pre-restore safety backup.",
@@ -44490,7 +44646,7 @@
     "Preview Only - Nothing Changed": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 373,
+        "line": 375,
         "nearby": [
           "Import Failed",
           "Install Game Files",
@@ -44514,7 +44670,7 @@
     "Preview Restore": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 801,
+        "line": 807,
         "nearby": [
           "Restore passphrase",
           "Cancel",
@@ -44616,7 +44772,7 @@
       },
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 571,
+        "line": 572,
         "nearby": [
           "Rows",
           "First",
@@ -44672,7 +44828,7 @@
     "Price Basis": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 790,
+        "line": 809,
         "nearby": [
           "Buyback Percent",
           "Buyback Price Basis",
@@ -44683,7 +44839,7 @@
     "price basis.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 812,
+        "line": 831,
         "nearby": [
           "at the",
           "% threshold using the",
@@ -44695,7 +44851,7 @@
     "Price Multiplier": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 784,
+        "line": 803,
         "nearby": [
           "Run Automatically",
           "Pricing and Limits",
@@ -44705,7 +44861,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 843,
+        "line": 862,
         "nearby": [
           "Run Automatically",
           "Pricing",
@@ -44717,7 +44873,7 @@
     "Pricing": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 841,
+        "line": 860,
         "nearby": [
           "Run Reseed on a Schedule",
           "Run Automatically",
@@ -44729,7 +44885,7 @@
     "Pricing and Limits": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 782,
+        "line": 801,
         "nearby": [
           "Run Buyback on a Schedule",
           "Run Automatically",
@@ -44777,7 +44933,7 @@
     "Probe Eligibility": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 806,
+        "line": 825,
         "nearby": [
           "Save Buyback Schedule",
           "Probing…",
@@ -44789,7 +44945,7 @@
     "Probing…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 806,
+        "line": 825,
         "nearby": [
           "Saving…",
           "Save Buyback Schedule",
@@ -45905,7 +46061,7 @@
     "Read": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 389,
+        "line": 424,
         "nearby": [
           "Search permissions...",
           "None",
@@ -45929,7 +46085,7 @@
     "Read-only probe for exchange": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 812,
+        "line": 831,
         "nearby": [
           "Buyback Diagnostics",
           "Why Listings Were Not Bought",
@@ -45953,7 +46109,7 @@
     "Read+Write": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 391,
+        "line": 426,
         "nearby": [
           "None",
           "Read",
@@ -46112,7 +46268,7 @@
     "Realtime Data": [
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 153,
+        "line": 157,
         "nearby": [
           "Logs",
           "Maps",
@@ -46305,7 +46461,7 @@
     "Recognized in Seed Plan": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 815,
+        "line": 834,
         "nearby": [
           "price basis.",
           "Player Listings Checked",
@@ -46523,7 +46679,7 @@
     "Recreating the Dune database before import.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 959,
+        "line": 965,
         "nearby": [
           "Adapting imported backup to this Docker battlegroup.",
           "Restoring database contents from the selected backup.",
@@ -47076,7 +47232,7 @@
     "Refresh Backups": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 671,
+        "line": 673,
         "nearby": [
           "Funcom Backups",
           "A snapshot of the game database only — characters, bases, vehicles, inventories and world state. These contain no console configuration and no credentials, so restoring one onto a fresh host still leaves every setting to re-enter by hand. Use a System Backup below to move a server to new hardware.",
@@ -47086,7 +47242,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 759,
+        "line": 761,
         "nearby": [
           "there is no way to recover it without that passphrase",
           ". Store the passphrase somewhere durable and separate from the archive.",
@@ -47655,7 +47811,7 @@
     "Relinking restored characters to current Docker player identities.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 955,
+        "line": 961,
         "nearby": [
           "Database restore completed successfully. Dune services are restarting.",
           "Database restore completed successfully. Restarting Dune services.",
@@ -47965,7 +48121,7 @@
     "Remove Listings": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 556,
+        "line": 571,
         "nearby": [
           "Run Reseed",
           "Remove NPC Listings",
@@ -47989,7 +48145,7 @@
     "Remove NPC Listings": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 555,
+        "line": 570,
         "nearby": [
           "Run Market Reseed",
           "Run Reseed",
@@ -47999,7 +48155,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 864,
+        "line": 883,
         "nearby": [
           "Run Reseed Now",
           "Removing…",
@@ -48010,7 +48166,7 @@
     "Remove Passphrase": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 242,
+        "line": 248,
         "nearby": [
           "Save Passphrase",
           "Turn off automatic system backups first"
@@ -48133,7 +48289,7 @@
     "Removing Passphrase": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 119,
+        "line": 121,
         "nearby": [
           "Passphrase Saved",
           "Passphrase Not Saved",
@@ -48179,7 +48335,7 @@
     "Removing…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 864,
+        "line": 883,
         "nearby": [
           "Running…",
           "Run Reseed Now",
@@ -48497,7 +48653,7 @@
     "Repeat Every": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 741,
+        "line": 743,
         "nearby": [
           "OFF",
           "First Backup Time",
@@ -48507,7 +48663,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 208,
+        "line": 210,
         "nearby": [
           "Save a passphrase below before turning on automatic system backups.",
           "First Backup Time",
@@ -48531,7 +48687,7 @@
     "Replace Passphrase": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 241,
+        "line": 247,
         "nearby": [
           "Automatic Backup Passphrase",
           "Confirm Automatic Backup Passphrase",
@@ -48543,7 +48699,7 @@
     "Replaces": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 398,
+        "line": 400,
         "nearby": [
           "Restore",
           "Backup",
@@ -48555,7 +48711,7 @@
     "Replaces only the bot's NPC sell listings from the active seed plan. Each write run creates a backup (when Safety Backups are on), clears the bot listings on the selected exchange, and seeds fresh stock; player listings are never touched. Augments use bottom-of-range rolls, with either discounted or original plan pricing.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 827,
+        "line": 846,
         "nearby": [
           "Invalid Price or Empty Stack",
           "Market Reseed",
@@ -48567,7 +48723,7 @@
     "replaces this server's": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 794,
+        "line": 800,
         "nearby": [
           "Restore System Backup",
           "Restoring",
@@ -48579,7 +48735,7 @@
     "Replacing it does not re-encrypt older archives. They still need the passphrase they were made with.": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 237,
+        "line": 243,
         "nearby": [
           "Saved",
           "Automatic backups can't ask for a passphrase, so they use the one saved here. It is stored on this host with owner-only permissions, is never placed inside an archive, and cannot be read back. Only the Owner role can save, replace or remove it.",
@@ -48633,7 +48789,7 @@
     "Requests per Minute": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 365,
+        "line": 400,
         "nearby": [
           "Expires",
           "Optional. Leave blank for no expiry.",
@@ -48866,7 +49022,7 @@
     "Reseed": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 761,
+        "line": 780,
         "nearby": [
           "Market Bot Sections",
           "Buyback",
@@ -49770,7 +49926,7 @@
     "Restarting Dune Services": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 947,
+        "line": 953,
         "nearby": [
           "Restore Successful",
           "Database restore completed successfully. Dune services are restarting.",
@@ -49861,7 +50017,7 @@
     "Restarting The Console": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 808,
+        "line": 814,
         "nearby": [
           "Preview Restore",
           "Apply Restore",
@@ -49919,7 +50075,7 @@
     "Restore": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 394,
+        "line": 396,
         "nearby": [
           "The passphrase opened the archive. Review what it would replace below, then apply.",
           "Restore System Backup",
@@ -49929,7 +50085,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 684,
+        "line": 686,
         "nearby": [
           "Select All",
           "Select",
@@ -49939,7 +50095,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 694,
+        "line": 696,
         "nearby": [
           "Restore backup",
           "Restore Backup",
@@ -49949,7 +50105,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 828,
+        "line": 834,
         "nearby": [
           "Select All",
           "Select",
@@ -50025,7 +50181,7 @@
     "Restore backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 684,
+        "line": 686,
         "nearby": [
           "Select",
           "Restore",
@@ -50036,7 +50192,7 @@
     "Restore Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 693,
+        "line": 695,
         "nearby": [
           "Restore",
           "Restore backup",
@@ -50071,7 +50227,7 @@
     "Restore Completed": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 921,
+        "line": 927,
         "nearby": [
           "Attention Required",
           "Funcom token mismatch detected. Please update your token to match the one used with the previous Battlegroup ID from the Server Controls.",
@@ -50218,7 +50374,7 @@
     "Restore passphrase": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 798,
+        "line": 804,
         "nearby": [
           "Saved",
           "Passphrase",
@@ -50253,7 +50409,7 @@
     "Restore Safety Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 1036,
+        "line": 1042,
         "nearby": [
           "Market Bot Backup",
           "Automatic Backup",
@@ -50311,7 +50467,7 @@
     "Restore Successful": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 934,
+        "line": 940,
         "nearby": [
           "Database restore finished and the Dune console restart completed.",
           "Backup Restore Failed",
@@ -50323,7 +50479,7 @@
     "Restore System Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 393,
+        "line": 395,
         "nearby": [
           "Preview Only - Nothing Changed",
           "The passphrase opened the archive. Review what it would replace below, then apply.",
@@ -50333,7 +50489,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 792,
+        "line": 798,
         "nearby": [
           "Create the system backup",
           "Create",
@@ -50368,7 +50524,7 @@
     "Restoring": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 794,
+        "line": 800,
         "nearby": [
           "Create",
           "Restore System Backup",
@@ -50412,7 +50568,7 @@
     "Restoring Backup...": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 465,
+        "line": 467,
         "nearby": [
           "System Backup Restored",
           "Configuration, credentials and the database were replaced. Dune services are stopped - start them from Server Controls to bring the restored configuration up. The admin password and database credentials may now differ from the ones this session is using.",
@@ -50422,7 +50578,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 948,
+        "line": 954,
         "nearby": [
           "Database restore completed successfully. Dune services are restarting.",
           "Restarting Dune Services",
@@ -50445,7 +50601,7 @@
     "Restoring database contents from the selected backup.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 958,
+        "line": 964,
         "nearby": [
           "Changing Docker to use the backup battlegroup ID.",
           "Adapting imported backup to this Docker battlegroup.",
@@ -50894,9 +51050,9 @@
     "Revoke": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 211,
+        "line": 241,
         "nearby": [
-          "Expires",
+          "Dismiss",
           "Revoke API Key",
           "This key has expired. Create a new key to restore access.",
           "Give external tools their own API keys, with only the permissions they need. You can disable or revoke a key at any time."
@@ -50906,10 +51062,10 @@
     "Revoke API Key": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 211,
+        "line": 241,
         "nearby": [
-          "Last Used",
-          "Expires",
+          "The key did not have this permission when the request arrived.",
+          "Dismiss",
           "Revoke",
           "This key has expired. Create a new key to restore access."
         ]
@@ -50918,7 +51074,7 @@
     "Revoke this key": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 339,
+        "line": 374,
         "nearby": [
           "Create a key to connect an external tool.",
           "No API keys yet. Create one to call this console from outside the browser.",
@@ -51178,9 +51334,9 @@
       },
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 565,
+        "line": 566,
         "nearby": [
-          "New",
+          "Vendor-Only",
           "Showing {count0}-{count1} of {count2} items.",
           "First",
           "Previous"
@@ -51280,7 +51436,7 @@
     "Run Automatically": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 777,
+        "line": 796,
         "nearby": [
           "Buyback Interval Minutes",
           "Run Buyback on a Schedule",
@@ -51290,7 +51446,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 836,
+        "line": 855,
         "nearby": [
           "Seed Interval Minutes",
           "Run Reseed on a Schedule",
@@ -51302,7 +51458,7 @@
     "Run Buyback on a Schedule": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 776,
+        "line": 795,
         "nearby": [
           "Interval (Minutes)",
           "Buyback Interval Minutes",
@@ -51314,7 +51470,7 @@
     "Run Buyback Sweep": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 511,
+        "line": 526,
         "nearby": [
           "Include Optional Content",
           "Include Items",
@@ -51358,7 +51514,7 @@
     "Run Market Reseed": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 542,
+        "line": 557,
         "nearby": [
           "Nothing eligible; no backup was taken.",
           "Buyback sweep log cleared.",
@@ -51405,7 +51561,7 @@
     "Run Reseed": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 542,
+        "line": 557,
         "nearby": [
           "Buyback sweep log cleared.",
           "Run Market Reseed",
@@ -51417,7 +51573,7 @@
     "Run Reseed Now": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 863,
+        "line": 882,
         "nearby": [
           "Save Reseed Schedule",
           "Running…",
@@ -51429,7 +51585,7 @@
     "Run Reseed on a Schedule": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 835,
+        "line": 854,
         "nearby": [
           "Interval (Minutes)",
           "Seed Interval Minutes",
@@ -51452,7 +51608,7 @@
     "Run Sweep": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 511,
+        "line": 526,
         "nearby": [
           "Include Items",
           "Run Buyback Sweep",
@@ -51464,7 +51620,7 @@
     "Run Sweep Now": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 807,
+        "line": 826,
         "nearby": [
           "Probe Eligibility",
           "Running…",
@@ -51582,7 +51738,7 @@
     "Running…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 807,
+        "line": 826,
         "nearby": [
           "Probing…",
           "Probe Eligibility",
@@ -51592,7 +51748,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 863,
+        "line": 882,
         "nearby": [
           "Saving…",
           "Save Reseed Schedule",
@@ -51675,7 +51831,7 @@
     "Safety Backups": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 736,
+        "line": 751,
         "nearby": [
           "Exchange",
           "No Exchanges Found",
@@ -51691,8 +51847,8 @@
         "nearby": [
           "Disable Backups",
           "Safety backups are on.",
-          "Include Optional Content",
-          "Include Items"
+          "Allow Vendor-Only Buyback",
+          "Allow Buyback"
         ]
       }
     ],
@@ -51704,14 +51860,14 @@
           "Disable Safety Backups",
           "Disable Backups",
           "Safety backups are off.",
-          "Include Optional Content"
+          "Allow Vendor-Only Buyback"
         ]
       }
     ],
     "Safety Backups Off": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 736,
+        "line": 751,
         "nearby": [
           "No Exchanges Found",
           "Safety Backups",
@@ -51909,7 +52065,7 @@
     "Save a passphrase below before turning on automatic system backups.": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 205,
+        "line": 207,
         "nearby": [
           "ON",
           "OFF",
@@ -51921,7 +52077,7 @@
     "Save a passphrase first": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 188,
+        "line": 190,
         "nearby": [
           "Inactive",
           "Automatic System Backups"
@@ -51929,10 +52085,10 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 217,
+        "line": 223,
         "nearby": [
-          "Keep one fewer",
-          "Keep one more",
+          "Archived game and container logs can make backups much larger.",
+          "Include Diagnostic Logs",
           "Save Settings",
           "Keep must be a whole number from 1 to 365."
         ]
@@ -52011,7 +52167,7 @@
     "Save as New Plan": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 707,
+        "line": 722,
         "nearby": [
           "Save Plan Name",
           "Saving…",
@@ -52035,7 +52191,7 @@
     "Save Buyback Schedule": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 805,
+        "line": 824,
         "nearby": [
           "Category Price Tuning",
           "Saving…",
@@ -52107,7 +52263,7 @@
       },
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 585,
+        "line": 586,
         "nearby": [
           "Discard Changes",
           "Saving…"
@@ -52276,7 +52432,7 @@
     "Save or discard your changes before leaving Bot Items.": [
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 581,
+        "line": 582,
         "nearby": [
           "Last",
           "Unsaved Change",
@@ -52321,7 +52477,7 @@
     "Save Passphrase": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 241,
+        "line": 247,
         "nearby": [
           "Confirm Automatic Backup Passphrase",
           "Replace Passphrase",
@@ -52345,7 +52501,7 @@
     "Save Plan Name": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 706,
+        "line": 721,
         "nearby": [
           "Set as Active Plan",
           "Saving…",
@@ -52392,7 +52548,7 @@
     "Save Reseed Schedule": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 862,
+        "line": 881,
         "nearby": [
           "Commodity Stack Quantities",
           "Saving…",
@@ -52482,7 +52638,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 743,
+        "line": 745,
         "nearby": [
           "Keep",
           "Days",
@@ -52502,9 +52658,9 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 217,
+        "line": 223,
         "nearby": [
-          "Keep one more",
+          "Include Diagnostic Logs",
           "Save a passphrase first",
           "Keep must be a whole number from 1 to 365.",
           "Automatic archives stored: {count0}. The next run removes {count1} and keeps {count2}"
@@ -52596,7 +52752,7 @@
     "Saved": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 797,
+        "line": 803,
         "nearby": [
           "Nothing changes until you apply.",
           "This archive was encrypted with the saved scheduled-backup passphrase.",
@@ -52616,7 +52772,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 232,
+        "line": 238,
         "nearby": [
           "Only automatic archives count. Manual and imported archives are never removed by this setting. Saving deletes nothing now; the next scheduled run prunes.",
           "Saved Passphrase",
@@ -52625,7 +52781,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 233,
+        "line": 239,
         "nearby": [
           "Not Saved",
           "Automatic backups can't ask for a passphrase, so they use the one saved here. It is stored on this host with owner-only permissions, is never placed inside an archive, and cannot be read back. Only the Owner role can save, replace or remove it.",
@@ -52678,7 +52834,7 @@
     "Saved Passphrase": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 232,
+        "line": 238,
         "nearby": [
           "Automatic archives stored: {count0}. The next run removes {count1} and keeps {count2}",
           "Only automatic archives count. Manual and imported archives are never removed by this setting. Saving deletes nothing now; the next scheduled run prunes.",
@@ -52809,7 +52965,7 @@
     "Saving Automatic Backup Settings...": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 465,
+        "line": 467,
         "nearby": [
           "Restoring Backup...",
           "Deleting Backup...",
@@ -52902,7 +53058,7 @@
     "Saving Passphrase": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 102,
+        "line": 104,
         "nearby": [
           "Passphrase Not Saved",
           "Passphrase Saved"
@@ -52968,7 +53124,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 157,
+        "line": 159,
         "nearby": [
           "Passphrase Not Removed",
           "Schedule Not Saved",
@@ -53215,7 +53371,7 @@
     "Saving…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 706,
+        "line": 721,
         "nearby": [
           "Setting…",
           "Set as Active Plan",
@@ -53224,7 +53380,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 707,
+        "line": 722,
         "nearby": [
           "Save Plan Name",
           "Save as New Plan",
@@ -53233,7 +53389,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 805,
+        "line": 824,
         "nearby": [
           "Max Buys Per Sweep",
           "Category Price Tuning",
@@ -53243,7 +53399,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 862,
+        "line": 881,
         "nearby": [
           "Category Price Tuning",
           "Commodity Stack Quantities",
@@ -53262,7 +53418,7 @@
       },
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 585,
+        "line": 586,
         "nearby": [
           "Save or discard your changes before leaving Bot Items.",
           "Discard Changes",
@@ -53333,7 +53489,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 770,
+        "line": 789,
         "nearby": [
           "Buyback Sweeps",
           "Buys complete player-listed stacks when the per-unit ask is within the configured percentage of the selected price basis. A sweep checks eligibility first and, with Safety Backups on, creates a backup only when something qualifies. Seeded pricing follows the reseed augment-pricing choice; category multipliers may be tuned independently.",
@@ -53343,7 +53499,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 829,
+        "line": 848,
         "nearby": [
           "Market Reseed",
           "Replaces only the bot's NPC sell listings from the active seed plan. Each write run creates a backup (when Safety Backups are on), clears the bot listings on the selected exchange, and seeds fresh stock; player listings are never touched. Augments use bottom-of-range rolls, with either discounted or original plan pricing.",
@@ -53377,7 +53533,7 @@
     "Schedule Not Saved": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 153,
+        "line": 155,
         "nearby": [
           "Passphrase Removed",
           "Passphrase Not Removed",
@@ -53387,7 +53543,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 167,
+        "line": 169,
         "nearby": [
           "Turning Off Schedule",
           "Schedule Saved",
@@ -53396,7 +53552,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 170,
+        "line": 172,
         "nearby": [
           "Schedule Saved",
           "Unavailable",
@@ -53472,7 +53628,7 @@
     "Schedule Saved": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 165,
+        "line": 167,
         "nearby": [
           "Saving Schedule",
           "Turning Off Schedule",
@@ -54080,7 +54236,7 @@
     "Search permissions": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 372,
+        "line": 407,
         "nearby": [
           "selected",
           "Clear All",
@@ -54092,7 +54248,7 @@
     "Search permissions...": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 372,
+        "line": 407,
         "nearby": [
           "Clear All",
           "Search permissions",
@@ -54265,7 +54421,7 @@
     "Seed Interval Minutes": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 832,
+        "line": 851,
         "nearby": [
           "Schedule",
           "Interval (Minutes)",
@@ -54277,7 +54433,7 @@
     "Seed Listing Durability": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 853,
+        "line": 872,
         "nearby": [
           "Original Plan Prices",
           "Listing Durability %",
@@ -54289,7 +54445,7 @@
     "Seed Plan": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 682,
+        "line": 697,
         "nearby": [
           "Seed Plans",
           "Named seed plans are CSV-backed lists the Market Bot can stock. The bundled catalog stays read-only. Set one plan as active to use it for reseeds and buyback price caps. Download CSV exports the selected plan with your Items edits (prices, listings, on/off switches, added items) applied; Upload CSV imports a UTF-8 CSV of names and numbers only (no extra columns, SQL, JSON, or formulas). Save as New Plan stores the selected plan with your Items edits under the name you enter.",
@@ -54298,7 +54454,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 683,
+        "line": 698,
         "nearby": [
           "Named seed plans are CSV-backed lists the Market Bot can stock. The bundled catalog stays read-only. Set one plan as active to use it for reseeds and buyback price caps. Download CSV exports the selected plan with your Items edits (prices, listings, on/off switches, added items) applied; Upload CSV imports a UTF-8 CSV of names and numbers only (no extra columns, SQL, JSON, or formulas). Save as New Plan stores the selected plan with your Items edits under the name you enter.",
           "No Seed Plans",
@@ -54309,7 +54465,7 @@
     "Seed Plan Name": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 692,
+        "line": 707,
         "nearby": [
           "No Seed Plans",
           "Plan Name",
@@ -54331,7 +54487,7 @@
     "Seed Plans": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 680,
+        "line": 695,
         "nearby": [
           "The bundled market seed plan is missing. Repair or reinstall the console release.",
           "The active seed plan could not be read. Choose another plan or upload a CSV.",
@@ -54343,7 +54499,7 @@
     "Seed Price Multiplier": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 844,
+        "line": 863,
         "nearby": [
           "Pricing",
           "Price Multiplier",
@@ -54354,7 +54510,7 @@
     "Seeded NPC Price": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 792,
+        "line": 811,
         "nearby": [
           "Price Basis",
           "Buyback Price Basis",
@@ -54366,7 +54522,7 @@
     "Select": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 682,
+        "line": 684,
         "nearby": [
           "Select all backups",
           "Select All",
@@ -54376,7 +54532,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 826,
+        "line": 832,
         "nearby": [
           "Select all system backups",
           "Select All",
@@ -54408,7 +54564,7 @@
     "Select a .backup file.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 520,
+        "line": 522,
         "nearby": [
           "Backup interval must be a whole number from 1 to 168 hours.",
           "Import Failed",
@@ -54465,7 +54621,7 @@
     "Select All": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 680,
+        "line": 682,
         "nearby": [
           "Select all backups",
           "Select",
@@ -54474,7 +54630,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 825,
+        "line": 831,
         "nearby": [
           "Select all system backups",
           "Select",
@@ -54495,7 +54651,7 @@
     "Select all backups": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 680,
+        "line": 682,
         "nearby": [
           "Delete Selected (",
           "Delete All Backups",
@@ -54518,7 +54674,7 @@
     "Select all system backups": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 825,
+        "line": 831,
         "nearby": [
           "Cancel",
           "No system backups have been created yet.",
@@ -54684,7 +54840,7 @@
     "Select the matching .backup.yaml file.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 524,
+        "line": 526,
         "nearby": [
           "Select a .backup file.",
           "Import Failed",
@@ -54807,7 +54963,7 @@
       },
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 370,
+        "line": 405,
         "nearby": [
           "Choose access for each area. Everything starts at None.",
           "of",
@@ -55099,7 +55255,7 @@
     "Server": [
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 156,
+        "line": 160,
         "nearby": [
           "Chat",
           "Players",
@@ -55776,7 +55932,7 @@
     "Set a passphrase for the new archive. It is entered twice because a typo produces an archive": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 781,
+        "line": 783,
         "nearby": [
           "Use Saved Passphrase",
           "The archive is encrypted with the passphrase saved under Automatic System Backups. You need that passphrase to restore it.",
@@ -55800,7 +55956,7 @@
     "Set as Active Plan": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 705,
+        "line": 720,
         "nearby": [
           "The bot cannot seed until an available plan is active.",
           "Setting…",
@@ -56072,7 +56228,7 @@
     "Setting…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 705,
+        "line": 720,
         "nearby": [
           "No seed plan selected.",
           "The bot cannot seed until an available plan is active.",
@@ -56666,10 +56822,10 @@
       },
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 562,
+        "line": 563,
         "nearby": [
-          "Unsafe — Excluded",
-          "New",
+          "The game's vendor sells this only for Processed Ice or House Scrip. It starts off; switch it on to list it for Solari. Buyback skips it unless Market Bot settings allow it.",
+          "Vendor-Only",
           "Rows",
           "First"
         ]
@@ -56923,7 +57079,7 @@
     "Sietches": [
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 157,
+        "line": 161,
         "nearby": [
           "Players",
           "Server",
@@ -57776,7 +57932,7 @@
     "SQL Safety Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 1039,
+        "line": 1045,
         "nearby": [
           "Vehicle Delete Safety Backup",
           "Pre-update Backup",
@@ -58684,7 +58840,7 @@
     "Stopping Dune services before the database restore.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 960,
+        "line": 966,
         "nearby": [
           "Restoring database contents from the selected backup.",
           "Recreating the Dune database before import.",
@@ -58760,7 +58916,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 158,
+        "line": 162,
         "nearby": [
           "Server",
           "Sietches",
@@ -58897,7 +59053,7 @@
     "stored, not applied": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 841,
+        "line": 847,
         "nearby": [
           "a download produced, or a bare",
           ". It is",
@@ -59351,7 +59507,7 @@
     "System Backup Failed": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 199,
+        "line": 200,
         "nearby": [
           "Inactive",
           "Creating System Backup",
@@ -59360,7 +59516,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 208,
+        "line": 209,
         "nearby": [
           "Creating System Backup",
           "The passphrase must be at least 12 characters."
@@ -59368,7 +59524,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 213,
+        "line": 214,
         "nearby": [
           "The passphrase must be at least 12 characters.",
           "The passphrase must use at least 5 different characters."
@@ -59376,7 +59532,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 217,
+        "line": 218,
         "nearby": [
           "The passphrase must use at least 5 different characters.",
           "The two passphrases do not match.",
@@ -59385,7 +59541,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 232,
+        "line": 233,
         "nearby": [
           "The two passphrases do not match.",
           "Creating System Backup",
@@ -59397,7 +59553,7 @@
     "System Backup File (.tar or .tar.gz.enc)": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 843,
+        "line": 849,
         "nearby": [
           "stored, not applied",
           "— restore it afterwards, with its passphrase.",
@@ -59409,7 +59565,7 @@
     "System Backup Imported": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 306,
+        "line": 308,
         "nearby": [
           "Uploading System Backup",
           "Import Failed",
@@ -59432,7 +59588,7 @@
     "System Backup Restored": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 422,
+        "line": 424,
         "nearby": [
           "Replaces",
           "After",
@@ -59465,7 +59621,7 @@
     "System Backups (Encrypted)": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 754,
+        "line": 756,
         "nearby": [
           "Days",
           "Save Settings",
@@ -59677,7 +59833,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 901,
+        "line": 907,
         "nearby": [
           "Import",
           "What went wrong",
@@ -60295,7 +60451,7 @@
     "The active seed plan could not be read. Choose another plan or upload a CSV.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 675,
+        "line": 690,
         "nearby": [
           "The Market Bot is unsupported by the detected database schema.",
           "The bundled market seed plan is missing. Repair or reinstall the console release.",
@@ -60331,7 +60487,7 @@
     "The archive is encrypted with the passphrase saved under Automatic System Backups. You need that passphrase to restore it.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 778,
+        "line": 780,
         "nearby": [
           "Create System Backup",
           "Use Saved Passphrase",
@@ -60367,7 +60523,7 @@
     "The backup file must end with .backup.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 528,
+        "line": 530,
         "nearby": [
           "Select the matching .backup.yaml file.",
           "Import Failed",
@@ -60402,7 +60558,7 @@
     "The bot cannot seed until an available plan is active.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 702,
+        "line": 717,
         "nearby": [
           "Friendly name",
           "No seed plan selected.",
@@ -60426,7 +60582,7 @@
     "The bundled market seed plan is missing. Repair or reinstall the console release.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 674,
+        "line": 689,
         "nearby": [
           "Loading…",
           "The Market Bot is unsupported by the detected database schema.",
@@ -60507,7 +60663,7 @@
     "The Console is still running the configuration from before the restore. Restarting it loads the restored one. If the archive carried a different admin password you will be asked to sign in again.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 810,
+        "line": 816,
         "nearby": [
           "Apply Restore",
           "Restarting The Console",
@@ -60715,7 +60871,7 @@
     "the entire database": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 794,
+        "line": 800,
         "nearby": [
           "replaces this server's",
           "and",
@@ -60950,6 +61106,18 @@
         ]
       }
     ],
+    "The game's vendor sells this only for Processed Ice or House Scrip. It starts off; switch it on to list it for Solari. Buyback skips it unless Market Bot settings allow it.": [
+      {
+        "file": "console/web/src/features/exchange/BotItemsTab.tsx",
+        "line": 513,
+        "nearby": [
+          "Unsafe — Excluded",
+          "New",
+          "Vendor-Only",
+          "Showing {count0}-{count1} of {count2} items."
+        ]
+      }
+    ],
     "The group entry is marked purchased.": [
       {
         "file": "console/web/src/features/players/researchTabCards.ts",
@@ -60959,6 +61127,18 @@
           "Locked by the game:",
           "Nothing to unlock: every piece that can be unlocked here is done already.",
           "The player will see it on next login."
+        ]
+      }
+    ],
+    "The key did not have this permission when the request arrived.": [
+      {
+        "file": "console/web/src/features/settings/ApiKeysSection.tsx",
+        "line": 229,
+        "nearby": [
+          "Expires",
+          "Last refused request",
+          "Dismiss",
+          "Revoke API Key"
         ]
       }
     ],
@@ -61069,7 +61249,7 @@
     "The Market Bot is unsupported by the detected database schema.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 673,
+        "line": 688,
         "nearby": [
           "Close",
           "Loading…",
@@ -61091,7 +61271,7 @@
     "The maximum request rate for this key.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 365,
+        "line": 400,
         "nearby": [
           "Optional. Leave blank for no expiry.",
           "Requests per Minute",
@@ -61103,7 +61283,7 @@
     "The metadata file must end with .yaml or .yml.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 532,
+        "line": 534,
         "nearby": [
           "The backup file must end with .backup.",
           "Import Failed",
@@ -61125,7 +61305,7 @@
     "The passphrase must be at least 12 characters.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 208,
+        "line": 209,
         "nearby": [
           "System Backup Failed",
           "The passphrase must use at least 5 different characters."
@@ -61135,7 +61315,7 @@
     "The passphrase must use at least 5 different characters.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 213,
+        "line": 214,
         "nearby": [
           "The passphrase must be at least 12 characters.",
           "System Backup Failed",
@@ -61146,7 +61326,7 @@
     "The passphrase opened the archive. Review what it would replace below, then apply.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 374,
+        "line": 376,
         "nearby": [
           "Install Game Files",
           "Preview Only - Nothing Changed",
@@ -61319,7 +61499,7 @@
     "The reseed schedule is enabled: the next scheduled run will repopulate this market. Disable the schedule to keep it unseeded.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 558,
+        "line": 573,
         "nearby": [
           "Remove NPC Listings",
           "Remove Listings",
@@ -61542,7 +61722,7 @@
     "The tool or service that will use this key.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 363,
+        "line": 398,
         "nearby": [
           "Name",
           "e.g. Map Viewer",
@@ -61554,7 +61734,7 @@
     "The two passphrases do not match.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 217,
+        "line": 218,
         "nearby": [
           "The passphrase must use at least 5 different characters.",
           "System Backup Failed",
@@ -61670,7 +61850,7 @@
     "there is no way to recover it without that passphrase": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 755,
+        "line": 757,
         "nearby": [
           "and every file in",
           "— the Funcom token, admin console password, RMQ credentials, sietch join password and IAM policies. It is encrypted with the passphrase you set here, and",
@@ -61842,7 +62022,7 @@
     "This archive was encrypted with the saved scheduled-backup passphrase.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 796,
+        "line": 802,
         "nearby": [
           "first.",
           "Nothing changes until you apply.",
@@ -62269,7 +62449,7 @@
     "This key has expired. Create a new key to restore access.": [
       {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
-        "line": 265,
+        "line": 295,
         "nearby": [
           "Revoke API Key",
           "Revoke",
@@ -63457,7 +63637,7 @@
     "Turn off automatic system backups first": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 242,
+        "line": 248,
         "nearby": [
           "Replace Passphrase",
           "Save Passphrase",
@@ -63488,7 +63668,7 @@
     "Turning Off Schedule": [
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 157,
+        "line": 159,
         "nearby": [
           "Schedule Not Saved",
           "Saving Schedule",
@@ -63745,7 +63925,7 @@
       },
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 144,
+        "line": 145,
         "nearby": [
           "System Backups",
           "Server Transfer Import",
@@ -63784,7 +63964,7 @@
       },
       {
         "file": "console/web/src/features/backups/SystemBackupScheduleCard.tsx",
-        "line": 183,
+        "line": 185,
         "nearby": [
           "Schedule Not Saved",
           "Active",
@@ -64210,7 +64390,7 @@
     "Unknown Template": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 819,
+        "line": 838,
         "nearby": [
           "Waiting Beyond Sweep Limit",
           "Above Price Threshold",
@@ -64408,7 +64588,7 @@
           "No bot items match this filter.",
           "Remove",
           "New",
-          "Showing {count0}-{count1} of {count2} items."
+          "The game's vendor sells this only for Processed Ice or House Scrip. It starts off; switch it on to list it for Solari. Buyback skips it unless Market Bot settings allow it."
         ]
       }
     ],
@@ -64459,7 +64639,7 @@
       },
       {
         "file": "console/web/src/features/exchange/BotItemsTab.tsx",
-        "line": 580,
+        "line": 581,
         "nearby": [
           "Next",
           "Last",
@@ -65008,7 +65188,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 159,
+        "line": 163,
         "nearby": [
           "Sietches",
           "Storage",
@@ -65151,7 +65331,7 @@
     "Upload CSV": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 710,
+        "line": 725,
         "nearby": [
           "Download CSV",
           "Uploading…",
@@ -65160,7 +65340,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 716,
+        "line": 731,
         "nearby": [
           "Uploading…",
           "Exchange",
@@ -65171,7 +65351,7 @@
     "Upload the": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 841,
+        "line": 847,
         "nearby": [
           "Delete",
           "Import System Backup",
@@ -65195,7 +65375,7 @@
     "Uploading System Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 279,
+        "line": 281,
         "nearby": [
           "Creating System Backup",
           "System Backup Failed",
@@ -65219,7 +65399,7 @@
     "Uploading…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 710,
+        "line": 725,
         "nearby": [
           "Downloading…",
           "Download CSV",
@@ -65367,7 +65547,7 @@
     "Use Saved Passphrase": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 775,
+        "line": 777,
         "nearby": [
           "Delete All Backups",
           "Create System Backup",
@@ -65703,7 +65883,7 @@
     "Vehicle Delete Safety Backup": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 1037,
+        "line": 1043,
         "nearby": [
           "Automatic Backup",
           "Restore Safety Backup",
@@ -65781,7 +65961,7 @@
       },
       {
         "file": "console/web/src/api/apiKeys.ts",
-        "line": 160,
+        "line": 164,
         "nearby": [
           "Storage",
           "Updates",
@@ -65900,6 +66080,18 @@
           "of",
           "Rows",
           "First"
+        ]
+      }
+    ],
+    "Vendor-Only": [
+      {
+        "file": "console/web/src/features/exchange/BotItemsTab.tsx",
+        "line": 513,
+        "nearby": [
+          "New",
+          "The game's vendor sells this only for Processed Ice or House Scrip. It starts off; switch it on to list it for Solari. Buyback skips it unless Market Bot settings allow it.",
+          "Showing {count0}-{count1} of {count2} items.",
+          "Rows"
         ]
       }
     ],
@@ -66280,7 +66472,7 @@
     "Waiting Beyond Sweep Limit": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 817,
+        "line": 836,
         "nearby": [
           "Recognized in Seed Plan",
           "Eligible to Buy",
@@ -66855,7 +67047,7 @@
     "What went wrong": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
-        "line": 901,
+        "line": 907,
         "nearby": [
           "Import system backup",
           "Import",
@@ -66903,7 +67095,7 @@
     "When on, the console takes a full database backup before every Market Bot write: buyback sweeps, reseeds, and NPC listing removals, scheduled or manual. Only the newest Market Bot backups are kept (DUNE_MARKET_BOT_BACKUP_KEEP, default 5). Turning this off skips those backups; existing backups are kept.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 736,
+        "line": 751,
         "nearby": [
           "Safety Backups",
           "Safety Backups Off",
@@ -67007,7 +67199,7 @@
     "Why Listings Were Not Bought": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 811,
+        "line": 830,
         "nearby": [
           "Run Sweep Now",
           "Buyback Diagnostics",
