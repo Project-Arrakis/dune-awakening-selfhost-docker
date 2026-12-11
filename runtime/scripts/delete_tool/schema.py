@@ -8,6 +8,7 @@ file). A mismatch stops the run and names the table and the columns.
 import hashlib
 import json
 import os
+import re
 
 from .db import query_rows
 
@@ -28,7 +29,7 @@ def read_columns(tables=TABLES):
     """Return {table: ["column type", ...]} as the database has it now."""
     names = ",".join("'%s'" % t for t in tables)   # constants above, not user input
     rows = query_rows(
-        "select table_name, column_name || ' ' || data_type "
+        "select table_name, column_name || ' ' || data_type || ' ' || udt_name || ' ' || is_nullable "
         "from information_schema.columns "
         "where table_schema = 'dune' and table_name in (%s) "
         "order by table_name, ordinal_position" % names)
@@ -82,3 +83,32 @@ def write_tested(path=COMPAT_FILE, note=""):
 def check(path=COMPAT_FILE):
     """Return problems for the live database against the tested layout."""
     return compare(snapshot(), load_tested(path))
+
+
+def column_names(tables):
+    """{table: [column names in order]} for any tables of schema dune (names come from the backup,
+    so they are matched against the catalog, never put into SQL unchecked)."""
+    from .db import query_rows
+    want = sorted(set(tables))
+    for t in want:
+        if not re.fullmatch(r"[a-z_][a-z0-9_]*", t):
+            raise ValueError("bad table name %r" % t)
+    names = ",".join("'%s'" % t for t in want)
+    rows = query_rows(
+        "select table_name, column_name from information_schema.columns "
+        "where table_schema = 'dune' and table_name in (%s) order by table_name, ordinal_position" % names)
+    out = {t: [] for t in want}
+    for t, c in rows:
+        out[t].append(c)
+    return out
+
+
+def table_fingerprints(tables):
+    """{table: sha256 of its column list (name, type, underlying type, nullability)}."""
+    from .db import query_rows
+    want = sorted(set(tables))
+    for t in want:
+        if not re.fullmatch(r"[a-z_][a-z0-9_]*", t):
+            raise ValueError("bad table name %r" % t)
+    cols = read_columns(want)
+    return {t: fingerprint(cols[t]) for t in want}

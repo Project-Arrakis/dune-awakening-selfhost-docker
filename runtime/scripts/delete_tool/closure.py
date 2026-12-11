@@ -152,13 +152,12 @@ def collect(snap, root_actor_ids, fks=None):
         frontier = nxt
     nulled = {}
     for child, ccols, par, pcols in nulled_edges:
-        if child in tables:
-            continue                      # those rows are deleted anyway
         hits = set()
         for part in _chunks(_refs(snap, par, pcols, deleted.get(par, set()))):
             hits.update((r[0],) for r in snap.query(
                 "select ctid::text from dune.%s where (%s) in (%s)" % (
                     child, ",".join(ccols), _tuple_sql(part))))
+        hits -= deleted.get(child, set())      # rows that are deleted anyway need no put-back
         if hits:
             nulled[(child, ccols)] = hits
     return {"deleted": deleted, "nulled": nulled}

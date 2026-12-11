@@ -14,7 +14,7 @@ import os
 
 from . import backup, closure, partition
 from .db import WriteTransaction
-from .restore import RestoreError, _check_partitions, _partitions_of, _load_rows
+from .restore import RestoreError, _check_partitions, _partitions_of
 
 
 class DeleteError(Exception):
@@ -40,7 +40,7 @@ def delete_base(backup_dir, partition_checker=None):
     with open(os.path.join(backup_dir, "manifest.json"), encoding="utf-8") as f:
         manifest = json.load(f)
     roots = manifest["root_actors"]
-    by_table = _load_rows(backup_dir)
+    by_table = backup.read_rows(backup_dir)
     tx = DeleteTransaction()
     try:
         partitions = _partitions_of(tx, by_table)

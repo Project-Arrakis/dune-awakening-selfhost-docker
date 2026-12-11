@@ -3,217 +3,217 @@
  "tables": {
   "accounts": {
    "columns": [
-    "id bigint",
-    "user text",
-    "funcom_id text",
-    "takeoverable boolean",
-    "platform_id text",
-    "platform_name text"
+    "id bigint int8 YES",
+    "user text text YES",
+    "funcom_id text text YES",
+    "takeoverable boolean bool YES",
+    "platform_id text text YES",
+    "platform_name text text YES"
    ],
-   "sha256": "145cbfd8d0de8a56745d717e5f072c5d99450d3c96344fdd00b8eec41a2b9061"
+   "sha256": "dd03b1dfa26d386a0e3756e93e72fbfd3094b6af01d1f28befca01ec5bf79f7b"
   },
   "actor_fgl_entities": {
    "columns": [
-    "actor_id bigint",
-    "entity_id bigint",
-    "slot_name text"
+    "actor_id bigint int8 YES",
+    "entity_id bigint int8 YES",
+    "slot_name text text NO"
    ],
-   "sha256": "0cec4d546bdf0e990d0f308f8a63b39de3a91798fd9c84c830be551cec863060"
+   "sha256": "cd4f73ee60b069c6ba037e051b380ca65d2c49fd2527b68ba5715ceeabccb89b"
   },
   "actors": {
    "columns": [
-    "id bigint",
-    "class text",
-    "map text",
-    "transform USER-DEFINED",
-    "partition_id bigint",
-    "dimension_index integer",
-    "gas_attributes jsonb",
-    "properties jsonb",
-    "owner_account_id bigint",
-    "serial bigint",
-    "state USER-DEFINED"
+    "id bigint int8 NO",
+    "class text text YES",
+    "map text text YES",
+    "transform USER-DEFINED transform YES",
+    "partition_id bigint int8 YES",
+    "dimension_index integer int4 NO",
+    "gas_attributes jsonb jsonb NO",
+    "properties jsonb jsonb NO",
+    "owner_account_id bigint int8 YES",
+    "serial bigint int8 NO",
+    "state USER-DEFINED actorstate NO"
    ],
-   "sha256": "d22c043337d207ed81505d4072809ac9b42d5b4eb5ef0076ec7a98d4c5fff923"
+   "sha256": "cb5d19e09b53b9bf92cb6d9da90446d07172ee8dffab3a0e4ea35ffb87d680ad"
   },
   "backup_vehicles": {
    "columns": [
-    "vehicle_id bigint",
-    "customization_id text",
-    "character_id bigint"
+    "vehicle_id bigint int8 NO",
+    "customization_id text text YES",
+    "character_id bigint int8 NO"
    ],
-   "sha256": "d6b729b82b0973744cede2cc1fdb5fe009d3bb6694f67f70f01e2e78d27d4efd"
+   "sha256": "ae6fb73fb2fd6cc8a253af15d06e01762f6225635869c8d429006e4b39422755"
   },
   "base_backup_linked_actors": {
    "columns": [
-    "id bigint",
-    "actor_id bigint"
+    "id bigint int8 NO",
+    "actor_id bigint int8 YES"
    ],
-   "sha256": "ba2aceed21a32c7a407f8f599fe416133f7c45caaad68b8a8d0ff5035ff3b311"
+   "sha256": "8730f9bcbe21a755830f83b168ba864ef51d2f0756397a125732cc20142c1bc9"
   },
   "base_backups": {
    "columns": [
-    "id bigint",
-    "player_id bigint",
-    "base_backup_name text",
-    "last_edited_by_player_id bigint"
+    "id bigint int8 NO",
+    "player_id bigint int8 YES",
+    "base_backup_name text text YES",
+    "last_edited_by_player_id bigint int8 NO"
    ],
-   "sha256": "3ea9e1aa193a3b853c7efac5b4918936c6d1ae32f25564cfed0cb57512b3cf53"
+   "sha256": "c918e035c0a5f5b82fa425da335825cf6b18ce487c76ee8b4cdc78c395c063bc"
   },
   "building_instances": {
    "columns": [
-    "building_id bigint",
-    "instance_id integer",
-    "building_type text",
-    "transform ARRAY",
-    "owner_entity_id bigint",
-    "building_flags integer",
-    "health real",
-    "shelter smallint",
-    "sand_buildup smallint",
-    "last_placed_by_player_id bigint"
+    "building_id bigint int8 NO",
+    "instance_id integer int4 NO",
+    "building_type text text NO",
+    "transform ARRAY _float4 YES",
+    "owner_entity_id bigint int8 YES",
+    "building_flags integer int4 YES",
+    "health real float4 NO",
+    "shelter smallint int2 NO",
+    "sand_buildup smallint int2 NO",
+    "last_placed_by_player_id bigint int8 NO"
    ],
-   "sha256": "3e60ed6fe26fdeab5c27e5c1ccaba5355971ad342a9512f401c5a109e231d003"
+   "sha256": "e2d418e6e35cb646a52ff516a097005ca227d9829fc1c37e4b3a6644c57e1de7"
   },
   "buildings": {
    "columns": [
-    "id bigint",
-    "owner_id bigint"
+    "id bigint int8 NO",
+    "owner_id bigint int8 YES"
    ],
-   "sha256": "2246d28499243508b58b7dfba16ad7e06800e48688008dcc071d6a76af8313f4"
+   "sha256": "f179c56f360abe1fecbd9366ef182dbfc6ab32e8b8a0c95b2c4856fb5906c22e"
   },
   "encrypted_player_state": {
    "columns": [
-    "account_id bigint",
-    "encrypted_character_name bytea",
-    "last_avatar_activity timestamp with time zone",
-    "server_id text",
-    "player_controller_id bigint",
-    "player_pawn_id bigint",
-    "player_state_id bigint",
-    "pending_respawn_location_id uuid",
-    "life_state USER-DEFINED",
-    "online_status USER-DEFINED",
-    "reconnect_grace_period_end timestamp without time zone",
-    "previous_server_partition_id bigint",
-    "is_coriolis_processed boolean",
-    "return_dimension_index integer",
-    "death_location USER-DEFINED",
-    "home_dimension_index integer",
-    "logoff_persistence_end_time timestamp without time zone",
-    "last_login_time timestamp with time zone",
-    "last_returning_player_event_time timestamp with time zone",
-    "last_returning_player_awarded_time timestamp with time zone",
-    "id bigint",
-    "character_state USER-DEFINED",
-    "last_character_state_change timestamp without time zone",
-    "transfer_count integer",
-    "undelete_count integer"
+    "account_id bigint int8 NO",
+    "encrypted_character_name bytea bytea NO",
+    "last_avatar_activity timestamp with time zone timestamptz YES",
+    "server_id text text YES",
+    "player_controller_id bigint int8 YES",
+    "player_pawn_id bigint int8 YES",
+    "player_state_id bigint int8 YES",
+    "pending_respawn_location_id uuid uuid YES",
+    "life_state USER-DEFINED playerlifestate NO",
+    "online_status USER-DEFINED playerconnectionstatus NO",
+    "reconnect_grace_period_end timestamp without time zone timestamp YES",
+    "previous_server_partition_id bigint int8 YES",
+    "is_coriolis_processed boolean bool NO",
+    "return_dimension_index integer int4 YES",
+    "death_location USER-DEFINED deathlocation YES",
+    "home_dimension_index integer int4 YES",
+    "logoff_persistence_end_time timestamp without time zone timestamp YES",
+    "last_login_time timestamp with time zone timestamptz YES",
+    "last_returning_player_event_time timestamp with time zone timestamptz YES",
+    "last_returning_player_awarded_time timestamp with time zone timestamptz YES",
+    "id bigint int8 NO",
+    "character_state USER-DEFINED characterstate NO",
+    "last_character_state_change timestamp without time zone timestamp NO",
+    "transfer_count integer int4 NO",
+    "undelete_count integer int4 NO"
    ],
-   "sha256": "fc1bb98da7eba126eacf6b174a1a437c7b90974f103f15122e1c9dba351bc2bc"
+   "sha256": "3776fecf6529c2e896fdf7b1fe2f308419d1c690926ab5b7b57309dc30ac4777"
   },
   "guild_members": {
    "columns": [
-    "player_id bigint",
-    "guild_id bigint",
-    "role_id smallint"
+    "player_id bigint int8 NO",
+    "guild_id bigint int8 NO",
+    "role_id smallint int2 YES"
    ],
-   "sha256": "1fac80fd93849f2a7b90d2fcabadeeb5addfc23c154b15b839921079b842a746"
+   "sha256": "27da61e03fdd89454af4e92911a7254d5d6fe5ba188a49788f57cd8d9639a151"
   },
   "inventories": {
    "columns": [
-    "id bigint",
-    "actor_id bigint",
-    "exchange_id bigint",
-    "item_id bigint",
-    "vehicle_module_id bigint",
-    "inventory_type integer",
-    "max_item_count integer",
-    "max_item_volume real"
+    "id bigint int8 NO",
+    "actor_id bigint int8 YES",
+    "exchange_id bigint int8 YES",
+    "item_id bigint int8 YES",
+    "vehicle_module_id bigint int8 YES",
+    "inventory_type integer int4 YES",
+    "max_item_count integer int4 YES",
+    "max_item_volume real float4 YES"
    ],
-   "sha256": "f7e8ed37d3a73d0f70f5f3381c7628c592aca2c3f45c64aee9c8ea49fe5accaa"
+   "sha256": "29c2a936ea45b058075749d143b1f6ef0e00b21004388d9bf14605325ecd1a76"
   },
   "items": {
    "columns": [
-    "id bigint",
-    "inventory_id bigint",
-    "stack_size bigint",
-    "position_index bigint",
-    "template_id text",
-    "is_new boolean",
-    "acquisition_time bigint",
-    "stats jsonb",
-    "quality_level bigint",
-    "volume_override real"
+    "id bigint int8 NO",
+    "inventory_id bigint int8 YES",
+    "stack_size bigint int8 NO",
+    "position_index bigint int8 NO",
+    "template_id text text NO",
+    "is_new boolean bool YES",
+    "acquisition_time bigint int8 NO",
+    "stats jsonb jsonb NO",
+    "quality_level bigint int8 NO",
+    "volume_override real float4 YES"
    ],
-   "sha256": "7141d772da2f4fb367853b3b08876a42890ac8f3baf4957ef9b01a576d0d55ac"
+   "sha256": "f93eaf587ec00b612789613ccd471564c888ca7b1ace4b84071c879101b99bde"
   },
   "map_names": {
    "columns": [
-    "map_name_id smallint",
-    "map_name text"
+    "map_name_id smallint int2 NO",
+    "map_name text text NO"
    ],
-   "sha256": "f25d0f16c56d18cef3392a2627742c2644ce4f53d674992873ba3f9aa227bdd7"
+   "sha256": "dd08a4521cf663cb68c05b65727484f91881d597c8d3f2421b6143f67a661a35"
   },
   "permission_actor": {
    "columns": [
-    "actor_id bigint",
-    "actor_name text",
-    "actor_type smallint",
-    "access_level smallint",
-    "is_child boolean",
-    "edited_by_player_id bigint"
+    "actor_id bigint int8 NO",
+    "actor_name text text YES",
+    "actor_type smallint int2 NO",
+    "access_level smallint int2 NO",
+    "is_child boolean bool NO",
+    "edited_by_player_id bigint int8 YES"
    ],
-   "sha256": "1e0b7201e0bf85b69699a4f10872c4ddd16842d0968c9a35f340561334f3cde7"
+   "sha256": "9a65be7f2fd5d6611ddf1e32b5c52b862ce4b441339a3ed5da976c24fd2a9cea"
   },
   "permission_actor_rank": {
    "columns": [
-    "permission_actor_id bigint",
-    "player_id bigint",
-    "rank smallint"
+    "permission_actor_id bigint int8 NO",
+    "player_id bigint int8 NO",
+    "rank smallint int2 NO"
    ],
-   "sha256": "88a56f38bce120f317d07d4ec961600efb7c2c908f64375d4e853d737320b7dc"
+   "sha256": "87f9de45d934a04be7cae47e51c81680fe3b1f9051c26fc0aa870da84e7ba5d7"
   },
   "placeables": {
    "columns": [
-    "id bigint",
-    "owner_entity_id bigint",
-    "health real",
-    "building_type text",
-    "has_hit_ground boolean",
-    "has_buildable_support boolean",
-    "is_hologram boolean",
-    "last_placed_by_player_id bigint"
+    "id bigint int8 NO",
+    "owner_entity_id bigint int8 YES",
+    "health real float4 YES",
+    "building_type text text YES",
+    "has_hit_ground boolean bool NO",
+    "has_buildable_support boolean bool NO",
+    "is_hologram boolean bool NO",
+    "last_placed_by_player_id bigint int8 NO"
    ],
-   "sha256": "4722e47580a8f0f4442877ac871570a594ef01a8cd94f639544f477b21de0fee"
+   "sha256": "7d6385bbe4c87b2a1ed134ef7fea42f75cd047fa232972448532fbc282cac37b"
   },
   "player_virtual_currency_balances": {
    "columns": [
-    "player_controller_id bigint",
-    "currency_id USER-DEFINED",
-    "balance bigint"
+    "player_controller_id bigint int8 NO",
+    "currency_id USER-DEFINED virtualwallettype NO",
+    "balance bigint int8 NO"
    ],
-   "sha256": "8df1536209847c7ba0a979ba487aa4afb2aeaf52131cb2928ec996ed09fac4f7"
+   "sha256": "9398e3642d02c6b1b2f6bbf69355f8118d1ec7ca9fd743b354b4ba988147bc86"
   },
   "recovered_vehicles": {
    "columns": [
-    "vehicle_id bigint",
-    "time_stored timestamp with time zone",
-    "chassis_durability real",
-    "vehicle_name text",
-    "customization_id text",
-    "reason USER-DEFINED",
-    "character_id bigint",
-    "edited_by_player_id bigint",
-    "recovery_durability_cost real"
+    "vehicle_id bigint int8 NO",
+    "time_stored timestamp with time zone timestamptz NO",
+    "chassis_durability real float4 NO",
+    "vehicle_name text text YES",
+    "customization_id text text YES",
+    "reason USER-DEFINED recoveredvehiclereason NO",
+    "character_id bigint int8 NO",
+    "edited_by_player_id bigint int8 YES",
+    "recovery_durability_cost real float4 NO"
    ],
-   "sha256": "f38de366b9cd3863e502a79929ed82cf54bb5a0304b19aaa61505c321c543e57"
+   "sha256": "9deb3edb0aea412695388009003782c3978bf4c2ec18caba4085742bc415dfe4"
   },
   "vehicles": {
    "columns": [
-    "id bigint"
+    "id bigint int8 NO"
    ],
-   "sha256": "90722af9e75d4f7b20588bc32f2cadbb0e889032fab936d9696bbe137779c3fb"
+   "sha256": "0019d1e5c5138e5582900abaad6f35cfda3e04b2c5e9bfaec64b17e79cd6ea93"
   }
  }
 }

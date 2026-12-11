@@ -130,6 +130,17 @@ class Snapshot:
         self.close()
 
 
+def json_literal(raw):
+    """A jsonb literal for text the tool read from a backup: dollar-quoted with a tag that is
+    asserted absent from the text (fails closed), never string-escaped."""
+    tag = "j" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
+    while ("$" + tag + "$") in raw:
+        tag += "x"
+    if ("$" + tag + "$") in raw:
+        raise QueryRefused("payload contains its own quote tag")
+    return "$%s$%s$%s$::jsonb" % (tag, raw, tag)
+
+
 LOCK_KEY = 7261337          # one writer at a time, across every directory and every run
 
 
@@ -153,14 +164,9 @@ class WriteTransaction(Snapshot):
         """Insert whole rows from JSON text; return the ctid keys of the inserted rows."""
         if not re.fullmatch(r"[a-z_][a-z0-9_]*", table):
             raise QueryRefused("bad table name %r" % table)
-        joined = ",".join(json_rows)
-        tag = "j" + hashlib.sha256(joined.encode("utf-8")).hexdigest()[:8]
-        while ("$" + tag + "$") in joined:
-            tag += "x"
-        assert ("$" + tag + "$") not in joined          # fail closed: never a terminator inside the data
+        lit = json_literal("[" + ",".join(json_rows) + "]")
         sql = ('insert into dune."%s" overriding system value select * from '
-               'jsonb_populate_recordset(null::dune."%s", $%s$[%s]$%s$::jsonb) returning ctid::text'
-               % (table, table, tag, joined, tag))
+               'jsonb_populate_recordset(null::dune."%s", %s) returning ctid::text' % (table, table, lit))
         return [line for line in self._raw(sql) if line and not line.startswith("INSERT ")]
 
     def execute_update(self, sql):

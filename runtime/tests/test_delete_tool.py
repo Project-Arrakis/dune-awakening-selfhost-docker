@@ -352,9 +352,11 @@ class OnScratchDatabase(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(os.stat(os.path.join(out, name)).st_mode), 0o600)
             self.assertEqual(stat.S_IMODE(os.stat(out).st_mode), 0o700)
             with open(os.path.join(out, "rows.jsonl"), encoding="utf-8") as fh:
-                first = json.loads(fh.readline())
-            self.assertIn("t", first)
-            self.assertIn("r", first)
+                table, _, raw = fh.readline().rstrip("\n").partition("\t")
+            self.assertIn(table, m["deleted_rows"])
+            self.assertIn("id", json.loads(raw) if table == "actors" else {"id": 0})
+            self.assertEqual(set(m["schema"]), set(m["deleted_rows"]))
+            self.assertEqual(set(m["columns"]), set(m["deleted_rows"]))
 
     def test_backup_detects_tampering_and_truncation(self):
         totem = self._biggest_totem()
@@ -457,6 +459,71 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
         self._delete_base()
         never = lambda ids: self.fail("no partition runs this base; the checker must not be asked")
         self.assertEqual(restore.restore(out_a, partition_checker=never), a["deleted_rows"])
+
+    def _rewrite_backup(self, out, change):
+        """Change rows.jsonl of a backup and keep its hashes valid (as a careful forger would)."""
+        import hashlib
+        path = os.path.join(out, "rows.jsonl")
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+        lines = change(lines)
+        data = ("\n".join(lines) + "\n").encode("utf-8")
+        with open(path, "wb") as fh:
+            fh.write(data)
+        mp = os.path.join(out, "manifest.json")
+        with open(mp, encoding="utf-8") as fh:
+            m = json.load(fh)
+        m["rows_sha256"] = hashlib.sha256(data).hexdigest()
+        counts = {}
+        for ln in lines:
+            counts[ln.split("\t", 1)[0]] = counts.get(ln.split("\t", 1)[0], 0) + 1
+        m["deleted_rows"] = counts
+        with open(mp, "w", encoding="utf-8") as fh:
+            json.dump(m, fh)
+
+    def test_a_forged_backup_naming_another_table_is_refused(self):
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        self._rewrite_backup(out_a, lambda ls: ls + ['accounts\t{"id": 1}'])
+        with self.assertRaises(restore.RestoreError):
+            restore.restore(out_a, partition_checker=self.OK)
+        self.assertIsNone(plan_base.resolve_totem(self.totem))
+
+    def test_a_row_with_a_missing_or_extra_column_is_refused(self):
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        def drop_a_key(lines):
+            i = next(n for n, ln in enumerate(lines) if ln.startswith("placeables\t"))
+            table, raw = lines[i].split("\t", 1)
+            row = json.loads(raw)
+            row.pop(next(iter(row)))
+            lines[i] = table + "\t" + json.dumps(row)
+            return lines
+        self._rewrite_backup(out_a, drop_a_key)
+        with self.assertRaises(restore.RestoreError):
+            restore.restore(out_a, partition_checker=self.OK)
+        self.assertIsNone(plan_base.resolve_totem(self.totem))
+
+    def test_a_surviving_row_that_loses_a_reference_is_put_back(self):
+        """A placeable of ANOTHER base that points at this base's entity: SET NULL on delete."""
+        ent = db.query_rows("select entity_id from dune.actor_fgl_entities where actor_id = %d "
+                            "and slot_name = 'Actor' limit 1" % self.totem)[0][0]
+        other = db.query_rows("select id from dune.placeables where owner_entity_id is not null "
+                              "and id not in (%s) order by id limit 1" % ",".join(map(str, self.roots)))[0][0]
+        before = db.query_rows("select owner_entity_id from dune.placeables where id = %s" % other)[0][0]
+        done = subprocess.run(shlex.split(WRITE) + ["-X", "-v", "ON_ERROR_STOP=1", "-c",
+                              "update dune.placeables set owner_entity_id = %s where id = %s" % (ent, other)],
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(done.returncode, 0, done.stderr[:200])
+        out_a, a = self._backup("a")
+        self.assertEqual(a["nulled_rows"].get("placeables(owner_entity_id)"), 1)
+        self._delete_base()
+        self.assertIsNone(db.query_rows("select owner_entity_id from dune.placeables where id = %s" % other)[0][0])
+        restore.restore(out_a, partition_checker=self.OK)
+        self.assertEqual(db.query_rows("select owner_entity_id from dune.placeables where id = %s" % other)[0][0], ent)
+        out_b, b = self._backup("b")
+        self.assertEqual(a["rows_sha256"], b["rows_sha256"])
+        self.assertEqual(a["nulled_sha256"], b["nulled_sha256"])
 
     def test_hostile_pgoptions_in_the_environment_cannot_make_the_write_read_only(self):
         out_a, a = self._backup("a")
