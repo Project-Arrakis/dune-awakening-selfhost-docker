@@ -163,6 +163,18 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
         self.assertTrue(self._present())
         self.assertFalse(os.path.exists(out))
 
+    def test_cli_refuses_a_base_that_was_picked_up(self):
+        picked = [t for t in (int(r[0]) for r in db.query_rows(
+            "select id from dune.placeables where building_type ilike '%Totem%' order by id"))
+            if plan_base.plan_base(t)["backed_up"]]
+        self.assertTrue(picked, "the scratch copy has no picked-up base to test with")
+        out = os.path.join(self.tmp.name, "cliB")
+        code, _, err = self._cli("base", "--base", str(picked[0]), "--out", out, "--confirm", "delete")
+        self.assertEqual(code, 3, err)
+        self.assertIn("picked up", err)
+        self.assertIsNotNone(plan_base.resolve_totem(str(picked[0])))
+        self.assertFalse(os.path.exists(out))
+
     def test_cli_unknown_base_is_a_preflight_failure(self):
         code, _, _ = self._cli("base", "--base", "999999999999", "--out",
                                os.path.join(self.tmp.name, "cli1"), "--confirm", "delete")

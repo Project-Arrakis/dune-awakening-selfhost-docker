@@ -167,7 +167,15 @@ def _delete_one_base(args, partition_checker):
     if totem is None:
         print("no base with that id; nothing changed", file=sys.stderr)
         return 3
-    print(plan_base.format_plan(plan_base.plan_base(totem)))
+    plan = plan_base.plan_base(totem)
+    print(plan_base.format_plan(plan))
+    if plan["backed_up"]:
+        print("refused, nothing changed: this base was picked up with the base tool (state BaseBackup); "
+              "its owner may be online anywhere. The player slice brings the online check.", file=sys.stderr)
+        return 3
+    if plan["owner"] is None and not plan["owned_by_server"]:
+        print("refused, nothing changed: the base has no single rank-1 owner", file=sys.stderr)
+        return 3
     parent = os.path.dirname(os.path.abspath(args.out))
     lock.acquire(parent, break_lock=args.break_lock)
     try:
