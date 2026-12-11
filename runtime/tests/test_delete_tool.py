@@ -20,7 +20,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
-from delete_tool import backup, closure, db, lock, partition, plan_base, plan_player, restore, schema   # noqa: E402
+from delete_tool import backup, closure, db, lock, partition, plan_base, plan_player, restore, schema, triggers   # noqa: E402
 
 SCRATCH = bool(os.environ.get("DUNE_DELETE_PSQL"))
 
@@ -401,6 +401,56 @@ def _helper_env():
 WRITE = os.environ.get("DUNE_DELETE_WRITE_PSQL", "")
 
 
+class TriggerAllowlist(unittest.TestCase):
+    """The pinned trigger list: any new, changed, disabled or missing trigger, or any rule, refuses."""
+
+    PIN = [{"table": "items", "name": "t_a", "enabled": "O", "def_sha": "d1", "func_sha": "f1", "note": "n"}]
+
+    def run_check(self, live, rules=()):
+        import unittest.mock as mock
+        with mock.patch.object(triggers, "load_allowlist", return_value=self.PIN), \
+                mock.patch.object(triggers, "read_triggers", return_value=live), \
+                mock.patch.object(triggers, "read_rules", return_value=list(rules)):
+            return triggers.check({"items", "actors"})
+
+    def test_the_reviewed_trigger_passes_and_is_reported(self):
+        out = self.run_check([dict(self.PIN[0])])
+        self.assertEqual(out, ["items.t_a: n"])
+
+    def test_a_new_trigger_is_refused(self):
+        with self.assertRaises(triggers.TriggerError) as ctx:
+            self.run_check([dict(self.PIN[0]), dict(self.PIN[0], name="t_new")])
+        self.assertIn("unreviewed trigger items.t_new", str(ctx.exception))
+
+    def test_a_changed_definition_or_function_is_refused(self):
+        for key in ("def_sha", "func_sha"):
+            with self.assertRaises(triggers.TriggerError, msg=key):
+                self.run_check([dict(self.PIN[0], **{key: "other"})])
+
+    def test_a_disabled_or_always_firing_trigger_is_refused(self):
+        for state in ("D", "A", "R"):
+            with self.assertRaises(triggers.TriggerError, msg=state):
+                self.run_check([dict(self.PIN[0], enabled=state)])
+
+    def test_a_missing_trigger_is_refused(self):
+        with self.assertRaises(triggers.TriggerError):
+            self.run_check([])
+
+    def test_a_rule_is_refused(self):
+        with self.assertRaises(triggers.TriggerError):
+            self.run_check([dict(self.PIN[0])], rules=[("items", "r1")])
+
+    def test_names_are_validated_before_they_reach_sql(self):
+        with self.assertRaises(ValueError):
+            triggers.read_triggers(["items'; drop table x; --"])
+
+    @unittest.skipUnless(SCRATCH, "needs DUNE_DELETE_PSQL pointing at a scratch database")
+    def test_the_shipped_list_matches_the_scratch_copy(self):
+        tables, nulled_edges, _ = closure.reach(closure.read_fks())
+        lines = triggers.check(set(tables) | {c for c, _cc, _p, _pc in nulled_edges})
+        self.assertEqual(len(lines), 5)
+
+
 @unittest.skipUnless(WRITE and " dune_w" in WRITE,
                      "needs DUNE_DELETE_WRITE_PSQL pointing at a throw-away copy named dune_w*")
 class RestoreOnThrowAwayCopy(unittest.TestCase):
@@ -516,6 +566,33 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
         self.assertEqual(seen[0], {1, 2})
         self.assertIn("partition 2 running", str(ctx.exception))
         self.assertIsNone(plan_base.resolve_totem(self.totem))
+
+    def _psql_helper(self, sql):
+        done = subprocess.run(shlex.split(WRITE) + ["-X", "-v", "ON_ERROR_STOP=1", "-c", sql],
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL, env=_helper_env())
+        self.assertEqual(done.returncode, 0, done.stderr[:200])
+
+    def test_an_unreviewed_trigger_refuses_restore_and_nothing_is_written(self):
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        self._psql_helper("create function dune.zz_noop() returns trigger language plpgsql as "
+                          "$f$ begin return new; end $f$; "
+                          "create trigger zz_new_trigger after insert on dune.placeables "
+                          "for each row execute function dune.zz_noop()")
+        try:
+            with self.assertRaises(triggers.TriggerError):
+                restore.restore(out_a, partition_checker=self.OK)
+            self.assertIsNone(plan_base.resolve_totem(self.totem))
+        finally:
+            self._psql_helper("drop trigger zz_new_trigger on dune.placeables; drop function dune.zz_noop()")
+
+    def test_restore_reports_the_triggers_it_does_not_fire(self):
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        report = []
+        restore.restore(out_a, partition_checker=self.OK, report=report)
+        self.assertTrue(any("actor_fgl_entities_cleanup_orphaned_entities" in r for r in report), report)
+        self.assertTrue(all(r.startswith("trigger not fired during restore: ") for r in report))
 
     def test_a_forged_backup_naming_another_table_is_refused(self):
         out_a, _ = self._backup("a")

@@ -12,9 +12,9 @@ Any failed check rolls everything back.
 import json
 import os
 
-from . import backup, closure, partition
+from . import backup, closure, partition, triggers
 from .db import WriteTransaction
-from .restore import RestoreError, _check_partitions, _partitions_of
+from .restore import RestoreError, _check_partitions, _partitions_of, reach_tables
 
 
 class DeleteError(Exception):
@@ -31,8 +31,10 @@ def _ownerless(tx):
                  for t in ("placeables", "building_instances"))
 
 
-def delete_base(backup_dir, partition_checker=None):
-    """Delete the actors recorded in `backup_dir` (a backup taken in this run). Returns rows deleted."""
+def delete_base(backup_dir, partition_checker=None, report=None):
+    """Delete the actors recorded in `backup_dir` (a backup taken in this run). Returns rows deleted.
+
+    `report`, if given, is a list that receives one line per reviewed trigger that fires."""
     checker = partition_checker or partition.check_partitions
     problems = backup.verify_backup(backup_dir)
     if problems:
@@ -41,6 +43,9 @@ def delete_base(backup_dir, partition_checker=None):
         manifest = json.load(f)
     roots = manifest["root_actors"]
     by_table = backup.read_rows(backup_dir)
+    fired = triggers.check(reach_tables(closure.read_fks()))     # refuses on any unreviewed trigger or rule
+    if report is not None:
+        report.extend("trigger fires during delete: " + line for line in fired)
     tx = DeleteTransaction()
     try:
         partitions = _partitions_of(tx, by_table)
@@ -51,7 +56,8 @@ def delete_base(backup_dir, partition_checker=None):
                               % (have, manifest["deleted_rows"]["actors"]))
         before = closure.collect(tx, roots)
         counts = {t: len(k) for t, k in before["deleted"].items() if k}
-        if counts != manifest["deleted_rows"]:
+        ncounts = {"%s(%s)" % (t, ",".join(c)): len(k) for (t, c), k in before["nulled"].items()}
+        if counts != manifest["deleted_rows"] or ncounts != manifest["nulled_rows"]:
             raise DeleteError("the base changed since the backup: its rows no longer match the backup")
         ownerless_before = _ownerless(tx)
         _check_partitions(partitions, checker)               # first write is next

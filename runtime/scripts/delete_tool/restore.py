@@ -24,7 +24,7 @@ import json
 import os
 import re
 
-from . import backup, closure, db, partition, schema
+from . import backup, closure, db, partition, schema, triggers
 from .db import WriteTransaction
 
 
@@ -65,7 +65,14 @@ def _check_partitions(ids, checker):
             "partition %s %s (%s)" % (p, state, why) for p, state, why in results if state != partition.DOWN))
 
 
+def reach_tables(fks):
+    """Every table a delete of an actor can delete from or clear a reference in."""
+    tables, nulled_edges, _ = closure.reach(fks)
+    return set(tables) | {c for c, _cc, _p, _pc in nulled_edges}
+
+
 def _validate_layout(manifest, rows_by_table, nulled, fks):
+    """Raises RestoreError on any difference; returns the set of tables the closure can touch."""
     tables, nulled_edges, _ = closure.reach(fks)
     allowed = set(tables) | {c for c, _cc, _p, _pc in nulled_edges}
     named = set(rows_by_table) | {t for t, _c, _r in nulled}
@@ -89,10 +96,14 @@ def _validate_layout(manifest, rows_by_table, nulled, fks):
         for nt, _c, raw in nulled:
             if nt == t and set(json.loads(raw)) != want:
                 raise RestoreError("table %s: a put-back row does not carry exactly the live columns" % t)
+    return allowed
 
 
-def restore(directory, partition_checker=None, fk_edges=None):
-    """Restore the backup in `directory`. Returns {table: rows inserted}."""
+def restore(directory, partition_checker=None, fk_edges=None, report=None):
+    """Restore the backup in `directory`. Returns {table: rows inserted}.
+
+    `report`, if given, is a list that receives one line per reviewed trigger that does not fire
+    during the restore (the transaction runs in replica mode)."""
     checker = partition_checker or partition.check_partitions
     problems = backup.verify_backup(directory)
     if problems:
@@ -102,7 +113,10 @@ def restore(directory, partition_checker=None, fk_edges=None):
     rows_by_table = backup.read_rows(directory)
     nulled = backup.read_nulled(directory)
     fks = fk_edges if fk_edges is not None else closure.read_fks()
-    _validate_layout(manifest, rows_by_table, nulled, fks)
+    allowed = _validate_layout(manifest, rows_by_table, nulled, fks)
+    skipped = triggers.check(allowed)               # refuses on any unreviewed trigger or rule
+    if report is not None:
+        report.extend("trigger not fired during restore: " + line for line in skipped)
     roots = manifest["root_actors"]
 
     tx = WriteTransaction()

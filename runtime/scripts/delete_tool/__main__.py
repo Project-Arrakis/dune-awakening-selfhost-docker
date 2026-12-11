@@ -6,7 +6,7 @@ import sys
 
 import os
 
-from . import backup, closure, db, lock, plan_base, plan_player, restore, schema
+from . import backup, closure, db, lock, plan_base, plan_player, restore, schema, triggers
 from .db import QueryRefused
 
 
@@ -40,8 +40,24 @@ def main(argv=None):
     s.add_argument("action", choices=("check", "write"))
     s.add_argument("--file", default=schema.COMPAT_FILE)
 
+    t = sub.add_parser("triggers", help="check or regenerate the pinned list of reviewed triggers")
+    t.add_argument("action", choices=("check", "write"))
+    t.add_argument("--file", default=triggers.ALLOWLIST_FILE)
+
     args = ap.parse_args(argv)
     try:
+        if args.cmd == "triggers":
+            tables, nulled_edges, _ = closure.reach(closure.read_fks())
+            reach = set(tables) | {c for c, _cc, _p, _pc in nulled_edges}
+            if args.action == "write":
+                data = triggers.write_allowlist(reach, args.file)
+                print("wrote %d triggers to %s" % (len(data["triggers"]), args.file))
+                return 0
+            for line in triggers.check(reach, args.file):
+                print("reviewed: " + line)
+            print("triggers ok")
+            return 0
+
         if args.cmd == "schema":
             if args.action == "write":
                 data = schema.write_tested(args.file)
@@ -120,7 +136,7 @@ def main(argv=None):
             fmt = {"base": plan_base.format_plan, "player": plan_player.format_plan}
             print("\n\n".join(fmt[k](p) for k, p in plans))
         return 0
-    except (ValueError, QueryRefused, lock.LockHeld, closure.ClosureError, restore.RestoreError, RuntimeError) as exc:
+    except (ValueError, QueryRefused, lock.LockHeld, closure.ClosureError, restore.RestoreError, triggers.TriggerError, RuntimeError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2
 
