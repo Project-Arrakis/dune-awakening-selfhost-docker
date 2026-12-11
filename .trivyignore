@@ -401,16 +401,6 @@ CVE-2026-119379 exp:2026-12-19  # libsqlite3-0 -- session changeset_apply heap o
 # <no-dsa> (Minor issue); fixed only in forky and sid (2.11.0-2).
 CVE-2026-115506 exp:2026-12-19  # libexpat1 -- entity amplification detected too late (DoS); no trixie fix (re-checked 2026-12-05)
 
-# golang.org/x/net v0.60.0 inside the Docker Compose v5.7.0 plugin; fixed in x/net 0.62.0. Checked
-# 2026-11-27: no Compose release up to v5.8.1 (and not main) uses 0.62.0. The advisory (GO-2026-6860)
-# covers the HTML parser in golang.org/x/net/html only. Source search found no import of that package in
-# Compose or in the dependencies of it that require x/net; the binary's package list was not inspected,
-# so this is strong evidence, not proof. The entry matches by CVE ID only, so it would also hide this CVE
-# in the docker CLI binary, which reported no finding on 2026-11-27.
-# Re-check 2026-12-05: latest Compose release is still v5.8.1 (2026-11-27, no newer one), and the go.mod
-# on Compose main still requires golang.org/x/net v0.60.0, so no release or branch has 0.62.0.
-CVE-2026-78661 exp:2026-12-19  # golang.org/x/net/html quadratic parse (DoS) in docker-compose; no Compose release has the fix (re-checked 2026-12-05)
-
 # CVE-2026-115791, Python 3.13.5-2+deb13u5 from Debian trixie, reported in four packages of the image
 # (python3.13, python3.13-minimal, libpython3.13-minimal, libpython3.13-stdlib). Trivy 2026-12-06:
 # status affected, no fixed version. The flaw is in the command line interfaces of the standard
