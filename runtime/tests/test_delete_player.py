@@ -608,6 +608,47 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
             restore.restore(os.path.join(run, d), partition_checker=self.OK)
         self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
 
+    def test_selection_by_guild_by_inactivity_and_by_ban_list(self):
+        import json
+        from delete_tool import picks
+        ids, lines = picks.by_guild(["4"])
+        self.assertEqual(len(ids), 2, lines)
+        with self.assertRaises(ValueError):
+            picks.by_guild(["999999"])
+        later, lines = picks.inactive_since("2999-01-01")
+        self.assertGreater(len(later), 5)
+        self.assertIn("excluded", lines[0])
+        none, lines = picks.inactive_since("1970-01-01")
+        self.assertEqual(none, [])
+        self.assertGreaterEqual(int(lines[0].split(";")[1].split()[0]), 1)
+        with self.assertRaises(ValueError):
+            picks.inactive_since("yesterday")
+        user = db.query_rows("select \"user\" from dune.encrypted_accounts a where "
+                             "coalesce(platform_name, '') <> 'RedBlink Console' order by id limit 1")[0][0]
+        path = os.path.join(self.tmp.name, "bans.json")
+        with open(path, "w") as f:
+            json.dump({"schemaVersion": 1, "bans": {user.upper(): {"flsId": user.upper(), "reason": "x"}}}, f)
+        got, lines = picks.banned(path)
+        self.assertEqual(len(got), 1)
+        self.assertNotIn(user, " ".join(lines))
+        for bad, word in ((os.path.join(self.tmp.name, "missing.json"), "does not exist"), (None, "cannot be read")):
+            if bad is None:
+                bad = os.path.join(self.tmp.name, "bad.json")
+                open(bad, "w").write("{not json")
+            with self.assertRaises(ValueError) as ctx:
+                picks.banned(bad)
+            self.assertIn(word, str(ctx.exception))
+            self.assertNotIn(user, str(ctx.exception))
+
+    def test_the_cli_lists_a_guild_selection_and_the_summary_repeats_it(self):
+        run = os.path.join(self.tmp.name, "sel")
+        code, stdout, err = self._cli("player", "--guild", "16", "--out", run, "--raw-only", "--plan-only")
+        self.assertEqual(code, 0, err)
+        self.assertIn("SELECTION guild 16: 1 player(s)", stdout)
+        last = stdout.rstrip("\n").split("\n")[-1]
+        self.assertTrue(last.startswith("PLAN SUMMARY: 1 players") and "guild 16: 1 player(s)" in last, last)
+        self.assertFalse(os.path.exists(run))
+
     def test_without_the_word_nothing_happens(self):
         out, code, _, err = self._run("n1")
         self.assertEqual(code, 2, err)

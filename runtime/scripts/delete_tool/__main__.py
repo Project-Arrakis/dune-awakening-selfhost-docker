@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from . import (backup, closure, db, delete_base, delete_guild, delete_player, lock, partition, plan_base, plan_player, plan_view,
+from . import (backup, closure, db, delete_base, delete_guild, delete_player, picks, lock, partition, plan_base, plan_player, plan_view,
                restore, schema, triggers)
 from .db import QueryRefused
 
@@ -44,6 +44,14 @@ def main(argv=None, partition_checker=None, full_backup=None, prompt=None, inter
                     help="SteamID64, char:N (character row id) or ctl:N (controller id); repeatable")
     pl.add_argument("--players-file", metavar="FILE",
                     help="one SteamID64, char:N or ctl:N per line (# starts a comment)")
+    pl.add_argument("--guild", action="append", default=[], metavar="ID",
+                    help="every player of this guild (read-only selection; repeatable)")
+    pl.add_argument("--inactive-since", metavar="YYYY-MM-DD",
+                    help="every account whose newest login is before this date (none Active and online)")
+    pl.add_argument("--include-never-logged-in", action="store_true",
+                    help="with --inactive-since: also accounts that never logged in")
+    pl.add_argument("--banned", nargs="?", const=picks.DEFAULT_BAN_FILE, metavar="FILE",
+                    help="every account on the Console's ban list (default: the Console's own file)")
     pl.add_argument("--out", required=True, metavar="DIR",
                     help="run directory to create: plan.txt, run.json, full-db/, players/NNN-*/, RESTORE-ORDER.txt")
     pl.add_argument("--confirm", metavar="WORD", help="type: delete")
@@ -335,9 +343,23 @@ def _idents(args):
                     found.append(_ident(text))
                 except ValueError:
                     raise ValueError("line %d of the players file is not a SteamID64, char:N or ctl:N" % n)
+    selection = []
+    if args.guild:
+        more, lines = picks.by_guild(args.guild)
+        found += more
+        selection += lines
+    if args.inactive_since:
+        more, lines = picks.inactive_since(args.inactive_since, args.include_never_logged_in)
+        found += more
+        selection += lines
+    if args.banned:
+        more, lines = picks.banned(args.banned)
+        found += more
+        selection += lines
     if not found:
-        raise ValueError("name at least one player: --player ID (repeatable) or --players-file FILE")
-    return found
+        raise ValueError("no player selected: name players with --player, --players-file, --guild, "
+                         "--inactive-since or --banned")
+    return found, selection
 
 
 def _write_json_atomic(path, data):
@@ -361,7 +383,10 @@ def _delete_one_player(args, partition_checker, full_backup, prompt, interactive
             print("SCHEMA MISMATCH: " + line, file=sys.stderr)
         return 3
     views, seen = [], set()
-    for v in plan_view.collect(_idents(args), partition_checker, raw_only=args.raw_only):
+    idents, selection = _idents(args)
+    for line in selection:
+        print("SELECTION " + line)
+    for v in plan_view.collect(idents, partition_checker, raw_only=args.raw_only):
         account = v["entry"]["account"]
         if account is not None and account in seen:
             continue                        # the same account named twice (a SteamID and a char:N)
@@ -374,7 +399,7 @@ def _delete_one_player(args, partition_checker, full_backup, prompt, interactive
             print(text)
             if v["roots"]["actors"]:
                 print("delete removes: " + ", ".join("%d %s" % (n, k) for k, n in v["roots"]["kinds"].items()))
-    listing = plan_view.render(entries)
+    listing = plan_view.render(entries, selection)
     for line in listing:                    # the summary is the last line; nothing follows it but the prompt
         print(line)
     blocked = sum(len(v["roots"]["blocks"]) for v in views)

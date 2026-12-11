@@ -74,8 +74,8 @@ def _row(e):
         ",".join(str(g) for g in e["guilds"]) or "-")
 
 
-def render(entries):
-    """The listing as lines. The LAST line is the plan summary."""
+def render(entries, selection=()):
+    """The listing as lines. The LAST line is the plan summary (it repeats how the players were chosen)."""
     active = [e for e in entries if e["active"] and e["account"] is not None]
     deleted = [e for e in entries if not e["active"] and e["account"] is not None]
     lines = []
@@ -97,9 +97,10 @@ def render(entries):
         lines.append("%d guild(s) will be disbanded first, in their own steps (restored last): %s"
                      % (len(guilds), ", ".join(str(g) for g in guilds)))
     lines.append("PLAN SUMMARY: %d players (%d Active, %d Deleted), %d bases, %d vehicles, %d stored vehicles, "
-                 "%d loose placeables, %d guilds disbanded, plan hash %s" % (
+                 "%d loose placeables, %d guilds disbanded%s, plan hash %s" % (
                      len(active) + len(deleted), len(active), len(deleted), total["bases"], total["vehicles"],
-                     total["stored"], total["loose"], len(guilds), plan_hash(entries)))
+                     total["stored"], total["loose"], len(guilds),
+                     "".join("; " + n for n in selection), plan_hash(entries)))
     return lines
 
 
