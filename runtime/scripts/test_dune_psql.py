@@ -305,7 +305,10 @@ class InterfaceTests(unittest.TestCase):
         # why query_tsv takes no argument passthrough. resolved_transport is the
         # one addition, and it exists for a caller that does not query at all:
         # doctor.sh reports which leg a running container would take. Anything
-        # beyond these two is an abstraction nobody asked for.
+        # beyond these is an abstraction nobody asked for. session_argv is the third,
+        # added for the delete tool: the argv and extra environment of one long-lived
+        # psql session that reads statements from stdin (a single transaction over many
+        # statements). Additive, and on the same two transports as query_tsv.
         sys.path.insert(0, str(SCRIPTS))
         import dune_psql
 
@@ -314,7 +317,7 @@ class InterfaceTests(unittest.TestCase):
             if not name.startswith("_") and callable(getattr(dune_psql, name))
             and getattr(getattr(dune_psql, name), "__module__", None) == "dune_psql"
         )
-        self.assertEqual(public, ["query_tsv", "resolved_transport"])
+        self.assertEqual(public, ["query_tsv", "resolved_transport", "session_argv"])
 
     def test_every_converted_publisher_reaches_the_module_the_same_way(self):
         # The publishers run as `python3 - <<PY` with the repository root as the
