@@ -518,7 +518,8 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
         out_a, a = self._backup("a")
         self.assertEqual(a["nulled_rows"].get("placeables(owner_entity_id)"), 1)
         self._delete_base()
-        self.assertIsNone(db.query_rows("select owner_entity_id from dune.placeables where id = %s" % other)[0][0])
+        self.assertEqual(db.query_rows("select count(*) from dune.placeables where id = %s "
+                                       "and owner_entity_id is null" % other)[0][0], "1")
         restore.restore(out_a, partition_checker=self.OK)
         self.assertEqual(db.query_rows("select owner_entity_id from dune.placeables where id = %s" % other)[0][0], ent)
         out_b, b = self._backup("b")
