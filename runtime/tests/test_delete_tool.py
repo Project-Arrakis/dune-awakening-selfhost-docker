@@ -390,6 +390,15 @@ class OnScratchDatabase(unittest.TestCase):
         self.assertFalse(plan["found"])
 
 
+def _require_throw_away_database(case):
+    """Before anything can write: the connection the code under test will use must reach a database
+    whose name starts with dune_w. With DUNE_DELETE_TRANSPORT_TEST set the code uses the repository's
+    own transport, which on a real host reaches the real database."""
+    name = db.query_rows("select current_database()")[0][0]
+    if not name.startswith("dune_w"):
+        raise AssertionError("refusing to run write tests: the connection reaches database %r, not a dune_w* copy" % name)
+
+
 def _helper_env():
     """Environment for the test helpers that run psql directly: without the hostile PGOPTIONS that the
     transport runs put in the environment for the code under test."""
@@ -462,6 +471,7 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
             os.environ.pop("DUNE_DELETE_PSQL", None)      # use the repository's real tcp / exec transport
         else:
             os.environ["DUNE_DELETE_PSQL"] = WRITE
+        _require_throw_away_database(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.totem = self.pick(True)
         self.roots = plan_base.base_roots(self.totem)

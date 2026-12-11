@@ -16,7 +16,16 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
 from delete_tool import __main__ as cli   # noqa: E402
-from delete_tool import backup, db, delete_base, plan_base, restore   # noqa: E402
+from delete_tool import backup, closure, db, delete_base, plan_base, restore   # noqa: E402
+
+def _require_throw_away_database(case):
+    """Before anything can write: the connection the code under test will use must reach a database
+    whose name starts with dune_w. With DUNE_DELETE_TRANSPORT_TEST set the code uses the repository's
+    own transport, which on a real host reaches the real database."""
+    name = db.query_rows("select current_database()")[0][0]
+    if not name.startswith("dune_w"):
+        raise AssertionError("refusing to run write tests: the connection reaches database %r, not a dune_w* copy" % name)
+
 
 def _helper_env():
     """Environment for the test helpers that run psql directly: without the hostile PGOPTIONS that the
@@ -27,6 +36,16 @@ def _helper_env():
 
 
 WRITE = os.environ.get("DUNE_DELETE_WRITE_PSQL", "")
+
+
+class ThrowAwayGuard(unittest.TestCase):
+    def test_a_connection_to_the_real_database_stops_the_write_tests(self):
+        import unittest.mock as mock
+        with mock.patch.object(db, "query_rows", return_value=[["dune"]]):
+            with self.assertRaises(AssertionError):
+                _require_throw_away_database(self)
+        with mock.patch.object(db, "query_rows", return_value=[["dune_w7"]]):
+            _require_throw_away_database(self)
 
 
 @unittest.skipUnless(WRITE and " dune_w" in WRITE,
@@ -40,6 +59,7 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
             os.environ.pop("DUNE_DELETE_PSQL", None)      # use the repository's real tcp / exec transport
         else:
             os.environ["DUNE_DELETE_PSQL"] = WRITE
+        _require_throw_away_database(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.totem = int(db.query_rows(
             "select t.id from dune.placeables t join dune.actors a on a.id = t.id "
@@ -165,6 +185,51 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
         self.assertEqual(backup.verify_backup(out), [])
         restore.restore(out, partition_checker=self.OK)
         self.assertEqual(plan_base.plan_base(self.totem)["pieces"], before)
+
+
+    COUNT_ALL = ("select table_name, (xpath('/row/c/text()', query_to_xml(format("
+                 "'select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text "
+                 "from information_schema.tables where table_schema = 'dune' and table_type = 'BASE TABLE' "
+                 "order by 1")
+
+    def _helper(self, sql):
+        done = subprocess.run(shlex.split(WRITE) + ["-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql],
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL, env=_helper_env())
+        self.assertEqual(done.returncode, 0, done.stderr[:200])
+        return done.stdout
+
+    def test_every_table_of_the_database_changes_exactly_as_the_backup_says(self):
+        before = dict(db.query_rows(self.COUNT_ALL))
+        out, m = self._backup("a")
+        delete_base.delete_base(out, partition_checker=self.OK)
+        after = dict(db.query_rows(self.COUNT_ALL))
+        changed = {t: int(before[t]) - int(after[t]) for t in before if before[t] != after[t]}
+        self.assertEqual(changed, m["deleted_rows"])
+
+    def test_cascades_that_do_not_fire_are_caught_by_the_measurement(self):
+        out, _ = self._backup("a")
+        before = dict(db.query_rows(self.COUNT_ALL))
+        self._helper("alter table dune.actors disable trigger all")
+        try:
+            with self.assertRaises(delete_base.DeleteError) as ctx:
+                delete_base.delete_base(out, partition_checker=self.OK)
+            self.assertIn("did not do what the backup says", str(ctx.exception))
+        finally:
+            self._helper("alter table dune.actors enable trigger all")
+        self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+
+    def test_a_cascade_from_another_schema_is_caught(self):
+        out, m = self._backup("a")
+        before = dict(db.query_rows(self.COUNT_ALL))
+        root = m["root_actors"][0]
+        self._helper("create table public.zz_child (a bigint references dune.actors(id) on delete cascade); "
+                     "insert into public.zz_child values (%d)" % root)
+        try:
+            with self.assertRaises((delete_base.DeleteError, closure.ClosureError)):
+                delete_base.delete_base(out, partition_checker=self.OK)
+        finally:
+            self._helper("drop table public.zz_child")
+        self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
 
 
 if __name__ == "__main__":

@@ -23,7 +23,51 @@ class DeleteError(Exception):
 
 class DeleteTransaction(WriteTransaction):
     """Same single write transaction, but triggers and foreign keys stay on."""
-    begin = "begin isolation level repeatable read read write; set local search_path = dune, public;"
+    begin = ("begin isolation level repeatable read read write; "
+             "set local session_replication_role = origin; set local search_path = dune, public;")
+
+
+# Tables the reviewed delete-time triggers may insert into (log_item_audit writes it for two special
+# inventories only; a base never owns them).
+MAY_INSERT = {"item_audit_log"}
+
+
+def measure_delete(tx, manifest):
+    """Compare what the DELETE statement really did (the transaction's own row counters) with the backup.
+
+    The closure walk is a prediction; this is the measurement. Rows deleted per table must equal the
+    manifest, rows updated only in tables where the manifest records a cleared reference, inserts
+    only where a reviewed trigger writes, and nothing at all outside schema dune."""
+    want_del = dict(manifest["deleted_rows"])
+    want_upd = {}
+    for key, n in manifest["nulled_rows"].items():
+        t = key.split("(")[0]
+        want_upd[t] = want_upd.get(t, 0) + n
+    problems = []
+    seen_del, seen_upd = {}, {}
+    for schema_name, table, ins, upd, dele in tx.query(
+            "select schemaname, relname, n_tup_ins, n_tup_upd, n_tup_del from pg_stat_xact_all_tables "
+            "where n_tup_ins + n_tup_upd + n_tup_del > 0"):
+        ins, upd, dele = int(ins), int(upd), int(dele)
+        if schema_name != "dune":
+            problems.append("%s.%s changed (ins %d upd %d del %d)" % (schema_name, table, ins, upd, dele))
+            continue
+        if dele:
+            seen_del[table] = dele
+        if upd:
+            seen_upd[table] = upd
+        if ins and table not in MAY_INSERT:
+            problems.append("dune.%s received %d inserted rows" % (table, ins))
+    if seen_del != want_del:
+        diff = sorted(t for t in set(seen_del) | set(want_del) if seen_del.get(t, 0) != want_del.get(t, 0))
+        problems.append("rows deleted differ from the backup in: " + ", ".join(
+            "%s (%d vs %d)" % (t, seen_del.get(t, 0), want_del.get(t, 0)) for t in diff))
+    if seen_upd != want_upd:
+        diff = sorted(t for t in set(seen_upd) | set(want_upd) if seen_upd.get(t, 0) != want_upd.get(t, 0))
+        problems.append("rows updated differ from the backup in: " + ", ".join(
+            "%s (%d vs %d)" % (t, seen_upd.get(t, 0), want_upd.get(t, 0)) for t in diff))
+    if problems:
+        raise DeleteError("the delete did not do what the backup says: " + "; ".join(problems))
 
 
 def _ownerless(tx):
@@ -48,6 +92,9 @@ def delete_base(backup_dir, partition_checker=None, report=None):
         report.extend("trigger fires during delete: " + line for line in fired)
     tx = DeleteTransaction()
     try:
+        role = tx.query("select current_setting('session_replication_role')")[0][0]
+        if role != "origin":
+            raise DeleteError("session_replication_role is %r: cascades would not fire" % role)
         partitions = _partitions_of(tx, by_table)
         ids = ",".join(str(int(i)) for i in roots)
         have = int(tx.query("select count(*) from dune.actors where id in (%s)" % ids)[0][0])
@@ -62,12 +109,10 @@ def delete_base(backup_dir, partition_checker=None, report=None):
         ownerless_before = _ownerless(tx)
         _check_partitions(partitions, checker)               # first write is next
         tx.execute_update("delete from dune.actors where id in (%s)" % ids)
+        measure_delete(tx, manifest)                         # what the DELETE really did, per table
         left = int(tx.query("select count(*) from dune.actors where id in (%s)" % ids)[0][0])
         if left:
             raise DeleteError("%d actors are still there after the delete" % left)
-        after = closure.collect(tx, roots)
-        if any(after["deleted"].values()):
-            raise DeleteError("rows of the base are still there after the delete")
         if _ownerless(tx) != ownerless_before:
             raise DeleteError("the delete left placeables or pieces without an owner")
         _check_partitions(partitions, checker)               # again, right before the commit
