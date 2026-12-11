@@ -23,7 +23,7 @@ class DeleteError(Exception):
 
 class DeleteTransaction(WriteTransaction):
     """Same single write transaction, but triggers and foreign keys stay on."""
-    begin = "begin; set local search_path = dune, public;"
+    begin = "begin isolation level repeatable read read write; set local search_path = dune, public;"
 
 
 def _ownerless(tx):

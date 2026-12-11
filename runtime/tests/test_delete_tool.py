@@ -26,6 +26,25 @@ SCRATCH = bool(os.environ.get("DUNE_DELETE_PSQL"))
 
 
 class QueryGuard(unittest.TestCase):
+    def test_refuses_select_into_and_side_effect_functions(self):
+        for sql in ("select * into newtable from dune.actors", "select setval('s', 1)",
+                    "select nextval('s')", "select lo_unlink(1)", "select pg_terminate_backend(1)",
+                    "with x as (delete from dune.actors returning 1) select * from x",
+                    "select pg_advisory_lock(1)"):
+            with self.assertRaises(db.QueryRefused, msg=sql):
+                db.query_rows(sql)
+
+    def test_words_inside_quoted_text_do_not_trip_the_guard(self):
+        db._check("select 'update delete into' as x")
+
+    def test_environment_is_never_changed(self):
+        before = dict(os.environ)
+        try:
+            db.query_rows("select 1")
+        except Exception:
+            pass                       # no database here; only the environment matters
+        self.assertEqual(dict(os.environ), before)
+
     def test_refuses_writes_and_multiple_statements(self):
         for sql in ("delete from dune.actors", "insert into x values (1)",
                     "select 1; select 2", "update x set a = 1", "drop table x"):
@@ -418,6 +437,27 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
         self._delete_base()
         never = lambda ids: self.fail("no partition runs this base; the checker must not be asked")
         self.assertEqual(restore.restore(out_a, partition_checker=never), a["deleted_rows"])
+
+    def test_hostile_pgoptions_in_the_environment_cannot_make_the_write_read_only(self):
+        out_a, a = self._backup("a")
+        self._delete_base()
+        os.environ["PGOPTIONS"] = "-c default_transaction_read_only=on"
+        try:
+            self.assertEqual(restore.restore(out_a, partition_checker=self.OK), a["deleted_rows"])
+        finally:
+            os.environ.pop("PGOPTIONS", None)
+
+    def test_payload_with_dollar_quotes_and_terminators_is_inserted_verbatim(self):
+        evil = 'x $$ y $j$ z $tag$ ]$j1x$ end'
+        with db.WriteTransaction() as tx:
+            tx.execute_update("create table dune.zz_probe (id int, t text)")
+            keys = tx.execute_insert("zz_probe", [json.dumps({"id": 1, "t": evil}),
+                                                  json.dumps({"id": 2, "t": "$"})])
+            self.assertEqual(len(keys), 2)
+            got = tx.query("select t from dune.zz_probe order by id")
+            self.assertEqual(got[0][0], evil)
+            tx.rollback()
+        self.assertEqual(db.query_rows("select count(*) from pg_tables where tablename = 'zz_probe'")[0][0], "0")
 
     def test_refuses_when_the_base_already_exists(self):
         out_a, _ = self._backup("a")
