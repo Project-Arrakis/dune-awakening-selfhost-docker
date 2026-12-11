@@ -134,8 +134,8 @@ jobs:
         run: |
           bash tests/ready-current-start-test.sh
           python3 tests/test_admin_login_queue.py
-      - name: Test dune delete (read-only slice; database tests need a scratch database and run on the test host)
-        run: python3 -m unittest runtime/tests/test_delete_tool.py
+      - name: Test dune delete (database tests need a throw-away copy and run on the test host, on the env-var, tcp and exec paths)
+        run: python3 -m unittest runtime/tests/test_delete_tool.py runtime/tests/test_delete_base.py
       - name: Test self-update installation identity
         run: python3 tests/test_self_update_identity.py
       - name: Test experimental Tank image policy and spawn safety

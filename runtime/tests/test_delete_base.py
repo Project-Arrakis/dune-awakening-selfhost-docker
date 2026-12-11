@@ -4,6 +4,8 @@
   DUNE_DELETE_WRITE_PSQL  write connection to dune_w*       (same string is fine)
 """
 
+import contextlib
+import io
 import os
 import shlex
 import subprocess
@@ -13,6 +15,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
+from delete_tool import __main__ as cli   # noqa: E402
 from delete_tool import backup, db, delete_base, plan_base, restore   # noqa: E402
 
 def _helper_env():
@@ -122,6 +125,46 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
         with self.assertRaises(delete_base.DeleteError):
             delete_base.delete_base(out, partition_checker=self.OK)
         self.assertEqual(self._totals(), before)
+
+
+    def _cli(self, *argv, checker=None):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(list(argv), partition_checker=checker or self.OK)
+        return code, out.getvalue(), err.getvalue()
+
+    def _present(self):
+        return plan_base.resolve_totem(str(self.totem)) is not None
+
+    def test_cli_without_the_confirmation_word_changes_nothing(self):
+        out = os.path.join(self.tmp.name, "cli0")
+        code, _, err = self._cli("base", "--base", str(self.totem), "--out", out)
+        self.assertEqual(code, 2)
+        self.assertTrue(self._present())
+        self.assertFalse(os.path.exists(out))
+
+    def test_cli_unknown_base_is_a_preflight_failure(self):
+        code, _, _ = self._cli("base", "--base", "999999999999", "--out",
+                               os.path.join(self.tmp.name, "cli1"), "--confirm", "delete")
+        self.assertEqual(code, 3)
+
+    def test_cli_running_partition_refuses_with_exit_3_and_keeps_the_base(self):
+        up = lambda ids: (False, [(i, "running", "test") for i in ids])
+        out = os.path.join(self.tmp.name, "cli2")
+        code, _, err = self._cli("base", "--base", str(self.totem), "--out", out, "--confirm", "delete", checker=up)
+        self.assertEqual(code, 3, err)
+        self.assertTrue(self._present())
+
+    def test_cli_deletes_verifies_and_the_backup_restores(self):
+        out = os.path.join(self.tmp.name, "cli3")
+        before = plan_base.plan_base(self.totem)["pieces"]
+        code, stdout, err = self._cli("base", "--base", str(self.totem), "--out", out, "--confirm", "DELETE")
+        self.assertEqual(code, 0, err)
+        self.assertFalse(self._present())
+        self.assertIn("trigger fires during delete: actor_fgl_entities.actor_fgl_entities_cleanup", stdout)
+        self.assertEqual(backup.verify_backup(out), [])
+        restore.restore(out, partition_checker=self.OK)
+        self.assertEqual(plan_base.plan_base(self.totem)["pieces"], before)
 
 
 if __name__ == "__main__":
