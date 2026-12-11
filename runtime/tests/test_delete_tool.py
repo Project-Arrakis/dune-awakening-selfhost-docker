@@ -150,6 +150,28 @@ class ClosureRules(unittest.TestCase):
         with self.assertRaises(closure.ClosureError):
             closure.reach([("a", ("id",), "actors", ("id",), "d")])
 
+    def test_several_roots_are_unioned_and_a_set_null_edge_to_a_root_is_not_a_put_back_table(self):
+        fks = [("pawn", ("actor_id",), "actors", ("id",), "c"),
+               ("chars", ("controller",), "actors", ("id",), "n"),       # actors only null the character
+               ("wallet", ("char_id",), "chars", ("id",), "c"),
+               ("unrelated", ("x",), "other", ("id",), "c")]
+        deleted, nulled, cascade = closure.reach(fks, ["actors", "chars"])
+        self.assertEqual(deleted, {"actors", "chars", "pawn", "wallet"})
+        # the edge is still listed (table level); the row-level walk drops rows that are deleted anyway
+        self.assertEqual([n[0] for n in nulled], ["chars"])
+        self.assertEqual(sorted(c[0] for c in cascade), ["pawn", "wallet"])
+        self.assertEqual(closure.reach(fks, "actors")[0], {"actors", "pawn"})
+
+    def test_a_blocking_edge_into_any_root_is_refused(self):
+        fks = [("blocker", ("c",), "chars", ("id",), "a")]
+        with self.assertRaises(closure.ClosureError):
+            closure.reach(fks, ["actors", "chars"])
+        closure.reach(fks, ["actors"])          # not reached from actors alone
+
+    def test_no_root_table_is_refused(self):
+        with self.assertRaises(closure.ClosureError):
+            closure.reach([], [])
+
 
 class PartitionDecision(unittest.TestCase):
     """Fixtures for the partition-down rules; no database or docker needed."""
@@ -324,6 +346,33 @@ class OnScratchDatabase(unittest.TestCase):
 
     def test_unknown_player_is_reported_not_raised(self):
         self.assertFalse(plan_player.plan_player(999999999999)["found"])
+
+    def test_player_roots_delete_the_character_row_and_put_nothing_back_for_it(self):
+        row = db.query_rows(
+            "select s.id, s.player_controller_id, s.player_pawn_id, s.player_state_id, s.account_id "
+            "from dune.encrypted_player_state s where s.character_state::text = 'Active' "
+            "and s.player_controller_id is not null order by s.id limit 1")
+        cid, ctl, pawn, state, acct = [None if v == "" else int(v) for v in row[0]]
+        actors = [i for i in (ctl, pawn, state) if i]
+        with db.Snapshot() as snap:
+            only_actors = closure.collect_roots(snap, [("actors", "id", actors)])
+            both = closure.collect_roots(snap, [("actors", "id", actors),
+                                                ("encrypted_player_state", "id", [cid])])
+        # from the actors alone the character row survives and loses its three references
+        self.assertEqual(only_actors["deleted"].get("encrypted_player_state", set()), set())
+        self.assertEqual(len(only_actors["nulled"][("encrypted_player_state", ("player_controller_id",))]), 1)
+        # with the character as a root it is deleted, nothing is put back for it, its own tables go
+        self.assertEqual(len(both["deleted"]["encrypted_player_state"]), 1)
+        self.assertNotIn("encrypted_player_state", {t for t, _ in both["nulled"]})
+        for t in ("player_respawn_locations", "building_progression"):
+            self.assertGreaterEqual(len(both["deleted"][t]), len(only_actors["deleted"].get(t, set())))
+        # a root that is not there is refused unless the caller opted out
+        with db.Snapshot() as snap:
+            with self.assertRaises(closure.ClosureError):
+                closure.collect_roots(snap, [("encrypted_player_state", "id", [cid, 2 ** 40])])
+            with self.assertRaises(closure.ClosureError):
+                closure.collect_roots(snap, [("actors; drop table x", "id", [1])])
+            closure.collect_roots(snap, [("encrypted_player_state", "id", [cid, 2 ** 40])], strict=False)
 
     def test_closure_counts_equal_the_plan_for_a_base(self):
         row = db.query_rows(

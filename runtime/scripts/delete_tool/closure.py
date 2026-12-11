@@ -13,6 +13,8 @@ The result is one read-only SELECT, so the counts and the rows come from a singl
 snapshot even on a live database.
 """
 
+import re
+
 from .db import int_id, query_rows
 
 # (child table, child column(s), parent table, parent column(s), kind) not expressed as a foreign key.
@@ -78,7 +80,8 @@ def read_pks():
 
 
 def reach(fks, root="actors"):
-    """Table-level reach from `root`.
+    """Table-level reach from `root`: one table name, or several (a player delete starts from the
+    actors table AND from the character rows, accounts and so on; slice 4).
 
     Returns (deleted, nulled, cascade_edges): `deleted` is the set of tables whose rows go with
     the root's rows, `nulled` the list of (table, columns, parent, parent columns) whose rows stay
@@ -87,9 +90,12 @@ def reach(fks, root="actors"):
     ClosureError for a NO ACTION / RESTRICT edge that would block the delete, or an action the
     tool does not understand."""
     edges = list(fks) + list(TRIGGER_EDGES)
-    deleted = {root}
+    roots = [root] if isinstance(root, str) else list(root)
+    if not roots:
+        raise ClosureError("no root table")
+    deleted = set(roots)
     cascade, nulled, blocking = [], [], []
-    queue = [root]
+    queue = list(dict.fromkeys(roots))
     while queue:
         parent = queue.pop(0)
         for child, ccols, par, pcols, action in edges:
@@ -144,8 +150,22 @@ def _refs(snap, table, cols, keys):
     return out
 
 
+_IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
+
+
 def collect(snap, root_actor_ids, fks=None):
+    """The closure of some actors (a base): see collect_roots."""
+    return collect_roots(snap, [("actors", "id", root_actor_ids)], fks, strict=False)
+
+
+def collect_roots(snap, roots, fks=None, strict=True):
     """Walk the closure in the snapshot `snap` (db.Snapshot).
+
+    `roots` is a list of (table, key column, ids): the rows to delete first. A base starts from
+    actors only. A player starts from several tables, because deleting a player's actors does not
+    delete the character row (encrypted_player_state points at them with SET NULL) and the
+    character, account and wallet rows are not reached from any actor. `strict` makes a root id
+    that is not in the database an error (a plan that names a row that is gone must not go on).
 
     Rows are identified by ctid, which is stable inside one snapshot; many game tables have no
     primary key (building_instances, permission_actor_rank, actor_fgl_entities ...). The ids are
@@ -153,12 +173,25 @@ def collect(snap, root_actor_ids, fks=None):
 
     Returns {"deleted": {table: set of (ctid,)}, "nulled": {(table, cols): set of (ctid,)}}."""
     fks = fks if fks is not None else read_fks()
-    tables, nulled_edges, cascade = reach(fks)
+    roots = [(t, c, sorted({int_id(i) for i in ids})) for t, c, ids in roots]
+    roots = [r for r in roots if r[2]]
+    if not roots:
+        raise ClosureError("nothing to delete")
+    for table, col, _ in roots:
+        if not (_IDENT.match(table) and _IDENT.match(col)):
+            raise ClosureError("bad root table or column name")
+    tables, nulled_edges, cascade = reach(fks, [r[0] for r in roots])
     deleted = {t: set() for t in tables}
-    root = [r[0] for r in snap.query("select ctid::text from dune.actors where id in (%s)" % ",".join(
-        str(int_id(i)) for i in root_actor_ids))]
-    deleted["actors"] = {(c,) for c in root}
-    frontier = {"actors": set(deleted["actors"])}
+    frontier = {}
+    for table, col, ids in roots:
+        found = [r[0] for r in snap.query("select ctid::text from dune.%s where %s in (%s)" % (
+            table, col, ",".join(str(i) for i in ids)))]
+        if strict and len(found) != len(ids):
+            raise ClosureError("%d of %d %s row(s) named as roots are not in the database" % (
+                len(ids) - len(found), len(ids), table))
+        keys = {(c,) for c in found}
+        deleted[table] |= keys
+        frontier.setdefault(table, set()).update(keys)
     while frontier:
         nxt = {}
         for child, ccols, par, pcols in cascade:
