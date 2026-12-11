@@ -31,7 +31,7 @@ class BackupInvalid(DeleteError):
 
 class DeleteTransaction(WriteTransaction):
     """Same single write transaction, but triggers and foreign keys stay on."""
-    begin = ("begin isolation level repeatable read read write; "
+    begin = ("begin isolation level repeatable read read write; set local extra_float_digits = 1; "
              "set local session_replication_role = origin; set local search_path = dune, public;")
 
 

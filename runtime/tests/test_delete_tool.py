@@ -645,6 +645,13 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr[:200])
         return done.stdout
 
+    def test_every_transaction_pins_float_output_and_must_confirm_its_begin(self):
+        with db.Snapshot() as snap:
+            self.assertEqual(snap.query("select current_setting('extra_float_digits')")[0][0], "1")
+        with db.WriteTransaction() as tx:
+            self.assertEqual(tx.query("select current_setting('extra_float_digits')")[0][0], "1")
+            tx.rollback()
+
     def test_the_trigger_pin_does_not_depend_on_the_session_search_path(self):
         tables = {"actor_fgl_entities", "items", "dune_exchange_fulfilled_orders"}
         plain = triggers.read_triggers(tables)

@@ -73,7 +73,7 @@ class Snapshot:
 
     readonly = True
     pre = ""
-    begin = "begin isolation level repeatable read read only;"
+    begin = "begin isolation level repeatable read read only; set local extra_float_digits = 1;"
 
     def __init__(self):
         custom = os.environ.get("DUNE_DELETE_PSQL")
@@ -98,7 +98,9 @@ class Snapshot:
         try:
             if self.pre:
                 self._after_pre(self._raw(self.pre))
-            self._raw(self.begin)
+            started = [x.strip() for x in self._raw(self.begin)]
+            if not started or started[0] != "BEGIN":
+                raise RuntimeError("the transaction did not start: %s" % started[:2])
         except BaseException:
             self._p.kill()                    # never leave a half-opened session behind
             raise
@@ -168,7 +170,7 @@ class WriteTransaction(Snapshot):
 
     readonly = False
     pre = "select pg_try_advisory_lock(%d);" % LOCK_KEY
-    begin = ("begin isolation level repeatable read read write; "
+    begin = ("begin isolation level repeatable read read write; set local extra_float_digits = 1; "
              "set local session_replication_role = replica; set local search_path = dune, public;")
 
     def _after_pre(self, output):
