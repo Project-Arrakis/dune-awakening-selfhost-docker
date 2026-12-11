@@ -1,0 +1,45 @@
+{
+ "format": 1,
+ "triggers": [
+  {
+   "def_sha": "4c9b13474d8f586324ad50db4730f5d68b2a9e303a35bb9a67380827b5862900",
+   "enabled": "O",
+   "func_sha": "1a71a0127db7fb02a8d219a230f0120d3c73790d1373cf2e435436d720406548",
+   "name": "actor_fgl_entities_cleanup_orphaned_entities",
+   "note": "deletes the fgl_entities row of a removed actor_fgl_entities row; fires on delete; the restore re-inserts the entity rows itself",
+   "table": "actor_fgl_entities"
+  },
+  {
+   "def_sha": "8b3b34468db8cffccfc5e93c647bce5a893f8ae4dd3ed652624edafd55bac904",
+   "enabled": "O",
+   "func_sha": "68fcb1234dd9ab388c5617fe9255e252cd8a8bbfde84e6802e092d36a591e11f",
+   "name": "console_market_history_capture",
+   "note": "copies fulfilled market orders into the market history; deliberately skipped on restore (it would write the history a second time)",
+   "table": "dune_exchange_fulfilled_orders"
+  },
+  {
+   "def_sha": "56398b16a02bd84de8d1b9bba6c37b5c083f4da175de8663cb71a6c78184efcb",
+   "enabled": "O",
+   "func_sha": "93543ff5b31d9400e8c0d6c75321552eb14582eb5fa60b4d63605de00c0aabdd",
+   "name": "trg_item_audit",
+   "note": "logs item changes of two special inventories only; a base never owns them; not fired on restore",
+   "table": "items"
+  },
+  {
+   "def_sha": "cca7248dadbd6473ad092f4241efbaa637c767725eaeede9f5a4c49fa0150aed",
+   "enabled": "O",
+   "func_sha": "77647e6c9f65825c57a6915c2eeaff2f41c84ded3ba24558e91d3970aae445af",
+   "name": "landsraad_tasks_house_rewards_changed",
+   "note": "player closures only (Landsraad rewards); analyse before a player restore; not fired on restore",
+   "table": "landsraad_house_rewards"
+  },
+  {
+   "def_sha": "da8aeb9ab64f1a805417406b67746b5be160a3184549809e7cf12af0e654e195",
+   "enabled": "O",
+   "func_sha": "81fcc0629b11eb60ebf77c6a402d46384fe4cae9ae7c02fc7d2f239ba2547ed7",
+   "name": "landsraad_tasks_process_house_rewards",
+   "note": "player closures only (Landsraad contributions); analyse before a player restore; not fired on restore",
+   "table": "landsraad_task_player_contributions"
+  }
+ ]
+}

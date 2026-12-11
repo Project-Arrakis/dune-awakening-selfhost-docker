@@ -1,0 +1,219 @@
+{
+ "note": "Columns the tool was tested against. Regenerate with: dune delete schema write",
+ "tables": {
+  "accounts": {
+   "columns": [
+    "id bigint int8 YES",
+    "user text text YES",
+    "funcom_id text text YES",
+    "takeoverable boolean bool YES",
+    "platform_id text text YES",
+    "platform_name text text YES"
+   ],
+   "sha256": "dd03b1dfa26d386a0e3756e93e72fbfd3094b6af01d1f28befca01ec5bf79f7b"
+  },
+  "actor_fgl_entities": {
+   "columns": [
+    "actor_id bigint int8 YES",
+    "entity_id bigint int8 YES",
+    "slot_name text text NO"
+   ],
+   "sha256": "cd4f73ee60b069c6ba037e051b380ca65d2c49fd2527b68ba5715ceeabccb89b"
+  },
+  "actors": {
+   "columns": [
+    "id bigint int8 NO",
+    "class text text YES",
+    "map text text YES",
+    "transform USER-DEFINED transform YES",
+    "partition_id bigint int8 YES",
+    "dimension_index integer int4 NO",
+    "gas_attributes jsonb jsonb NO",
+    "properties jsonb jsonb NO",
+    "owner_account_id bigint int8 YES",
+    "serial bigint int8 NO",
+    "state USER-DEFINED actorstate NO"
+   ],
+   "sha256": "cb5d19e09b53b9bf92cb6d9da90446d07172ee8dffab3a0e4ea35ffb87d680ad"
+  },
+  "backup_vehicles": {
+   "columns": [
+    "vehicle_id bigint int8 NO",
+    "customization_id text text YES",
+    "character_id bigint int8 NO"
+   ],
+   "sha256": "ae6fb73fb2fd6cc8a253af15d06e01762f6225635869c8d429006e4b39422755"
+  },
+  "base_backup_linked_actors": {
+   "columns": [
+    "id bigint int8 NO",
+    "actor_id bigint int8 YES"
+   ],
+   "sha256": "8730f9bcbe21a755830f83b168ba864ef51d2f0756397a125732cc20142c1bc9"
+  },
+  "base_backups": {
+   "columns": [
+    "id bigint int8 NO",
+    "player_id bigint int8 YES",
+    "base_backup_name text text YES",
+    "last_edited_by_player_id bigint int8 NO"
+   ],
+   "sha256": "c918e035c0a5f5b82fa425da335825cf6b18ce487c76ee8b4cdc78c395c063bc"
+  },
+  "building_instances": {
+   "columns": [
+    "building_id bigint int8 NO",
+    "instance_id integer int4 NO",
+    "building_type text text NO",
+    "transform ARRAY _float4 YES",
+    "owner_entity_id bigint int8 YES",
+    "building_flags integer int4 YES",
+    "health real float4 NO",
+    "shelter smallint int2 NO",
+    "sand_buildup smallint int2 NO",
+    "last_placed_by_player_id bigint int8 NO"
+   ],
+   "sha256": "e2d418e6e35cb646a52ff516a097005ca227d9829fc1c37e4b3a6644c57e1de7"
+  },
+  "buildings": {
+   "columns": [
+    "id bigint int8 NO",
+    "owner_id bigint int8 YES"
+   ],
+   "sha256": "f179c56f360abe1fecbd9366ef182dbfc6ab32e8b8a0c95b2c4856fb5906c22e"
+  },
+  "encrypted_player_state": {
+   "columns": [
+    "account_id bigint int8 NO",
+    "encrypted_character_name bytea bytea NO",
+    "last_avatar_activity timestamp with time zone timestamptz YES",
+    "server_id text text YES",
+    "player_controller_id bigint int8 YES",
+    "player_pawn_id bigint int8 YES",
+    "player_state_id bigint int8 YES",
+    "pending_respawn_location_id uuid uuid YES",
+    "life_state USER-DEFINED playerlifestate NO",
+    "online_status USER-DEFINED playerconnectionstatus NO",
+    "reconnect_grace_period_end timestamp without time zone timestamp YES",
+    "previous_server_partition_id bigint int8 YES",
+    "is_coriolis_processed boolean bool NO",
+    "return_dimension_index integer int4 YES",
+    "death_location USER-DEFINED deathlocation YES",
+    "home_dimension_index integer int4 YES",
+    "logoff_persistence_end_time timestamp without time zone timestamp YES",
+    "last_login_time timestamp with time zone timestamptz YES",
+    "last_returning_player_event_time timestamp with time zone timestamptz YES",
+    "last_returning_player_awarded_time timestamp with time zone timestamptz YES",
+    "id bigint int8 NO",
+    "character_state USER-DEFINED characterstate NO",
+    "last_character_state_change timestamp without time zone timestamp NO",
+    "transfer_count integer int4 NO",
+    "undelete_count integer int4 NO"
+   ],
+   "sha256": "3776fecf6529c2e896fdf7b1fe2f308419d1c690926ab5b7b57309dc30ac4777"
+  },
+  "guild_members": {
+   "columns": [
+    "player_id bigint int8 NO",
+    "guild_id bigint int8 NO",
+    "role_id smallint int2 YES"
+   ],
+   "sha256": "27da61e03fdd89454af4e92911a7254d5d6fe5ba188a49788f57cd8d9639a151"
+  },
+  "inventories": {
+   "columns": [
+    "id bigint int8 NO",
+    "actor_id bigint int8 YES",
+    "exchange_id bigint int8 YES",
+    "item_id bigint int8 YES",
+    "vehicle_module_id bigint int8 YES",
+    "inventory_type integer int4 YES",
+    "max_item_count integer int4 YES",
+    "max_item_volume real float4 YES"
+   ],
+   "sha256": "29c2a936ea45b058075749d143b1f6ef0e00b21004388d9bf14605325ecd1a76"
+  },
+  "items": {
+   "columns": [
+    "id bigint int8 NO",
+    "inventory_id bigint int8 YES",
+    "stack_size bigint int8 NO",
+    "position_index bigint int8 NO",
+    "template_id text text NO",
+    "is_new boolean bool YES",
+    "acquisition_time bigint int8 NO",
+    "stats jsonb jsonb NO",
+    "quality_level bigint int8 NO",
+    "volume_override real float4 YES"
+   ],
+   "sha256": "f93eaf587ec00b612789613ccd471564c888ca7b1ace4b84071c879101b99bde"
+  },
+  "map_names": {
+   "columns": [
+    "map_name_id smallint int2 NO",
+    "map_name text text NO"
+   ],
+   "sha256": "dd08a4521cf663cb68c05b65727484f91881d597c8d3f2421b6143f67a661a35"
+  },
+  "permission_actor": {
+   "columns": [
+    "actor_id bigint int8 NO",
+    "actor_name text text YES",
+    "actor_type smallint int2 NO",
+    "access_level smallint int2 NO",
+    "is_child boolean bool NO",
+    "edited_by_player_id bigint int8 YES"
+   ],
+   "sha256": "9a65be7f2fd5d6611ddf1e32b5c52b862ce4b441339a3ed5da976c24fd2a9cea"
+  },
+  "permission_actor_rank": {
+   "columns": [
+    "permission_actor_id bigint int8 NO",
+    "player_id bigint int8 NO",
+    "rank smallint int2 NO"
+   ],
+   "sha256": "87f9de45d934a04be7cae47e51c81680fe3b1f9051c26fc0aa870da84e7ba5d7"
+  },
+  "placeables": {
+   "columns": [
+    "id bigint int8 NO",
+    "owner_entity_id bigint int8 YES",
+    "health real float4 YES",
+    "building_type text text YES",
+    "has_hit_ground boolean bool NO",
+    "has_buildable_support boolean bool NO",
+    "is_hologram boolean bool NO",
+    "last_placed_by_player_id bigint int8 NO"
+   ],
+   "sha256": "7d6385bbe4c87b2a1ed134ef7fea42f75cd047fa232972448532fbc282cac37b"
+  },
+  "player_virtual_currency_balances": {
+   "columns": [
+    "player_controller_id bigint int8 NO",
+    "currency_id USER-DEFINED virtualwallettype NO",
+    "balance bigint int8 NO"
+   ],
+   "sha256": "9398e3642d02c6b1b2f6bbf69355f8118d1ec7ca9fd743b354b4ba988147bc86"
+  },
+  "recovered_vehicles": {
+   "columns": [
+    "vehicle_id bigint int8 NO",
+    "time_stored timestamp with time zone timestamptz NO",
+    "chassis_durability real float4 NO",
+    "vehicle_name text text YES",
+    "customization_id text text YES",
+    "reason USER-DEFINED recoveredvehiclereason NO",
+    "character_id bigint int8 NO",
+    "edited_by_player_id bigint int8 YES",
+    "recovery_durability_cost real float4 NO"
+   ],
+   "sha256": "9deb3edb0aea412695388009003782c3978bf4c2ec18caba4085742bc415dfe4"
+  },
+  "vehicles": {
+   "columns": [
+    "id bigint int8 NO"
+   ],
+   "sha256": "0019d1e5c5138e5582900abaad6f35cfda3e04b2c5e9bfaec64b17e79cd6ea93"
+  }
+ }
+}

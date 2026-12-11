@@ -1,0 +1,148 @@
+"""Read-only plan for a player (public spec 4.2 to 4.6).
+
+`--player` takes an internal id: a character row id (encrypted_player_state.id)
+or a player controller id. Characters are read from encrypted_player_state, never
+from the player_state view, because the view shows active characters only and
+the game's own delete is a soft delete (state 'Deleted', rows kept). Lookup by
+SteamID64 is not in this slice (it needs the account to SteamID mapping).
+"""
+
+import hashlib
+import re
+
+from .db import int_id, query_rows
+from .plan_base import SERVER_PLAYER_ID
+
+RESERVED_IDENTITIES = (SERVER_PLAYER_ID, 900000101, 900000301)   # Server, GM, Message of the Day
+GUILD_LEADER_ROLE = 100
+
+
+def _characters_of_account(account):
+    return [{"character_id": int(r[0]), "controller": int(r[1]), "state": r[2],
+             "online": r[3], "last_login": r[4]}
+            for r in query_rows(
+                "select id, player_controller_id, character_state::text, online_status::text, "
+                "coalesce(last_login_time::text, '') from dune.encrypted_player_state "
+                "where account_id = %d order by id" % account)]
+
+
+_STEAM64 = re.compile(r"^7656119[0-9]{10}$")
+
+
+def is_steam_id(ident):
+    return bool(_STEAM64.match(str(ident).strip()))
+
+
+def shown(ident):
+    """How an id is printed: a SteamID64 only as a short hash, never in clear."""
+    if is_steam_id(ident):
+        return "steam:" + hashlib.sha256(str(ident).strip().encode("utf-8")).hexdigest()[:10]
+    return str(ident)
+
+
+def resolve_account(ident):
+    if is_steam_id(ident):
+        # dune.accounts.platform_id with platform_name Steam (any letter case), the lookup the Console uses.
+        rows = query_rows(
+            "select id from dune.accounts where lower(platform_name) = 'steam' and platform_id = '%s'"
+            % str(ident).strip())
+        return int(rows[0][0]) if len(rows) == 1 else None
+    n = int_id(ident, "player id")
+    rows = query_rows(
+        "select account_id from dune.encrypted_player_state "
+        "where id = %d or player_controller_id = %d" % (n, n))
+    accounts = sorted({int(r[0]) for r in rows})
+    return accounts[0] if len(accounts) == 1 else None
+
+
+def _owned_things(controller):
+    ids = ",".join(str(i) for i in RESERVED_IDENTITIES)
+    rows = query_rows(
+        "select r.permission_actor_id, "
+        "case when p.id is not null and p.building_type ilike '%%Totem%%' then 'base' "
+        "     when v.id is not null then 'vehicle' "
+        "     when p.id is not null then p.building_type else 'other' end, "
+        "coalesce(pa.actor_name, ''), "
+        "coalesce((select string_agg(r2.player_id::text, ',' order by r2.rank, r2.player_id) "
+        "  from dune.permission_actor_rank r2 "
+        "  where r2.permission_actor_id = r.permission_actor_id and r2.player_id <> r.player_id "
+        "    and r2.player_id not in (%s) "
+        "    and exists (select 1 from dune.encrypted_player_state s "
+        "                where s.player_controller_id = r2.player_id and s.character_state::text = 'Active')), '') "
+        "from dune.permission_actor_rank r "
+        "left join dune.placeables p on p.id = r.permission_actor_id "
+        "left join dune.vehicles v on v.id = r.permission_actor_id "
+        "left join dune.permission_actor pa on pa.actor_id = r.permission_actor_id "
+        "where r.player_id = %d and r.rank = 1 order by 2, 1" % (ids, controller))
+    return [{"actor": int(r[0]), "kind": r[1], "name": r[2],
+             "shared_with": [int(x) for x in r[3].split(",") if x]} for r in rows]
+
+
+def plan_player(ident):
+    account = resolve_account(ident)
+    if account is None:
+        return {"requested": shown(ident), "found": False,
+                "problem": "no single character or controller with that id"}
+    chars = _characters_of_account(account)
+    for c in chars:
+        k = c["controller"]
+        c["wallet"] = [{"currency": r[0], "balance": r[1]} for r in query_rows(
+            "select currency_id, balance from dune.player_virtual_currency_balances "
+            "where player_controller_id = %d order by currency_id" % k)]
+        c["guilds"] = [{"guild": int(r[0]), "role": int(r[1]),
+                        "other_members": int(r[2])} for r in query_rows(
+            "select m.guild_id, m.role_id, (select count(*) from dune.guild_members o "
+            "where o.guild_id = m.guild_id and o.player_id <> m.player_id) "
+            "from dune.guild_members m where m.player_id = %d" % k)]
+        c["owned"] = _owned_things(k)
+        c["backed_up_bases"] = [{"backup": int(r[0]), "name": r[1], "actors": int(r[2])} for r in query_rows(
+            "select b.id, coalesce(b.base_backup_name, ''), "
+            "(select count(*) from dune.base_backup_linked_actors l where l.id = b.id) "
+            "from dune.base_backups b where b.player_id = %d order by b.id" % k)]
+        cid = c["character_id"]
+        c["stored_vehicles"] = (
+            [{"vehicle": int(r[0]), "store": "backup tool"} for r in query_rows(
+                "select vehicle_id from dune.backup_vehicles where character_id = %d" % cid)]
+            + [{"vehicle": int(r[0]), "store": "recovery"} for r in query_rows(
+                "select vehicle_id from dune.recovered_vehicles where character_id = %d order by 1" % cid)])
+        c["loose_placeables"] = [{"actor": int(r[0]), "type": r[1]} for r in query_rows(
+            "select p.id, p.building_type from dune.placeables p "
+            "where p.last_placed_by_player_id = %d and p.owner_entity_id is null "
+            "and p.building_type not ilike '%%Totem%%' order by p.id" % k)]
+        c["warnings"] = []
+        if c["state"] == "Active" and c["online"].lower() not in ("offline", ""):
+            c["warnings"].append("online: hard block (spec 4.3)")
+        for g in c["guilds"]:
+            if g["role"] == GUILD_LEADER_ROLE and g["other_members"] > 0:
+                c["warnings"].append("leads guild %d with %d other members: needs --guild disband"
+                                     % (g["guild"], g["other_members"]))
+        if c["backed_up_bases"]:
+            c["warnings"].append("%d backed-up base(s): hard block until each is named with --raw-only"
+                                 % len(c["backed_up_bases"]))
+        for t in c["owned"]:
+            if t["shared_with"]:
+                c["warnings"].append("%s %d is used by other active players %s: goes to the server / a co-user (spec 4.6)"
+                                     % (t["kind"], t["actor"], t["shared_with"]))
+    return {"requested": shown(ident), "found": True, "account": account, "characters": chars}
+
+
+def format_plan(plan):
+    if not plan["found"]:
+        return "PLAYER %s: %s" % (plan["requested"], plan["problem"])
+    out = ["PLAYER account %d, %d character row(s)" % (plan["account"], len(plan["characters"]))]
+    for c in plan["characters"]:
+        owned = {}
+        for t in c["owned"]:
+            owned[t["kind"]] = owned.get(t["kind"], 0) + 1
+        out += [
+            "  character %d  controller %d  state %s  %s" % (
+                c["character_id"], c["controller"], c["state"], c["online"]),
+            "    wallet %d currenc%s, guild role(s) %s" % (
+                len(c["wallet"]), "y" if len(c["wallet"]) == 1 else "ies",
+                ",".join(str(g["role"]) for g in c["guilds"]) or "none"),
+            "    owns %s" % (", ".join("%d %s" % (n, k) for k, n in sorted(owned.items())) or "nothing at rank 1"),
+            "    backed-up bases %d, stored vehicles %d, loose placeables %d" % (
+                len(c["backed_up_bases"]), len(c["stored_vehicles"]), len(c["loose_placeables"])),
+        ]
+        out += ["    WARNING " + w for w in c["warnings"]]
+    return "\n".join(out)
