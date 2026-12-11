@@ -1,18 +1,19 @@
-"""dune delete, slice 1: read-only plan and schema check."""
+"""dune delete: plan, backup, verify, restore, and the interim base delete."""
 
 import argparse
 import json
+import os
+import shutil
+import subprocess
 import sys
 
-import os
-
-from . import backup, closure, db, delete_base, lock, plan_base, plan_player, restore, schema, triggers
+from . import backup, closure, db, delete_base, lock, partition, plan_base, plan_player, restore, schema, triggers
 from .db import QueryRefused
 
 
-def main(argv=None, partition_checker=None):
+def main(argv=None, partition_checker=None, full_backup=None):
     ap = argparse.ArgumentParser(prog="dune delete",
-                                 description="Backup-first deletion of players and bases (read-only slice).")
+                                 description="Backup-first deletion of players and bases.")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("plan", help="print what a target is made of; changes nothing")
@@ -38,6 +39,7 @@ def main(argv=None, partition_checker=None):
     r = sub.add_parser("restore", help="put a backed-up base back (WRITES the database)")
     r.add_argument("directory")
     r.add_argument("--confirm", metavar="WORD", help="type: restore")
+    r.add_argument("--break-lock", action="store_true")
 
     v = sub.add_parser("verify", help="check a backup directory against its manifest")
     v.add_argument("directory")
@@ -51,6 +53,9 @@ def main(argv=None, partition_checker=None):
     t.add_argument("--file", default=triggers.ALLOWLIST_FILE)
 
     args = ap.parse_args(argv)
+    for attr in ("directory", "out", "file"):
+        if getattr(args, attr, None):
+            setattr(args, attr, _abs(getattr(args, attr)))
     try:
         if args.cmd == "triggers":
             tables, nulled_edges, _ = closure.reach(closure.read_fks())
@@ -83,7 +88,7 @@ def main(argv=None, partition_checker=None):
             return 0 if not problems else 4
 
         if args.cmd == "base":
-            return _delete_one_base(args, partition_checker)
+            return _delete_one_base(args, partition_checker, full_backup or _run_db_backup)
 
         if args.cmd == "restore":
             if args.confirm != "restore":
@@ -96,7 +101,7 @@ def main(argv=None, partition_checker=None):
                     print("SCHEMA MISMATCH: " + line, file=sys.stderr)
                 return 3
             parent = os.path.dirname(os.path.abspath(args.directory))
-            lock.acquire(parent)
+            lock.acquire(parent, break_lock=args.break_lock)
             try:
                 counts = restore.restore(args.directory)
             finally:
@@ -145,19 +150,52 @@ def main(argv=None, partition_checker=None):
             fmt = {"base": plan_base.format_plan, "player": plan_player.format_plan}
             print("\n\n".join(fmt[k](p) for k, p in plans))
         return 0
-    except (ValueError, QueryRefused, lock.LockHeld, closure.ClosureError, restore.RestoreError, triggers.TriggerError, RuntimeError) as exc:
+    except lock.LockHeld as exc:
+        print("refused, nothing changed: %s" % exc, file=sys.stderr)
+        return 3
+    except (ValueError, QueryRefused, closure.ClosureError, restore.RestoreError, triggers.TriggerError, RuntimeError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2
 
 
-def _delete_one_base(args, partition_checker):
-    """Interim slice 3 form: backup, verify, delete, verify. Replaced by plan/apply in slice 7.
-    Exit codes follow the spec: 2 usage/confirmation, 3 preflight (nothing changed), 4 backup failed,
-    6 delete failed and rolled back, 7 deleted but verification found a mismatch."""
+DISK_MARGIN = 256 * 1024 * 1024        # free space kept on top of the size of the database
+
+
+def _abs(path):
+    """delete.sh changes to the repository root; a relative path means relative to where it was called."""
+    if os.path.isabs(path):
+        return path
+    return os.path.normpath(os.path.join(os.environ.get("DUNE_DELETE_CWD") or os.getcwd(), path))
+
+
+def _run_db_backup(dest):
+    """The repository's own full database backup (spec 5.1: no switch to skip it)."""
+    script = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dune")
+    os.makedirs(dest, mode=0o700, exist_ok=False)
+    done = subprocess.run([script, "db", "backup", dest], stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True)
+    if done.returncode != 0:
+        raise RuntimeError("full database backup failed: %s" % (done.stderr or done.stdout)[-300:])
+    if not os.listdir(dest):
+        raise RuntimeError("full database backup wrote nothing into %s" % dest)
+
+
+def _disk_free_ok(directory):
+    size = int(db.query_rows("select pg_database_size(current_database())")[0][0])
+    free = shutil.disk_usage(directory).free
+    return free >= size + DISK_MARGIN, size, free
+
+
+def _delete_one_base(args, partition_checker, full_backup):
+    """Interim slice 3 form: full database backup, base backup, verify, delete, verify. Replaced by
+    plan/apply in slice 7. Exit codes follow the spec: 2 usage/confirmation, 3 preflight (nothing
+    changed), 4 backup failed (nothing deleted), 6 delete failed and rolled back, 7 the base is gone
+    but the outcome could not be confirmed or verification found a mismatch (do not rerun)."""
     if (args.confirm or "").lower() != "delete":
         print("this deletes a base: read `dune delete plan --base %s`, then add --confirm delete" % args.base,
               file=sys.stderr)
         return 2
+    out = _abs(args.out)
     problems = schema.check()
     if problems:
         for line in problems:
@@ -176,40 +214,77 @@ def _delete_one_base(args, partition_checker):
     if plan["owner"] is None and not plan["owned_by_server"]:
         print("refused, nothing changed: the base has no single rank-1 owner", file=sys.stderr)
         return 3
-    parent = os.path.dirname(os.path.abspath(args.out))
-    lock.acquire(parent, break_lock=args.break_lock)
+    roots = plan_base.base_roots(totem)
+    parent = os.path.dirname(out)
+    try:
+        # Before anything is written: the partitions must already be down, and the disk must hold the backups.
+        restore._check_partitions(restore.partitions_of_roots(roots),
+                                  partition_checker or partition.check_partitions)
+        os.makedirs(parent, exist_ok=True)
+        ok, size, free = _disk_free_ok(parent)
+        if not ok:
+            print("refused, nothing changed: %d MB free in %s, the database is %d MB (plus margin)"
+                  % (free // 2**20, parent, size // 2**20), file=sys.stderr)
+            return 3
+        lock.acquire(parent, break_lock=args.break_lock)
+    except (restore.RestoreError, lock.LockHeld) as exc:
+        print("refused, nothing changed: %s" % exc, file=sys.stderr)
+        return 3
     try:
         try:
+            full_backup(out + ".full-db")
             with db.Snapshot() as snap:
-                m = backup.write_backup(snap, plan_base.base_roots(totem), args.out, "base totem %d" % totem)
-            bad = backup.verify_backup(args.out)
+                backup.write_backup(snap, roots, out, "base totem %d" % totem)
+            bad = backup.verify_backup(out)
             if bad:
                 raise RuntimeError("backup not intact: " + "; ".join(bad))
+            with open(os.path.join(out, "full-db-backup.txt"), "w", encoding="utf-8") as f:
+                f.write(os.path.basename(out) + ".full-db\n")
         except Exception as exc:
             print("backup failed, nothing deleted: %s" % exc, file=sys.stderr)
             return 4
         report = []
         try:
-            counts = delete_base.delete_base(args.out, partition_checker=partition_checker, report=report)
+            counts = delete_base.delete_base(out, partition_checker=partition_checker, report=report)
         except triggers.TriggerError as exc:
             print("refused, nothing changed: %s" % exc, file=sys.stderr)
             return 3
-        except (restore.RestoreError, delete_base.DeleteError, RuntimeError) as exc:
-            text = str(exc)
-            if text.startswith("partition not down") or "changed since the backup" in text:
-                print("refused, nothing changed: %s" % text, file=sys.stderr)
-                return 3
-            print("delete failed and was rolled back: %s" % text, file=sys.stderr)
-            return 6
+        except delete_base.PreflightRefused as exc:
+            print("refused, nothing changed: %s" % exc, file=sys.stderr)
+            return 3
+        except delete_base.BackupInvalid as exc:
+            print("backup failed, nothing deleted: %s" % exc, file=sys.stderr)
+            return 4
+        except Exception as exc:
+            # Whatever happened, look at the database itself before saying what the state is.
+            try:
+                still_there = plan_base.resolve_totem(str(totem)) is not None
+            except Exception:
+                still_there = None
+            if still_there:
+                print("delete failed and was rolled back, the base is unchanged: %s" % exc, file=sys.stderr)
+                return 6
+            print("THE OUTCOME IS %s after: %s. Do not rerun; check `dune delete plan --base %s` and the "
+                  "backup in %s" % ("UNKNOWN" if still_there is None else "A COMPLETED DELETE", exc,
+                                    args.base, out), file=sys.stderr)
+            return 7
     finally:
-        lock.release(parent)
+        try:
+            lock.release(parent)
+        except Exception:
+            pass
     for line in report:
         print(line)
-    if plan_base.resolve_totem(str(totem)) is not None or backup.verify_backup(args.out):
+    try:
+        mismatch = plan_base.resolve_totem(str(totem)) is not None or bool(backup.verify_backup(out))
+    except Exception as exc:
+        print("deleted, but verification could not run (%s): do not rerun; investigate" % exc, file=sys.stderr)
+        return 7
+    if mismatch:
         print("DELETED, BUT VERIFICATION FOUND A MISMATCH: do not rerun; investigate", file=sys.stderr)
         return 7
     print("deleted %d rows in %d tables; backup in %s (restore with: dune delete restore %s --confirm restore)"
-          % (sum(counts.values()), len(counts), args.out, args.out))
+          % (sum(counts.values()), len(counts), out, out))
     return 0
 
 

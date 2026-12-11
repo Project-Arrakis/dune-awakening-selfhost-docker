@@ -184,13 +184,15 @@ class WriteTransaction(Snapshot):
             self._raw("rollback;")
 
     def close(self):
+        """Tear the session down. Never raises: an error here must not hide the error that matters
+        (or turn a confirmed commit into a reported failure). A session that is gone has rolled back."""
         try:
             if not self.committed:
-                self._raw("rollback;")      # undoes everything unless commit() already succeeded
+                self._raw("rollback;")
         except Exception:
-            if not self.committed:
-                raise
-        finally:
-            self._p.stdin.close()
-            self._p.wait(timeout=20)
-            self._p.stdout.close()
+            pass
+        for step in (self._p.stdin.close, lambda: self._p.wait(timeout=20), self._p.stdout.close):
+            try:
+                step()
+            except Exception:
+                pass

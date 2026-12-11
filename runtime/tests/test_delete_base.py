@@ -109,7 +109,7 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
         out, _ = self._backup("a")
         before = self._totals()
         busy = lambda ids: (False, [(i, "running", "up") for i in ids])
-        with self.assertRaises(restore.RestoreError):
+        with self.assertRaises(delete_base.PreflightRefused):
             delete_base.delete_base(out, partition_checker=busy)
         self.assertEqual(self._totals(), before)
 
@@ -147,10 +147,18 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
         self.assertEqual(self._totals(), before)
 
 
-    def _cli(self, *argv, checker=None):
+    def _stub_full_backup(self, dest):
+        os.makedirs(dest)
+        with open(os.path.join(dest, "full.dump"), "w") as f:
+            f.write("stub")
+        self.full_backups.append(dest)
+
+    def _cli(self, *argv, checker=None, full_backup=None):
         out, err = io.StringIO(), io.StringIO()
+        self.full_backups = getattr(self, "full_backups", [])
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = cli.main(list(argv), partition_checker=checker or self.OK)
+            code = cli.main(list(argv), partition_checker=checker or self.OK,
+                            full_backup=full_backup or self._stub_full_backup)
         return code, out.getvalue(), err.getvalue()
 
     def _present(self):
@@ -242,6 +250,102 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
         finally:
             self._helper("drop table public.zz_child")
         self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+
+
+    def _run(self, name, **kw):
+        out = os.path.join(self.tmp.name, name)
+        code, stdout, err = self._cli("base", "--base", str(self.totem), "--out", out, "--confirm", "delete", **kw)
+        return out, code, stdout, err
+
+    def test_cli_partition_up_before_the_backup_writes_nothing_at_all(self):
+        up = lambda ids: (False, [(i, "running", "test") for i in ids])
+        out, code, _, err = self._run("p1", checker=up)
+        self.assertEqual(code, 3, err)
+        self.assertTrue(self._present())
+        self.assertFalse(os.path.exists(out))
+        self.assertEqual(self.full_backups, [])
+
+    def test_cli_a_failing_full_database_backup_stops_before_anything_is_deleted(self):
+        def broken(dest):
+            raise RuntimeError("no space")
+        out, code, _, err = self._run("p2", full_backup=broken)
+        self.assertEqual(code, 4, err)
+        self.assertTrue(self._present())
+
+    def test_cli_not_enough_disk_refuses_with_3(self):
+        import unittest.mock as mock
+        low = mock.Mock(free=1024)
+        with mock.patch.object(cli.shutil, "disk_usage", return_value=low):
+            out, code, _, err = self._run("p3")
+        self.assertEqual(code, 3, err)
+        self.assertTrue(self._present())
+        self.assertEqual(self.full_backups, [])
+
+    def test_cli_a_stale_lock_refuses_with_3_until_break_lock(self):
+        import socket
+        parent = self.tmp.name
+        with open(os.path.join(parent, ".delete.lock"), "w") as f:
+            f.write('{"pid": 2147483646, "host": "%s", "since": "x"}' % socket.gethostname())
+        out, code, _, err = self._run("p4")
+        self.assertEqual(code, 3, err)
+        self.assertIn("--break-lock", err)
+        self.assertTrue(self._present())
+
+    def test_cli_the_same_base_twice_is_refused_the_second_time(self):
+        out, code, _, err = self._run("p5")
+        self.assertEqual(code, 0, err)
+        out2, code2, _, err2 = self._run("p5b")
+        self.assertEqual(code2, 3, err2)
+        restore.restore(out, partition_checker=self.OK)
+
+    def test_cli_fsyncs_the_backup_before_the_delete_starts(self):
+        import unittest.mock as mock
+        seen = []
+        real = delete_base.delete_base
+        def spy(*a, **k):
+            seen.append(fs.call_count)
+            raise delete_base.PreflightRefused("stop here")
+        with mock.patch.object(backup.os, "fsync") as fs, mock.patch.object(cli.delete_base, "delete_base", spy):
+            out, code, _, err = self._run("p6")
+        self.assertEqual(code, 3, err)
+        self.assertGreaterEqual(seen[0], 3)           # rows, nulled, manifest (and the directories where supported)
+
+    def test_cli_a_session_that_dies_after_the_commit_is_reported_as_7_not_as_a_failure(self):
+        import unittest.mock as mock
+        real = db.WriteTransaction.commit
+        def commit_then_die(tx):
+            real(tx)
+            raise RuntimeError("database session ended unexpectedly")
+        with mock.patch.object(db.WriteTransaction, "commit", commit_then_die):
+            out, code, _, err = self._run("p7")
+        self.assertEqual(code, 7, err)
+        self.assertFalse(self._present())
+        self.assertIn("Do not rerun", err)
+        restore.restore(out, partition_checker=self.OK)
+
+    def test_cli_a_commit_that_fails_leaves_the_base_and_reports_6(self):
+        import unittest.mock as mock
+        def commit_fails(tx):
+            raise RuntimeError("database session ended unexpectedly")
+        with mock.patch.object(db.WriteTransaction, "commit", commit_fails):
+            out, code, _, err = self._run("p8")
+        self.assertEqual(code, 6, err)
+        self.assertTrue(self._present())
+
+    def test_cli_a_failing_verification_after_the_delete_is_reported_as_7(self):
+        import unittest.mock as mock
+        calls = []
+        real = backup.verify_backup
+        def third_fails(d):
+            calls.append(d)
+            if len(calls) >= 3:
+                raise OSError("disk went away")
+            return real(d)
+        with mock.patch.object(backup, "verify_backup", third_fails):
+            out, code, _, err = self._run("p9")
+        self.assertEqual(code, 7, err)
+        self.assertFalse(self._present())
+        restore.restore(out, partition_checker=self.OK)
 
 
 if __name__ == "__main__":

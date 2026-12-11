@@ -30,6 +30,17 @@ def _dump_rows(snap, table, keys):
     return out
 
 
+def fsync_dir(path):
+    """Make a directory entry durable (not possible on Windows, where the call is skipped)."""
+    if os.name == "nt":
+        return
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _write(path, lines):
     h = hashlib.sha256()
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -38,6 +49,8 @@ def _write(path, lines):
             data = line + "\n"
             f.write(data)
             h.update(data.encode("utf-8"))
+        f.flush()
+        os.fsync(f.fileno())                 # the data is on disk before anything is deleted
     return h.hexdigest()
 
 
@@ -79,6 +92,10 @@ def write_backup(snap, root_actor_ids, directory, description):
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
         json.dump(manifest, f, indent=1, sort_keys=True)
         f.write("\n")
+        f.flush()
+        os.fsync(f.fileno())
+    fsync_dir(directory)
+    fsync_dir(os.path.dirname(os.path.abspath(directory)))
     return manifest
 
 

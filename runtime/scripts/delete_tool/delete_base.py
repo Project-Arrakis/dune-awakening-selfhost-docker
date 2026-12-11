@@ -21,6 +21,14 @@ class DeleteError(Exception):
     pass
 
 
+class PreflightRefused(DeleteError):
+    """The delete was refused before anything was written (base changed, partition running)."""
+
+
+class BackupInvalid(DeleteError):
+    """The backup is missing or not intact; nothing was deleted."""
+
+
 class DeleteTransaction(WriteTransaction):
     """Same single write transaction, but triggers and foreign keys stay on."""
     begin = ("begin isolation level repeatable read read write; "
@@ -82,7 +90,7 @@ def delete_base(backup_dir, partition_checker=None, report=None):
     checker = partition_checker or partition.check_partitions
     problems = backup.verify_backup(backup_dir)
     if problems:
-        raise DeleteError("no verified backup: " + "; ".join(problems))
+        raise BackupInvalid("no verified backup: " + "; ".join(problems))
     with open(os.path.join(backup_dir, "manifest.json"), encoding="utf-8") as f:
         manifest = json.load(f)
     roots = manifest["root_actors"]
@@ -99,15 +107,18 @@ def delete_base(backup_dir, partition_checker=None, report=None):
         ids = ",".join(str(int(i)) for i in roots)
         have = int(tx.query("select count(*) from dune.actors where id in (%s)" % ids)[0][0])
         if have != manifest["deleted_rows"]["actors"]:
-            raise DeleteError("the base changed since the backup: %d of %d actors present"
+            raise PreflightRefused("the base changed since the backup: %d of %d actors present"
                               % (have, manifest["deleted_rows"]["actors"]))
         before = closure.collect(tx, roots)
         counts = {t: len(k) for t, k in before["deleted"].items() if k}
         ncounts = {"%s(%s)" % (t, ",".join(c)): len(k) for (t, c), k in before["nulled"].items()}
         if counts != manifest["deleted_rows"] or ncounts != manifest["nulled_rows"]:
-            raise DeleteError("the base changed since the backup: its rows no longer match the backup")
+            raise PreflightRefused("the base changed since the backup: its rows no longer match the backup")
         ownerless_before = _ownerless(tx)
-        _check_partitions(partitions, checker)               # first write is next
+        try:
+            _check_partitions(partitions, checker)           # first write is next
+        except RestoreError as exc:
+            raise PreflightRefused(str(exc))
         tx.execute_update("delete from dune.actors where id in (%s)" % ids)
         measure_delete(tx, manifest)                         # what the DELETE really did, per table
         left = int(tx.query("select count(*) from dune.actors where id in (%s)" % ids)[0][0])

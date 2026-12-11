@@ -35,11 +35,23 @@ class RestoreError(Exception):
 _NAME = re.compile(r"[a-z_][a-z0-9_]*")
 
 
+def partitions_of_roots(root_actor_ids):
+    """The same partition set for actors that are still in the database (used before a backup)."""
+    ids = ",".join(str(int(i)) for i in root_actor_ids)
+    rows = db.query_rows("select partition_id, dimension_index from dune.actors where id in (%s)" % ids)
+    actors = [{"partition_id": None if p in ("", None) else p, "dimension_index": None if d in ("", None) else d}
+              for p, d in rows]
+    return _partitions_from(db.query_rows, actors)
+
+
 def _partitions_of(tx, rows_by_table):
     """Partitions that could be running these actors: their own partition ids, and for actors
     without one every partition of their dimension (none at all for a dimension nobody serves)."""
+    return _partitions_from(tx.query, [json.loads(raw) for raw in rows_by_table.get("actors", [])])
+
+
+def _partitions_from(query, actors):
     ids, dims = set(), set()
-    actors = [json.loads(raw) for raw in rows_by_table.get("actors", [])]
     if not actors:
         raise RestoreError("the backup has no actors")
     for row in actors:
@@ -50,7 +62,7 @@ def _partitions_of(tx, rows_by_table):
         else:
             raise RestoreError("an actor has neither a partition nor a dimension: cannot tell where it runs")
     if dims:
-        ids.update(int(r[0]) for r in tx.query(
+        ids.update(int(r[0]) for r in query(
             "select partition_id from dune.world_partition where dimension_index in (%s)"
             % ",".join(str(d) for d in sorted(dims))))
     return ids

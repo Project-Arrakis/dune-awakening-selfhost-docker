@@ -24,16 +24,32 @@ def lock_path(directory):
     return os.path.join(directory, ".delete.lock")
 
 
+UNREADABLE_AFTER = 30      # seconds: an empty lock file this old was left by a run that died while writing it
+
+
 def read_lock(directory):
+    path = lock_path(directory)
     try:
-        with open(lock_path(directory), encoding="utf-8") as handle:
-            return json.load(handle)
+        with open(path, encoding="utf-8") as handle:
+            info = json.load(handle)
+        return info if isinstance(info, dict) else {"unreadable": True, "age": _age(path)}
     except FileNotFoundError:
         return None
+    except (ValueError, OSError):
+        return {"unreadable": True, "age": _age(path)}
+
+
+def _age(path):
+    try:
+        return time.time() - os.stat(path).st_mtime
+    except OSError:
+        return 0
 
 
 def is_stale(info):
     """Stale means: same host, and the process that took it is gone."""
+    if info.get("unreadable"):
+        return info.get("age", 0) > UNREADABLE_AFTER
     return (info.get("host") == socket.gethostname()
             and isinstance(info.get("pid"), int)
             and not _alive(info["pid"]))
@@ -47,8 +63,8 @@ def acquire(directory, break_lock=False):
     if info is not None:
         if is_stale(info):
             if not break_lock:
-                raise LockHeld("stale lock from a process that is gone (pid %s); "
-                               "remove it with --break-lock" % info.get("pid"))
+                raise LockHeld("stale lock (%s); remove it with --break-lock"
+                               % ("unreadable file" if info.get("unreadable") else "process %s is gone" % info.get("pid")))
             os.unlink(path)
         else:
             raise LockHeld("another run holds the lock (pid %s on %s)"

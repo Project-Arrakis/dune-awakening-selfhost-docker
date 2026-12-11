@@ -76,6 +76,21 @@ class Lock(unittest.TestCase):
             self.assertIn("--break-lock", str(ctx.exception))
             lock.acquire(d, break_lock=True)
 
+    def test_an_unreadable_lock_is_held_while_fresh_and_stale_when_old(self):
+        import time
+        with tempfile.TemporaryDirectory() as d:
+            path = lock.lock_path(d)
+            open(path, "w").close()                                   # empty file: a run died while writing it
+            with self.assertRaises(lock.LockHeld) as fresh:
+                lock.acquire(d)
+            self.assertIn("another run", str(fresh.exception))
+            old = time.time() - 3600
+            os.utime(path, (old, old))
+            with self.assertRaises(lock.LockHeld) as stale:
+                lock.acquire(d)
+            self.assertIn("--break-lock", str(stale.exception))
+            lock.acquire(d, break_lock=True)
+
     def test_lock_of_another_host_is_never_called_stale(self):
         with tempfile.TemporaryDirectory() as d:
             with open(lock.lock_path(d), "w", encoding="utf-8") as f:
