@@ -15,6 +15,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from delete_tool import backup, db, delete_base, plan_base, restore   # noqa: E402
 
+def _helper_env():
+    """Environment for the test helpers that run psql directly: without the hostile PGOPTIONS that the
+    transport runs put in the environment for the code under test."""
+    env = os.environ.copy()
+    env.pop("PGOPTIONS", None)
+    return env
+
+
 WRITE = os.environ.get("DUNE_DELETE_WRITE_PSQL", "")
 
 
@@ -25,7 +33,10 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
 
     def setUp(self):
         self._saved = os.environ.get("DUNE_DELETE_PSQL")
-        os.environ["DUNE_DELETE_PSQL"] = WRITE
+        if os.environ.get("DUNE_DELETE_TRANSPORT_TEST"):
+            os.environ.pop("DUNE_DELETE_PSQL", None)      # use the repository's real tcp / exec transport
+        else:
+            os.environ["DUNE_DELETE_PSQL"] = WRITE
         self.tmp = tempfile.TemporaryDirectory()
         self.totem = int(db.query_rows(
             "select t.id from dune.placeables t join dune.actors a on a.id = t.id "
@@ -98,7 +109,7 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
                "(select i.id from dune.inventories i where i.actor_id in (%s)) limit 1)"
                % (",".join(map(str, self.roots)), ",".join(map(str, self.roots))))
         done = subprocess.run(shlex.split(WRITE) + ["-X", "-v", "ON_ERROR_STOP=1", "-c", sql],
-                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL, env=_helper_env())
         self.assertEqual(done.returncode, 0, done.stderr[:200])
         with self.assertRaises(delete_base.DeleteError):
             delete_base.delete_base(out, partition_checker=self.OK)

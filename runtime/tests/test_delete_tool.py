@@ -390,6 +390,14 @@ class OnScratchDatabase(unittest.TestCase):
         self.assertFalse(plan["found"])
 
 
+def _helper_env():
+    """Environment for the test helpers that run psql directly: without the hostile PGOPTIONS that the
+    transport runs put in the environment for the code under test."""
+    env = os.environ.copy()
+    env.pop("PGOPTIONS", None)
+    return env
+
+
 WRITE = os.environ.get("DUNE_DELETE_WRITE_PSQL", "")
 
 
@@ -400,7 +408,10 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
 
     def setUp(self):
         self._saved = os.environ.get("DUNE_DELETE_PSQL")
-        os.environ["DUNE_DELETE_PSQL"] = WRITE
+        if os.environ.get("DUNE_DELETE_TRANSPORT_TEST"):
+            os.environ.pop("DUNE_DELETE_PSQL", None)      # use the repository's real tcp / exec transport
+        else:
+            os.environ["DUNE_DELETE_PSQL"] = WRITE
         self.tmp = tempfile.TemporaryDirectory()
         self.totem = self.pick(True)
         self.roots = plan_base.base_roots(self.totem)
@@ -436,7 +447,7 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
         sql = "delete from dune.actors where id in (%s)" % ",".join(str(i) for i in self.roots)
         done = subprocess.run(shlex.split(WRITE) + ["-X", "-v", "ON_ERROR_STOP=1", "-c",
                                                      "set search_path = dune, public", "-c", sql],
-                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL, env=_helper_env())
         self.assertEqual(done.returncode, 0, done.stderr[:300])
         self.assertIsNone(plan_base.resolve_totem(self.totem))
 
@@ -481,6 +492,31 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
         with open(mp, "w", encoding="utf-8") as fh:
             json.dump(m, fh)
 
+    @staticmethod
+    def _move_one_actor_to_partition_2(lines):
+        """Make the closure span two partitions: one actor of the base now lives on partition 2."""
+        idx = [n for n, ln in enumerate(lines) if ln.startswith("actors\t")]
+        for n in idx:
+            table, raw = lines[n].split("\t", 1)
+            row = json.loads(raw)
+            row["partition_id"] = 2 if n == idx[-1] else 1
+            lines[n] = table + "\t" + json.dumps(row)
+        return lines
+
+    def test_a_closure_spanning_two_partitions_needs_both_down(self):
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        self._rewrite_backup(out_a, self._move_one_actor_to_partition_2)
+        seen = []
+        def one_is_up(ids):
+            seen.append(set(ids))
+            return (2 not in ids, [(i, "running" if i == 2 else "down", "x") for i in ids])
+        with self.assertRaises(restore.RestoreError) as ctx:
+            restore.restore(out_a, partition_checker=one_is_up)
+        self.assertEqual(seen[0], {1, 2})
+        self.assertIn("partition 2 running", str(ctx.exception))
+        self.assertIsNone(plan_base.resolve_totem(self.totem))
+
     def test_a_forged_backup_naming_another_table_is_refused(self):
         out_a, _ = self._backup("a")
         self._delete_base()
@@ -513,7 +549,7 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
         before = db.query_rows("select owner_entity_id from dune.placeables where id = %s" % other)[0][0]
         done = subprocess.run(shlex.split(WRITE) + ["-X", "-v", "ON_ERROR_STOP=1", "-c",
                               "update dune.placeables set owner_entity_id = %s where id = %s" % (ent, other)],
-                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL, env=_helper_env())
         self.assertEqual(done.returncode, 0, done.stderr[:200])
         out_a, a = self._backup("a")
         self.assertEqual(a["nulled_rows"].get("placeables(owner_entity_id)"), 1)
