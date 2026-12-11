@@ -535,10 +535,14 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
         with open(mp, encoding="utf-8") as fh:
             m = json.load(fh)
         m["rows_sha256"] = hashlib.sha256(data).hexdigest()
+        m["nulled_tables"] = {k.split("(")[0] for k in m["nulled_rows"]}
         counts = {}
         for ln in lines:
             counts[ln.split("\t", 1)[0]] = counts.get(ln.split("\t", 1)[0], 0) + 1
         m["deleted_rows"] = counts
+        for key in ("schema", "columns"):
+            m[key] = {k: v for k, v in m[key].items() if k in counts or k in m["nulled_tables"]}
+        del m["nulled_tables"]
         with open(mp, "w", encoding="utf-8") as fh:
             json.dump(m, fh)
 
@@ -568,9 +572,10 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
         self.assertIsNone(plan_base.resolve_totem(self.totem))
 
     def _psql_helper(self, sql):
-        done = subprocess.run(shlex.split(WRITE) + ["-X", "-v", "ON_ERROR_STOP=1", "-c", sql],
+        done = subprocess.run(shlex.split(WRITE) + ["-X", "-At", "-v", "ON_ERROR_STOP=1", "-c", sql],
                               capture_output=True, text=True, stdin=subprocess.DEVNULL, env=_helper_env())
         self.assertEqual(done.returncode, 0, done.stderr[:200])
+        return done.stdout
 
     def test_an_unreviewed_trigger_refuses_restore_and_nothing_is_written(self):
         out_a, _ = self._backup("a")
@@ -593,6 +598,78 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
         restore.restore(out_a, partition_checker=self.OK, report=report)
         self.assertTrue(any("actor_fgl_entities_cleanup_orphaned_entities" in r for r in report), report)
         self.assertTrue(all(r.startswith("trigger not fired during restore: ") for r in report))
+
+    def _content_hashes(self, roots):
+        """Per table: the sorted per-row md5 of the database's own JSON text, computed SQL-side.
+        (Row ids differ after a restore, so the comparison is on content, not on chunks of ids.)"""
+        out = {}
+        with db.Snapshot() as snap:
+            res = closure.collect(snap, roots)
+            for table, keys in sorted(res["deleted"].items()):
+                if not keys:
+                    continue
+                hashes = []
+                for part in closure._chunks(sorted(keys)):
+                    hashes.extend(r[0] for r in snap.query(
+                        'select md5(to_jsonb(t)::text) from dune."%s" t where ctid = any(%s)'
+                        % (table, closure._tids(part))))
+                out[table] = sorted(hashes)
+        return out
+
+    def test_every_table_has_the_same_content_hash_after_the_round_trip(self):
+        before = self._content_hashes(self.roots)
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        restore.restore(out_a, partition_checker=self.OK)
+        after = self._content_hashes(self.roots)
+        self.assertEqual({t for t in after if after[t] != before.get(t)}, set())
+        self.assertGreater(len(before), 5)
+
+    def test_rows_whose_parents_are_missing_are_refused_by_the_foreign_key_recheck(self):
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        self._rewrite_backup(out_a, lambda ls: [ln for ln in ls if not ln.startswith("inventories\t")])
+        with self.assertRaises(restore.RestoreError) as ctx:
+            restore.restore(out_a, partition_checker=self.OK)
+        self.assertIn("do not exist", str(ctx.exception))
+        self.assertIsNone(plan_base.resolve_totem(self.totem))
+
+    def test_a_stray_row_that_joins_the_closure_makes_the_count_check_refuse(self):
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        with open(os.path.join(out_a, "rows.jsonl"), encoding="utf-8") as fh:
+            raw = next(ln.split("\t", 1)[1] for ln in fh if ln.startswith("permission_actor_rank\t")).strip()
+        row = json.loads(raw)
+        row["player_id"] = int(row["player_id"]) + 7919          # a different player: no unique key is hit
+        raw = json.dumps(row)
+        out = self._psql_helper("set session_replication_role = replica; "
+                                "insert into dune.permission_actor_rank select * from "
+                                "jsonb_populate_record(null::dune.permission_actor_rank, $zz$%s$zz$::jsonb) "
+                                "returning ctid" % raw)
+        stray = [ln for ln in out.splitlines() if ln.startswith("(")][0]
+        try:
+            with self.assertRaises(restore.RestoreError) as ctx:
+                restore.restore(out_a, partition_checker=self.OK)
+        finally:
+            self._psql_helper("delete from dune.permission_actor_rank where ctid = '%s'" % stray)
+        self.assertIn("restored closure differs", str(ctx.exception))
+        self.assertIsNone(plan_base.resolve_totem(self.totem))
+
+    def test_the_foreign_key_check_runs_on_every_child_table_of_the_closure(self):
+        fks = closure.read_fks()
+        reach = restore.reach_tables(fks)
+        checked = set()
+        with db.WriteTransaction() as tx:
+            for child, ccols, parent, pcols, action in fks:
+                if child not in reach:
+                    continue
+                keys = [r[0] for r in tx.query('select ctid::text from dune."%s" limit 3' % child)]
+                if not keys:
+                    continue
+                restore._check_foreign_keys(tx, [(child, ccols, parent, pcols, action)], {child: keys})
+                checked.add(child)
+            tx.rollback()
+        self.assertGreater(len(checked), 20)
 
     def test_a_forged_backup_naming_another_table_is_refused(self):
         out_a, _ = self._backup("a")
