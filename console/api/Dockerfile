@@ -22,9 +22,9 @@ ARG COMPOSE_VERSION=v5.8.1
 ARG COMPOSE_COMMIT=60046ef6022f64924562cb01806aaee0353ea5a1
 ARG X_NET_VERSION=v0.62.0
 RUN apk add --no-cache git \
-    && git clone --quiet --depth 1 --branch "${COMPOSE_VERSION}" https://github.com/docker/compose /src \
-    && cd /src \
-    && test "$(git rev-parse HEAD)" = "${COMPOSE_COMMIT}" \
+    && git clone --quiet --depth 1 --branch "${COMPOSE_VERSION}" https://github.com/docker/compose /src
+WORKDIR /src
+RUN test "$(git rev-parse HEAD)" = "${COMPOSE_COMMIT}" \
     && GOFLAGS=-mod=mod go get "golang.org/x/net@${X_NET_VERSION}" \
     && CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" GOFLAGS=-mod=mod go build -trimpath \
         -ldflags "-w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" \
