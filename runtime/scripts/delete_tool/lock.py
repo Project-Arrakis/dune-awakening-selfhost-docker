@@ -11,6 +11,17 @@ class LockHeld(Exception):
 
 
 def _alive(pid):
+    if os.name == "nt":
+        # os.kill(pid, 0) on Windows TERMINATES the process: ask the process table instead.
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, 0, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ctypes.GetLastError() == 5                        # access denied: it exists
+        code = ctypes.c_ulong()
+        ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel.CloseHandle(handle)
+        return bool(ok) and code.value == 259                        # STILL_ACTIVE
     try:
         os.kill(pid, 0)
     except PermissionError:
@@ -35,8 +46,10 @@ def read_lock(directory):
         return info if isinstance(info, dict) else {"unreadable": True, "age": _age(path)}
     except FileNotFoundError:
         return None
-    except (ValueError, OSError):
-        return {"unreadable": True, "age": _age(path)}
+    except ValueError:
+        return {"unreadable": True, "age": _age(path)}      # opened, but not a lock file: left half-written
+    except OSError:
+        return {"held_unknown": True}                       # cannot open it (permissions, I/O): a live run may own it
 
 
 def _age(path):
@@ -48,11 +61,39 @@ def _age(path):
 
 def is_stale(info):
     """Stale means: same host, and the process that took it is gone."""
+    if info.get("held_unknown"):
+        return False
     if info.get("unreadable"):
         return info.get("age", 0) > UNREADABLE_AFTER
     return (info.get("host") == socket.gethostname()
             and isinstance(info.get("pid"), int)
             and not _alive(info["pid"]))
+
+
+def _break(path, seen):
+    """Remove the stale lock `seen` by renaming it away first, so two runs breaking at the same time
+    cannot each delete the other's fresh lock: whoever renamed a file that is not the stale one puts
+    it back and gives up."""
+    mine = "%s.broken.%d" % (path, os.getpid())
+    try:
+        os.replace(path, mine)
+    except FileNotFoundError:
+        return                                   # somebody else broke it first
+    try:
+        with open(mine, encoding="utf-8") as handle:
+            now = json.load(handle)
+    except (OSError, ValueError):
+        now = {"unreadable": True, "age": 0}
+    same = (now == seen) or (seen.get("unreadable") and now.get("unreadable"))
+    if same:
+        os.unlink(mine)
+        return
+    try:
+        os.link(mine, path)                      # put the other run's fresh lock back
+    except OSError:
+        pass
+    os.unlink(mine)
+    raise LockHeld("another run took the lock while it was being broken")
 
 
 def acquire(directory, break_lock=False):
@@ -65,8 +106,10 @@ def acquire(directory, break_lock=False):
             if not break_lock:
                 raise LockHeld("stale lock (%s); remove it with --break-lock"
                                % ("unreadable file" if info.get("unreadable") else "process %s is gone" % info.get("pid")))
-            os.unlink(path)
+            _break(path, info)
         else:
+            if info.get("held_unknown"):
+                raise LockHeld("the lock file cannot be read: another run may hold it; not breaking it")
             raise LockHeld("another run holds the lock (pid %s on %s)"
                            % (info.get("pid"), info.get("host")))
     try:

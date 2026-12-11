@@ -63,6 +63,7 @@ def int_id(value, what="id"):
 
 
 SENTINEL = "@@END-OF-RESULT@@"
+_NOTICE = re.compile(r"^(WARNING|NOTICE|INFO|DETAIL|HINT|CONTEXT):\s")
 
 
 class Snapshot:
@@ -87,13 +88,13 @@ class Snapshot:
         # The transaction mode is set by the explicit begin below, never by the environment.
         env["PGOPTIONS"] = "-c default_transaction_read_only=" + ("on" if self.readonly else "off")
         self._p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, text=True, env=env)
+                                   stderr=subprocess.STDOUT, text=True, encoding="utf-8", env=env)
         self.committed = False
         try:
             if self.pre:
                 self._after_pre(self._raw(self.pre))
             started = [x.strip() for x in self._raw(self.begin)]
-            if not started or started[0] != "BEGIN":
+            if "BEGIN" not in started:
                 raise RuntimeError("the transaction did not start: %s" % started[:2])
         except BaseException:
             self._p.kill()                    # never leave a half-opened session behind
@@ -113,6 +114,9 @@ class Snapshot:
             lines.append(line)
         else:
             raise RuntimeError("database session ended unexpectedly")
+        # Server notices (a collation-version WARNING after an image change, say) share stderr with the
+        # results; they are neither results nor errors.
+        lines = [x for x in lines if not _NOTICE.match(x)]
         errors = [x for x in lines if x.startswith(("ERROR:", "psql:", "FATAL:"))]
         if errors:
             raise RuntimeError("database error: " + errors[0][:200])
@@ -151,6 +155,12 @@ def json_literal(raw):
 LOCK_KEY = 7261337          # one writer at a time, across every directory and every run
 
 
+def lock_is_free():
+    """True when no session holds the delete/restore advisory lock (read from pg_locks)."""
+    rows = query_rows("select count(*) from pg_locks where locktype = 'advisory' and objid = %d" % LOCK_KEY)
+    return rows[0][0] == "0"
+
+
 class WriteTransaction(Snapshot):
     """The one place the tool changes the database: a single read-write transaction.
 
@@ -165,6 +175,7 @@ class WriteTransaction(Snapshot):
     readonly = False
     pre = "select pg_try_advisory_lock(%d);" % LOCK_KEY
     begin = ("begin isolation level repeatable read read write; set local extra_float_digits = 1; "
+             "set local lock_timeout = '15s'; "
              "set local session_replication_role = replica; set local search_path = dune, public;")
 
     def _after_pre(self, output):

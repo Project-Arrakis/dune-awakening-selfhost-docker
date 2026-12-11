@@ -32,6 +32,7 @@ class BackupInvalid(DeleteError):
 class DeleteTransaction(WriteTransaction):
     """Same single write transaction, but triggers and foreign keys stay on."""
     begin = ("begin isolation level repeatable read read write; set local extra_float_digits = 1; "
+             "set local lock_timeout = '15s'; "
              "set local session_replication_role = origin; set local search_path = dune, public;")
 
 
@@ -53,10 +54,20 @@ def measure_delete(tx, manifest):
         want_upd[t] = want_upd.get(t, 0) + n
     problems = []
     seen_del, seen_upd = {}, {}
-    for schema_name, table, ins, upd, dele in tx.query(
-            "select schemaname, relname, n_tup_ins, n_tup_upd, n_tup_del from pg_stat_xact_all_tables "
-            "where n_tup_ins + n_tup_upd + n_tup_del > 0"):
+    for schema_name, table, ins, upd, dele, owner in tx.query(
+            "select s.schemaname, s.relname, s.n_tup_ins, s.n_tup_upd, s.n_tup_del, "
+            "coalesce((select o.relname from pg_class o join pg_namespace n on n.oid = o.relnamespace "
+            "          where o.reltoastrelid = s.relid and n.nspname = 'dune'), '') "
+            "from pg_stat_xact_all_tables s where s.n_tup_ins + s.n_tup_upd + s.n_tup_del > 0"):
         ins, upd, dele = int(ins), int(upd), int(dele)
+        if owner:
+            # The out-of-line storage of a dune table (long values): its chunks go with the rows of
+            # the table that owns it, so they are allowed exactly where that table's rows change.
+            if (dele and owner not in want_del and owner not in want_upd) or \
+                    ((ins or upd) and owner not in want_upd):
+                problems.append("storage of dune.%s changed (ins %d upd %d del %d) without a matching row change"
+                                % (owner, ins, upd, dele))
+            continue
         if schema_name != "dune":
             problems.append("%s.%s changed (ins %d upd %d del %d)" % (schema_name, table, ins, upd, dele))
             continue
@@ -83,10 +94,16 @@ def _ownerless(tx):
                  for t in ("placeables", "building_instances"))
 
 
-def delete_base(backup_dir, partition_checker=None, report=None):
+def delete_base(backup_dir, partition_checker=None, report=None, progress=None):
     """Delete the actors recorded in `backup_dir` (a backup taken in this run). Returns rows deleted.
 
-    `report`, if given, is a list that receives one line per reviewed trigger that fires."""
+    `report`, if given, is a list that receives one line per reviewed trigger that fires.
+    `progress`, if given, is a dict whose "phase" says how far the transaction got, so a caller that
+    sees an exception (or an interrupt) knows what the database can look like: "before" (nothing
+    sent that changes data), "deleting" (the DELETE was sent, the commit was not), "commit" (the
+    commit was sent: the outcome must be read from the database), "done"."""
+    progress = progress if progress is not None else {}
+    progress["phase"] = "before"
     checker = partition_checker or partition.check_partitions
     problems = backup.verify_backup(backup_dir)
     if problems:
@@ -95,9 +112,10 @@ def delete_base(backup_dir, partition_checker=None, report=None):
         manifest = json.load(f)
     roots = manifest["root_actors"]
     by_table = backup.read_rows(backup_dir)
-    allowed = reach_tables(closure.read_fks())
     tx = DeleteTransaction()
     try:
+        fks = closure.read_fks(tx.query)                      # read inside the delete's own transaction
+        allowed = reach_tables(fks)
         role = tx.query("select current_setting('session_replication_role')")[0][0]
         if role != "origin":
             raise DeleteError("session_replication_role is %r: cascades would not fire" % role)
@@ -112,7 +130,7 @@ def delete_base(backup_dir, partition_checker=None, report=None):
         if have != manifest["deleted_rows"]["actors"]:
             raise PreflightRefused("the base changed since the backup: %d of %d actors present"
                               % (have, manifest["deleted_rows"]["actors"]))
-        before = closure.collect(tx, roots)
+        before = closure.collect(tx, roots, fks)
         counts = {t: len(k) for t, k in before["deleted"].items() if k}
         ncounts = {"%s(%s)" % (t, ",".join(c)): len(k) for (t, c), k in before["nulled"].items()}
         if counts != manifest["deleted_rows"] or ncounts != manifest["nulled_rows"]:
@@ -125,6 +143,9 @@ def delete_base(backup_dir, partition_checker=None, report=None):
             raise PreflightRefused("another base's pieces or placeables point at this base: not deleted")
         totem = manifest.get("base_totem")
         if totem is not None:
+            state = tx.query("select coalesce(state::text, '') from dune.actors where id = %d" % int(totem))
+            if state and state[0][0] == "BaseBackup":
+                raise PreflightRefused("the base was picked up with the base tool since the plan: not deleted")
             if plan_base.base_roots(totem, tx.query) != sorted(roots):
                 raise PreflightRefused("the base changed since the backup: its building actors differ")
             if plan_base.foreign_pieces(totem, roots, tx.query):
@@ -134,15 +155,22 @@ def delete_base(backup_dir, partition_checker=None, report=None):
             _check_partitions(partitions, checker)           # first write is next
         except RestoreError as exc:
             raise PreflightRefused(str(exc))
+        progress["phase"] = "deleting"
         tx.execute_update("delete from dune.actors where id in (%s)" % ids)
         measure_delete(tx, manifest)                         # what the DELETE really did, per table
         left = int(tx.query("select count(*) from dune.actors where id in (%s)" % ids)[0][0])
         if left:
             raise DeleteError("%d actors are still there after the delete" % left)
+        still = closure.count_present(tx, before["deleted"])  # equal counts and none of the backed-up rows left
+        if still:
+            raise DeleteError("backed-up rows are still present after the delete: " + ", ".join(
+                "%s (%d)" % kv for kv in sorted(still.items())))
         if _ownerless(tx) != ownerless_before:
             raise DeleteError("the delete left placeables or pieces without an owner")
         _check_partitions(partitions, checker)               # again, right before the commit
+        progress["phase"] = "commit"
         tx.commit()
+        progress["phase"] = "done"
         return counts
     except (RestoreError, DeleteError):
         _safe_rollback(tx)

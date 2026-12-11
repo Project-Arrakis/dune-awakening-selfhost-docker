@@ -53,7 +53,9 @@ EXTRA_TABLES = {"item_audit_log"}
 def read_triggers(tables, query=None):
     """[{table, name, enabled, def_sha, func_sha}] for the user triggers on these dune tables.
     def_sha hashes the trigger's catalog fields (type, function, arguments, columns, condition, timing)
-    built from the catalog, not from pg_get_triggerdef, whose text depends on the search_path;
+    built from the catalog, not from pg_get_triggerdef, whose text depends on the search_path. The
+    WHEN condition is hashed as its stored node tree: pg_get_expr cannot print a condition that uses
+    both OLD and NEW, and the tree keeps OLD and NEW apart;
     func_sha hashes the whole function definition: source, search_path setting, security mode, language."""
     query_rows = query or _default_query
     want, names = _names(tables)
@@ -62,7 +64,7 @@ def read_triggers(tables, query=None):
     rows = query_rows(
         "select c.relname, t.tgname, t.tgenabled, "
         "encode(sha256(convert_to(concat_ws('|', t.tgtype, pn.nspname, p.proname, encode(t.tgargs, 'hex'), "
-        "t.tgattr::text, coalesce(pg_get_expr(t.tgqual, t.tgrelid), ''), t.tgdeferrable, t.tginitdeferred, "
+        "t.tgattr::text, coalesce(t.tgqual::text, ''), t.tgdeferrable, t.tginitdeferred, "
         "coalesce(t.tgoldtable, ''), coalesce(t.tgnewtable, '')), 'UTF8')), 'hex'), "
         "encode(sha256(convert_to(pg_get_functiondef(p.oid), 'UTF8')), 'hex') "
         "from pg_trigger t join pg_class c on c.oid = t.tgrelid "

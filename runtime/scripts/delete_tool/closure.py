@@ -25,9 +25,10 @@ class ClosureError(Exception):
     pass
 
 
-def read_fks():
-    """All foreign keys of schema dune: (child, child_cols, parent, parent_cols, action)."""
-    rows = query_rows(
+def read_fks(query=None):
+    """All foreign keys of schema dune: (child, child_cols, parent, parent_cols, action).
+    `query` lets a caller read them inside its own transaction."""
+    rows = (query or query_rows)(
         "select c.conrelid::regclass::text, "
         "(select string_agg(a.attname, ',' order by k.ord) from unnest(c.conkey) with ordinality k(attnum, ord) "
         "   join pg_attribute a on a.attrelid = c.conrelid and a.attnum = k.attnum), "
@@ -184,3 +185,17 @@ def collect(snap, root_actor_ids, fks=None):
         if hits:
             nulled[(child, ccols)] = hits
     return {"deleted": deleted, "nulled": nulled}
+
+
+def count_present(snap, deleted):
+    """How many of the rows of a collected closure ({table: {(ctid,)}}) are still visible in `snap`.
+    After the DELETE this must be 0 for every table: with equal per-table counts it proves the rows
+    that went are the rows that were backed up."""
+    present = {}
+    for table, keys in deleted.items():
+        n = 0
+        for part in _chunks(sorted(keys)):
+            n += int(snap.query("select count(*) from dune.%s where ctid = any(%s)" % (table, _tids(part)))[0][0])
+        if n:
+            present[table] = n
+    return present

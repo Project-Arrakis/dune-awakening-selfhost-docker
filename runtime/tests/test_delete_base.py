@@ -18,6 +18,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from delete_tool import __main__ as cli   # noqa: E402
 from delete_tool import backup, closure, db, delete_base, plan_base, restore, triggers   # noqa: E402
 
+os.environ["DUNE_DELETE_TEST"] = "1"     # the CLI refuses a stray DUNE_DELETE_PSQL unless this is set
+
+
 def _require_throw_away_database(case):
     """Before anything can write: the connection the code under test will use must reach a database
     whose name starts with dune_w. With DUNE_DELETE_TRANSPORT_TEST set the code uses the repository's
@@ -396,6 +399,76 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
                          "and objid = %d and pid <> pg_backend_pid()" % db.LOCK_KEY)
             holder.kill()
             holder.wait()
+
+    def test_cli_ctrl_c_during_the_commit_is_reported_as_7_do_not_rerun(self):
+        import unittest.mock as mock
+        real = db.WriteTransaction.commit
+        def commit_then_interrupt(tx):
+            real(tx)
+            raise KeyboardInterrupt()
+        with mock.patch.object(db.WriteTransaction, "commit", commit_then_interrupt):
+            out, code, _, err = self._run("c1")
+        self.assertEqual(code, 7, err)
+        self.assertFalse(self._present())
+        self.assertIn("Do not rerun", err)
+        restore.restore(out, partition_checker=self.OK)
+
+    def test_cli_a_failure_before_the_delete_is_3_never_7(self):
+        import unittest.mock as mock
+        def cannot_connect(*a, **k):
+            raise RuntimeError("could not connect to the database")
+        with mock.patch.object(delete_base, "DeleteTransaction", cannot_connect):
+            out, code, _, err = self._run("c2")
+        self.assertEqual(code, 3, err)
+        self.assertTrue(self._present())
+        self.assertNotIn("OUTCOME", err)
+        with mock.patch.object(closure, "check_foreign_schemas", side_effect=closure.ClosureError("x")):
+            out, code, _, err = self._run("c3")
+        self.assertEqual(code, 3, err)
+        self.assertTrue(self._present())
+
+    def test_cli_a_row_locked_by_another_session_times_out_and_rolls_back_with_6(self):
+        import subprocess as sp
+        import time
+        item = self._helper("select id from dune.items where inventory_id in (select i.id from dune.inventories i "
+                            "where i.actor_id in (%s)) limit 1" % ",".join(map(str, self.roots))).strip()
+        holder = sp.Popen(shlex.split(WRITE) + ["-X", "-At", "-c",
+                          "begin; select id from dune.items where id = %s for update; select pg_sleep(60)" % item],
+                          stdout=sp.DEVNULL, stderr=sp.DEVNULL, stdin=sp.DEVNULL, env=_helper_env())
+        try:
+            time.sleep(1.5)
+            started = time.time()
+            out, code, _, err = self._run("c4")
+            self.assertEqual(code, 6, err)
+            self.assertLess(time.time() - started, 45)
+            self.assertTrue(self._present())
+        finally:
+            holder.kill()
+            holder.wait()
+            self._helper("select pg_terminate_backend(pid) from pg_stat_activity where query like "
+                         "'begin; select id from dune.items%' and pid <> pg_backend_pid()")
+
+    def test_a_base_whose_actors_have_long_out_of_line_values_deletes_and_restores(self):
+        self._helper("update dune.actors set properties = jsonb_build_object('pad', (select string_agg(md5(i::text || "
+                     "random()::text), '') from generate_series(1, 700) i)) where id = %d" % self.totem)
+        # long enough to be stored out of line (the threshold is about 2 kB)
+        self.assertGreater(int(self._helper("select pg_column_size(properties) from dune.actors where id = %d"
+                                            % self.totem).strip()), 4000)
+        out, code, _, err = self._run("c5")
+        self.assertEqual(code, 0, err)
+        self.assertFalse(self._present())
+        restore.restore(out, partition_checker=self.OK)
+        self.assertTrue(self._present())
+
+    def test_a_server_notice_before_the_first_result_does_not_read_as_a_busy_lock(self):
+        import unittest.mock as mock
+        wrapper = "sh -c 'echo \"WARNING: collation version mismatch\"; exec \"$@\"' sh " + WRITE
+        with mock.patch.dict(os.environ, {"DUNE_DELETE_PSQL": wrapper}):
+            tx = db.WriteTransaction()
+            try:
+                self.assertEqual(tx.query("select 1"), [["1"]])
+            finally:
+                tx.close()
 
     def test_a_building_with_a_piece_of_another_owner_is_refused(self):
         ent = self._helper("select entity_id from dune.actor_fgl_entities where actor_id = %d "
