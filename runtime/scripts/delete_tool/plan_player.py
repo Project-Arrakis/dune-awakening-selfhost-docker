@@ -159,15 +159,15 @@ def _actor_ids(query, sql):
     return {int(r[0]) for r in query(sql) if r[0] != ""}
 
 
-def delete_roots(plan, query=None, raw_only=False, partition_checker=None, include_active=False):
+def delete_roots(plan, query=None, raw_only=False, partition_checker=None):
     """What a player delete removes, from a plan: the single source for the backup, the delete and
     the sweep before commit (public spec 4.5). Returns
       {"characters": [...], "account": id, "actors": [...], "kinds": {kind: count},
        "blocks": [...], "notices": [...]}
     `blocks` are the hard blocks of spec 4.3 for this slice: while it has any, nothing is deleted.
-    An account with an Active character is a block unless `include_active` (the operator named
-    --include-active): by default the command only deletes accounts whose characters are all
-    Deleted, which the game itself already treats as gone.
+    An Active character is NOT a block: an offline Active player is deletable by design (abandoned
+    or banned players). What guards it is the online rule, the account lock, the verified backup and
+    the typed confirmation of the plan (plan_view).
     Order of the group (spec 4.5) is the order of the kinds; the delete itself is one statement
     over all roots, in one transaction."""
     from . import online, plan_base          # online needs the database layer; keep imports local
@@ -180,6 +180,7 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, inclu
         return out
     kinds = out["kinds"]
     totems = []
+    counts = out["counts"] = {"bases": 0, "vehicles": 0, "stored": 0, "loose": 0}
 
     def add(kind, ids):
         ids = {int(i) for i in ids}
@@ -203,9 +204,6 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, inclu
                                      c["character_id"], c["party_with_others"]))
         for a in c.get("loose_foreign_owner", []):
             out["blocks"].append("loose placeable %d has a rank-1 owner other than its placer" % a)
-        if c["state"] == "Active" and not include_active:
-            out["blocks"].append(
-                "character %d is Active: deleting an active player needs --include-active" % c["character_id"])
         verdict = online.evaluate(c["character_id"], partition_checker)
         if verdict is None:
             out["blocks"].append("character %d has no row" % c["character_id"])
@@ -227,12 +225,14 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, inclu
                     % (t["kind"], t["actor"], t["shared_with"]))
             elif t["kind"] == "base":
                 totems.append(t["actor"])
+                counts["bases"] += 1
                 base = plan_base.base_roots(t["actor"], query)
                 if plan_base.foreign_pieces(t["actor"], base, query):
                     out["blocks"].append("a building of base %d holds pieces of another owner or of nobody"
                                          % t["actor"])
                 add("standing bases", base)
             elif t["kind"] == "vehicle":
+                counts["vehicles"] += 1
                 add("vehicles in use", [t["actor"]])
             else:
                 add("other owned things", [t["actor"]])
@@ -242,6 +242,9 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, inclu
         if c["backed_up_bases"] and not raw_only:
             out["blocks"].append("character %d has %d backed-up base(s): name them with --raw-only"
                                  % (c["character_id"], len(c["backed_up_bases"])))
+        counts["bases"] += len(c["backed_up_bases"])
+        counts["stored"] += len(c["stored_vehicles"])
+        counts["loose"] += len(c["loose_placeables"])
         add("stored vehicles", [v["vehicle"] for v in c["stored_vehicles"]])
         add("loose placeables", [p["actor"] for p in c["loose_placeables"]])
         for g in c["guilds"]:

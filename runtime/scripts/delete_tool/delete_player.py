@@ -96,8 +96,7 @@ def delete_player(backup_dir, partition_checker=None, report=None, progress=None
             raise PreflightRefused("the account or one of its characters changed while the delete was "
                                    "starting (a login or undelete): run it again")
         plan = plan_player.plan_player(_character_ident(info), tx.query)
-        now = plan_player.delete_roots(plan, tx.query, raw_only=True, partition_checker=checker,
-                                       include_active=bool(info.get("include_active")))
+        now = plan_player.delete_roots(plan, tx.query, raw_only=True, partition_checker=checker)
         if now["blocks"]:
             raise PreflightRefused("the player is not deletable now: " + "; ".join(now["blocks"]))
         if (now["actors"] != actor_ids or sorted(now["characters"]) != sorted(info["characters"])

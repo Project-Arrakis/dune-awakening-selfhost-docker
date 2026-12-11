@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 os.environ["DUNE_DELETE_TEST"] = "1"
 from delete_tool import __main__ as cli   # noqa: E402
-from delete_tool import backup, db, delete_base, delete_player, plan_player, restore   # noqa: E402
+from delete_tool import backup, db, delete_base, delete_player, plan_player, plan_view, restore   # noqa: E402
 
 WRITE = os.environ.get("DUNE_DELETE_WRITE_PSQL", "")
 
@@ -43,7 +43,6 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         if not name.startswith("dune_w"):
             raise AssertionError("refusing to run write tests: the connection reaches database %r" % name)
         self.tmp = tempfile.TemporaryDirectory()
-        self.soft = False
         self.player, self.roots, self.plan = self._pick_player()
 
     def tearDown(self):
@@ -68,7 +67,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
             "and player_controller_id is not null order by id")
         for (cid,) in rows[:60]:
             plan = plan_player.plan_player(int(cid))
-            roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=self.OK, include_active=True)
+            roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=self.OK)
             if roots["blocks"] or not roots["actors"]:
                 continue
             if best is None or (len(roots["actors"]) > len(best[1]["actors"])) == largest \
@@ -90,8 +89,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
 
     def _info(self):
         return {"account": self.roots["account"], "characters": sorted(self.roots["characters"]),
-                "controllers": sorted(c["controller"] for c in self.plan["characters"]),
-                "include_active": True}
+                "controllers": sorted(c["controller"] for c in self.plan["characters"])}
 
     def _backup(self, name):
         out = os.path.join(self.tmp.name, name)
@@ -105,19 +103,32 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
             f.write("-- test\n")
         self.full_backups.append(dest)
 
-    def _cli(self, *argv, checker=None):
+    def _cli(self, *argv, checker=None, prompt=None, interactive=False):
         out, err = io.StringIO(), io.StringIO()
         self.full_backups = []
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = cli.main(list(argv), partition_checker=checker or self.OK, full_backup=self._stub_full_backup)
+            code = cli.main(list(argv), partition_checker=checker or self.OK, full_backup=self._stub_full_backup,
+                            prompt=prompt, interactive=interactive)
         return code, out.getvalue(), err.getvalue()
 
     def _run(self, name, *extra, **kw):
         out = os.path.join(self.tmp.name, name)
-        flags = [] if self.soft else ["--include-active"]
+        extra = list(extra)
+        if "--confirm" in extra and "--confirm-count" not in extra and not kw.pop("bare", False):
+            extra += self._typed()
         code, stdout, err = self._cli("player", "--player", "char:%d" % self.player, "--out", out,
-                                      "--raw-only", *flags, *extra, **kw)
+                                      "--raw-only", *extra, **kw)
         return out, code, stdout, err
+
+    def _view(self):
+        return plan_view.collect(["char:%d" % self.player], self.OK, raw_only=True)
+
+    def _typed(self):
+        """The count and hash an operator reads off the plan summary (only when a player is Active)."""
+        entries = [v["entry"] for v in self._view()]
+        if not any(e["active"] for e in entries):
+            return []
+        return ["--confirm-count", str(len(entries)), "--plan-hash", plan_view.plan_hash(entries)]
 
     COUNT_ALL = ("select table_name, (xpath('/row/c/text()', query_to_xml(format("
                  "'select count(*) as c from dune.%I', table_name), false, true, '')))[1]::text::bigint "
@@ -131,35 +142,87 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         self.assertEqual(m["deleted_rows"]["encrypted_accounts"], 1)
         self.assertEqual(m["deleted_rows"]["encrypted_player_state"], len(self.roots["characters"]))
 
-    def test_an_active_player_is_refused_unless_include_active_is_named(self):
-        before = dict(db.query_rows(self.COUNT_ALL))
-        out = os.path.join(self.tmp.name, "act")
+    def _active_run(self, name, *extra, **kw):
+        out = os.path.join(self.tmp.name, name)
         code, stdout, err = self._cli("player", "--player", "char:%d" % self.player, "--out", out,
-                                      "--raw-only", "--confirm", "delete")
-        self.assertEqual(code, 3, err)
-        self.assertIn("is Active", err)
-        self.assertIn("--include-active", err)
-        self.assertEqual(self.full_backups, [])
+                                      "--raw-only", *extra, **kw)
+        return out, code, stdout, err
+
+    def test_an_active_player_is_deletable_with_the_typed_count_and_hash(self):
+        view = self._view()
+        self.assertTrue(view[0]["entry"]["active"])
+        before = dict(db.query_rows(self.COUNT_ALL))
+        out, code, stdout, err = self._active_run("typed", "--confirm", "delete", *self._typed())
+        self.assertEqual(code, 0, err)
+        self.assertFalse(self._present())
+        self.assertTrue(os.path.exists(out + ".plan.txt"))
+        restore.restore(out, partition_checker=self.OK)
         self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+
+    def test_an_active_player_without_the_count_wrong_count_or_stale_hash_changes_nothing(self):
+        before = dict(db.query_rows(self.COUNT_ALL))
+        h = plan_view.plan_hash([v["entry"] for v in self._view()])
+        for name, extra, needle in (
+                ("nocount", ["--confirm", "delete"], "--confirm-count"),
+                ("wrongcount", ["--confirm", "delete", "--confirm-count", "2", "--plan-hash", h], "does not match"),
+                ("nohash", ["--confirm", "delete", "--confirm-count", "1"], "--plan-hash"),
+                ("stale", ["--confirm", "delete", "--confirm-count", "1", "--plan-hash", "deadbeef"], "changed")):
+            out, code, stdout, err = self._active_run(name, *extra)
+            self.assertEqual(code, 2, (name, err))
+            self.assertIn(needle, err)
+            self.assertEqual(self.full_backups, [])
+            self.assertFalse(os.path.exists(out + ".plan.txt"))
+        self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+        self.assertTrue(self._present())
+
+    def test_the_plan_summary_is_the_last_line_and_names_the_active_players(self):
+        out, code, stdout, err = self._active_run("only", "--plan-only")
+        self.assertEqual(code, 0, err)
+        lines = stdout.rstrip("\n").split("\n")
+        self.assertTrue(lines[-1].startswith("PLAN SUMMARY: 1 players (1 Active, 0 Deleted)"), lines[-1])
+        self.assertIn("1 ACTIVE player(s) will be deleted:", stdout)
+        self.assertTrue(self._present())
+        self.assertEqual(self.full_backups, [])
+
+    def test_the_interactive_prompt_asks_the_word_then_the_one_count(self):
+        asked = []
+
+        def answers(*given):
+            it = iter(given)
+            return lambda text: (asked.append(text), next(it))[1]
+        before = dict(db.query_rows(self.COUNT_ALL))
+        for name, given in (("w", ["nope"]), ("c", ["delete", "2"])):
+            code, _o, err = self._cli("player", "--player", "char:%d" % self.player, "--out",
+                                      os.path.join(self.tmp.name, name), "--raw-only",
+                                      prompt=answers(*given), interactive=True)
+            self.assertEqual(code, 2, err)
+        self.assertEqual(asked[-1], "Type 1 to delete 1 players: ")
+        self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+        out = os.path.join(self.tmp.name, "yes")
+        code, _o, err = self._cli("player", "--player", "char:%d" % self.player, "--out", out,
+                                  "--raw-only", prompt=answers("delete", "1"), interactive=True)
+        self.assertEqual(code, 0, err)
+        self.assertFalse(self._present())
+        restore.restore(out, partition_checker=self.OK)
 
     def test_reserved_identities_are_never_deletable(self):
         for ident in ("ctl:900000201", "ctl:900000301"):
             plan = plan_player.plan_player(ident)
             if not plan["found"]:
                 continue
-            roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=self.OK, include_active=True)
+            roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=self.OK)
             self.assertTrue(any("reserved" in b for b in roots["blocks"]), roots["blocks"])
             out = os.path.join(self.tmp.name, "res" + ident[-3:])
-            code, _o, err = self._cli("player", "--player", ident, "--out", out, "--raw-only",
-                                      "--include-active", "--confirm", "delete")
+            code, so, err = self._cli("player", "--player", ident, "--out", out, "--raw-only",
+                                      "--confirm", "delete", "--confirm-count", "1", "--plan-hash", "00000000")
             self.assertEqual(code, 3, err)
             self.assertEqual(self.full_backups, [])
-            self.assertIn("reserved", err)
+            self.assertIn("reserved", so)
 
     def test_a_bare_number_is_not_a_player(self):
         out = os.path.join(self.tmp.name, "bare")
         code, _o, err = self._cli("player", "--player", str(self.player), "--out", out, "--raw-only",
-                                  "--include-active", "--confirm", "delete")
+                                  "--confirm", "delete")
         self.assertEqual(code, 2, err)
         self.assertIn("char:N", err)
         self.assertEqual(self.full_backups, [])
@@ -346,16 +409,31 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
             self._helper("update dune.encrypted_player_state set reconnect_grace_period_end = null "
                          "where id = %d" % cid)
 
-    def test_the_delete_itself_re_checks_the_active_rule_under_the_lock(self):
-        import unittest.mock as mock
-        out, _ = self._backup("act2")           # the backup says include_active; the plan under the lock does not
-        real = plan_player.delete_roots
-        def strict(plan, query=None, raw_only=False, partition_checker=None, include_active=False):
-            return real(plan, query, raw_only, partition_checker, include_active=False)
-        with mock.patch.object(plan_player, "delete_roots", strict):
-            with self.assertRaises(delete_player.PreflightRefused):
-                delete_player.delete_player(out, partition_checker=self.OK)
-        self.assertTrue(self._present())
+    def test_a_plan_hash_changes_when_what_a_delete_removes_changes(self):
+        e = self._view()[0]["entry"]
+        other = dict(e, actors_sha="0" * 64)
+        self.assertNotEqual(plan_view.plan_hash([e]), plan_view.plan_hash([other]))
+        self.assertEqual(plan_view.plan_hash([e]), plan_view.plan_hash([dict(e)]))
+
+    def test_a_150_player_listing_ends_with_the_summary_and_the_prompt_follows(self):
+        base = self._view()[0]["entry"]
+        entries = []
+        for i in range(150):
+            e = dict(base, label="steam:%010d" % i, account=1000 + i, active=(i % 4 != 0),
+                     characters=[[i, "Active" if i % 4 else "Deleted"]], notices=["synthetic notice"] if i == 3 else [])
+            entries.append(e)
+        lines = plan_view.render(entries)
+        self.assertTrue(lines[-1].startswith("PLAN SUMMARY: 150 players (112 Active, 38 Deleted)"), lines[-1])
+        self.assertEqual(sum(1 for l in lines if l.startswith("PLAN SUMMARY")), 1)
+        self.assertGreater(len(lines), 150)
+        seen = []
+        ok, why = plan_view.confirm(entries, None, None, None, True,
+                                    lambda text: (seen.append(text), "delete" if len(seen) == 1 else "150")[1])
+        self.assertTrue(ok, why)
+        self.assertEqual(seen, ["Type delete to continue: ", "Type 150 to delete 150 players: "])
+        self.assertFalse(plan_view.confirm(entries, "delete", "149", plan_view.plan_hash(entries), False, None)[0])
+        self.assertFalse(plan_view.confirm(entries, "delete", None, plan_view.plan_hash(entries), False, None)[0])
+        self.assertTrue(plan_view.confirm(entries, "delete", "150", plan_view.plan_hash(entries), False, None)[0])
 
     def test_without_the_word_nothing_happens(self):
         out, code, _, err = self._run("n1")
@@ -368,7 +446,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertFalse(self._present())
         self.assertEqual(len(self.full_backups), 1)
-        self.assertNotIn("steam:", stdout + err)
+        self.assertNotRegex(stdout + err, r"7656119[0-9]{10}")      # a SteamID only ever as steam:<hash>
         rows = backup.read_rows(out)
         self.assertGreater(len(rows["actors"]), 0)
         restore.restore(out, partition_checker=self.OK)
@@ -402,7 +480,6 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         if picked is None:
             self.skipTest("the scratch copy has no such account without a block")
         self.player, self.roots, self.plan = picked
-        self.soft = True              # no --include-active: every character of the account is Deleted
         self.assertTrue(any("stale" in n for n in self.roots["notices"]), self.roots["notices"])
         before = dict(db.query_rows(self.COUNT_ALL))
         out, code, stdout, err = self._run("soft", "--confirm", "delete")

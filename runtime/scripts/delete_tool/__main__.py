@@ -8,11 +8,12 @@ import subprocess
 import sys
 import time
 
-from . import backup, closure, db, delete_base, delete_player, lock, partition, plan_base, plan_player, restore, schema, triggers
+from . import (backup, closure, db, delete_base, delete_player, lock, partition, plan_base, plan_player, plan_view,
+               restore, schema, triggers)
 from .db import QueryRefused
 
 
-def main(argv=None, partition_checker=None, full_backup=None):
+def main(argv=None, partition_checker=None, full_backup=None, prompt=None, interactive=None):
     ap = argparse.ArgumentParser(prog="dune delete",
                                  description="Backup-first deletion of players and bases.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -42,11 +43,14 @@ def main(argv=None, partition_checker=None, full_backup=None):
     pl.add_argument("--player", required=True, metavar="ID", help="SteamID64, char:N (character row id) or ctl:N (controller id)")
     pl.add_argument("--out", required=True, metavar="DIR", help="directory to create for the backup")
     pl.add_argument("--confirm", metavar="WORD", help="type: delete")
+    pl.add_argument("--confirm-count", metavar="N",
+                    help="the number of players in the plan (required when an Active player is in it)")
+    pl.add_argument("--plan-hash", metavar="H",
+                    help="the plan hash printed in the plan summary (required when an Active player is in "
+                         "it): the apply refuses if the plan changed since it was listed")
+    pl.add_argument("--plan-only", action="store_true", help="print the plan and stop; changes nothing")
     pl.add_argument("--raw-only", action="store_true",
                     help="the player's backed-up bases get the raw SQL backup only (no Console JSON)")
-    pl.add_argument("--include-active", action="store_true",
-                    help="also delete an account that has an Active character (default: only accounts "
-                         "whose characters are all Deleted)")
     pl.add_argument("--break-lock", action="store_true")
 
     r = sub.add_parser("restore", help="put a backed-up base back (WRITES the database)")
@@ -109,7 +113,9 @@ def main(argv=None, partition_checker=None, full_backup=None):
             return _delete_one_base(args, partition_checker, full_backup or _run_db_backup)
 
         if args.cmd == "player":
-            return _delete_one_player(args, partition_checker, full_backup or _run_db_backup)
+            return _delete_one_player(args, partition_checker, full_backup or _run_db_backup,
+                                      prompt or input,
+                                      sys.stdin.isatty() if interactive is None else interactive)
         if args.cmd == "restore":
             if args.confirm != "restore":
                 print("restore changes the database: add --confirm restore after reading the plan "
@@ -312,34 +318,40 @@ def _delete_one_base(args, partition_checker, full_backup):
         check_cmd="dune delete plan --base %s" % args.base)
 
 
-def _delete_one_player(args, partition_checker, full_backup):
-    """Interim slice 4 form, the same shape as _delete_one_base: refuse on any hard block, full database
-    backup, the player's backup, verify, delete, verify. Exit codes as for a base."""
-    if (args.confirm or "").lower() != "delete":
-        print("this deletes a player and everything of the player: read `dune delete plan --player %s`, then "
-              "add --confirm delete" % plan_player.shown(args.player), file=sys.stderr)
-        return 2
+def _delete_one_player(args, partition_checker, full_backup, prompt, interactive):
+    """Interim slice 4 form, the same shape as _delete_one_base: the listing, the confirmation, refuse on
+    any hard block, full database backup, the player's backup, verify, delete, verify. Exit codes as
+    for a base; 2 is a confirmation that was missing or wrong (nothing written)."""
     out = _abs(args.out)
     problems = schema.check()
     if problems:
         for line in problems:
             print("SCHEMA MISMATCH: " + line, file=sys.stderr)
         return 3
-    plan = plan_player.plan_player(_ident(args.player))
+    view = plan_view.collect([_ident(args.player)], partition_checker, raw_only=args.raw_only)[0]
+    plan, roots, entries = view["plan"], view["roots"], [view["entry"]]
     print(plan_player.format_plan(plan))
-    roots = plan_player.delete_roots(plan, raw_only=args.raw_only, partition_checker=partition_checker,
-                                     include_active=args.include_active)
-    for note in roots["notices"]:
-        print("NOTICE " + note)
+    if roots["actors"]:
+        print("delete removes: " + ", ".join("%d %s" % (n, k) for k, n in roots["kinds"].items()))
+    listing = plan_view.render(entries)
+    for line in listing:                    # the summary is the last line; nothing follows it but the prompt
+        print(line)
     if roots["blocks"]:
-        for line in roots["blocks"]:
-            print("BLOCK " + line, file=sys.stderr)
         print("refused, nothing changed: %d hard block(s)" % len(roots["blocks"]), file=sys.stderr)
         return 3
-    print("delete removes: " + ", ".join("%d %s" % (n, k) for k, n in roots["kinds"].items()))
+    if args.plan_only:
+        return 0
+    asked = interactive and not args.confirm
+    if not asked and not args.confirm:
+        print("this deletes a player and everything of the player: add --confirm delete (and for Active "
+              "players --confirm-count N --plan-hash H, both in the summary above)", file=sys.stderr)
+        return 2
+    ok, why = plan_view.confirm(entries, args.confirm, args.confirm_count, args.plan_hash, asked, prompt)
+    if not ok:
+        print("not confirmed, nothing changed: " + why, file=sys.stderr)
+        return 2
     info = {"account": roots["account"], "characters": sorted(roots["characters"]),
-            "controllers": sorted(c["controller"] for c in plan["characters"]),
-            "include_active": bool(args.include_active)}
+            "controllers": sorted(c["controller"] for c in plan["characters"])}
     spec = [("actors", "id", roots["actors"]),
             ("encrypted_player_state", "id", roots["characters"]),
             ("encrypted_accounts", "id", [roots["account"]])]
@@ -351,11 +363,17 @@ def _delete_one_player(args, partition_checker, full_backup):
             "(select count(*) from dune.actors where id in (%s))" % (
                 roots["account"], ",".join(str(i) for i in roots["actors"])))[0][0]))
 
+    def write(snap):
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out + ".plan.txt", "w", encoding="utf-8") as f:       # the review record of what was confirmed
+            f.write("\n".join([plan_player.format_plan(plan)] + listing) + "\n")
+        return backup.write_backup(snap, [], out, "player account %d" % roots["account"],
+                                   extra={"player": info}, roots=spec)
+
     return _guarded_delete(
         out, args.break_lock, partition_checker, full_backup, noun="player",
         partitions=lambda: restore.partitions_of_roots(roots["actors"]),
-        write=lambda snap: backup.write_backup(snap, [], out, "player account %d" % roots["account"],
-                                               extra={"player": info}, roots=spec),
+        write=write,
         delete=delete_player.delete_player, present=present,
         check_cmd="dune delete plan --player %s" % ident)
 
