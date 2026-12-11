@@ -10,6 +10,26 @@ COPY console/web ./
 RUN npm run build \
     && node -e 'const fs=require("fs"),path=require("path"),zlib=require("zlib");const dir="/app/web/dist/assets";if(fs.existsSync(dir)){for(const f of fs.readdirSync(dir)){if(/\.(js|css|svg|json)$/i.test(f)){const p=path.join(dir,f),b=fs.readFileSync(p);if(b.length>=1024){fs.writeFileSync(p+".br",zlib.brotliCompressSync(b,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:11}}));fs.writeFileSync(p+".gz",zlib.gzipSync(b,{level:9}));}}}}'
 
+# Docker Compose plugin, built from its release tag with golang.org/x/net raised to the fixed version
+# (#1574). The published v5.8.1 binary embeds golang.org/x/net v0.60.0 (CVE-2026-78661, fixed in 0.62.0)
+# and no Compose release carries the fix. The tag is checked against its commit id, so a moved tag or a
+# changed source stops the build (the downloaded-binary hashes this replaces guarded the same thing).
+# klauspost/compress is already at v1.20.5 in this tag (fixed in 1.20.2). To update: change the tag and
+# the commit id together, read what `go get` changes (`git diff go.mod`), and run the image scan.
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.23 AS compose-build
+ARG TARGETARCH
+ARG COMPOSE_VERSION=v5.8.1
+ARG COMPOSE_COMMIT=60046ef6022f64924562cb01806aaee0353ea5a1
+ARG X_NET_VERSION=v0.62.0
+RUN apk add --no-cache git \
+    && git clone --quiet --depth 1 --branch "${COMPOSE_VERSION}" https://github.com/docker/compose /src \
+    && cd /src \
+    && test "$(git rev-parse HEAD)" = "${COMPOSE_COMMIT}" \
+    && GOFLAGS=-mod=mod go get "golang.org/x/net@${X_NET_VERSION}" \
+    && CGO_ENABLED=0 GOOS=linux GOARCH="${TARGETARCH}" GOFLAGS=-mod=mod go build -trimpath \
+        -ldflags "-w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" \
+        -o /out/docker-compose ./cmd
+
 FROM node:24-trixie-slim
 LABEL io.github.red-blink.dune-selfhost.component="console"
 WORKDIR /app
@@ -18,11 +38,10 @@ ENV NODE_ENV=production
 # Runtime tools required by RedBlink dune scripts when the web admin runs in a container.
 # We install small OS tools through apt, then install Docker CLI + Compose plugin
 # as standalone binaries to avoid pulling the heavy docker.io Debian package.
-# Both are checked against a pinned sha256 per architecture, and fetched https-only (review #1197).
-# Compose's hashes are the ones in its release's checksums.txt. Docker publishes no checksums for its
-# static CLI, so those two were computed from download.docker.com over TLS when the version was bumped:
-# they stop a later change at the source, not a compromise at the time of the bump. Update the hashes
-# with the version.
+# The Docker CLI is checked against a pinned sha256 per architecture, and fetched https-only (review #1197).
+# Docker publishes no checksums for its static CLI, so those two were computed from download.docker.com
+# over TLS when the version was bumped: they stop a later change at the source, not a compromise at the
+# time of the bump. Update the hashes with the version. Compose is built in the compose-build stage above.
 # The psql client is what decides how the console's publisher loops reach the
 # database. runtime/scripts/lib/postgres.sh and runtime/scripts/dune_psql.py
 # prefer a TCP connection to the port start-postgres.sh publishes on loopback
@@ -104,12 +123,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && arch="$(dpkg --print-architecture)" \
     && case "$arch" in \
-        amd64) docker_arch="x86_64"; compose_arch="x86_64"; \
-               docker_sha="3fb5d1f13014c18cc54945bc177c58a9056a482dada031e17d12cf2e6922c973"; \
-               compose_sha="7758048ad38e580f22559603312874fec8bb638d021a9e64182385fc17cc12a2" ;; \
-        arm64) docker_arch="aarch64"; compose_arch="aarch64"; \
-               docker_sha="1b27fd739378ef938401e81ce5afb73b7ad7432d4f598814a9ff5f826bb464d2"; \
-               compose_sha="15861535d14e26555736b49376c95e14bfd94285366c8446bfac7156a972e76f" ;; \
+        amd64) docker_arch="x86_64"; \
+               docker_sha="3fb5d1f13014c18cc54945bc177c58a9056a482dada031e17d12cf2e6922c973" ;; \
+        arm64) docker_arch="aarch64"; \
+               docker_sha="1b27fd739378ef938401e81ce5afb73b7ad7432d4f598814a9ff5f826bb464d2" ;; \
         *) echo "Unsupported architecture for Docker CLI: $arch" >&2; exit 1 ;; \
        esac \
     && curl -fsSL --proto '=https' --proto-redir '=https' "https://download.docker.com/linux/static/stable/${docker_arch}/docker-29.9.3.tgz" -o /tmp/docker.tgz \
@@ -119,15 +136,10 @@ RUN apt-get update \
     && mv /tmp/docker/docker /usr/local/bin/docker \
     && chmod +x /usr/local/bin/docker \
     && rm -rf /tmp/docker /tmp/docker.tgz /tmp/docker.sha256 \
-    && mkdir -p /usr/local/lib/docker/cli-plugins \
-    && curl -fsSL --proto '=https' --proto-redir '=https' "https://github.com/docker/compose/releases/download/v5.7.0/docker-compose-linux-${compose_arch}" \
-        -o /usr/local/lib/docker/cli-plugins/docker-compose \
-    && printf '%s  %s\n' "${compose_sha}" /usr/local/lib/docker/cli-plugins/docker-compose >/tmp/compose.sha256 \
-    && sha256sum -c /tmp/compose.sha256 \
-    && chmod +x /usr/local/lib/docker/cli-plugins/docker-compose \
-    && rm -f /tmp/compose.sha256 \
-    && docker --version \
-    && docker compose version
+    && docker --version
+
+COPY --from=compose-build --chmod=0755 /out/docker-compose /usr/local/lib/docker/cli-plugins/docker-compose
+RUN docker compose version
 
 COPY console/api/package.json ./
 COPY console/api/package-lock.json ./
