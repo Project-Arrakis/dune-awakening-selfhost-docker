@@ -1,0 +1,7 @@
+{
+ "format": 1,
+ "functions": {
+  "dune.disband_guild(bigint)": "0c24fc9e9b49841016528884caf71b6cb01400489be4ca726c69cb3e3ed52653",
+  "dune.guilds_get_exclusive_operation_lock()": "21de667522305813e146c0fd80aaa5d04a0ef2d488b5ab7d351660afc5c384a9"
+ }
+}

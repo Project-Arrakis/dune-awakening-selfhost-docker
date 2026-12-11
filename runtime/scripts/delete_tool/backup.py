@@ -86,7 +86,7 @@ def digest(lines):
 
 # The tables a backup may start from, with their key column. A manifest naming any other root is
 # refused, so a forged manifest cannot widen what a restore or delete is allowed to touch.
-ROOT_TABLES = {"actors": "id", "encrypted_player_state": "id", "encrypted_accounts": "id"}
+ROOT_TABLES = {"actors": "id", "encrypted_player_state": "id", "encrypted_accounts": "id", "guilds": "guild_id"}
 
 
 def manifest_roots(manifest):

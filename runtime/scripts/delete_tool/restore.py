@@ -188,7 +188,13 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
         skipped = triggers.check(allowed, query=tx.query)    # refuses on any unreviewed trigger or rule
         if report is not None:
             report.extend("trigger not fired during restore: " + line for line in skipped)
-        partitions = _partitions_of(tx, rows_by_table)
+        if "guild" in manifest:         # a guild has no actors of its own: its members' partitions must be down
+            members = [int(m) for m in manifest["guild"]["members"]]
+            actors = [int(r[0]) for r in tx.query("select id from dune.actors where id in (%s)" % ",".join(
+                str(m) for m in members))] if members else []
+            partitions = partitions_of_roots(actors) if actors else set()
+        else:
+            partitions = _partitions_of(tx, rows_by_table)
         for table, column, ids in roots:
             present = tx.query("select count(*) from dune.%s where %s in (%s)" % (
                 table, column, ",".join(str(int(i)) for i in ids)))[0][0]
@@ -255,7 +261,9 @@ def _check_foreign_keys(tx, fks, inserted):
                 % (child, closure._tids(part), cond, parent, match))[0][0]
             if int(bad) != 0:
                 hint = (": restore the guild first (see RESTORE-ORDER.txt in the run directory)"
-                        if parent == "guilds" else "")
+                        if parent == "guilds" else
+                        ": restore the players first (see RESTORE-ORDER.txt in the run directory)"
+                        if child == "guild_members" and parent == "actors" else "")
                 raise RestoreError("%s row(s) of %s point at %s rows that do not exist%s"
                                    % (bad, child, parent, hint))
 

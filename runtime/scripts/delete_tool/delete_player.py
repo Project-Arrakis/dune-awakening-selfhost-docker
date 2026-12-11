@@ -99,6 +99,8 @@ def delete_player(backup_dir, partition_checker=None, report=None, progress=None
         now = plan_player.delete_roots(plan, tx.query, raw_only=True, partition_checker=checker)
         if now["blocks"]:
             raise PreflightRefused("the player is not deletable now: " + "; ".join(now["blocks"]))
+        if now["guild_disbands"]:
+            raise PreflightRefused("a guild of this player still exists: it is disbanded first, in its own step")
         if (now["actors"] != actor_ids or sorted(now["characters"]) != sorted(info["characters"])
                 or now["account"] != account):
             raise PreflightRefused("the player changed since the backup: what a delete removes is different now")

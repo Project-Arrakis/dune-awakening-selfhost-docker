@@ -25,11 +25,14 @@ def account_label(account, query=None):
 
 
 def collect(idents, partition_checker=None, raw_only=False, query=None):
-    """Plan and delete_roots for each ident. Returns [{"ident", "plan", "roots", "entry"}]."""
+    """Plan and delete_roots for each ident. Returns [{"ident", "plan", "roots", "entry"}]. A guild whose
+    members are all in the run is disbanded as its own step first (roots["guild_disbands"])."""
+    plans = [plan_player.plan_player(ident, query) for ident in idents]
+    batch = {c["controller"] for p in plans if p.get("found") for c in p["characters"]}
     out = []
-    for ident in idents:
-        plan = plan_player.plan_player(ident, query)
-        roots = plan_player.delete_roots(plan, query, raw_only=raw_only, partition_checker=partition_checker)
+    for ident, plan in zip(idents, plans):
+        roots = plan_player.delete_roots(plan, query, raw_only=raw_only, partition_checker=partition_checker,
+                                         batch_controllers=batch)
         out.append({"ident": ident, "plan": plan, "roots": roots, "entry": entry(plan, roots, query)})
     return out
 
@@ -38,7 +41,7 @@ def entry(plan, roots, query=None):
     if not plan.get("found"):
         return {"label": plan_player.shown(plan["requested"]), "account": None, "active": False,
                 "last_login": "", "counts": {}, "guilds": [], "characters": [], "actors_sha": "",
-                "blocks": list(roots["blocks"]), "notices": []}
+                "blocks": list(roots["blocks"]), "notices": [], "guild_disbands": []}
     chars = plan["characters"]
     return {
         "label": account_label(plan["account"], query),
@@ -51,13 +54,14 @@ def entry(plan, roots, query=None):
         "actors_sha": hashlib.sha256(",".join(str(i) for i in roots["actors"]).encode("ascii")).hexdigest(),
         "blocks": list(roots["blocks"]),
         "notices": list(roots["notices"]),
+        "guild_disbands": list(roots.get("guild_disbands", [])),
     }
 
 
 def plan_hash(entries):
     """Eight hex characters over what a delete would remove: accounts, characters with their state,
     the actors, and the blocks."""
-    keep = sorted(({k: e[k] for k in ("account", "characters", "actors_sha", "blocks")} for e in entries),
+    keep = sorted(({k: e[k] for k in ("account", "characters", "actors_sha", "blocks", "guild_disbands")} for e in entries),
                   key=lambda e: (e["account"] or 0, json.dumps(e, sort_keys=True)))
     return hashlib.sha256(json.dumps(keep, sort_keys=True).encode("utf-8")).hexdigest()[:8]
 
@@ -88,10 +92,14 @@ def render(entries):
         lines.append("BLOCKED (%d): nothing is deleted while any block exists" % len(blocked))
         lines += ["  %s: %s" % lb for lb in blocked]
     total = {k: sum(e["counts"].get(k, 0) for e in entries) for k in ("bases", "vehicles", "stored", "loose")}
+    guilds = sorted({g for e in entries for g in e.get("guild_disbands", [])})
+    if guilds:
+        lines.append("%d guild(s) will be disbanded first, in their own steps (restored last): %s"
+                     % (len(guilds), ", ".join(str(g) for g in guilds)))
     lines.append("PLAN SUMMARY: %d players (%d Active, %d Deleted), %d bases, %d vehicles, %d stored vehicles, "
-                 "%d loose placeables, plan hash %s" % (
+                 "%d loose placeables, %d guilds disbanded, plan hash %s" % (
                      len(active) + len(deleted), len(active), len(deleted), total["bases"], total["vehicles"],
-                     total["stored"], total["loose"], plan_hash(entries)))
+                     total["stored"], total["loose"], len(guilds), plan_hash(entries)))
     return lines
 
 

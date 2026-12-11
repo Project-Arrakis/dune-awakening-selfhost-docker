@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from . import (backup, closure, db, delete_base, delete_player, lock, partition, plan_base, plan_player, plan_view,
+from . import (backup, closure, db, delete_base, delete_guild, delete_player, lock, partition, plan_base, plan_player, plan_view,
                restore, schema, triggers)
 from .db import QueryRefused
 
@@ -414,7 +414,14 @@ def _delete_one_player(args, partition_checker, full_backup, prompt, interactive
     state = {"status": "running", "full_backup": "full-db",
              "plan_hash": plan_view.plan_hash(entries),
              "players": [{"label": e["label"], "account": e["account"], "status": "pending"} for e in entries]}
+    guilds = sorted({g for v in views for g in v["roots"]["guild_disbands"]})
+    state["guilds"] = [{"guild": g, "status": "pending"} for g in guilds]
     done_order = []
+
+    def restore_order():
+        with open(os.path.join(run, "RESTORE-ORDER.txt"), "w", encoding="utf-8") as f:
+            f.write("restore in this order (last deleted first; guilds last), each with "
+                    "`dune delete restore DIR --confirm restore`:\n" + "".join(d + "\n" for d in reversed(done_order)))
     try:
         try:
             with open(os.path.join(run, "plan.txt"), "w", encoding="utf-8") as f:       # what was confirmed
@@ -426,6 +433,31 @@ def _delete_one_player(args, partition_checker, full_backup, prompt, interactive
             _say("backup failed, nothing deleted: %s (the partial run stays in %s)" % (exc or type(exc).__name__, run))
             return 4
         code = 0
+        for gi, g in enumerate(guilds):         # a guild whose members are all in the run goes first
+            gdir = os.path.join(run, "guilds", "%03d-guild-%d" % (gi + 1, g))
+            os.makedirs(os.path.dirname(gdir), exist_ok=True)
+            state["guilds"][gi].update(status="running", dir=os.path.relpath(gdir, run))
+            _write_json_atomic(os.path.join(run, "run.json"), state)
+            members = sorted(int(r[0]) for r in db.query_rows(
+                "select player_id from dune.guild_members where guild_id = %d" % g))
+
+            def gpresent(g=g):
+                return bool(int(db.query_rows("select count(*) from dune.guilds where guild_id = %d" % g)[0][0]))
+
+            def gwrite(snap, g=g, members=members, gdir=gdir):
+                return backup.write_backup(snap, [], gdir, "guild %d" % g, extra={"guild": {"guild": g, "members": members}},
+                                           roots=[("guilds", "guild_id", [g])])
+            code = _backup_and_delete(gdir, partition_checker, "guild", gwrite, delete_guild.delete_guild,
+                                      gpresent, "the guild %d" % g, "../../full-db")
+            state["guilds"][gi]["status"] = "done" if code == 0 else "failed"
+            if code == 0:
+                done_order.append(os.path.relpath(gdir, run))
+                restore_order()
+            state["status"] = "running" if code == 0 else "stopped"
+            _write_json_atomic(os.path.join(run, "run.json"), state)
+            if code != 0:
+                _say("run stopped at guild %d; no player was touched" % g)
+                return code
         for i, v in enumerate(views):
             roots, plan = v["roots"], v["plan"]
             label = entries[i]["label"]
@@ -453,10 +485,7 @@ def _delete_one_player(args, partition_checker, full_backup, prompt, interactive
             state["players"][i]["code"] = code
             if code == 0:
                 done_order.append(os.path.relpath(pdir, run))
-                with open(os.path.join(run, "RESTORE-ORDER.txt"), "w", encoding="utf-8") as f:
-                    f.write("restore the players in this order (last deleted first), each with "
-                            "`dune delete restore DIR --confirm restore`:\n"
-                            + "".join(d + "\n" for d in reversed(done_order)))
+                restore_order()
             state["status"] = "running" if code == 0 else "stopped"
             _write_json_atomic(os.path.join(run, "run.json"), state)
             if code != 0:
@@ -466,7 +495,7 @@ def _delete_one_player(args, partition_checker, full_backup, prompt, interactive
                 return code
         state["status"] = "done"
         _write_json_atomic(os.path.join(run, "run.json"), state)
-        _say("run done: %d player(s) deleted; everything is in %s" % (len(views), run), err=False)
+        _say("run done: %d player(s) and %d guild(s) deleted; everything is in %s" % (len(views), len(guilds), run), err=False)
         return 0
     finally:
         try:

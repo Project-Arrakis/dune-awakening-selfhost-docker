@@ -68,8 +68,8 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         for (cid,) in rows[:60]:
             plan = plan_player.plan_player(int(cid))
             roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=self.OK)
-            if roots["blocks"] or not roots["actors"]:
-                continue
+            if roots["blocks"] or not roots["actors"] or roots["guild_disbands"]:
+                continue                  # a player in a guild is deleted through a run (guild first)
             if best is None or (len(roots["actors"]) > len(best[1]["actors"])) == largest \
                     and len(roots["actors"]) != len(best[1]["actors"]):
                 best = (int(cid), roots, plan)
@@ -449,7 +449,8 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         for (cid,) in rows:
             plan = plan_player.plan_player(int(cid))
             roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=self.OK)
-            if not roots["blocks"] and roots["actors"] and roots["account"] not in found:
+            if (not roots["blocks"] and roots["actors"] and not roots["guild_disbands"]
+                    and roots["account"] not in found):
                 found[roots["account"]] = (int(cid), len(roots["actors"]))
         picked = sorted(found.values(), key=lambda x: x[1])[:n]
         self.assertEqual(len(picked), n, "the scratch copy has too few deletable players")
@@ -536,6 +537,76 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         self.assertEqual(code, 3, err)
         self.assertTrue(self._present())
         self.assertEqual(self.full_backups, [])
+
+    def _guild_backup(self, guild, name):
+        members = sorted(int(r[0]) for r in db.query_rows(
+            "select player_id from dune.guild_members where guild_id = %d" % guild))
+        out = os.path.join(self.tmp.name, name)
+        with db.Snapshot() as snap:
+            backup.write_backup(snap, [], out, "guild %d" % guild,
+                                extra={"guild": {"guild": guild, "members": members}},
+                                roots=[("guilds", "guild_id", [guild])])
+        return out
+
+    def test_a_sole_member_guild_is_disbanded_first_and_a_guild_with_outsiders_blocks_its_leader(self):
+        alone = plan_view.collect(["char:105"], self.OK, raw_only=True)[0]["roots"]
+        self.assertEqual(alone["guild_disbands"], [16])
+        self.assertFalse(any("guild" in b for b in alone["blocks"]), alone["blocks"])
+        leader = plan_view.collect(["char:21"], self.OK, raw_only=True)[0]["roots"]
+        self.assertTrue(any("leads guild 4" in b and "outside this run" in b for b in leader["blocks"]),
+                        leader["blocks"])
+        both = plan_view.collect(["char:21", "char:20"], self.OK, raw_only=True)
+        self.assertTrue(all(4 in v["roots"]["guild_disbands"] for v in both))
+        self.assertFalse(any("leads guild" in b for v in both for b in v["roots"]["blocks"]))
+
+    def test_a_guild_disband_goes_through_the_game_function_and_restores(self):
+        from delete_tool import delete_guild
+        before = dict(db.query_rows(self.COUNT_ALL))
+        out = self._guild_backup(16, "g16")
+        delete_guild.delete_guild(out, partition_checker=self.OK)
+        self.assertEqual(db.query_rows("select count(*) from dune.guilds where guild_id = 16")[0][0], "0")
+        restore.restore(out, partition_checker=self.OK)
+        self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+
+    def test_a_changed_game_function_refuses_the_disband(self):
+        import unittest.mock as mock
+        from delete_tool import delete_guild, functions
+        out = self._guild_backup(16, "g16b")
+        with mock.patch.object(functions, "read", lambda sigs, query=None: {x: "0" * 64 for x in sigs}):
+            with self.assertRaises(delete_guild.PreflightRefused) as ctx:
+                delete_guild.delete_guild(out, partition_checker=self.OK)
+        self.assertIn("changed since they were reviewed", str(ctx.exception))
+        self.assertEqual(db.query_rows("select count(*) from dune.guilds where guild_id = 16")[0][0], "1")
+
+    def test_a_guild_whose_members_changed_since_the_backup_is_not_disbanded(self):
+        from delete_tool import delete_guild
+        out = self._guild_backup(16, "g16c")
+        self._helper("create table public.gm_keep as select * from dune.guild_members where guild_id = 16; "
+                     "delete from dune.guild_members where guild_id = 16")
+        try:
+            with self.assertRaises(delete_guild.PreflightRefused):
+                delete_guild.delete_guild(out, partition_checker=self.OK)
+        finally:
+            self._helper("insert into dune.guild_members select * from public.gm_keep; drop table public.gm_keep")
+        self.assertEqual(db.query_rows("select count(*) from dune.guilds where guild_id = 16")[0][0], "1")
+
+    def test_a_run_that_deletes_the_only_members_disbands_their_guilds_first_and_restores_last(self):
+        import json
+        before = dict(db.query_rows(self.COUNT_ALL))
+        run = os.path.join(self.tmp.name, "guildrun")
+        entries = [v["entry"] for v in plan_view.collect(["char:105", "char:113"], self.OK, raw_only=True)]
+        code, stdout, err = self._cli("player", "--player", "char:105", "--player", "char:113", "--out", run,
+                                      "--raw-only", "--confirm", "delete", "--confirm-count", "2",
+                                      "--plan-hash", plan_view.plan_hash(entries))
+        self.assertEqual(code, 0, err)
+        self.assertTrue(any(l.startswith("PLAN SUMMARY") and "2 guilds disbanded" in l for l in stdout.splitlines()))
+        state = json.load(open(os.path.join(run, "run.json")))
+        self.assertEqual([g["status"] for g in state["guilds"]], ["done", "done"])
+        order = open(os.path.join(run, "RESTORE-ORDER.txt")).read().splitlines()[1:]
+        self.assertEqual([d.split("/")[0] for d in order], ["players", "players", "guilds", "guilds"])
+        for d in order:
+            restore.restore(os.path.join(run, d), partition_checker=self.OK)
+        self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
 
     def test_without_the_word_nothing_happens(self):
         out, code, _, err = self._run("n1")

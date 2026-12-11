@@ -159,7 +159,7 @@ def _actor_ids(query, sql):
     return {int(r[0]) for r in query(sql) if r[0] != ""}
 
 
-def delete_roots(plan, query=None, raw_only=False, partition_checker=None):
+def delete_roots(plan, query=None, raw_only=False, partition_checker=None, batch_controllers=None):
     """What a player delete removes, from a plan: the single source for the backup, the delete and
     the sweep before commit (public spec 4.5). Returns
       {"characters": [...], "account": id, "actors": [...], "kinds": {kind: count},
@@ -173,12 +173,14 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None):
     from . import online, plan_base          # online needs the database layer; keep imports local
     query = query or query_rows
     out = {"characters": [], "account": plan.get("account"), "actors": set(), "kinds": {},
-           "blocks": [], "notices": []}
+           "blocks": [], "notices": [], "guild_disbands": set()}
     if not plan.get("found"):
         out["blocks"].append("player not found")
         out["actors"] = []
         return out
     kinds = out["kinds"]
+    # Controllers of every player in this run: a guild whose members are all in it is disbanded first.
+    batch = set(batch_controllers) if batch_controllers is not None else {c["controller"] for c in plan["characters"]}
     totems = []
     counts = out["counts"] = {"bases": 0, "vehicles": 0, "stored": 0, "loose": 0}
 
@@ -248,11 +250,20 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None):
         add("stored vehicles", [v["vehicle"] for v in c["stored_vehicles"]])
         add("loose placeables", [p["actor"] for p in c["loose_placeables"]])
         for g in c["guilds"]:
-            if g["role"] == GUILD_LEADER_ROLE:
+            members = {int(r[0]) for r in query(
+                "select player_id from dune.guild_members where guild_id = %d" % g["guild"])}
+            if members <= batch:
+                out["guild_disbands"].add(g["guild"])
+            elif g["role"] == GUILD_LEADER_ROLE:
                 out["blocks"].append(
-                    "leads guild %d with %d other member(s): guild disband is not built" % (
-                        g["guild"], g["other_members"]))
+                    "leads guild %d, which has %d member(s) outside this run: name them too, or hand the "
+                    "guild over first" % (g["guild"], len(members - batch)))
+            else:
+                out["notices"].append(
+                    "member of guild %d, which stays: the membership row goes with a raw delete (the game "
+                    "would also notify the servers)" % g["guild"])
     out["actors"] = sorted(out["actors"])
+    out["guild_disbands"] = sorted(out["guild_disbands"])
     out["notices"] += _leftover_notices(plan, out["actors"], totems, query)
     return out
 
