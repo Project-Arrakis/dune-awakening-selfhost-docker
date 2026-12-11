@@ -77,15 +77,15 @@ def _check_partitions(ids, checker):
             "partition %s %s (%s)" % (p, state, why) for p, state, why in results if state != partition.DOWN))
 
 
-def reach_tables(fks):
-    """Every table a delete of an actor can delete from or clear a reference in."""
-    tables, nulled_edges, _ = closure.reach(fks)
+def reach_tables(fks, roots=("actors",)):
+    """Every table a delete of these root tables' rows can delete from or clear a reference in."""
+    tables, nulled_edges, _ = closure.reach(fks, list(roots))
     return set(tables) | {c for c, _cc, _p, _pc in nulled_edges}
 
 
 def _validate_layout(manifest, rows_by_table, nulled, fks):
     """Raises RestoreError on any difference; returns the set of tables the closure can touch."""
-    tables, nulled_edges, _ = closure.reach(fks)
+    tables, nulled_edges, _ = closure.reach(fks, [r[0] for r in backup.manifest_roots(manifest)])
     allowed = set(tables) | {c for c, _cc, _p, _pc in nulled_edges}
     named = set(rows_by_table) | {t for t, _c, _r in nulled}
     for t in named:
@@ -126,7 +126,7 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
     nulled = backup.read_nulled(directory)
     fks = fk_edges if fk_edges is not None else closure.read_fks()
     allowed = _validate_layout(manifest, rows_by_table, nulled, fks)
-    roots = manifest["root_actors"]
+    roots = backup.manifest_roots(manifest)
 
     tx = WriteTransaction()
     try:
@@ -136,10 +136,11 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
         if report is not None:
             report.extend("trigger not fired during restore: " + line for line in skipped)
         partitions = _partitions_of(tx, rows_by_table)
-        present = tx.query("select count(*) from dune.actors where id in (%s)" % ",".join(
-            str(int(i)) for i in roots))[0][0]
-        if int(present) != 0:
-            raise RestoreError("%s of the backup's actors already exist: nothing restored" % present)
+        for table, column, ids in roots:
+            present = tx.query("select count(*) from dune.%s where %s in (%s)" % (
+                table, column, ",".join(str(int(i)) for i in ids)))[0][0]
+            if int(present) != 0:
+                raise RestoreError("%s of the backup's %s rows already exist: nothing restored" % (present, table))
         _check_partitions(partitions, checker)          # first write is next
         inserted = {}
         for table in sorted(rows_by_table):
@@ -152,7 +153,7 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
         _check_foreign_keys(tx, fks, inserted)
         touched = _put_back_nulled(tx, nulled)
         _check_foreign_keys(tx, fks, touched)
-        res = closure.collect(tx, roots, fks)
+        res = closure.collect_roots(tx, roots, fks)
         counts = {t: len(k) for t, k in res["deleted"].items() if k}
         ncounts = {"%s(%s)" % (t, ",".join(c)): len(k) for (t, c), k in res["nulled"].items()}
         if counts != manifest["deleted_rows"] or ncounts != manifest["nulled_rows"]:

@@ -17,10 +17,11 @@ RESERVED_IDENTITIES = (SERVER_PLAYER_ID, 900000101, 900000301)   # Server, GM, M
 GUILD_LEADER_ROLE = 100
 
 
-def _characters_of_account(account):
+def _characters_of_account(account, query=None):
+    q = query or query_rows
     return [{"character_id": int(r[0]), "controller": int(r[1]), "state": r[2],
              "online": r[3], "last_login": r[4]}
-            for r in query_rows(
+            for r in q(
                 "select id, player_controller_id, character_state::text, online_status::text, "
                 "coalesce(last_login_time::text, '') from dune.encrypted_player_state "
                 "where account_id = %d order by id" % account)]
@@ -40,24 +41,26 @@ def shown(ident):
     return str(ident)
 
 
-def resolve_account(ident):
+def resolve_account(ident, query=None):
+    q = query or query_rows
     if is_steam_id(ident):
         # dune.accounts.platform_id with platform_name Steam (any letter case), the lookup the Console uses.
-        rows = query_rows(
+        rows = q(
             "select id from dune.accounts where lower(platform_name) = 'steam' and platform_id = '%s'"
             % str(ident).strip())
         return int(rows[0][0]) if len(rows) == 1 else None
     n = int_id(ident, "player id")
-    rows = query_rows(
+    rows = q(
         "select account_id from dune.encrypted_player_state "
         "where id = %d or player_controller_id = %d" % (n, n))
     accounts = sorted({int(r[0]) for r in rows})
     return accounts[0] if len(accounts) == 1 else None
 
 
-def _owned_things(controller):
+def _owned_things(controller, query=None):
+    q = query or query_rows
     ids = ",".join(str(i) for i in RESERVED_IDENTITIES)
-    rows = query_rows(
+    rows = q(
         "select r.permission_actor_id, "
         "case when p.id is not null and p.building_type ilike '%%Totem%%' then 'base' "
         "     when v.id is not null then 'vehicle' "
@@ -78,34 +81,35 @@ def _owned_things(controller):
              "shared_with": [int(x) for x in r[3].split(",") if x]} for r in rows]
 
 
-def plan_player(ident):
-    account = resolve_account(ident)
+def plan_player(ident, query=None):
+    q = query or query_rows
+    account = resolve_account(ident, query)
     if account is None:
         return {"requested": shown(ident), "found": False,
                 "problem": "no single character or controller with that id"}
-    chars = _characters_of_account(account)
+    chars = _characters_of_account(account, query)
     for c in chars:
         k = c["controller"]
-        c["wallet"] = [{"currency": r[0], "balance": r[1]} for r in query_rows(
+        c["wallet"] = [{"currency": r[0], "balance": r[1]} for r in q(
             "select currency_id, balance from dune.player_virtual_currency_balances "
             "where player_controller_id = %d order by currency_id" % k)]
         c["guilds"] = [{"guild": int(r[0]), "role": int(r[1]),
-                        "other_members": int(r[2])} for r in query_rows(
+                        "other_members": int(r[2])} for r in q(
             "select m.guild_id, m.role_id, (select count(*) from dune.guild_members o "
             "where o.guild_id = m.guild_id and o.player_id <> m.player_id) "
             "from dune.guild_members m where m.player_id = %d" % k)]
-        c["owned"] = _owned_things(k)
-        c["backed_up_bases"] = [{"backup": int(r[0]), "name": r[1], "actors": int(r[2])} for r in query_rows(
+        c["owned"] = _owned_things(k, query)
+        c["backed_up_bases"] = [{"backup": int(r[0]), "name": r[1], "actors": int(r[2])} for r in q(
             "select b.id, coalesce(b.base_backup_name, ''), "
             "(select count(*) from dune.base_backup_linked_actors l where l.id = b.id) "
             "from dune.base_backups b where b.player_id = %d order by b.id" % k)]
         cid = c["character_id"]
         c["stored_vehicles"] = (
-            [{"vehicle": int(r[0]), "store": "backup tool"} for r in query_rows(
+            [{"vehicle": int(r[0]), "store": "backup tool"} for r in q(
                 "select vehicle_id from dune.backup_vehicles where character_id = %d" % cid)]
-            + [{"vehicle": int(r[0]), "store": "recovery"} for r in query_rows(
+            + [{"vehicle": int(r[0]), "store": "recovery"} for r in q(
                 "select vehicle_id from dune.recovered_vehicles where character_id = %d order by 1" % cid)])
-        c["loose_placeables"] = [{"actor": int(r[0]), "type": r[1]} for r in query_rows(
+        c["loose_placeables"] = [{"actor": int(r[0]), "type": r[1]} for r in q(
             "select p.id, p.building_type from dune.placeables p "
             "where p.last_placed_by_player_id = %d and p.owner_entity_id is null "
             "and p.building_type not ilike '%%Totem%%' order by p.id" % k)]
@@ -243,6 +247,34 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None):
                         g["guild"], g["other_members"]))
     out["actors"] = sorted(out["actors"])
     return out
+
+
+def sweep(roots, controllers, query=None):
+    """The collection of spec 4.5 run again after the delete: every tie the plan used. Returns what
+    is still there ([] when nothing is), so the delete can refuse to commit."""
+    query = query or query_rows
+    left = []
+    ids = ",".join(str(int(i)) for i in roots["actors"]) or "0"
+    ctl = ",".join(str(int(i)) for i in controllers) or "0"
+    chars = ",".join(str(int(i)) for i in roots["characters"]) or "0"
+    checks = (
+        ("actors", "select id from dune.actors where id in (%s)" % ids),
+        ("rank-1 rows", "select permission_actor_id from dune.permission_actor_rank "
+                        "where player_id in (%s) and rank = 1" % ctl),
+        ("backed-up bases", "select id from dune.base_backups where player_id in (%s)" % ctl),
+        ("backed-up base actors", "select id from dune.base_backup_linked_actors where actor_id in (%s)" % ids),
+        ("stored vehicles", "select vehicle_id from dune.backup_vehicles where character_id in (%s)" % chars),
+        ("vehicles in recovery", "select vehicle_id from dune.recovered_vehicles where character_id in (%s)" % chars),
+        ("loose placeables", "select id from dune.placeables where last_placed_by_player_id in (%s) "
+                             "and owner_entity_id is null and building_type not ilike '%%Totem%%'" % ctl),
+        ("character rows", "select id from dune.encrypted_player_state where id in (%s)" % chars),
+        ("account row", "select id from dune.encrypted_accounts where id = %d" % int(roots["account"])),
+    )
+    for name, sql in checks:
+        n = len(query(sql))
+        if n:
+            left.append("%d %s" % (n, name))
+    return left
 
 
 def format_plan(plan):
