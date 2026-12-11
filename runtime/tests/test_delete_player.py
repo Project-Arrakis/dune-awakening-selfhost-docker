@@ -118,7 +118,14 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
             extra += self._typed()
         code, stdout, err = self._cli("player", "--player", "char:%d" % self.player, "--out", out,
                                       "--raw-only", *extra, **kw)
-        return out, code, stdout, err
+        return self._pdir(out), code, stdout, err
+
+    @staticmethod
+    def _pdir(run):
+        """The first player's backup directory of a run (the run directory itself when there is none)."""
+        import glob
+        found = sorted(glob.glob(os.path.join(run, "players", "*")))
+        return found[0] if found else run
 
     def _view(self):
         return plan_view.collect(["char:%d" % self.player], self.OK, raw_only=True)
@@ -155,8 +162,8 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         out, code, stdout, err = self._active_run("typed", "--confirm", "delete", *self._typed())
         self.assertEqual(code, 0, err)
         self.assertFalse(self._present())
-        self.assertTrue(os.path.exists(out + ".plan.txt"))
-        restore.restore(out, partition_checker=self.OK)
+        self.assertTrue(os.path.exists(os.path.join(out, "plan.txt")))
+        restore.restore(self._pdir(out), partition_checker=self.OK)
         self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
 
     def test_an_active_player_without_the_count_wrong_count_or_stale_hash_changes_nothing(self):
@@ -171,7 +178,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
             self.assertEqual(code, 2, (name, err))
             self.assertIn(needle, err)
             self.assertEqual(self.full_backups, [])
-            self.assertFalse(os.path.exists(out + ".plan.txt"))
+            self.assertFalse(os.path.exists(out))
         self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
         self.assertTrue(self._present())
 
@@ -203,7 +210,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
                                   "--raw-only", prompt=answers("delete", "1"), interactive=True)
         self.assertEqual(code, 0, err)
         self.assertFalse(self._present())
-        restore.restore(out, partition_checker=self.OK)
+        restore.restore(self._pdir(out), partition_checker=self.OK)
 
     def test_reserved_identities_are_never_deletable(self):
         for ident in ("ctl:900000201", "ctl:900000301"):
@@ -434,6 +441,101 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         self.assertFalse(plan_view.confirm(entries, "delete", "149", plan_view.plan_hash(entries), False, None)[0])
         self.assertFalse(plan_view.confirm(entries, "delete", None, plan_view.plan_hash(entries), False, None)[0])
         self.assertTrue(plan_view.confirm(entries, "delete", "150", plan_view.plan_hash(entries), False, None)[0])
+
+    def _deletable(self, n):
+        rows = db.query_rows("select id from dune.encrypted_player_state where player_controller_id is not null "
+                             "order by id")
+        found = {}
+        for (cid,) in rows:
+            plan = plan_player.plan_player(int(cid))
+            roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=self.OK)
+            if not roots["blocks"] and roots["actors"] and roots["account"] not in found:
+                found[roots["account"]] = (int(cid), len(roots["actors"]))
+        picked = sorted(found.values(), key=lambda x: x[1])[:n]
+        self.assertEqual(len(picked), n, "the scratch copy has too few deletable players")
+        return [c for c, _n in picked]
+
+    def _batch_args(self, cids, run, *extra):
+        entries = [v["entry"] for v in plan_view.collect(["char:%d" % c for c in cids], self.OK, raw_only=True)]
+        flags = ["--confirm", "delete", "--confirm-count", str(len(entries)),
+                 "--plan-hash", plan_view.plan_hash(entries)]
+        argv = ["player"]
+        for c in cids:
+            argv += ["--player", "char:%d" % c]
+        return argv + ["--out", run, "--raw-only"] + flags + list(extra)
+
+    def test_a_batch_deletes_each_player_in_its_own_transaction_with_one_full_backup(self):
+        import json
+        cids = self._deletable(2)
+        before = dict(db.query_rows(self.COUNT_ALL))
+        run = os.path.join(self.tmp.name, "batch")
+        code, stdout, err = self._cli(*self._batch_args(cids, run))
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.full_backups), 1)
+        state = json.load(open(os.path.join(run, "run.json")))
+        self.assertEqual(state["status"], "done")
+        self.assertEqual([p["status"] for p in state["players"]], ["done", "done"])
+        self.assertTrue(os.path.exists(os.path.join(run, "plan.txt")))
+        dirs = sorted(os.listdir(os.path.join(run, "players")))
+        self.assertEqual(len(dirs), 2)
+        order = open(os.path.join(run, "RESTORE-ORDER.txt")).read().splitlines()[1:]
+        self.assertEqual(order, ["players/" + d for d in reversed(dirs)])
+        self.assertNotRegex(stdout + err + open(os.path.join(run, "run.json")).read(), r"7656119[0-9]{10}")
+        for d in order:
+            restore.restore(os.path.join(run, d), partition_checker=self.OK)
+        self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+
+    def test_a_batch_stops_at_the_first_failure_and_leaves_the_rest_untouched(self):
+        import json
+        import unittest.mock as mock
+        cids = self._deletable(3)
+        calls = []
+        real = delete_player.delete_player
+
+        def second_fails(*a, **k):
+            calls.append(1)
+            if len(calls) == 2:
+                raise delete_player.PreflightRefused("test: the second player cannot be deleted")
+            return real(*a, **k)
+        run = os.path.join(self.tmp.name, "stop")
+        with mock.patch.object(delete_player, "delete_player", second_fails):
+            code, stdout, err = self._cli(*self._batch_args(cids, run))
+        self.assertEqual(code, 3, err)
+        self.assertIn("run stopped at player 2 of 3", err)
+        state = json.load(open(os.path.join(run, "run.json")))
+        self.assertEqual([p["status"] for p in state["players"]], ["done", "failed", "pending"])
+        self.assertEqual(state["status"], "stopped")
+        self.assertEqual(len(calls), 2)
+        for cid, gone in zip(cids, (True, False, False)):
+            acct = plan_player.plan_player("char:%d" % cid)
+            self.assertEqual(not acct["found"], gone)
+        restore.restore(self._pdir(run), partition_checker=self.OK)
+
+    def test_a_players_file_and_a_repeated_account_count_once(self):
+        a, b = self._deletable(2)
+        path = os.path.join(self.tmp.name, "players.txt")
+        with open(path, "w") as f:
+            f.write("# two players\nchar:%d\n\nchar:%d  # again\nchar:%d\n" % (a, b, a))
+        run = os.path.join(self.tmp.name, "file")
+        code, stdout, err = self._cli("player", "--players-file", path, "--out", run, "--raw-only", "--plan-only")
+        self.assertEqual(code, 0, err)
+        self.assertIn("PLAN SUMMARY: 2 players", stdout.splitlines()[-1])
+        with open(path, "w") as f:
+            f.write("char:%d\n7656119000000bad\n" % a)
+        code, stdout, err = self._cli("player", "--players-file", path, "--out", run, "--raw-only", "--plan-only")
+        self.assertEqual(code, 2)
+        self.assertIn("line 2 of the players file", err)
+        self.assertNotIn("7656119000000bad", err)
+        self.assertFalse(os.path.exists(run))
+
+    def test_a_run_directory_that_exists_is_refused(self):
+        run = os.path.join(self.tmp.name, "exists")
+        os.makedirs(run)
+        code, stdout, err = self._cli("player", "--player", "char:%d" % self.player, "--out", run,
+                                      "--raw-only", "--confirm", "delete", *self._typed())
+        self.assertEqual(code, 3, err)
+        self.assertTrue(self._present())
+        self.assertEqual(self.full_backups, [])
 
     def test_without_the_word_nothing_happens(self):
         out, code, _, err = self._run("n1")

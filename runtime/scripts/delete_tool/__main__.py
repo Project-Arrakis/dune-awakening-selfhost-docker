@@ -40,8 +40,12 @@ def main(argv=None, partition_checker=None, full_backup=None, prompt=None, inter
 
     pl = sub.add_parser("player", help="back up and DELETE one player with everything of the player "
                                        "(WRITES the database; slice 4 interim form)")
-    pl.add_argument("--player", required=True, metavar="ID", help="SteamID64, char:N (character row id) or ctl:N (controller id)")
-    pl.add_argument("--out", required=True, metavar="DIR", help="directory to create for the backup")
+    pl.add_argument("--player", action="append", default=[], metavar="ID",
+                    help="SteamID64, char:N (character row id) or ctl:N (controller id); repeatable")
+    pl.add_argument("--players-file", metavar="FILE",
+                    help="one SteamID64, char:N or ctl:N per line (# starts a comment)")
+    pl.add_argument("--out", required=True, metavar="DIR",
+                    help="run directory to create: plan.txt, run.json, full-db/, players/NNN-*/, RESTORE-ORDER.txt")
     pl.add_argument("--confirm", metavar="WORD", help="type: delete")
     pl.add_argument("--confirm-count", metavar="N",
                     help="the number of players in the plan (required when an Active player is in it)")
@@ -318,71 +322,164 @@ def _delete_one_base(args, partition_checker, full_backup):
         check_cmd="dune delete plan --base %s" % args.base)
 
 
+def _idents(args):
+    """Every --player value and every line of --players-file, as char:N / ctl:N / SteamID64 strings."""
+    found = [_ident(x) for x in args.player]
+    if args.players_file:
+        with open(args.players_file, encoding="utf-8") as f:
+            for n, line in enumerate(f, 1):
+                text = line.split("#", 1)[0].strip()
+                if not text:
+                    continue
+                try:
+                    found.append(_ident(text))
+                except ValueError:
+                    raise ValueError("line %d of the players file is not a SteamID64, char:N or ctl:N" % n)
+    if not found:
+        raise ValueError("name at least one player: --player ID (repeatable) or --players-file FILE")
+    return found
+
+
+def _write_json_atomic(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1, sort_keys=True)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
 def _delete_one_player(args, partition_checker, full_backup, prompt, interactive):
-    """Interim slice 4 form, the same shape as _delete_one_base: the listing, the confirmation, refuse on
-    any hard block, full database backup, the player's backup, verify, delete, verify. Exit codes as
+    """One or many players in one run directory: the listing, the confirmation, any hard block refuses
+    the whole run, then ONE full database backup and, player by player, its own verified backup and its
+    own transaction. The first failure stops the run; the players after it are untouched. Exit codes as
     for a base; 2 is a confirmation that was missing or wrong (nothing written)."""
-    out = _abs(args.out)
+    run = _abs(args.out)
     problems = schema.check()
     if problems:
         for line in problems:
             print("SCHEMA MISMATCH: " + line, file=sys.stderr)
         return 3
-    view = plan_view.collect([_ident(args.player)], partition_checker, raw_only=args.raw_only)[0]
-    plan, roots, entries = view["plan"], view["roots"], [view["entry"]]
-    print(plan_player.format_plan(plan))
-    if roots["actors"]:
-        print("delete removes: " + ", ".join("%d %s" % (n, k) for k, n in roots["kinds"].items()))
+    views, seen = [], set()
+    for v in plan_view.collect(_idents(args), partition_checker, raw_only=args.raw_only):
+        account = v["entry"]["account"]
+        if account is not None and account in seen:
+            continue                        # the same account named twice (a SteamID and a char:N)
+        seen.add(account)
+        views.append(v)
+    entries = [v["entry"] for v in views]
+    detail = [plan_player.format_plan(v["plan"]) for v in views]
+    if len(views) <= 3:
+        for text, v in zip(detail, views):
+            print(text)
+            if v["roots"]["actors"]:
+                print("delete removes: " + ", ".join("%d %s" % (n, k) for k, n in v["roots"]["kinds"].items()))
     listing = plan_view.render(entries)
     for line in listing:                    # the summary is the last line; nothing follows it but the prompt
         print(line)
-    if roots["blocks"]:
-        print("refused, nothing changed: %d hard block(s)" % len(roots["blocks"]), file=sys.stderr)
+    blocked = sum(len(v["roots"]["blocks"]) for v in views)
+    if blocked:
+        print("refused, nothing changed: %d hard block(s); the run is refused as a whole" % blocked, file=sys.stderr)
         return 3
     if args.plan_only:
         return 0
     asked = interactive and not args.confirm
     if not asked and not args.confirm:
-        print("this deletes a player and everything of the player: add --confirm delete (and for Active "
+        print("this deletes players and everything of them: add --confirm delete (and for Active "
               "players --confirm-count N --plan-hash H, both in the summary above)", file=sys.stderr)
         return 2
     ok, why = plan_view.confirm(entries, args.confirm, args.confirm_count, args.plan_hash, asked, prompt)
     if not ok:
         print("not confirmed, nothing changed: " + why, file=sys.stderr)
         return 2
-    info = {"account": roots["account"], "characters": sorted(roots["characters"]),
-            "controllers": sorted(c["controller"] for c in plan["characters"])}
-    spec = [("actors", "id", roots["actors"]),
-            ("encrypted_player_state", "id", roots["characters"]),
-            ("encrypted_accounts", "id", [roots["account"]])]
-    ident = plan_player.shown(args.player)
+    if os.path.exists(run):
+        print("refused, nothing changed: %s already exists: a run needs a new directory" % run, file=sys.stderr)
+        return 3
+    players_dir = os.path.join(run, "players")
+    all_actors = sorted({a for v in views for a in v["roots"]["actors"]})
+    try:
+        restore._check_partitions(restore.partitions_of_roots(all_actors),
+                                  partition_checker or partition.check_partitions)
+        os.makedirs(os.path.dirname(run), exist_ok=True)
+        ok, size, free = _disk_free_ok(os.path.dirname(run))
+        if not ok:
+            print("refused, nothing changed: %d MB free in %s, the database is %d MB (plus margin)"
+                  % (free // 2**20, os.path.dirname(run), size // 2**20), file=sys.stderr)
+            return 3
+        os.makedirs(players_dir, mode=0o700)
+        lock.acquire(players_dir, break_lock=args.break_lock)
+    except (restore.RestoreError, lock.LockHeld) as exc:
+        print("refused, nothing changed: %s" % exc, file=sys.stderr)
+        return 3
+    state = {"status": "running", "full_backup": "full-db",
+             "plan_hash": plan_view.plan_hash(entries),
+             "players": [{"label": e["label"], "account": e["account"], "status": "pending"} for e in entries]}
+    done_order = []
+    try:
+        try:
+            with open(os.path.join(run, "plan.txt"), "w", encoding="utf-8") as f:       # what was confirmed
+                f.write("\n".join(detail + listing) + "\n")
+            _write_json_atomic(os.path.join(run, "run.json"), state)
+            full_backup(os.path.join(run, "full-db"))
+            _fsync_tree(os.path.join(run, "full-db"))
+        except BaseException as exc:
+            _say("backup failed, nothing deleted: %s (the partial run stays in %s)" % (exc or type(exc).__name__, run))
+            return 4
+        code = 0
+        for i, v in enumerate(views):
+            roots, plan = v["roots"], v["plan"]
+            label = entries[i]["label"]
+            pdir = os.path.join(players_dir, "%03d-%s" % (i + 1, label.replace(":", "-")))
+            state["players"][i].update(status="running", dir=os.path.relpath(pdir, run))
+            _write_json_atomic(os.path.join(run, "run.json"), state)
+            info = {"account": roots["account"], "characters": sorted(roots["characters"]),
+                    "controllers": sorted(c["controller"] for c in plan["characters"])}
+            spec = [("actors", "id", roots["actors"]),
+                    ("encrypted_player_state", "id", roots["characters"]),
+                    ("encrypted_accounts", "id", [roots["account"]])]
 
-    def present():
-        return bool(int(db.query_rows(
-            "select (select count(*) from dune.encrypted_accounts where id = %d) + "
-            "(select count(*) from dune.actors where id in (%s))" % (
-                roots["account"], ",".join(str(i) for i in roots["actors"])))[0][0]))
+            def present(roots=roots):
+                return bool(int(db.query_rows(
+                    "select (select count(*) from dune.encrypted_accounts where id = %d) + "
+                    "(select count(*) from dune.actors where id in (%s))" % (
+                        roots["account"], ",".join(str(x) for x in roots["actors"])))[0][0]))
 
-    def write(snap):
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        with open(out + ".plan.txt", "w", encoding="utf-8") as f:       # the review record of what was confirmed
-            f.write("\n".join([plan_player.format_plan(plan)] + listing) + "\n")
-        return backup.write_backup(snap, [], out, "player account %d" % roots["account"],
-                                   extra={"player": info}, roots=spec)
-
-    return _guarded_delete(
-        out, args.break_lock, partition_checker, full_backup, noun="player",
-        partitions=lambda: restore.partitions_of_roots(roots["actors"]),
-        write=write,
-        delete=delete_player.delete_player, present=present,
-        check_cmd="dune delete plan --player %s" % ident)
+            def write(snap, roots=roots, info=info, spec=spec, pdir=pdir):
+                return backup.write_backup(snap, [], pdir, "player account %d" % roots["account"],
+                                           extra={"player": info}, roots=spec)
+            code = _backup_and_delete(pdir, partition_checker, "player", write, delete_player.delete_player,
+                                      present, "dune delete plan --player %s" % label, "../../full-db")
+            state["players"][i]["status"] = "done" if code == 0 else "failed"
+            state["players"][i]["code"] = code
+            if code == 0:
+                done_order.append(os.path.relpath(pdir, run))
+                with open(os.path.join(run, "RESTORE-ORDER.txt"), "w", encoding="utf-8") as f:
+                    f.write("restore the players in this order (last deleted first), each with "
+                            "`dune delete restore DIR --confirm restore`:\n"
+                            + "".join(d + "\n" for d in reversed(done_order)))
+            state["status"] = "running" if code == 0 else "stopped"
+            _write_json_atomic(os.path.join(run, "run.json"), state)
+            if code != 0:
+                left = len(views) - i - 1
+                _say("run stopped at player %d of %d (%s); %d player(s) after it were not touched"
+                     % (i + 1, len(views), label, left))
+                return code
+        state["status"] = "done"
+        _write_json_atomic(os.path.join(run, "run.json"), state)
+        _say("run done: %d player(s) deleted; everything is in %s" % (len(views), run), err=False)
+        return 0
+    finally:
+        try:
+            lock.release(players_dir)
+        except Exception:
+            pass
 
 
 def _guarded_delete(out, break_lock, partition_checker, full_backup, noun, partitions, write, delete,
                     present, check_cmd):
-    """Everything after the plan, shared by `base` and `player`: partitions down and disk space
-    (nothing written yet), the run lock, the full database backup, the target's backup and its
-    verification, then the delete with the exit code taken from the phase it reached."""
+    """Everything after the plan for `base`: partitions down and disk space (nothing written yet), the
+    run lock, the full database backup, the target's backup and its verification, then the delete with
+    the exit code taken from the phase it reached."""
     parent = os.path.dirname(out)
     try:
         # Before anything is written: the partitions must already be down, and the disk must hold the backups.
@@ -400,43 +497,55 @@ def _guarded_delete(out, break_lock, partition_checker, full_backup, noun, parti
     try:
         try:
             full_backup(out + ".full-db")
-            with db.Snapshot() as snap:
-                write(snap)
-            bad = backup.verify_backup(out)
-            if bad:
-                raise RuntimeError("backup not intact: " + "; ".join(bad))
             _fsync_tree(out + ".full-db")
-            with open(os.path.join(out, "full-db-backup.txt"), "w", encoding="utf-8") as f:
-                f.write(os.path.basename(out) + ".full-db\n")
-                f.flush()
-                os.fsync(f.fileno())
         except BaseException as exc:           # an interrupt in the backup phase is also "nothing deleted"
             _say("backup failed, nothing deleted: %s (the partial backup stays in %s)" % (exc or type(exc).__name__, out))
             return 4
-        report = []
-        progress = {"phase": "before"}
-        try:
-            counts = delete(out, partition_checker=partition_checker, report=report, progress=progress)
-        except delete_base.BackupInvalid as exc:
-            _say("backup failed, nothing deleted: %s" % exc)
-            return 4
-        except BaseException as exc:
-            # The phase says what the database can look like. Nothing here guesses from a probe
-            # unless the commit was already sent.
-            what = exc or type(exc).__name__
-            phase = progress.get("phase")
-            if phase == "before":
-                _say("refused, nothing changed: %s" % what)
-                return 3
-            if phase == "deleting":
-                _say("delete failed before the commit and was rolled back, the %s is unchanged: %s" % (noun, what))
-                return 6
-            return _outcome_after_commit(present, out, what, check_cmd, noun)
+        return _backup_and_delete(out, partition_checker, noun, write, delete, present, check_cmd,
+                                  os.path.basename(out) + ".full-db")
     finally:
         try:
             lock.release(parent)
         except Exception:
             pass
+
+
+def _backup_and_delete(out, partition_checker, noun, write, delete, present, check_cmd, full_note):
+    """The target's own backup and verification, then the delete with the exit code taken from the
+    phase it reached, then the check afterwards. The run lock and the full database backup are the
+    caller's."""
+    try:
+        with db.Snapshot() as snap:
+            write(snap)
+        bad = backup.verify_backup(out)
+        if bad:
+            raise RuntimeError("backup not intact: " + "; ".join(bad))
+        with open(os.path.join(out, "full-db-backup.txt"), "w", encoding="utf-8") as f:
+            f.write(full_note + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException as exc:               # an interrupt in the backup phase is also "nothing deleted"
+        _say("backup failed, nothing deleted: %s (the partial backup stays in %s)" % (exc or type(exc).__name__, out))
+        return 4
+    report = []
+    progress = {"phase": "before"}
+    try:
+        counts = delete(out, partition_checker=partition_checker, report=report, progress=progress)
+    except delete_base.BackupInvalid as exc:
+        _say("backup failed, nothing deleted: %s" % exc)
+        return 4
+    except BaseException as exc:
+        # The phase says what the database can look like. Nothing here guesses from a probe
+        # unless the commit was already sent.
+        what = exc or type(exc).__name__
+        phase = progress.get("phase")
+        if phase == "before":
+            _say("refused, nothing changed: %s" % what)
+            return 3
+        if phase == "deleting":
+            _say("delete failed before the commit and was rolled back, the %s is unchanged: %s" % (noun, what))
+            return 6
+        return _outcome_after_commit(present, out, what, check_cmd, noun)
     for line in report:
         _say(line, err=False)
     try:
@@ -450,6 +559,7 @@ def _guarded_delete(out, break_lock, partition_checker, full_backup, noun, parti
     _say("deleted %d rows in %d tables; backup in %s (restore with: dune delete restore %s --confirm restore)"
          % (sum(counts.values()), len(counts), out, out), err=False)
     return 0
+
 
 if __name__ == "__main__":
     sys.exit(main())
