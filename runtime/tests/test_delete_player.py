@@ -183,7 +183,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         def q(sql):
             if "player_pawn_id" in sql:
                 return [["100", "101", "102"]]
-            if "RedBlink Console" in sql:
+            if "RedBlink Console" in sql or sql.startswith("select count(*)"):
                 return [["0"]]
             if "from dune.actors where id in" in sql:
                 return [["100"], ["101"], ["102"]]
@@ -210,7 +210,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         def q(sql):
             if "player_pawn_id" in sql:
                 return [["100", "101", "102"]]
-            if "RedBlink Console" in sql:
+            if "RedBlink Console" in sql or sql.startswith("select count(*)"):
                 return [["0"]]
             return [["100"], ["101"], ["102"]] if "from dune.actors where id in" in sql else []
         char = {"character_id": 5, "controller": 100, "state": "Deleted", "online": "Offline",
@@ -252,6 +252,36 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
             self.assertEqual(len(got), 4)
         finally:
             tx.close()
+
+    def test_leftovers_a_raw_delete_does_not_clean_are_announced(self):
+        import unittest.mock as mock
+        from delete_tool import online
+
+        def q(sql):
+            if "from dune.player_respawn_locations" in sql:
+                return [["900"], ["901"]]
+            if "from dune.placeables where last_placed_by_player_id" in sql:
+                return [["950"]]
+            if "from dune.dune_exchange_orders" in sql:
+                return [["3"]]
+            if "from dune.markers" in sql:
+                return [["2"]]
+            if "player_pawn_id" in sql:
+                return [["100", "101", "102"]]
+            if "RedBlink Console" in sql:
+                return [["0"]]
+            return [["100"], ["101"], ["102"]] if "from dune.actors where id in" in sql else []
+        char = {"character_id": 5, "controller": 100, "state": "Deleted", "online": "Offline",
+                "owned": [], "stored_vehicles": [], "backed_up_bases": [], "loose_placeables": [],
+                "guilds": [], "party_with_others": 0, "loose_foreign_owner": []}
+        plan = {"found": True, "account": 4, "characters": [char]}
+        with mock.patch.object(online, "evaluate", lambda cid, chk: {"refusals": [], "notices": []}):
+            roots = plan_player.delete_roots(plan, q, raw_only=True, partition_checker=self.OK)
+        text = "\n".join(roots["notices"])
+        self.assertIn("2 actor(s) tied to it only by a respawn point", text)
+        self.assertIn("1 totem(s) it last placed", text)
+        self.assertIn("3 exchange order(s) go", text)
+        self.assertEqual(roots["blocks"], [])
 
     def _delete_and_keep(self, name):
         out, _ = self._backup(name)

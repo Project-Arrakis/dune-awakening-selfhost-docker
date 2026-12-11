@@ -179,6 +179,7 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, inclu
         out["actors"] = []
         return out
     kinds = out["kinds"]
+    totems = []
 
     def add(kind, ids):
         ids = {int(i) for i in ids}
@@ -225,6 +226,7 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, inclu
                     "%s %d is used by other active players %s: the hand-over to the server is not built yet"
                     % (t["kind"], t["actor"], t["shared_with"]))
             elif t["kind"] == "base":
+                totems.append(t["actor"])
                 base = plan_base.base_roots(t["actor"], query)
                 if plan_base.foreign_pieces(t["actor"], base, query):
                     out["blocks"].append("a building of base %d holds pieces of another owner or of nobody"
@@ -248,7 +250,41 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, inclu
                     "leads guild %d with %d other member(s): guild disband is not built" % (
                         g["guild"], g["other_members"]))
     out["actors"] = sorted(out["actors"])
+    out["notices"] += _leftover_notices(plan, out["actors"], totems, query)
     return out
+
+
+def _leftover_notices(plan, actors, totems, query):
+    """Things a raw delete leaves that the game's own delete would have cleaned (spec 4.5: the plan
+    says what may stay standing). Counts only; read-only."""
+    mine = set(actors)
+    notes = []
+    for c in plan["characters"]:
+        who = "character %d" % c["character_id"]
+        tied = {int(r[0]) for r in query(
+            "select distinct locator_actor_id from dune.player_respawn_locations where character_id = %d "
+            "and locator_actor_id is not null and locator_actor_id in (select id from dune.actors)"
+            % c["character_id"])} - mine
+        if tied:
+            notes.append("%s: %d actor(s) tied to it only by a respawn point stay standing" % (who, len(tied)))
+        placed = {int(r[0]) for r in query(
+            "select id from dune.placeables where last_placed_by_player_id = %d "
+            "and building_type ilike '%%Totem%%'" % c["controller"])} - mine
+        if placed:
+            notes.append("%s: %d totem(s) it last placed are not its own and stay standing" % (who, len(placed)))
+        orders = int(query("select count(*) from dune.dune_exchange_orders where owner_id = %d"
+                           % c["controller"])[0][0])
+        if orders:
+            notes.append("%s: %d exchange order(s) go; their item rows stay in the exchange inventory"
+                         % (who, orders))
+    if totems:
+        ids = ",".join(str(int(t)) for t in totems)
+        n = int(query("select count(*) from dune.markers where payload_type::text = 'Permissions' "
+                      "and marker_hash_id::bigint in (%s)" % ids)[0][0])
+        if n:
+            notes.append("%d base marker(s) of the deleted bases stay on the map (the game removes them "
+                         "only when it deletes the base itself)" % n)
+    return notes
 
 
 def sweep(roots, controllers, query=None):
