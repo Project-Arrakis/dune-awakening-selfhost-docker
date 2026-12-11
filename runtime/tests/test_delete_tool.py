@@ -9,14 +9,16 @@ DUNE_DELETE_PSQL names a psql command for a scratch copy of the game database
 """
 
 import os
+import json
 import socket
+import stat
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
-from delete_tool import closure, db, lock, partition, plan_base, plan_player, schema   # noqa: E402
+from delete_tool import backup, closure, db, lock, partition, plan_base, plan_player, schema   # noqa: E402
 
 SCRATCH = bool(os.environ.get("DUNE_DELETE_PSQL"))
 
@@ -286,6 +288,54 @@ class OnScratchDatabase(unittest.TestCase):
         self.assertEqual(len(d["placeables"]), plan["placeables"])
         self.assertEqual(len(d["items"]), plan["stored_items"])
         self.assertEqual(len(d["fgl_entities"]), len(d["actor_fgl_entities"]))
+
+    def _biggest_totem(self):
+        return int(db.query_rows(
+            "select t.id from dune.placeables t "
+            "join dune.actor_fgl_entities e on e.actor_id = t.id and e.slot_name = 'Actor' "
+            "join dune.building_instances bi on bi.owner_entity_id = e.entity_id "
+            "where t.building_type ilike '%Totem%' group by t.id order by count(*) desc limit 1")[0][0])
+
+    def test_backup_roundtrip_counts_hashes_and_modes(self):
+        totem = self._biggest_totem()
+        plan = plan_base.plan_base(totem)
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "b1")
+            with db.Snapshot() as snap:
+                m = backup.write_backup(snap, plan_base.base_roots(totem), out, "test")
+            self.assertEqual(backup.verify_backup(out), [])
+            self.assertEqual(m["deleted_rows"]["building_instances"], plan["pieces"])
+            self.assertEqual(m["deleted_rows"]["placeables"], plan["placeables"])
+            self.assertEqual(m["deleted_rows"]["items"], plan["stored_items"])
+            for name in ("rows.jsonl", "nulled.jsonl", "manifest.json"):
+                self.assertEqual(stat.S_IMODE(os.stat(os.path.join(out, name)).st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(os.stat(out).st_mode), 0o700)
+            with open(os.path.join(out, "rows.jsonl"), encoding="utf-8") as fh:
+                first = json.loads(fh.readline())
+            self.assertIn("t", first)
+            self.assertIn("r", first)
+
+    def test_backup_detects_tampering_and_truncation(self):
+        totem = self._biggest_totem()
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "b2")
+            with db.Snapshot() as snap:
+                backup.write_backup(snap, plan_base.base_roots(totem), out, "test")
+            path = os.path.join(out, "rows.jsonl")
+            with open(path, "rb") as fh:
+                data = fh.read()
+            with open(path, "wb") as fh:
+                fh.write(data[:-40])
+            self.assertTrue(backup.verify_backup(out))
+
+    def test_backup_twice_gives_identical_rows(self):
+        totem = self._biggest_totem()
+        with tempfile.TemporaryDirectory() as d:
+            ms = []
+            for n in ("x", "y"):
+                with db.Snapshot() as snap:
+                    ms.append(backup.write_backup(snap, plan_base.base_roots(totem), os.path.join(d, n), "t"))
+            self.assertEqual(ms[0]["rows_sha256"], ms[1]["rows_sha256"])
 
     def test_snapshot_refuses_writes(self):
         with db.Snapshot() as snap:

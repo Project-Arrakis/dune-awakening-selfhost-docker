@@ -4,7 +4,9 @@ import argparse
 import json
 import sys
 
-from . import plan_base, plan_player, schema
+import os
+
+from . import backup, closure, db, lock, plan_base, plan_player, schema
 from .db import QueryRefused
 
 
@@ -22,6 +24,14 @@ def main(argv=None):
     p.add_argument("--skip-schema-check", action="store_true",
                    help=argparse.SUPPRESS)
 
+    b = sub.add_parser("backup", help="write the raw backup of a base (reads the database, writes files only)")
+    b.add_argument("--base", required=True, metavar="ID", help="totem actor id or Console base id")
+    b.add_argument("--out", required=True, metavar="DIR", help="directory to create for the backup")
+    b.add_argument("--break-lock", action="store_true")
+
+    v = sub.add_parser("verify", help="check a backup directory against its manifest")
+    v.add_argument("directory")
+
     s = sub.add_parser("schema", help="compare or regenerate the tested table layout")
     s.add_argument("action", choices=("check", "write"))
     s.add_argument("--file", default=schema.COMPAT_FILE)
@@ -38,6 +48,35 @@ def main(argv=None):
                 print("SCHEMA MISMATCH: " + line)
             print("schema ok" if not problems else "schema check failed")
             return 0 if not problems else 3
+
+        if args.cmd == "verify":
+            problems = backup.verify_backup(args.directory)
+            for line in problems:
+                print("PROBLEM: " + line)
+            print("backup intact" if not problems else "backup NOT intact")
+            return 0 if not problems else 4
+
+        if args.cmd == "backup":
+            problems = schema.check()
+            if problems:
+                for line in problems:
+                    print("SCHEMA MISMATCH: " + line, file=sys.stderr)
+                return 3
+            totem = plan_base.resolve_totem(args.base)
+            if totem is None:
+                print("no base with that id", file=sys.stderr)
+                return 2
+            parent = os.path.dirname(os.path.abspath(args.out))
+            lock.acquire(parent, break_lock=args.break_lock)
+            try:
+                with db.Snapshot() as snap:
+                    m = backup.write_backup(snap, plan_base.base_roots(totem), args.out,
+                                            "base totem %d" % totem)
+            finally:
+                lock.release(parent)
+            print("backup written to %s: %d tables, %d rows" % (
+                args.out, len(m["deleted_rows"]), sum(m["deleted_rows"].values())))
+            return 0
 
         if not args.base and not args.player:
             print("nothing to plan: give --base ID and/or --player ID", file=sys.stderr)
@@ -57,7 +96,7 @@ def main(argv=None):
             fmt = {"base": plan_base.format_plan, "player": plan_player.format_plan}
             print("\n\n".join(fmt[k](p) for k, p in plans))
         return 0
-    except (ValueError, QueryRefused) as exc:
+    except (ValueError, QueryRefused, lock.LockHeld, closure.ClosureError, RuntimeError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2
 

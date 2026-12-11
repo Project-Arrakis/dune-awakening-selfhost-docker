@@ -31,6 +31,17 @@ def resolve_totem(ident):
     return int(rows[0][0]) if len(rows) == 1 else None
 
 
+def base_roots(totem):
+    """Actors a base delete removes: the totem, its placeables and its building actors."""
+    ent = ENTITY.format(actor=int_id(totem))
+    ids = {int(totem)}
+    ids.update(int(r[0]) for r in query_rows(
+        "select id from dune.placeables where owner_entity_id = %s" % ent))
+    ids.update(int(r[0]) for r in query_rows(
+        "select distinct building_id from dune.building_instances where owner_entity_id = %s" % ent))
+    return sorted(ids)
+
+
 def plan_base(ident):
     totem = resolve_totem(ident)
     if totem is None:
