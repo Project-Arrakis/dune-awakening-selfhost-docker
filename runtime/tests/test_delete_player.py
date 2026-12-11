@@ -43,6 +43,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         if not name.startswith("dune_w"):
             raise AssertionError("refusing to run write tests: the connection reaches database %r" % name)
         self.tmp = tempfile.TemporaryDirectory()
+        self.soft = False
         self.player, self.roots, self.plan = self._pick_player()
 
     def tearDown(self):
@@ -67,7 +68,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
             "and player_controller_id is not null order by id")
         for (cid,) in rows[:60]:
             plan = plan_player.plan_player(int(cid))
-            roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=self.OK)
+            roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=self.OK, include_active=True)
             if roots["blocks"] or not roots["actors"]:
                 continue
             if best is None or (len(roots["actors"]) > len(best[1]["actors"])) == largest \
@@ -89,7 +90,8 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
 
     def _info(self):
         return {"account": self.roots["account"], "characters": sorted(self.roots["characters"]),
-                "controllers": sorted(c["controller"] for c in self.plan["characters"])}
+                "controllers": sorted(c["controller"] for c in self.plan["characters"]),
+                "include_active": True}
 
     def _backup(self, name):
         out = os.path.join(self.tmp.name, name)
@@ -112,8 +114,9 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
 
     def _run(self, name, *extra, **kw):
         out = os.path.join(self.tmp.name, name)
+        flags = [] if self.soft else ["--include-active"]
         code, stdout, err = self._cli("player", "--player", str(self.player), "--out", out,
-                                      "--raw-only", *extra, **kw)
+                                      "--raw-only", *flags, *extra, **kw)
         return out, code, stdout, err
 
     COUNT_ALL = ("select table_name, (xpath('/row/c/text()', query_to_xml(format("
@@ -127,6 +130,28 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
                          ["actors", "encrypted_player_state", "encrypted_accounts"])
         self.assertEqual(m["deleted_rows"]["encrypted_accounts"], 1)
         self.assertEqual(m["deleted_rows"]["encrypted_player_state"], len(self.roots["characters"]))
+
+    def test_an_active_player_is_refused_unless_include_active_is_named(self):
+        before = dict(db.query_rows(self.COUNT_ALL))
+        out = os.path.join(self.tmp.name, "act")
+        code, stdout, err = self._cli("player", "--player", str(self.player), "--out", out,
+                                      "--raw-only", "--confirm", "delete")
+        self.assertEqual(code, 3, err)
+        self.assertIn("is Active", err)
+        self.assertIn("--include-active", err)
+        self.assertEqual(self.full_backups, [])
+        self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+
+    def test_the_delete_itself_re_checks_the_active_rule_under_the_lock(self):
+        import unittest.mock as mock
+        out, _ = self._backup("act2")           # the backup says include_active; the plan under the lock does not
+        real = plan_player.delete_roots
+        def strict(plan, query=None, raw_only=False, partition_checker=None, include_active=False):
+            return real(plan, query, raw_only, partition_checker, include_active=False)
+        with mock.patch.object(plan_player, "delete_roots", strict):
+            with self.assertRaises(delete_player.PreflightRefused):
+                delete_player.delete_player(out, partition_checker=self.OK)
+        self.assertTrue(self._present())
 
     def test_without_the_word_nothing_happens(self):
         out, code, _, err = self._run("n1")
@@ -173,6 +198,7 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         if picked is None:
             self.skipTest("the scratch copy has no such account without a block")
         self.player, self.roots, self.plan = picked
+        self.soft = True              # no --include-active: every character of the account is Deleted
         self.assertTrue(any("stale" in n for n in self.roots["notices"]), self.roots["notices"])
         before = dict(db.query_rows(self.COUNT_ALL))
         out, code, stdout, err = self._run("soft", "--confirm", "delete")

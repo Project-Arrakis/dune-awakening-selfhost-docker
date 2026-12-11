@@ -44,6 +44,9 @@ def main(argv=None, partition_checker=None, full_backup=None):
     pl.add_argument("--confirm", metavar="WORD", help="type: delete")
     pl.add_argument("--raw-only", action="store_true",
                     help="the player's backed-up bases get the raw SQL backup only (no Console JSON)")
+    pl.add_argument("--include-active", action="store_true",
+                    help="also delete an account that has an Active character (default: only accounts "
+                         "whose characters are all Deleted)")
     pl.add_argument("--break-lock", action="store_true")
 
     r = sub.add_parser("restore", help="put a backed-up base back (WRITES the database)")
@@ -308,7 +311,8 @@ def _delete_one_player(args, partition_checker, full_backup):
         return 3
     plan = plan_player.plan_player(args.player)
     print(plan_player.format_plan(plan))
-    roots = plan_player.delete_roots(plan, raw_only=args.raw_only, partition_checker=partition_checker)
+    roots = plan_player.delete_roots(plan, raw_only=args.raw_only, partition_checker=partition_checker,
+                                     include_active=args.include_active)
     for note in roots["notices"]:
         print("NOTICE " + note)
     if roots["blocks"]:
@@ -318,7 +322,8 @@ def _delete_one_player(args, partition_checker, full_backup):
         return 3
     print("delete removes: " + ", ".join("%d %s" % (n, k) for k, n in roots["kinds"].items()))
     info = {"account": roots["account"], "characters": sorted(roots["characters"]),
-            "controllers": sorted(c["controller"] for c in plan["characters"])}
+            "controllers": sorted(c["controller"] for c in plan["characters"]),
+            "include_active": bool(args.include_active)}
     spec = [("actors", "id", roots["actors"]),
             ("encrypted_player_state", "id", roots["characters"]),
             ("encrypted_accounts", "id", [roots["account"]])]

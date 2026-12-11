@@ -134,12 +134,15 @@ def _actor_ids(query, sql):
     return {int(r[0]) for r in query(sql) if r[0] != ""}
 
 
-def delete_roots(plan, query=None, raw_only=False, partition_checker=None):
+def delete_roots(plan, query=None, raw_only=False, partition_checker=None, include_active=False):
     """What a player delete removes, from a plan: the single source for the backup, the delete and
     the sweep before commit (public spec 4.5). Returns
       {"characters": [...], "account": id, "actors": [...], "kinds": {kind: count},
        "blocks": [...], "notices": [...]}
     `blocks` are the hard blocks of spec 4.3 for this slice: while it has any, nothing is deleted.
+    An account with an Active character is a block unless `include_active` (the operator named
+    --include-active): by default the command only deletes accounts whose characters are all
+    Deleted, which the game itself already treats as gone.
     Order of the group (spec 4.5) is the order of the kinds; the delete itself is one statement
     over all roots, in one transaction."""
     from . import online, plan_base          # online needs the database layer; keep imports local
@@ -161,6 +164,9 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None):
 
     for c in plan["characters"]:
         out["characters"].append(c["character_id"])
+        if c["state"] == "Active" and not include_active:
+            out["blocks"].append(
+                "character %d is Active: deleting an active player needs --include-active" % c["character_id"])
         verdict = online.evaluate(c["character_id"], partition_checker)
         if verdict is None:
             out["blocks"].append("character %d has no row" % c["character_id"])
@@ -172,55 +178,6 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None):
                     "from dune.encrypted_player_state where id = %d" % c["character_id"])
         add("character actors", _actor_ids(query, "select id from dune.actors where id in (%s)" % ",".join(
             str(int(x)) for x in [k] + [v for v in own[0] if v != ""])))
-        for t in c["owned"]:
-            if t["shared_with"]:
-                c["warnings"].append("%s %d is used by other active players %s: goes to the server / a co-user (spec 4.6)"
-                                     % (t["kind"], t["actor"], t["shared_with"]))
-    return {"requested": shown(ident), "found": True, "account": account, "characters": chars}
-
-
-def _actor_ids(query, sql):
-    return {int(r[0]) for r in query(sql) if r[0] != ""}
-
-
-def delete_roots(plan, query=None, raw_only=False, partition_checker=None):
-    """What a player delete removes, from a plan: the single source for the backup, the delete and
-    the sweep before commit (public spec 4.5). Returns
-      {"characters": [...], "account": id, "actors": [...], "kinds": {kind: count},
-       "blocks": [...], "notices": [...]}
-    `blocks` are the hard blocks of spec 4.3 for this slice: while it has any, nothing is deleted.
-    Order of the group (spec 4.5) is the order of the kinds; the delete itself is one statement
-    over all roots, in one transaction."""
-    from . import online, plan_base          # online needs the database layer; keep imports local
-    query = query or query_rows
-    out = {"characters": [], "account": plan.get("account"), "actors": set(), "kinds": {},
-           "blocks": [], "notices": []}
-    if not plan.get("found"):
-        out["blocks"].append("player not found")
-        out["actors"] = []
-        return out
-    kinds = out["kinds"]
-
-    def add(kind, ids):
-        ids = {int(i) for i in ids}
-        fresh = ids - out["actors"]
-        out["actors"] |= ids
-        if fresh:
-            kinds[kind] = kinds.get(kind, 0) + len(fresh)
-
-    for c in plan["characters"]:
-        out["characters"].append(c["character_id"])
-        verdict = online.evaluate(c["character_id"], partition_checker)
-        if verdict is None:
-            out["blocks"].append("character %d has no row" % c["character_id"])
-        else:
-            out["blocks"] += ["character %d: %s" % (c["character_id"], r) for r in verdict["refusals"]]
-            out["notices"] += ["character %d: %s" % (c["character_id"], n) for n in verdict["notices"]]
-        k = c["controller"]
-        add("character actors", _actor_ids(query, (
-            "select id from dune.actors where id in (%d, %s, %s) or id = %d" % (
-                k, "(select player_pawn_id from dune.encrypted_player_state where id = %d)" % c["character_id"],
-                "(select player_state_id from dune.encrypted_player_state where id = %d)" % c["character_id"], k))))
         for t in c["owned"]:
             if t["shared_with"]:
                 out["blocks"].append(
