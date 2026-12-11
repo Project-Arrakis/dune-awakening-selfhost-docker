@@ -1,6 +1,17 @@
 {
  "note": "Columns the tool was tested against. Regenerate with: dune delete schema write",
  "tables": {
+  "accounts": {
+   "columns": [
+    "id bigint",
+    "user text",
+    "funcom_id text",
+    "takeoverable boolean",
+    "platform_id text",
+    "platform_name text"
+   ],
+   "sha256": "145cbfd8d0de8a56745d717e5f072c5d99450d3c96344fdd00b8eec41a2b9061"
+  },
   "actor_fgl_entities": {
    "columns": [
     "actor_id bigint",

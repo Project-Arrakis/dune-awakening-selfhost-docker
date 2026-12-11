@@ -170,6 +170,26 @@ class OnScratchDatabase(unittest.TestCase):
         plan_player.plan_player(some)
         self.assertEqual(before, counts())
 
+    def test_steam_id_resolves_to_the_same_account_as_a_row_id(self):
+        row = db.query_rows(
+            "select a.platform_id, s.id from dune.accounts a "
+            "join dune.encrypted_player_state s on s.account_id = a.id "
+            "where lower(a.platform_name) = 'steam' and a.platform_id ~ '^7656119[0-9]{10}$' limit 1")
+        if not row:
+            self.skipTest("no steam account with a character on this copy")
+        by_steam = plan_player.plan_player(row[0][0])
+        by_row = plan_player.plan_player(row[0][1])
+        self.assertTrue(by_steam["found"])
+        self.assertEqual(by_steam["account"], by_row["account"])
+        self.assertNotIn(row[0][0], str(by_steam))      # the id is never echoed in clear
+
+    def test_steam_id_helpers_use_synthetic_ids_only(self):
+        fake = "76561190000000001"
+        self.assertTrue(plan_player.is_steam_id(fake))
+        self.assertFalse(plan_player.is_steam_id("12345"))
+        self.assertNotIn(fake, plan_player.shown(fake))
+        self.assertEqual(plan_player.shown("57"), "57")
+
     def test_unknown_player_is_reported_not_raised(self):
         self.assertFalse(plan_player.plan_player(999999999999)["found"])
 

@@ -7,6 +7,9 @@ the game's own delete is a soft delete (state 'Deleted', rows kept). Lookup by
 SteamID64 is not in this slice (it needs the account to SteamID mapping).
 """
 
+import hashlib
+import re
+
 from .db import int_id, query_rows
 from .plan_base import SERVER_PLAYER_ID
 
@@ -23,7 +26,27 @@ def _characters_of_account(account):
                 "where account_id = %d order by id" % account)]
 
 
+_STEAM64 = re.compile(r"^7656119[0-9]{10}$")
+
+
+def is_steam_id(ident):
+    return bool(_STEAM64.match(str(ident).strip()))
+
+
+def shown(ident):
+    """How an id is printed: a SteamID64 only as a short hash, never in clear."""
+    if is_steam_id(ident):
+        return "steam:" + hashlib.sha256(str(ident).strip().encode("utf-8")).hexdigest()[:10]
+    return str(ident)
+
+
 def resolve_account(ident):
+    if is_steam_id(ident):
+        # dune.accounts.platform_id with platform_name Steam (any letter case), the lookup the Console uses.
+        rows = query_rows(
+            "select id from dune.accounts where lower(platform_name) = 'steam' and platform_id = '%s'"
+            % str(ident).strip())
+        return int(rows[0][0]) if len(rows) == 1 else None
     n = int_id(ident, "player id")
     rows = query_rows(
         "select account_id from dune.encrypted_player_state "
@@ -58,7 +81,7 @@ def _owned_things(controller):
 def plan_player(ident):
     account = resolve_account(ident)
     if account is None:
-        return {"requested": str(ident), "found": False,
+        return {"requested": shown(ident), "found": False,
                 "problem": "no single character or controller with that id"}
     chars = _characters_of_account(account)
     for c in chars:
@@ -100,7 +123,7 @@ def plan_player(ident):
             if t["shared_with"]:
                 c["warnings"].append("%s %d is used by other active players %s: goes to the server / a co-user (spec 4.6)"
                                      % (t["kind"], t["actor"], t["shared_with"]))
-    return {"requested": str(ident), "found": True, "account": account, "characters": chars}
+    return {"requested": shown(ident), "found": True, "account": account, "characters": chars}
 
 
 def format_plan(plan):
