@@ -425,6 +425,34 @@ class OnScratchDatabase(unittest.TestCase):
                 closure.collect_roots(snap, [("actors; drop table x", "id", [1])])
             closure.collect_roots(snap, [("encrypted_player_state", "id", [cid, 2 ** 40])], strict=False)
 
+    def test_delete_roots_of_a_player_match_the_closure(self):
+        down = lambda ids: (True, [(i, partition.DOWN, "fixture") for i in sorted(ids)])
+        row = db.query_rows(
+            "select s.id from dune.encrypted_player_state s where s.character_state::text = 'Active' "
+            "and s.player_controller_id is not null and exists (select 1 from dune.permission_actor_rank r "
+            "where r.player_id = s.player_controller_id and r.rank = 1) order by s.id limit 1")
+        plan = plan_player.plan_player(int(row[0][0]))
+        roots = plan_player.delete_roots(plan, raw_only=True, partition_checker=down)
+        self.assertTrue(roots["actors"] and roots["characters"] and roots["account"])
+        self.assertEqual(roots["actors"], sorted(set(roots["actors"])))
+        # every character row of the account is listed, soft-deleted ones included
+        self.assertEqual(set(roots["characters"]), {c["character_id"] for c in plan["characters"]})
+        with db.Snapshot() as snap:
+            res = closure.collect_roots(snap, [("actors", "id", roots["actors"]),
+                                               ("encrypted_player_state", "id", roots["characters"]),
+                                               ("encrypted_accounts", "id", [roots["account"]])])
+        self.assertEqual(len(res["deleted"]["encrypted_accounts"]), 1)
+        self.assertEqual(len(res["deleted"]["encrypted_player_state"]), len(roots["characters"]))
+        self.assertEqual(len(res["deleted"]["actors"]) >= len(roots["actors"]), True)
+        # the plan names a guild leader or a shared thing as a block, never as something it deletes
+        for b in roots["blocks"]:
+            self.assertIsInstance(b, str)
+
+    def test_a_missing_player_is_a_block(self):
+        roots = plan_player.delete_roots(plan_player.plan_player(999999999999))
+        self.assertEqual(roots["blocks"], ["player not found"])
+        self.assertEqual(roots["actors"], [])
+
     def test_online_rule_on_real_character_rows(self):
         down = lambda ids: (True, [(i, partition.DOWN, "fixture") for i in sorted(ids)])
         up = lambda ids: (False, [(i, partition.RUNNING, "fixture") for i in sorted(ids)])

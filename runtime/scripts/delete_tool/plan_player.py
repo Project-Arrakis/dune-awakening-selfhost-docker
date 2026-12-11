@@ -126,6 +126,125 @@ def plan_player(ident):
     return {"requested": shown(ident), "found": True, "account": account, "characters": chars}
 
 
+def _actor_ids(query, sql):
+    return {int(r[0]) for r in query(sql) if r[0] != ""}
+
+
+def delete_roots(plan, query=None, raw_only=False, partition_checker=None):
+    """What a player delete removes, from a plan: the single source for the backup, the delete and
+    the sweep before commit (public spec 4.5). Returns
+      {"characters": [...], "account": id, "actors": [...], "kinds": {kind: count},
+       "blocks": [...], "notices": [...]}
+    `blocks` are the hard blocks of spec 4.3 for this slice: while it has any, nothing is deleted.
+    Order of the group (spec 4.5) is the order of the kinds; the delete itself is one statement
+    over all roots, in one transaction."""
+    from . import online, plan_base          # online needs the database layer; keep imports local
+    query = query or query_rows
+    out = {"characters": [], "account": plan.get("account"), "actors": set(), "kinds": {},
+           "blocks": [], "notices": []}
+    if not plan.get("found"):
+        out["blocks"].append("player not found")
+        out["actors"] = []
+        return out
+    kinds = out["kinds"]
+
+    def add(kind, ids):
+        ids = {int(i) for i in ids}
+        fresh = ids - out["actors"]
+        out["actors"] |= ids
+        if fresh:
+            kinds[kind] = kinds.get(kind, 0) + len(fresh)
+
+    for c in plan["characters"]:
+        out["characters"].append(c["character_id"])
+        verdict = online.evaluate(c["character_id"], partition_checker)
+        if verdict is None:
+            out["blocks"].append("character %d has no row" % c["character_id"])
+        else:
+            out["blocks"] += ["character %d: %s" % (c["character_id"], r) for r in verdict["refusals"]]
+            out["notices"] += ["character %d: %s" % (c["character_id"], n) for n in verdict["notices"]]
+        k = c["controller"]
+        own = query("select player_controller_id, player_pawn_id, player_state_id "
+                    "from dune.encrypted_player_state where id = %d" % c["character_id"])
+        add("character actors", _actor_ids(query, "select id from dune.actors where id in (%s)" % ",".join(
+            str(int(x)) for x in [k] + [v for v in own[0] if v != ""])))
+        for t in c["owned"]:
+            if t["shared_with"]:
+                c["warnings"].append("%s %d is used by other active players %s: goes to the server / a co-user (spec 4.6)"
+                                     % (t["kind"], t["actor"], t["shared_with"]))
+    return {"requested": shown(ident), "found": True, "account": account, "characters": chars}
+
+
+def _actor_ids(query, sql):
+    return {int(r[0]) for r in query(sql) if r[0] != ""}
+
+
+def delete_roots(plan, query=None, raw_only=False, partition_checker=None):
+    """What a player delete removes, from a plan: the single source for the backup, the delete and
+    the sweep before commit (public spec 4.5). Returns
+      {"characters": [...], "account": id, "actors": [...], "kinds": {kind: count},
+       "blocks": [...], "notices": [...]}
+    `blocks` are the hard blocks of spec 4.3 for this slice: while it has any, nothing is deleted.
+    Order of the group (spec 4.5) is the order of the kinds; the delete itself is one statement
+    over all roots, in one transaction."""
+    from . import online, plan_base          # online needs the database layer; keep imports local
+    query = query or query_rows
+    out = {"characters": [], "account": plan.get("account"), "actors": set(), "kinds": {},
+           "blocks": [], "notices": []}
+    if not plan.get("found"):
+        out["blocks"].append("player not found")
+        out["actors"] = []
+        return out
+    kinds = out["kinds"]
+
+    def add(kind, ids):
+        ids = {int(i) for i in ids}
+        fresh = ids - out["actors"]
+        out["actors"] |= ids
+        if fresh:
+            kinds[kind] = kinds.get(kind, 0) + len(fresh)
+
+    for c in plan["characters"]:
+        out["characters"].append(c["character_id"])
+        verdict = online.evaluate(c["character_id"], partition_checker)
+        if verdict is None:
+            out["blocks"].append("character %d has no row" % c["character_id"])
+        else:
+            out["blocks"] += ["character %d: %s" % (c["character_id"], r) for r in verdict["refusals"]]
+            out["notices"] += ["character %d: %s" % (c["character_id"], n) for n in verdict["notices"]]
+        k = c["controller"]
+        add("character actors", _actor_ids(query, (
+            "select id from dune.actors where id in (%d, %s, %s) or id = %d" % (
+                k, "(select player_pawn_id from dune.encrypted_player_state where id = %d)" % c["character_id"],
+                "(select player_state_id from dune.encrypted_player_state where id = %d)" % c["character_id"], k))))
+        for t in c["owned"]:
+            if t["shared_with"]:
+                out["blocks"].append(
+                    "%s %d is used by other active players %s: the hand-over to the server is not built yet"
+                    % (t["kind"], t["actor"], t["shared_with"]))
+            elif t["kind"] == "base":
+                add("standing bases", plan_base.base_roots(t["actor"], query))
+            elif t["kind"] == "vehicle":
+                add("vehicles in use", [t["actor"]])
+            else:
+                add("other owned things", [t["actor"]])
+        for b in c["backed_up_bases"]:
+            add("backed-up bases", _actor_ids(query, (
+                "select actor_id from dune.base_backup_linked_actors where id = %d" % b["backup"])))
+        if c["backed_up_bases"] and not raw_only:
+            out["blocks"].append("character %d has %d backed-up base(s): name them with --raw-only"
+                                 % (c["character_id"], len(c["backed_up_bases"])))
+        add("stored vehicles", [v["vehicle"] for v in c["stored_vehicles"]])
+        add("loose placeables", [p["actor"] for p in c["loose_placeables"]])
+        for g in c["guilds"]:
+            if g["role"] == GUILD_LEADER_ROLE:
+                out["blocks"].append(
+                    "leads guild %d with %d other member(s): guild disband is not built" % (
+                        g["guild"], g["other_members"]))
+    out["actors"] = sorted(out["actors"])
+    return out
+
+
 def format_plan(plan):
     if not plan["found"]:
         return "PLAYER %s: %s" % (plan["requested"], plan["problem"])
