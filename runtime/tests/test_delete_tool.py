@@ -16,7 +16,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
-from delete_tool import db, lock, partition, plan_base, plan_player, schema   # noqa: E402
+from delete_tool import closure, db, lock, partition, plan_base, plan_player, schema   # noqa: E402
 
 SCRATCH = bool(os.environ.get("DUNE_DELETE_PSQL"))
 
@@ -80,6 +80,37 @@ class SchemaCompare(unittest.TestCase):
     def test_identical_layout_is_clean(self):
         t = {"a": {"columns": ["x int"]}}
         self.assertEqual(schema.compare(t, t), [])
+
+
+class ClosureRules(unittest.TestCase):
+    """Table-level reach on fixture foreign keys; no database needed."""
+
+    def test_cascade_chain_cycle_and_set_null(self):
+        fks = [("a", ("id",), "actors", ("id",), "c"),
+               ("b", ("a_id",), "a", ("id",), "c"),
+               ("a", ("b_id",), "b", ("id",), "c"),          # a cycle: a <-> b
+               ("keep", ("actor_id",), "actors", ("id",), "n"),
+               ("other", ("x",), "unrelated", ("id",), "c")]
+        deleted, nulled, cascade = closure.reach(fks)
+        self.assertEqual(deleted, {"actors", "a", "b"})
+        self.assertEqual([n[0] for n in nulled], ["keep"])
+        self.assertNotIn("other", deleted)
+
+    def test_entity_rows_follow_actor_entity_rows(self):
+        fks = [("actor_fgl_entities", ("actor_id",), "actors", ("id",), "c"),
+               ("actor_fgl_entities", ("entity_id",), "fgl_entities", ("entity_id",), "a")]
+        deleted, _, _ = closure.reach(fks)
+        self.assertIn("fgl_entities", deleted)
+
+    def test_no_action_edge_that_would_block_is_refused(self):
+        fks = [("a", ("id",), "actors", ("id",), "c"),
+               ("blocker", ("a_id",), "a", ("id",), "a")]
+        with self.assertRaises(closure.ClosureError):
+            closure.reach(fks)
+
+    def test_unknown_action_is_refused(self):
+        with self.assertRaises(closure.ClosureError):
+            closure.reach([("a", ("id",), "actors", ("id",), "d")])
 
 
 class PartitionDecision(unittest.TestCase):
@@ -235,6 +266,31 @@ class OnScratchDatabase(unittest.TestCase):
 
     def test_unknown_player_is_reported_not_raised(self):
         self.assertFalse(plan_player.plan_player(999999999999)["found"])
+
+    def test_closure_counts_equal_the_plan_for_a_base(self):
+        row = db.query_rows(
+            "select t.id from dune.placeables t "
+            "join dune.actor_fgl_entities e on e.actor_id = t.id and e.slot_name = 'Actor' "
+            "join dune.building_instances bi on bi.owner_entity_id = e.entity_id "
+            "where t.building_type ilike '%Totem%' group by t.id order by count(*) desc limit 1")
+        totem = int(row[0][0])
+        plan = plan_base.plan_base(totem)
+        ent = plan_base.ENTITY.format(actor=totem)
+        roots = [totem] + [int(r[0]) for r in db.query_rows(
+            "select id from dune.placeables where owner_entity_id = %s" % ent)] + [int(r[0]) for r in db.query_rows(
+            "select distinct building_id from dune.building_instances where owner_entity_id = %s" % ent)]
+        with db.Snapshot() as snap:
+            res = closure.collect(snap, roots)
+        d = res["deleted"]
+        self.assertEqual(len(d["building_instances"]), plan["pieces"])
+        self.assertEqual(len(d["placeables"]), plan["placeables"])
+        self.assertEqual(len(d["items"]), plan["stored_items"])
+        self.assertEqual(len(d["fgl_entities"]), len(d["actor_fgl_entities"]))
+
+    def test_snapshot_refuses_writes(self):
+        with db.Snapshot() as snap:
+            with self.assertRaises(db.QueryRefused):
+                snap.query("delete from dune.actors")
 
     def test_unknown_id_is_reported_not_raised(self):
         plan = plan_base.plan_base(999999999999)

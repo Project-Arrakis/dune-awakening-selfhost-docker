@@ -52,3 +52,67 @@ def int_id(value, what="id"):
     if not re.fullmatch(r"[0-9]{1,18}", text):
         raise ValueError(f"{what} must be a whole number, got {value!r}")
     return int(text)
+
+
+SENTINEL = "@@END-OF-RESULT@@"
+
+
+class Snapshot:
+    """One psql process holding one REPEATABLE READ, READ ONLY transaction.
+
+    Every query through it sees the same snapshot, so a backup's counts and rows agree even on a
+    live database. Same guard as query_rows(): one SELECT or WITH at a time, nothing else."""
+
+    def __init__(self):
+        custom = os.environ.get("DUNE_DELETE_PSQL")
+        env = os.environ.copy()
+        if custom:
+            argv = shlex.split(custom) + ["-X", "-At", "-F", "\t", "-v", "ON_ERROR_STOP=0"]
+        else:
+            import dune_psql
+            transport, port = dune_psql._resolve()
+            if transport == "tcp":
+                argv = ["psql", "-h", "127.0.0.1", "-p", port, "-U", dune_psql.SUPERUSER,
+                        "-d", dune_psql.DATABASE, "-X", "-At", "-F", "\t"]
+                env["PGPASSWORD"] = dune_psql.SUPERUSER_PASSWORD
+            else:
+                argv = ["docker", "exec", "-i", dune_psql.CONTAINER, "psql",
+                        "-U", dune_psql.SUPERUSER, "-d", dune_psql.DATABASE, "-X", "-At", "-F", "\t"]
+        env["PGOPTIONS"] = "-c default_transaction_read_only=on"
+        self._p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True, env=env)
+        self._raw("begin isolation level repeatable read read only;")
+
+    def _raw(self, sql):
+        self._p.stdin.write(sql.strip().rstrip(";") + ";\n\\echo " + SENTINEL + "\n")
+        self._p.stdin.flush()
+        lines = []
+        for line in self._p.stdout:
+            line = line.rstrip("\n")
+            if line == SENTINEL:
+                break
+            lines.append(line)
+        else:
+            raise RuntimeError("database session ended unexpectedly")
+        errors = [x for x in lines if x.startswith(("ERROR:", "psql:", "FATAL:"))]
+        if errors:
+            raise RuntimeError("database error: " + errors[0][:200])
+        return lines
+
+    def query(self, sql):
+        body = _check(sql)
+        return [line.split("\t") for line in self._raw(body) if line != ""]
+
+    def close(self):
+        try:
+            self._raw("rollback;")
+        finally:
+            self._p.stdin.close()
+            self._p.wait(timeout=20)
+            self._p.stdout.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
