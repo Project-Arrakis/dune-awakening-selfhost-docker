@@ -16,7 +16,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
-from delete_tool import db, lock, plan_base, schema   # noqa: E402
+from delete_tool import db, lock, plan_base, plan_player, schema   # noqa: E402
 
 SCRATCH = bool(os.environ.get("DUNE_DELETE_PSQL"))
 
@@ -127,6 +127,51 @@ class OnScratchDatabase(unittest.TestCase):
         by_building = plan_base.plan_base(row[0][0])
         by_totem = plan_base.plan_base(row[0][1])
         self.assertEqual(by_building["totem_actor"], by_totem["totem_actor"])
+
+    def test_player_plan_by_character_id_and_controller_id_agree(self):
+        row = db.query_rows(
+            "select s.id, s.player_controller_id from dune.encrypted_player_state s "
+            "join dune.permission_actor_rank r on r.player_id = s.player_controller_id and r.rank = 1 "
+            "limit 1")
+        self.assertTrue(row, "scratch database has no character that owns anything")
+        by_char = plan_player.plan_player(row[0][0])
+        by_ctrl = plan_player.plan_player(row[0][1])
+        self.assertTrue(by_char["found"])
+        self.assertEqual(by_char["account"], by_ctrl["account"])
+
+    def test_player_plan_counts_owned_things_like_an_independent_query(self):
+        row = db.query_rows(
+            "select player_id, count(*) c from dune.permission_actor_rank "
+            "where rank = 1 and player_id in (select player_controller_id from dune.encrypted_player_state) "
+            "group by player_id order by c desc limit 1")
+        self.assertTrue(row)
+        controller, expected = int(row[0][0]), int(row[0][1])
+        plan = plan_player.plan_player(controller)
+        mine = [c for c in plan["characters"] if c["controller"] == controller][0]
+        self.assertEqual(len(mine["owned"]), expected)
+
+    def test_player_plan_lists_deleted_characters_of_the_account(self):
+        row = db.query_rows(
+            "select account_id from dune.encrypted_player_state "
+            "group by account_id having bool_or(character_state::text = 'Deleted') limit 1")
+        if not row:
+            self.skipTest("no account with a soft-deleted character on this copy")
+        some = db.query_rows(
+            "select id from dune.encrypted_player_state where account_id = %d limit 1" % int(row[0][0]))
+        plan = plan_player.plan_player(some[0][0])
+        self.assertIn("Deleted", [c["state"] for c in plan["characters"]])
+
+    def test_player_plan_changes_nothing(self):
+        tables = ("encrypted_player_state", "permission_actor_rank", "base_backups", "guild_members")
+        def counts():
+            return [db.query_rows("select count(*) from dune.%s" % t)[0][0] for t in tables]
+        before = counts()
+        some = db.query_rows("select id from dune.encrypted_player_state limit 1")[0][0]
+        plan_player.plan_player(some)
+        self.assertEqual(before, counts())
+
+    def test_unknown_player_is_reported_not_raised(self):
+        self.assertFalse(plan_player.plan_player(999999999999)["found"])
 
     def test_unknown_id_is_reported_not_raised(self):
         plan = plan_base.plan_base(999999999999)

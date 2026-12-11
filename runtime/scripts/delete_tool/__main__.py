@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 
-from . import plan_base, schema
+from . import plan_base, plan_player, schema
 from .db import QueryRefused
 
 
@@ -16,6 +16,8 @@ def main(argv=None):
     p = sub.add_parser("plan", help="print what a target is made of; changes nothing")
     p.add_argument("--base", action="append", default=[], metavar="ID",
                    help="totem actor id or Console base id; repeatable")
+    p.add_argument("--player", action="append", default=[], metavar="ID",
+                   help="character row id or controller id; repeatable (SteamID64 lookup comes later)")
     p.add_argument("--json", action="store_true", help="print the plan as JSON")
     p.add_argument("--skip-schema-check", action="store_true",
                    help=argparse.SUPPRESS)
@@ -37,8 +39,8 @@ def main(argv=None):
             print("schema ok" if not problems else "schema check failed")
             return 0 if not problems else 3
 
-        if not args.base:
-            print("nothing to plan: give --base ID (players come in the next slice)", file=sys.stderr)
+        if not args.base and not args.player:
+            print("nothing to plan: give --base ID and/or --player ID", file=sys.stderr)
             return 2
         if not args.skip_schema_check:
             problems = schema.check()
@@ -47,11 +49,13 @@ def main(argv=None):
                     print("SCHEMA MISMATCH: " + line, file=sys.stderr)
                 print("refusing: the database differs from the tested layout (exit 3)", file=sys.stderr)
                 return 3
-        plans = [plan_base.plan_base(b) for b in args.base]
+        plans = ([("base", plan_base.plan_base(b)) for b in args.base]
+                 + [("player", plan_player.plan_player(x)) for x in args.player])
         if args.json:
-            print(json.dumps(plans, indent=1))
+            print(json.dumps([p for _, p in plans], indent=1))
         else:
-            print("\n\n".join(plan_base.format_plan(x) for x in plans))
+            fmt = {"base": plan_base.format_plan, "player": plan_player.format_plan}
+            print("\n\n".join(fmt[k](p) for k, p in plans))
         return 0
     except (ValueError, QueryRefused) as exc:
         print("error: %s" % exc, file=sys.stderr)

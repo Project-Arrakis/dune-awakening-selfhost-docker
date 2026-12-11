@@ -101,6 +101,14 @@
    ],
    "sha256": "fc1bb98da7eba126eacf6b174a1a437c7b90974f103f15122e1c9dba351bc2bc"
   },
+  "guild_members": {
+   "columns": [
+    "player_id bigint",
+    "guild_id bigint",
+    "role_id smallint"
+   ],
+   "sha256": "1fac80fd93849f2a7b90d2fcabadeeb5addfc23c154b15b839921079b842a746"
+  },
   "inventories": {
    "columns": [
     "id bigint",
@@ -168,6 +176,14 @@
    ],
    "sha256": "4722e47580a8f0f4442877ac871570a594ef01a8cd94f639544f477b21de0fee"
   },
+  "player_virtual_currency_balances": {
+   "columns": [
+    "player_controller_id bigint",
+    "currency_id USER-DEFINED",
+    "balance bigint"
+   ],
+   "sha256": "8df1536209847c7ba0a979ba487aa4afb2aeaf52131cb2928ec996ed09fac4f7"
+  },
   "recovered_vehicles": {
    "columns": [
     "vehicle_id bigint",
@@ -181,6 +197,12 @@
     "recovery_durability_cost real"
    ],
    "sha256": "f38de366b9cd3863e502a79929ed82cf54bb5a0304b19aaa61505c321c543e57"
+  },
+  "vehicles": {
+   "columns": [
+    "id bigint"
+   ],
+   "sha256": "90722af9e75d4f7b20588bc32f2cadbb0e889032fab936d9696bbe137779c3fb"
   }
  }
 }

@@ -17,7 +17,8 @@ TABLES = (
     "placeables", "inventories", "items", "permission_actor",
     "permission_actor_rank", "map_names", "base_backups",
     "base_backup_linked_actors", "backup_vehicles", "recovered_vehicles",
-    "encrypted_player_state",
+    "encrypted_player_state", "guild_members", "player_virtual_currency_balances",
+    "vehicles",
 )
 
 COMPAT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema-compat.json")
