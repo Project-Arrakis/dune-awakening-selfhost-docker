@@ -50,6 +50,10 @@ def decide(server_id, farm_alive, container):
         return RUNNING, "its current server is marked alive in farm_state"
     if container["state"] == "running":
         return RUNNING, "its game container is up"
+    if container["state"] == "other":
+        return REFUSE, "its container is neither running nor cleanly stopped (paused, restarting or being removed)"
+    if server_id:
+        return REFUSE, "the partition is still linked to a server in the database"
     if container["state"] == "exited":
         secs = container.get("down_seconds")
         if secs is None:
@@ -75,6 +79,8 @@ def _docker_state(name, now=None):
     status, _, finished = out.stdout.strip().partition("|")
     if status == "running":
         return {"mapping_known": True, "state": "running", "down_seconds": None}
+    if status not in ("exited", "dead", "created"):
+        return {"mapping_known": True, "state": "other", "down_seconds": None}
     try:
         text = finished.rstrip("Z")
         text = text[:26] if "." in text else text          # trim nanoseconds to microseconds

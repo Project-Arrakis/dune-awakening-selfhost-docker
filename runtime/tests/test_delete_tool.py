@@ -152,7 +152,7 @@ class PartitionDecision(unittest.TestCase):
     def test_killed_less_than_grace_ago_is_refused(self):
         state, why = partition.decide("s1", True, self.gone(2))
         self.assertEqual(state, partition.RUNNING)          # database still says alive
-        state, why = partition.decide("s1", False, self.gone(5))
+        state, why = partition.decide("", False, self.gone(5))
         self.assertEqual(state, partition.REFUSE)
         self.assertIn("lag", why)
 
@@ -167,6 +167,26 @@ class PartitionDecision(unittest.TestCase):
     def test_unknown_mapping_or_unreadable_docker_refuses(self):
         self.assertEqual(partition.decide("", False, {"mapping_known": False})[0], partition.REFUSE)
         self.assertEqual(partition.decide("", False, None)[0], partition.REFUSE)
+
+    def test_paused_restarting_or_removed_containers_are_never_down(self):
+        c = {"mapping_known": True, "state": "other", "down_seconds": None}
+        self.assertEqual(partition.decide("", False, c)[0], partition.REFUSE)
+
+    def test_a_partition_still_linked_to_a_server_is_never_down(self):
+        self.assertEqual(partition.decide("s1", False, self.gone(500))[0], partition.REFUSE)
+        c = {"mapping_known": True, "state": "missing", "down_seconds": None}
+        self.assertEqual(partition.decide("s1", False, c)[0], partition.REFUSE)
+
+    def test_docker_status_mapping(self):
+        import unittest.mock as mock
+        def fake(status):
+            r = mock.Mock(returncode=0, stdout=status + "|2026-12-10T10:00:00.123456789Z\n", stderr="")
+            return mock.patch("delete_tool.partition.subprocess.run", return_value=r)
+        for status, expect in (("running", "running"), ("exited", "exited"), ("dead", "exited"),
+                               ("created", "exited"), ("paused", "other"), ("restarting", "other"),
+                               ("removing", "other")):
+            with fake(status):
+                self.assertEqual(partition._docker_state("x")["state"], expect, status)
 
     def test_unknown_down_time_refuses(self):
         self.assertEqual(partition.decide("", False, self.gone(None))[0], partition.REFUSE)
