@@ -7,6 +7,7 @@ hold a full psql command prefix (for example a unix-socket connection); it is
 used instead, with the session forced read-only.
 """
 
+import hashlib
 import os
 import re
 import shlex
@@ -19,12 +20,21 @@ class QueryRefused(Exception):
     pass
 
 
+_WRITE_WORDS = re.compile(
+    r"\b(insert|update|delete|truncate|drop|alter|create|grant|revoke|copy|call|do|vacuum|"
+    r"reindex|cluster|refresh|lock|set|reset|begin|commit|rollback|savepoint|listen|notify)\b",
+    re.IGNORECASE)
+
+
 def _check(sql):
     body = sql.strip().rstrip(";").strip()
-    if ";" in body:
+    bare = re.sub(r"'(?:[^']|'')*'", "''", body)          # words inside quoted text do not count
+    if ";" in bare:
         raise QueryRefused("more than one statement")
     if not _READONLY.match(body):
-        raise QueryRefused("only SELECT or WITH statements are allowed in this slice")
+        raise QueryRefused("only SELECT or WITH statements are allowed here")
+    if _WRITE_WORDS.search(bare):
+        raise QueryRefused("a data-changing or session keyword in a read-only query")
     return body
 
 
@@ -63,6 +73,9 @@ class Snapshot:
     Every query through it sees the same snapshot, so a backup's counts and rows agree even on a
     live database. Same guard as query_rows(): one SELECT or WITH at a time, nothing else."""
 
+    readonly = True
+    begin = "begin isolation level repeatable read read only;"
+
     def __init__(self):
         custom = os.environ.get("DUNE_DELETE_PSQL")
         env = os.environ.copy()
@@ -78,10 +91,11 @@ class Snapshot:
             else:
                 argv = ["docker", "exec", "-i", dune_psql.CONTAINER, "psql",
                         "-U", dune_psql.SUPERUSER, "-d", dune_psql.DATABASE, "-X", "-At", "-F", "\t"]
-        env["PGOPTIONS"] = "-c default_transaction_read_only=on"
+        if self.readonly:
+            env["PGOPTIONS"] = "-c default_transaction_read_only=on"
         self._p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True, env=env)
-        self._raw("begin isolation level repeatable read read only;")
+        self._raw(self.begin)
 
     def _raw(self, sql):
         self._p.stdin.write(sql.strip().rstrip(";") + ";\n\\echo " + SENTINEL + "\n")
@@ -116,3 +130,46 @@ class Snapshot:
 
     def __exit__(self, *exc):
         self.close()
+
+
+class WriteTransaction(Snapshot):
+    """The one place the tool changes the database: a single read-write transaction.
+
+    Foreign-key and user triggers are switched off for the transaction (session_replication_role =
+    replica) because the game's foreign keys form cycles that no insert order can satisfy; the
+    caller re-checks every foreign key and the closure counts before commit(). Reads still go
+    through query(), which is read-only; changes go through execute_insert() only."""
+
+    readonly = False
+    begin = "begin; set local session_replication_role = replica; set local search_path = dune, public;"
+
+    def execute_insert(self, table, json_rows):
+        """Insert whole rows from JSON text; return the ctid keys of the inserted rows."""
+        if not re.fullmatch(r"[a-z_][a-z0-9_]*", table):
+            raise QueryRefused("bad table name %r" % table)
+        joined = ",".join(json_rows)
+        tag = "j" + hashlib.sha256(joined.encode("utf-8")).hexdigest()[:8]
+        while ("$" + tag + "$") in joined:
+            tag += "x"
+        sql = ("insert into dune.%s overriding system value select * from "
+               "jsonb_populate_recordset(null::dune.%s, $%s$[%s]$%s$::jsonb) returning ctid::text"
+               % (table, table, tag, joined, tag))
+        return [line for line in self._raw(sql) if line and not line.startswith("INSERT ")]
+
+    def execute_update(self, sql):
+        """A statement built by the tool itself (never from user text)."""
+        return self._raw(sql)
+
+    def commit(self):
+        self._raw("commit;")
+
+    def rollback(self):
+        self._raw("rollback;")
+
+    def close(self):
+        try:
+            self._raw("rollback;")      # a no-op after commit(); undoes everything otherwise
+        finally:
+            self._p.stdin.close()
+            self._p.wait(timeout=20)
+            self._p.stdout.close()

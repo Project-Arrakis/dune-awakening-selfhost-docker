@@ -10,6 +10,8 @@ DUNE_DELETE_PSQL names a psql command for a scratch copy of the game database
 
 import os
 import json
+import shlex
+import subprocess
 import socket
 import stat
 import sys
@@ -18,7 +20,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
-from delete_tool import backup, closure, db, lock, partition, plan_base, plan_player, schema   # noqa: E402
+from delete_tool import backup, closure, db, lock, partition, plan_base, plan_player, restore, schema   # noqa: E402
 
 SCRATCH = bool(os.environ.get("DUNE_DELETE_PSQL"))
 
@@ -345,6 +347,126 @@ class OnScratchDatabase(unittest.TestCase):
     def test_unknown_id_is_reported_not_raised(self):
         plan = plan_base.plan_base(999999999999)
         self.assertFalse(plan["found"])
+
+
+WRITE = os.environ.get("DUNE_DELETE_WRITE_PSQL", "")
+
+
+@unittest.skipUnless(WRITE and " dune_w" in WRITE,
+                     "needs DUNE_DELETE_WRITE_PSQL pointing at a throw-away copy named dune_w*")
+class RestoreOnThrowAwayCopy(unittest.TestCase):
+    """The write path, only ever against a database whose name starts with dune_w."""
+
+    def setUp(self):
+        self._saved = os.environ.get("DUNE_DELETE_PSQL")
+        os.environ["DUNE_DELETE_PSQL"] = WRITE
+        self.tmp = tempfile.TemporaryDirectory()
+        self.totem = self.pick(True)
+        self.roots = plan_base.base_roots(self.totem)
+        self.plan = plan_base.plan_base(self.totem)
+
+    @staticmethod
+    def pick(with_partition):
+        """The largest base that does (or does not) have a partition id on its actors."""
+        return int(db.query_rows(
+            "select t.id from dune.placeables t join dune.actors a on a.id = t.id "
+            "join dune.actor_fgl_entities e on e.actor_id = t.id and e.slot_name = 'Actor' "
+            "join dune.building_instances bi on bi.owner_entity_id = e.entity_id "
+            "where t.building_type ilike '%%Totem%%' and a.partition_id is %s null %s "
+            "group by t.id order by count(*) desc limit 1" % (
+                "not" if with_partition else "",
+                "" if with_partition else
+                "and a.dimension_index not in (select dimension_index from dune.world_partition)"))[0][0])
+
+    def tearDown(self):
+        if self._saved is None:
+            os.environ.pop("DUNE_DELETE_PSQL", None)
+        else:
+            os.environ["DUNE_DELETE_PSQL"] = self._saved
+        self.tmp.cleanup()
+
+    def _backup(self, name):
+        out = os.path.join(self.tmp.name, name)
+        with db.Snapshot() as snap:
+            return out, backup.write_backup(snap, self.roots, out, "test")
+
+    def _delete_base(self):
+        """Test helper: what a delete does, done by hand on the throw-away copy."""
+        sql = "delete from dune.actors where id in (%s)" % ",".join(str(i) for i in self.roots)
+        done = subprocess.run(shlex.split(WRITE) + ["-X", "-v", "ON_ERROR_STOP=1", "-c",
+                                                     "set search_path = dune, public", "-c", sql],
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(done.returncode, 0, done.stderr[:300])
+        self.assertIsNone(plan_base.resolve_totem(self.totem))
+
+    OK = staticmethod(lambda ids: (True, [(i, "down", "test") for i in ids]))
+
+    def test_backup_delete_restore_backup_is_identical(self):
+        out_a, a = self._backup("a")
+        self._delete_base()
+        counts = restore.restore(out_a, partition_checker=self.OK)
+        self.assertEqual(counts, a["deleted_rows"])
+        self.assertEqual(plan_base.plan_base(self.totem)["pieces"], self.plan["pieces"])
+        out_b, b = self._backup("b")
+        self.assertEqual(a["rows_sha256"], b["rows_sha256"])
+        self.assertEqual(backup.verify_backup(out_b), [])
+
+    def test_base_in_a_dimension_nobody_serves_restores_without_a_partition_check(self):
+        self.totem = self.pick(False)
+        self.roots = plan_base.base_roots(self.totem)
+        out_a, a = self._backup("a")
+        self._delete_base()
+        never = lambda ids: self.fail("no partition runs this base; the checker must not be asked")
+        self.assertEqual(restore.restore(out_a, partition_checker=never), a["deleted_rows"])
+
+    def test_refuses_when_the_base_already_exists(self):
+        out_a, _ = self._backup("a")
+        with self.assertRaises(restore.RestoreError):
+            restore.restore(out_a, partition_checker=self.OK)
+
+    def test_running_partition_refuses_and_changes_nothing(self):
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        busy = lambda ids: (False, [(i, "running", "container up") for i in ids])
+        with self.assertRaises(restore.RestoreError):
+            restore.restore(out_a, partition_checker=busy)
+        self.assertIsNone(plan_base.resolve_totem(self.totem))
+
+    def test_server_that_comes_up_before_commit_rolls_everything_back(self):
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        calls = []
+        def flips(ids):
+            calls.append(1)
+            return (True, []) if len(calls) == 1 else (False, [(i, "running", "came up") for i in ids])
+        with self.assertRaises(restore.RestoreError):
+            restore.restore(out_a, partition_checker=flips)
+        self.assertEqual(len(calls), 2)
+        self.assertIsNone(plan_base.resolve_totem(self.totem))
+        self.assertEqual(int(db.query_rows("select count(*) from dune.actors where id in (%s)" % ",".join(
+            str(i) for i in self.roots))[0][0]), 0)
+
+    def test_tampered_backup_is_refused(self):
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        with open(os.path.join(out_a, "rows.jsonl"), "ab") as fh:
+            fh.write(b"\n")
+        with self.assertRaises(restore.RestoreError):
+            restore.restore(out_a, partition_checker=self.OK)
+        self.assertIsNone(plan_base.resolve_totem(self.totem))
+
+    def test_restored_rows_have_all_foreign_keys_satisfied(self):
+        out_a, _ = self._backup("a")
+        self._delete_base()
+        restore.restore(out_a, partition_checker=self.OK)
+        for child, ccols, parent, pcols, action in closure.read_fks():
+            if child not in ("items", "inventories", "placeables", "building_instances", "actor_fgl_entities"):
+                continue
+            nn = " and ".join("c.%s is not null" % c for c in ccols)
+            on = " and ".join("p.%s = c.%s" % (pc, cc) for cc, pc in zip(ccols, pcols))
+            bad = db.query_rows("select count(*) from dune.%s c where %s and not exists "
+                                "(select 1 from dune.%s p where %s)" % (child, nn, parent, on))[0][0]
+            self.assertEqual(int(bad), 0, "%s -> %s" % (child, parent))
 
 
 if __name__ == "__main__":

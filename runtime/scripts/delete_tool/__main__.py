@@ -6,7 +6,7 @@ import sys
 
 import os
 
-from . import backup, closure, db, lock, plan_base, plan_player, schema
+from . import backup, closure, db, lock, plan_base, plan_player, restore, schema
 from .db import QueryRefused
 
 
@@ -28,6 +28,10 @@ def main(argv=None):
     b.add_argument("--base", required=True, metavar="ID", help="totem actor id or Console base id")
     b.add_argument("--out", required=True, metavar="DIR", help="directory to create for the backup")
     b.add_argument("--break-lock", action="store_true")
+
+    r = sub.add_parser("restore", help="put a backed-up base back (WRITES the database)")
+    r.add_argument("directory")
+    r.add_argument("--confirm", metavar="WORD", help="type: restore")
 
     v = sub.add_parser("verify", help="check a backup directory against its manifest")
     v.add_argument("directory")
@@ -55,6 +59,26 @@ def main(argv=None):
                 print("PROBLEM: " + line)
             print("backup intact" if not problems else "backup NOT intact")
             return 0 if not problems else 4
+
+        if args.cmd == "restore":
+            if args.confirm != "restore":
+                print("restore changes the database: add --confirm restore after reading the plan "
+                      "(dune delete verify <dir> shows what the backup holds)", file=sys.stderr)
+                return 2
+            problems = schema.check()
+            if problems:
+                for line in problems:
+                    print("SCHEMA MISMATCH: " + line, file=sys.stderr)
+                return 3
+            parent = os.path.dirname(os.path.abspath(args.directory))
+            lock.acquire(parent)
+            try:
+                counts = restore.restore(args.directory)
+            finally:
+                lock.release(parent)
+            print("restored %d rows in %d tables; restart the partition the base belongs to so it loads"
+                  % (sum(counts.values()), len(counts)))
+            return 0
 
         if args.cmd == "backup":
             problems = schema.check()
@@ -96,7 +120,7 @@ def main(argv=None):
             fmt = {"base": plan_base.format_plan, "player": plan_player.format_plan}
             print("\n\n".join(fmt[k](p) for k, p in plans))
         return 0
-    except (ValueError, QueryRefused, lock.LockHeld, closure.ClosureError, RuntimeError) as exc:
+    except (ValueError, QueryRefused, lock.LockHeld, closure.ClosureError, restore.RestoreError, RuntimeError) as exc:
         print("error: %s" % exc, file=sys.stderr)
         return 2
 
