@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 from . import backup, closure, db, delete_base, lock, partition, plan_base, plan_player, restore, schema, triggers
 from .db import QueryRefused
@@ -56,6 +57,11 @@ def main(argv=None, partition_checker=None, full_backup=None):
     for attr in ("directory", "out", "file"):
         if getattr(args, attr, None):
             setattr(args, attr, _abs(getattr(args, attr)))
+    if args.cmd in ("base", "restore") and os.environ.get("DUNE_DELETE_PSQL") and os.environ.get("DUNE_DELETE_TEST") != "1":
+        # The full database backup always dumps the stack's own database; a stray override would point the
+        # delete at one database and the safety copy at another.
+        _say("refused, nothing changed: DUNE_DELETE_PSQL is set. It is for tests; unset it to delete or restore.")
+        return 3
     try:
         if args.cmd == "triggers":
             tables, nulled_edges, _ = closure.reach(closure.read_fks())
@@ -164,8 +170,55 @@ DISK_MARGIN = 256 * 1024 * 1024        # free space kept on top of the size of t
 def _abs(path):
     """delete.sh changes to the repository root; a relative path means relative to where it was called."""
     if os.path.isabs(path):
-        return path
+        return os.path.normpath(path)
     return os.path.normpath(os.path.join(os.environ.get("DUNE_DELETE_CWD") or os.getcwd(), path))
+
+
+def _say(text, err=True):
+    """print() that a closed pipe cannot turn into a traceback after the work is done."""
+    try:
+        print(text, file=sys.stderr if err else sys.stdout)
+    except OSError:
+        pass
+
+
+def _fsync_tree(path):
+    """Flush a finished directory tree to disk (the repository's own backup does not)."""
+    if os.name == "nt":
+        return
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            fd = os.open(os.path.join(root, name), os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        fd = os.open(root, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def _outcome_after_commit(totem, out, exc, args_base):
+    """The commit was sent and then something failed: say what the database shows, but only once
+    no write session still holds the lock (a commit still finishing would make the base look present)."""
+    try:
+        free = False
+        for _ in range(30):
+            if db.lock_is_free():
+                free = True
+                break
+            time.sleep(1)
+        still_there = plan_base.resolve_totem(str(totem)) is not None if free else None
+    except Exception:
+        still_there = None
+    if still_there:
+        _say("delete failed and was rolled back, the base is unchanged: %s" % exc)
+        return 6
+    _say("THE OUTCOME IS %s after: %s. Do not rerun; check `dune delete plan --base %s` and the "
+         "backup in %s" % ("UNKNOWN" if still_there is None else "A COMPLETED DELETE", exc, args_base, out))
+    return 7
 
 
 def _run_db_backup(dest):
@@ -243,53 +296,51 @@ def _delete_one_base(args, partition_checker, full_backup):
             bad = backup.verify_backup(out)
             if bad:
                 raise RuntimeError("backup not intact: " + "; ".join(bad))
+            _fsync_tree(out + ".full-db")
             with open(os.path.join(out, "full-db-backup.txt"), "w", encoding="utf-8") as f:
                 f.write(os.path.basename(out) + ".full-db\n")
-        except Exception as exc:
-            print("backup failed, nothing deleted: %s" % exc, file=sys.stderr)
+                f.flush()
+                os.fsync(f.fileno())
+        except BaseException as exc:           # an interrupt in the backup phase is also "nothing deleted"
+            _say("backup failed, nothing deleted: %s (the partial backup stays in %s)" % (exc or type(exc).__name__, out))
             return 4
         report = []
+        progress = {"phase": "before"}
         try:
-            counts = delete_base.delete_base(out, partition_checker=partition_checker, report=report)
-        except triggers.TriggerError as exc:
-            print("refused, nothing changed: %s" % exc, file=sys.stderr)
-            return 3
-        except (delete_base.PreflightRefused, db.LockBusy) as exc:
-            print("refused, nothing changed: %s" % exc, file=sys.stderr)
-            return 3
+            counts = delete_base.delete_base(out, partition_checker=partition_checker, report=report,
+                                             progress=progress)
         except delete_base.BackupInvalid as exc:
-            print("backup failed, nothing deleted: %s" % exc, file=sys.stderr)
+            _say("backup failed, nothing deleted: %s" % exc)
             return 4
-        except Exception as exc:
-            # Whatever happened, look at the database itself before saying what the state is.
-            try:
-                still_there = plan_base.resolve_totem(str(totem)) is not None
-            except Exception:
-                still_there = None
-            if still_there:
-                print("delete failed and was rolled back, the base is unchanged: %s" % exc, file=sys.stderr)
+        except BaseException as exc:
+            # The phase says what the database can look like. Nothing here guesses from a probe
+            # unless the commit was already sent.
+            what = exc or type(exc).__name__
+            phase = progress.get("phase")
+            if phase == "before":
+                _say("refused, nothing changed: %s" % what)
+                return 3
+            if phase == "deleting":
+                _say("delete failed before the commit and was rolled back, the base is unchanged: %s" % what)
                 return 6
-            print("THE OUTCOME IS %s after: %s. Do not rerun; check `dune delete plan --base %s` and the "
-                  "backup in %s" % ("UNKNOWN" if still_there is None else "A COMPLETED DELETE", exc,
-                                    args.base, out), file=sys.stderr)
-            return 7
+            return _outcome_after_commit(totem, out, what, args.base)
     finally:
         try:
             lock.release(parent)
         except Exception:
             pass
     for line in report:
-        print(line)
+        _say(line, err=False)
     try:
         mismatch = plan_base.resolve_totem(str(totem)) is not None or bool(backup.verify_backup(out))
     except Exception as exc:
-        print("deleted, but verification could not run (%s): do not rerun; investigate" % exc, file=sys.stderr)
+        _say("deleted, but verification could not run (%s): do not rerun; investigate" % exc)
         return 7
     if mismatch:
-        print("DELETED, BUT VERIFICATION FOUND A MISMATCH: do not rerun; investigate", file=sys.stderr)
+        _say("DELETED, BUT VERIFICATION FOUND A MISMATCH: do not rerun; investigate")
         return 7
-    print("deleted %d rows in %d tables; backup in %s (restore with: dune delete restore %s --confirm restore)"
-          % (sum(counts.values()), len(counts), out, out))
+    _say("deleted %d rows in %d tables; backup in %s (restore with: dune delete restore %s --confirm restore)"
+         % (sum(counts.values()), len(counts), out, out), err=False)
     return 0
 
 

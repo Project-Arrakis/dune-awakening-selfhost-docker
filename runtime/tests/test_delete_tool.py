@@ -16,6 +16,7 @@ import socket
 import stat
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
@@ -97,6 +98,46 @@ class Lock(unittest.TestCase):
                 f.write('{"pid": 2147483646, "host": "some-other-host", "since": "x"}')
             with self.assertRaises(lock.LockHeld):
                 lock.acquire(d, break_lock=True)
+
+
+class LockHandling(unittest.TestCase):
+    def test_an_unreadable_lock_file_is_held_even_with_break_lock(self):
+        import unittest.mock as mock
+        with tempfile.TemporaryDirectory() as d:
+            with open(lock.lock_path(d), "w") as f:
+                f.write("{}")
+            real_open = open
+            def deny(path, *a, **k):
+                if str(path).endswith(".delete.lock"):
+                    raise PermissionError("denied")
+                return real_open(path, *a, **k)
+            old = time.time() - 3600
+            os.utime(lock.lock_path(d), (old, old))
+            with mock.patch("builtins.open", deny):
+                with self.assertRaises(lock.LockHeld) as ctx:
+                    lock.acquire(d, break_lock=True)
+            self.assertIn("cannot be read", str(ctx.exception))
+            self.assertTrue(os.path.exists(lock.lock_path(d)))
+
+    def test_breaking_a_stale_lock_renames_it_away_and_a_fresh_one_is_not_taken(self):
+        with tempfile.TemporaryDirectory() as d:
+            stale = {"pid": 2147483646, "host": socket.gethostname(), "since": "x"}
+            with open(lock.lock_path(d), "w") as f:
+                json.dump(stale, f)
+            lock.acquire(d, break_lock=True)
+            self.assertEqual(json.load(open(lock.lock_path(d)))["pid"], os.getpid())
+            self.assertEqual([n for n in os.listdir(d) if ".broken." in n], [])
+            # a lock that is not the stale one any more when it is renamed is put back, not removed
+            other = {"pid": 1, "host": "elsewhere", "since": "y"}
+            with open(lock.lock_path(d), "w") as f:
+                json.dump(other, f)
+            with self.assertRaises(lock.LockHeld):
+                lock._break(lock.lock_path(d), stale)
+            self.assertEqual(json.load(open(lock.lock_path(d))), other)
+
+    def test_alive_never_kills_the_process_it_asks_about(self):
+        self.assertTrue(lock._alive(os.getpid()))
+        self.assertFalse(lock._alive(2147483646))
 
 
 class SchemaCompare(unittest.TestCase):
@@ -289,6 +330,12 @@ class PartitionDecision(unittest.TestCase):
 
 @unittest.skipUnless(SCRATCH, "needs DUNE_DELETE_PSQL pointing at a scratch database")
 class OnScratchDatabase(unittest.TestCase):
+    def test_a_server_notice_before_the_first_result_does_not_break_a_session(self):
+        import unittest.mock as mock
+        wrapper = "sh -c 'echo \"WARNING: collation version mismatch\"; exec \"$@\"' sh " + os.environ["DUNE_DELETE_PSQL"]
+        with mock.patch.dict(os.environ, {"DUNE_DELETE_PSQL": wrapper}):
+            self.assertEqual(db.query_rows("select 41 + 1"), [["42"]])
+
     def test_schema_roundtrip_matches_itself(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "compat.json")
@@ -582,7 +629,7 @@ class MeasureDelete(unittest.TestCase):
             self.rows = rows
 
         def query(self, sql):
-            return self.rows
+            return [r if len(r) == 6 else list(r) + [""] for r in self.rows]
 
     def run_measure(self, rows):
         from delete_tool import delete_base
@@ -607,6 +654,50 @@ class MeasureDelete(unittest.TestCase):
         for name, rows in bad.items():
             with self.assertRaises(delete_base.DeleteError, msg=name):
                 self.run_measure(rows)
+
+
+    def test_storage_of_a_table_that_loses_rows_is_allowed_only_where_its_owner_changes(self):
+        toast = ["pg_toast", "pg_toast_2619", "0", "0", "9", "actors"]
+        self.run_measure(self.GOOD + [toast])                 # actors' long values go with actors' rows
+        # storage of a table the manifest does not delete from or update: refused
+        with self.assertRaises(delete_base_mod().DeleteError):
+            self.run_measure(self.GOOD + [["pg_toast", "pg_toast_1", "0", "0", "2", "inventories"]])
+        # storage that receives chunks without its owner's rows being updated: refused
+        with self.assertRaises(delete_base_mod().DeleteError):
+            self.run_measure(self.GOOD + [["pg_toast", "pg_toast_2619", "4", "0", "0", "actors"]])
+        # storage of a table of another schema is not a dune table's storage
+        with self.assertRaises(delete_base_mod().DeleteError):
+            self.run_measure(self.GOOD + [["pg_toast", "pg_toast_7", "0", "0", "1", ""]])
+
+
+def delete_base_mod():
+    from delete_tool import delete_base
+    return delete_base
+
+
+class CountPresent(unittest.TestCase):
+    def test_counts_rows_still_visible_per_table(self):
+        class Snap:
+            def query(self, sql):
+                return [["0"]] if "dune.items" in sql else [["2"]]
+        self.assertEqual(closure.count_present(Snap(), {"items": {("(0,1)",)}, "actors": {("(0,2)",), ("(0,3)",)}}),
+                         {"actors": 2})
+
+
+class SessionArgv(unittest.TestCase):
+    def test_both_transports_keep_the_argv_the_tool_always_used(self):
+        import unittest.mock as mock
+        import dune_psql
+        with mock.patch.object(dune_psql, "_resolve", return_value=("tcp", "15432")):
+            argv, env = dune_psql.session_argv()
+        self.assertEqual(argv, ["psql", "-h", "127.0.0.1", "-p", "15432", "-U", "postgres", "-d", "dune",
+                                "-X", "-At", "-F", "\t"])
+        self.assertEqual(env, {"PGPASSWORD": "postgres"})
+        with mock.patch.object(dune_psql, "_resolve", return_value=("exec", None)):
+            argv, env = dune_psql.session_argv()
+        self.assertEqual(argv, ["docker", "exec", "-i", "dune-postgres", "psql", "-U", "postgres", "-d", "dune",
+                                "-X", "-At", "-F", "\t"])
+        self.assertEqual(env, {})
 
 
 class TriggerAllowlist(unittest.TestCase):
