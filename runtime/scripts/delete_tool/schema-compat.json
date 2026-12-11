@@ -1,0 +1,186 @@
+{
+ "note": "Columns the tool was tested against. Regenerate with: dune delete schema write",
+ "tables": {
+  "actor_fgl_entities": {
+   "columns": [
+    "actor_id bigint",
+    "entity_id bigint",
+    "slot_name text"
+   ],
+   "sha256": "0cec4d546bdf0e990d0f308f8a63b39de3a91798fd9c84c830be551cec863060"
+  },
+  "actors": {
+   "columns": [
+    "id bigint",
+    "class text",
+    "map text",
+    "transform USER-DEFINED",
+    "partition_id bigint",
+    "dimension_index integer",
+    "gas_attributes jsonb",
+    "properties jsonb",
+    "owner_account_id bigint",
+    "serial bigint",
+    "state USER-DEFINED"
+   ],
+   "sha256": "d22c043337d207ed81505d4072809ac9b42d5b4eb5ef0076ec7a98d4c5fff923"
+  },
+  "backup_vehicles": {
+   "columns": [
+    "vehicle_id bigint",
+    "customization_id text",
+    "character_id bigint"
+   ],
+   "sha256": "d6b729b82b0973744cede2cc1fdb5fe009d3bb6694f67f70f01e2e78d27d4efd"
+  },
+  "base_backup_linked_actors": {
+   "columns": [
+    "id bigint",
+    "actor_id bigint"
+   ],
+   "sha256": "ba2aceed21a32c7a407f8f599fe416133f7c45caaad68b8a8d0ff5035ff3b311"
+  },
+  "base_backups": {
+   "columns": [
+    "id bigint",
+    "player_id bigint",
+    "base_backup_name text",
+    "last_edited_by_player_id bigint"
+   ],
+   "sha256": "3ea9e1aa193a3b853c7efac5b4918936c6d1ae32f25564cfed0cb57512b3cf53"
+  },
+  "building_instances": {
+   "columns": [
+    "building_id bigint",
+    "instance_id integer",
+    "building_type text",
+    "transform ARRAY",
+    "owner_entity_id bigint",
+    "building_flags integer",
+    "health real",
+    "shelter smallint",
+    "sand_buildup smallint",
+    "last_placed_by_player_id bigint"
+   ],
+   "sha256": "3e60ed6fe26fdeab5c27e5c1ccaba5355971ad342a9512f401c5a109e231d003"
+  },
+  "buildings": {
+   "columns": [
+    "id bigint",
+    "owner_id bigint"
+   ],
+   "sha256": "2246d28499243508b58b7dfba16ad7e06800e48688008dcc071d6a76af8313f4"
+  },
+  "encrypted_player_state": {
+   "columns": [
+    "account_id bigint",
+    "encrypted_character_name bytea",
+    "last_avatar_activity timestamp with time zone",
+    "server_id text",
+    "player_controller_id bigint",
+    "player_pawn_id bigint",
+    "player_state_id bigint",
+    "pending_respawn_location_id uuid",
+    "life_state USER-DEFINED",
+    "online_status USER-DEFINED",
+    "reconnect_grace_period_end timestamp without time zone",
+    "previous_server_partition_id bigint",
+    "is_coriolis_processed boolean",
+    "return_dimension_index integer",
+    "death_location USER-DEFINED",
+    "home_dimension_index integer",
+    "logoff_persistence_end_time timestamp without time zone",
+    "last_login_time timestamp with time zone",
+    "last_returning_player_event_time timestamp with time zone",
+    "last_returning_player_awarded_time timestamp with time zone",
+    "id bigint",
+    "character_state USER-DEFINED",
+    "last_character_state_change timestamp without time zone",
+    "transfer_count integer",
+    "undelete_count integer"
+   ],
+   "sha256": "fc1bb98da7eba126eacf6b174a1a437c7b90974f103f15122e1c9dba351bc2bc"
+  },
+  "inventories": {
+   "columns": [
+    "id bigint",
+    "actor_id bigint",
+    "exchange_id bigint",
+    "item_id bigint",
+    "vehicle_module_id bigint",
+    "inventory_type integer",
+    "max_item_count integer",
+    "max_item_volume real"
+   ],
+   "sha256": "f7e8ed37d3a73d0f70f5f3381c7628c592aca2c3f45c64aee9c8ea49fe5accaa"
+  },
+  "items": {
+   "columns": [
+    "id bigint",
+    "inventory_id bigint",
+    "stack_size bigint",
+    "position_index bigint",
+    "template_id text",
+    "is_new boolean",
+    "acquisition_time bigint",
+    "stats jsonb",
+    "quality_level bigint",
+    "volume_override real"
+   ],
+   "sha256": "7141d772da2f4fb367853b3b08876a42890ac8f3baf4957ef9b01a576d0d55ac"
+  },
+  "map_names": {
+   "columns": [
+    "map_name_id smallint",
+    "map_name text"
+   ],
+   "sha256": "f25d0f16c56d18cef3392a2627742c2644ce4f53d674992873ba3f9aa227bdd7"
+  },
+  "permission_actor": {
+   "columns": [
+    "actor_id bigint",
+    "actor_name text",
+    "actor_type smallint",
+    "access_level smallint",
+    "is_child boolean",
+    "edited_by_player_id bigint"
+   ],
+   "sha256": "1e0b7201e0bf85b69699a4f10872c4ddd16842d0968c9a35f340561334f3cde7"
+  },
+  "permission_actor_rank": {
+   "columns": [
+    "permission_actor_id bigint",
+    "player_id bigint",
+    "rank smallint"
+   ],
+   "sha256": "88a56f38bce120f317d07d4ec961600efb7c2c908f64375d4e853d737320b7dc"
+  },
+  "placeables": {
+   "columns": [
+    "id bigint",
+    "owner_entity_id bigint",
+    "health real",
+    "building_type text",
+    "has_hit_ground boolean",
+    "has_buildable_support boolean",
+    "is_hologram boolean",
+    "last_placed_by_player_id bigint"
+   ],
+   "sha256": "4722e47580a8f0f4442877ac871570a594ef01a8cd94f639544f477b21de0fee"
+  },
+  "recovered_vehicles": {
+   "columns": [
+    "vehicle_id bigint",
+    "time_stored timestamp with time zone",
+    "chassis_durability real",
+    "vehicle_name text",
+    "customization_id text",
+    "reason USER-DEFINED",
+    "character_id bigint",
+    "edited_by_player_id bigint",
+    "recovery_durability_cost real"
+   ],
+   "sha256": "f38de366b9cd3863e502a79929ed82cf54bb5a0304b19aaa61505c321c543e57"
+  }
+ }
+}

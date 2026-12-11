@@ -476,6 +476,11 @@ EOF
     runtime/scripts/db.sh "$@"
     ;;
 
+  delete)
+    shift || true
+    runtime/scripts/delete.sh "$@"
+    ;;
+
   db-manage|database)
     shift || true
     runtime/scripts/db-manager.sh "$@"
@@ -553,6 +558,8 @@ Usage:
   dune realtime-agent [enable|disable|status]
   dune shutdown-protection [enable|disable|remove|refresh|status]
   dune network [status|fix]
+  dune delete plan --base <id> [--base <id> ...]   (read-only: what a base is made of)
+  dune delete schema check|write                   (compare or regenerate the tested table layout)
   dune db backup [output-dir]
   dune db backup-system [output-dir]
   dune db list
