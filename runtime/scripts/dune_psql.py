@@ -79,6 +79,20 @@ def resolved_transport():
     return _resolve()[0]
 
 
+def session_argv():
+    """argv and extra environment for one long-lived psql session that reads statements from its
+    stdin (a single transaction over many statements: the delete tool's backups and deletes).
+
+    The seam owns the transport policy, so this is the only place that spells the exec, like
+    query_tsv() below; callers append nothing and add the returned environment to their own."""
+    transport, port = _resolve()
+    flags = ["-X", "-At", "-F", "\t"]
+    if transport == "tcp":
+        return (["psql", "-h", "127.0.0.1", "-p", port, "-U", SUPERUSER, "-d", DATABASE, *flags],
+                {"PGPASSWORD": SUPERUSER_PASSWORD})
+    return (["docker", "exec", "-i", CONTAINER, "psql", "-U", SUPERUSER, "-d", DATABASE, *flags], {})
+
+
 def query_tsv(sql):
     """Run one statement and return its rows unaligned and tab-separated.
 

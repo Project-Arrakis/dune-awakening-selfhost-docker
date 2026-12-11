@@ -82,14 +82,8 @@ class Snapshot:
             argv = shlex.split(custom) + ["-X", "-At", "-F", "\t", "-v", "ON_ERROR_STOP=0"]
         else:
             import dune_psql
-            transport, port = dune_psql._resolve()
-            if transport == "tcp":
-                argv = ["psql", "-h", "127.0.0.1", "-p", port, "-U", dune_psql.SUPERUSER,
-                        "-d", dune_psql.DATABASE, "-X", "-At", "-F", "\t"]
-                env["PGPASSWORD"] = dune_psql.SUPERUSER_PASSWORD
-            else:
-                argv = ["docker", "exec", "-i", dune_psql.CONTAINER, "psql",
-                        "-U", dune_psql.SUPERUSER, "-d", dune_psql.DATABASE, "-X", "-At", "-F", "\t"]
+            argv, extra_env = dune_psql.session_argv()
+            env.update(extra_env)
         # The transaction mode is set by the explicit begin below, never by the environment.
         env["PGOPTIONS"] = "-c default_transaction_read_only=" + ("on" if self.readonly else "off")
         self._p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
