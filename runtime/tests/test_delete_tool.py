@@ -425,16 +425,54 @@ def _helper_env():
 WRITE = os.environ.get("DUNE_DELETE_WRITE_PSQL", "")
 
 
+class MeasureDelete(unittest.TestCase):
+    """delete_base.measure_delete compares the transaction's own row counters with the manifest."""
+
+    MANIFEST = {"deleted_rows": {"actors": 2, "items": 5}, "nulled_rows": {"placeables(owner_entity_id)": 1}}
+
+    class Tx:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def query(self, sql):
+            return self.rows
+
+    def run_measure(self, rows):
+        from delete_tool import delete_base
+        delete_base.measure_delete(self.Tx(rows), self.MANIFEST)
+
+    GOOD = [["dune", "actors", "0", "0", "2"], ["dune", "items", "0", "0", "5"],
+            ["dune", "placeables", "0", "1", "0"], ["dune", "item_audit_log", "3", "0", "0"]]
+
+    def test_the_expected_counters_pass(self):
+        self.run_measure(self.GOOD)
+
+    def test_a_missing_cascade_a_surplus_delete_or_a_foreign_schema_is_refused(self):
+        from delete_tool import delete_base
+        bad = {
+            "missing": [r for r in self.GOOD if r[1] != "items"],
+            "surplus": self.GOOD + [["dune", "inventories", "0", "0", "1"]],
+            "more": [["dune", "items", "0", "0", "6"] if r[1] == "items" else r for r in self.GOOD],
+            "update": self.GOOD + [["dune", "buildings", "0", "4", "0"]],
+            "insert": self.GOOD + [["dune", "actors2", "1", "0", "0"]],
+            "other schema": self.GOOD + [["public", "zz", "0", "0", "1"]],
+        }
+        for name, rows in bad.items():
+            with self.assertRaises(delete_base.DeleteError, msg=name):
+                self.run_measure(rows)
+
+
 class TriggerAllowlist(unittest.TestCase):
     """The pinned trigger list: any new, changed, disabled or missing trigger, or any rule, refuses."""
 
     PIN = [{"table": "items", "name": "t_a", "enabled": "O", "def_sha": "d1", "func_sha": "f1", "note": "n"}]
 
-    def run_check(self, live, rules=()):
+    def run_check(self, live, rules=(), disabled=()):
         import unittest.mock as mock
         with mock.patch.object(triggers, "load_allowlist", return_value=self.PIN), \
                 mock.patch.object(triggers, "read_triggers", return_value=live), \
-                mock.patch.object(triggers, "read_rules", return_value=list(rules)):
+                mock.patch.object(triggers, "read_rules", return_value=list(rules)), \
+                mock.patch.object(triggers, "read_disabled_constraint_triggers", return_value=list(disabled)):
             return triggers.check({"items", "actors"})
 
     def test_the_reviewed_trigger_passes_and_is_reported(self):
@@ -459,6 +497,11 @@ class TriggerAllowlist(unittest.TestCase):
     def test_a_missing_trigger_is_refused(self):
         with self.assertRaises(triggers.TriggerError):
             self.run_check([])
+
+    def test_a_disabled_foreign_key_trigger_is_refused(self):
+        with self.assertRaises(triggers.TriggerError) as ctx:
+            self.run_check([dict(self.PIN[0])], disabled=[("actors", "RI_ConstraintTrigger_a_1")])
+        self.assertIn("is disabled", str(ctx.exception))
 
     def test_a_rule_is_refused(self):
         with self.assertRaises(triggers.TriggerError):
@@ -601,6 +644,15 @@ class RestoreOnThrowAwayCopy(unittest.TestCase):
                               capture_output=True, text=True, stdin=subprocess.DEVNULL, env=_helper_env())
         self.assertEqual(done.returncode, 0, done.stderr[:200])
         return done.stdout
+
+    def test_the_trigger_pin_does_not_depend_on_the_session_search_path(self):
+        tables = {"actor_fgl_entities", "items", "dune_exchange_fulfilled_orders"}
+        plain = triggers.read_triggers(tables)
+        with db.WriteTransaction() as tx:            # this session runs with search_path = dune, public
+            inside = triggers.read_triggers(tables, query=tx.query)
+            tx.rollback()
+        self.assertEqual(plain, inside)
+        self.assertGreaterEqual(len(plain), 3)
 
     def test_an_unreviewed_trigger_refuses_restore_and_nothing_is_written(self):
         out_a, _ = self._backup("a")

@@ -95,14 +95,17 @@ def delete_base(backup_dir, partition_checker=None, report=None):
         manifest = json.load(f)
     roots = manifest["root_actors"]
     by_table = backup.read_rows(backup_dir)
-    fired = triggers.check(reach_tables(closure.read_fks()))     # refuses on any unreviewed trigger or rule
-    if report is not None:
-        report.extend("trigger fires during delete: " + line for line in fired)
+    allowed = reach_tables(closure.read_fks())
     tx = DeleteTransaction()
     try:
         role = tx.query("select current_setting('session_replication_role')")[0][0]
         if role != "origin":
             raise DeleteError("session_replication_role is %r: cascades would not fire" % role)
+        # Inside the delete transaction, so the checks and the delete see the same catalog.
+        closure.check_foreign_schemas(allowed, tx.query)
+        fired = triggers.check(allowed, query=tx.query)      # refuses on any unreviewed trigger or rule
+        if report is not None:
+            report.extend("trigger fires during delete: " + line for line in fired)
         partitions = _partitions_of(tx, by_table)
         ids = ",".join(str(int(i)) for i in roots)
         have = int(tx.query("select count(*) from dune.actors where id in (%s)" % ids)[0][0])

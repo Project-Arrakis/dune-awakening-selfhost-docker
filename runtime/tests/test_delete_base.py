@@ -16,7 +16,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 
 from delete_tool import __main__ as cli   # noqa: E402
-from delete_tool import backup, closure, db, delete_base, plan_base, restore   # noqa: E402
+from delete_tool import backup, closure, db, delete_base, plan_base, restore, triggers   # noqa: E402
 
 def _require_throw_away_database(case):
     """Before anything can write: the connection the code under test will use must reach a database
@@ -226,16 +226,28 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
         changed = {t: int(before[t]) - int(after[t]) for t in before if before[t] != after[t]}
         self.assertEqual(changed, m["deleted_rows"])
 
-    def test_cascades_that_do_not_fire_are_caught_by_the_measurement(self):
+    def test_disabled_cascades_are_refused_before_the_delete(self):
         out, _ = self._backup("a")
         before = dict(db.query_rows(self.COUNT_ALL))
         self._helper("alter table dune.actors disable trigger all")
         try:
-            with self.assertRaises(delete_base.DeleteError) as ctx:
+            with self.assertRaises(triggers.TriggerError) as ctx:
                 delete_base.delete_base(out, partition_checker=self.OK)
-            self.assertIn("did not do what the backup says", str(ctx.exception))
+            self.assertIn("is disabled", str(ctx.exception))
         finally:
             self._helper("alter table dune.actors enable trigger all")
+        self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
+
+    def test_a_changed_trigger_function_setting_is_refused(self):
+        out, _ = self._backup("a")
+        before = dict(db.query_rows(self.COUNT_ALL))
+        self._helper("alter function dune.cleanup_orphaned_entities() set search_path = public")
+        try:
+            with self.assertRaises(triggers.TriggerError) as ctx:
+                delete_base.delete_base(out, partition_checker=self.OK)
+            self.assertIn("changed since it was reviewed", str(ctx.exception))
+        finally:
+            self._helper("alter function dune.cleanup_orphaned_entities() reset search_path")
         self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)
 
     def test_a_cascade_from_another_schema_is_caught(self):
@@ -245,8 +257,9 @@ class DeleteBaseOnThrowAwayCopy(unittest.TestCase):
         self._helper("create table public.zz_child (a bigint references dune.actors(id) on delete cascade); "
                      "insert into public.zz_child values (%d)" % root)
         try:
-            with self.assertRaises((delete_base.DeleteError, closure.ClosureError)):
+            with self.assertRaises(closure.ClosureError) as ctx:
                 delete_base.delete_base(out, partition_checker=self.OK)
+            self.assertIn("zz_child", str(ctx.exception))
         finally:
             self._helper("drop table public.zz_child")
         self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)

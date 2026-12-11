@@ -44,6 +44,29 @@ def read_fks():
     return out
 
 
+def foreign_schema_fks(query=None):
+    """Foreign keys whose child table is OUTSIDE schema dune but whose parent is inside it:
+    [(child "schema.table", parent, action)]. A cascade or set-null key like that would change
+    rows the closure walk (which reads schema dune only) neither backs up nor counts."""
+    query = query or query_rows
+    rows = query(
+        "select cn.nspname || '.' || cc.relname, pc.relname, c.confdeltype::text "
+        "from pg_constraint c join pg_class cc on cc.oid = c.conrelid "
+        "join pg_namespace cn on cn.oid = cc.relnamespace "
+        "join pg_class pc on pc.oid = c.confrelid join pg_namespace pn on pn.oid = pc.relnamespace "
+        "where c.contype = 'f' and pn.nspname = 'dune' and cn.nspname <> 'dune' order by 1, 2")
+    return [(r[0], r[1], r[2]) for r in rows]
+
+
+def check_foreign_schemas(reach_tables, query=None):
+    """Refuse when a key from another schema can change rows of a table the delete reaches."""
+    bad = [(child, parent, action) for child, parent, action in foreign_schema_fks(query)
+           if parent in reach_tables and action in ("c", "n", "d")]
+    if bad:
+        raise ClosureError("a foreign key from outside schema dune would change rows the backup does not "
+                           "cover: " + "; ".join("%s -> %s" % (c, p) for c, p, _ in bad))
+
+
 def read_pks():
     rows = query_rows(
         "select i.indrelid::regclass::text, string_agg(a.attname, ',' order by x.ord) "

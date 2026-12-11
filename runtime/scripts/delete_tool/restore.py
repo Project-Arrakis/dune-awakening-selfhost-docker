@@ -126,13 +126,15 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
     nulled = backup.read_nulled(directory)
     fks = fk_edges if fk_edges is not None else closure.read_fks()
     allowed = _validate_layout(manifest, rows_by_table, nulled, fks)
-    skipped = triggers.check(allowed)               # refuses on any unreviewed trigger or rule
-    if report is not None:
-        report.extend("trigger not fired during restore: " + line for line in skipped)
     roots = manifest["root_actors"]
 
     tx = WriteTransaction()
     try:
+        # Inside the write transaction, so the checks and the writes see the same catalog.
+        closure.check_foreign_schemas(allowed, tx.query)
+        skipped = triggers.check(allowed, query=tx.query)    # refuses on any unreviewed trigger or rule
+        if report is not None:
+            report.extend("trigger not fired during restore: " + line for line in skipped)
         partitions = _partitions_of(tx, rows_by_table)
         present = tx.query("select count(*) from dune.actors where id in (%s)" % ",".join(
             str(int(i)) for i in roots))[0][0]
