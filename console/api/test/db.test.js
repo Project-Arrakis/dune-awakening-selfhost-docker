@@ -8115,7 +8115,7 @@ test("alias-only clothing still rejects an incompatible augment, a third augment
   );
   await assert.rejects(
     () => giveItemToPlayer(db(), 123, { templateId: "ExplorationSuit_Choam_06_Unique_Nonexistent", quantity: 1, quality: 5, augments: [FUR_FILLED_LAYER] }),
-    /Cannot apply|no supported augment slots/
+    /Cannot apply T6_Augment_Ch5_Armor1 to ExplorationSuit_Choam_06_Unique_Nonexistent/
   );
 });
 
