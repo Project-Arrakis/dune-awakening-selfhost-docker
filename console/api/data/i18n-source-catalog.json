@@ -5247,7 +5247,7 @@
     "(Online)": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 469,
+        "line": 470,
         "nearby": [
           "Select player",
           "No players are online",
@@ -6852,7 +6852,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 389,
+        "line": 390,
         "nearby": [
           "Item ID",
           "Quantity",
@@ -7358,7 +7358,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 381,
+        "line": 382,
         "nearby": [
           "Selected Item",
           "Quantity",
@@ -7459,7 +7459,7 @@
     "Add Package": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 359,
+        "line": 360,
         "nearby": [
           "New Package Name",
           "New package",
@@ -7909,7 +7909,7 @@
     "Admin action ID": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 514,
+        "line": 515,
         "nearby": [
           "Selected player has no Admin action ID, so CLI-backed grants are disabled.",
           "Advanced manual player ID override",
@@ -8109,7 +8109,7 @@
     "Advanced manual player ID override": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 513,
+        "line": 514,
         "nearby": [
           "Grant Package",
           "Selected player has no Admin action ID, so CLI-backed grants are disabled.",
@@ -10297,7 +10297,7 @@
     "Auto Grant": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 428,
+        "line": 429,
         "nearby": [
           "Save Package",
           "Care Package grants",
@@ -10309,7 +10309,7 @@
     "Auto Grant rule": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 626,
+        "line": 627,
         "nearby": [
           "Care Package save failed.",
           "Unknown Package",
@@ -11756,7 +11756,7 @@
     "based on": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 455,
+        "line": 456,
         "nearby": [
           "OFF",
           "Grants",
@@ -13303,7 +13303,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 391,
+        "line": 392,
         "nearby": [
           "Actions",
           "Save",
@@ -13720,7 +13720,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 339,
+        "line": 340,
         "nearby": [
           "A First Online rule already exists.",
           "Auto grant rule was saved.",
@@ -13729,7 +13729,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 347,
+        "line": 348,
         "nearby": [
           "Care Package Configuration",
           "ON",
@@ -13740,7 +13740,7 @@
     "Care Package Configuration": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 343,
+        "line": 344,
         "nearby": [
           "Auto grant rule was saved.",
           "Care Package",
@@ -13751,7 +13751,7 @@
     "Care Package grants": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 427,
+        "line": 428,
         "nearby": [
           "Package Save Failed.",
           "Save Package",
@@ -13763,7 +13763,7 @@
     "Care Package items are granted as live-safe Grade 0 rewards. Use Give Items for graded or augmented gear.": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 385,
+        "line": 386,
         "nearby": [
           "Quantity",
           "Add Item",
@@ -13775,7 +13775,7 @@
     "Care Package Result": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 689,
+        "line": 690,
         "nearby": [
           "Auto Grant rule",
           "First Online",
@@ -13786,7 +13786,7 @@
     "Care Package save failed.": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 603,
+        "line": 604,
         "nearby": [
           "No Care Package grants have been recorded yet.",
           "Raw Care Package JSON",
@@ -13798,7 +13798,7 @@
     "Care Package setup": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 349,
+        "line": 350,
         "nearby": [
           "ON",
           "OFF",
@@ -14599,7 +14599,7 @@
     "Check Every (s)": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 441,
+        "line": 442,
         "nearby": [
           "Auto Grant",
           "Manual Grant",
@@ -15605,7 +15605,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 530,
+        "line": 531,
         "nearby": [
           "RedBlink#75570",
           "Grant History",
@@ -16173,7 +16173,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 457,
+        "line": 458,
         "nearby": [
           "Collapse Eligibility",
           "Expand Eligibility",
@@ -16322,7 +16322,7 @@
     "Collapse Eligibility": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 457,
+        "line": 458,
         "nearby": [
           "Delete Auto Grant rule",
           "Delete",
@@ -16406,7 +16406,7 @@
     "Collapse Select Items": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 373,
+        "line": 374,
         "nearby": [
           "XP",
           "Send Message",
@@ -17075,7 +17075,7 @@
     "Configure": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 351,
+        "line": 352,
         "nearby": [
           "Care Package setup",
           "Create",
@@ -18652,7 +18652,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 350,
+        "line": 351,
         "nearby": [
           "OFF",
           "Care Package setup",
@@ -18770,7 +18770,7 @@
     "Create Rule": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 445,
+        "line": 446,
         "nearby": [
           "Last Seen",
           "Days Ago",
@@ -19782,7 +19782,7 @@
     "Days Ago": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 444,
+        "line": 445,
         "nearby": [
           "First Online",
           "Last Seen",
@@ -20197,7 +20197,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 456,
+        "line": 457,
         "nearby": [
           "based on",
           "Delete Auto Grant rule",
@@ -20365,7 +20365,7 @@
     "Delete Auto Grant rule": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 456,
+        "line": 457,
         "nearby": [
           "Grants",
           "based on",
@@ -20492,7 +20492,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 363,
+        "line": 364,
         "nearby": [
           "Select Package",
           "Name Required",
@@ -21397,7 +21397,7 @@
     "Developer raw package item textarea": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 398,
+        "line": 399,
         "nearby": [
           "Edit",
           "Remove",
@@ -23545,7 +23545,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 391,
+        "line": 392,
         "nearby": [
           "Save",
           "Cancel",
@@ -23790,7 +23790,7 @@
     "Eligibility": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 458,
+        "line": 459,
         "nearby": [
           "Collapse",
           "Expand",
@@ -24499,7 +24499,7 @@
     "Enter package name": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 365,
+        "line": 366,
         "nearby": [
           "Delete Package",
           "Package Name",
@@ -25151,7 +25151,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 457,
+        "line": 458,
         "nearby": [
           "Expand Eligibility",
           "Collapse",
@@ -25320,7 +25320,7 @@
     "Expand Eligibility": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 457,
+        "line": 458,
         "nearby": [
           "Delete",
           "Collapse Eligibility",
@@ -25404,7 +25404,7 @@
     "Expand Select Items": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 373,
+        "line": 374,
         "nearby": [
           "Send Message",
           "Collapse Select Items",
@@ -26730,7 +26730,7 @@
     "First Online": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 443,
+        "line": 444,
         "nearby": [
           "Name Required",
           "Grant When",
@@ -26740,7 +26740,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 631,
+        "line": 632,
         "nearby": [
           "Unknown Package",
           "Auto Grant rule",
@@ -28616,7 +28616,7 @@
     "Grant": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 367,
+        "line": 368,
         "nearby": [
           "Package Name",
           "Enter package name",
@@ -28626,7 +28626,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 480,
+        "line": 481,
         "nearby": [
           "(Online)",
           "Grant Package",
@@ -28859,7 +28859,7 @@
     "Grant History": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 522,
+        "line": 523,
         "nearby": [
           "Admin action ID",
           "RedBlink#75570",
@@ -28926,7 +28926,7 @@
     "Grant Package": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 479,
+        "line": 480,
         "nearby": [
           "No players are online",
           "(Online)",
@@ -28936,7 +28936,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 509,
+        "line": 510,
         "nearby": [
           "Package",
           "Player",
@@ -28972,7 +28972,7 @@
     "Grant When": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 443,
+        "line": 444,
         "nearby": [
           "Package",
           "Name Required",
@@ -29037,7 +29037,7 @@
     "Grants": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 455,
+        "line": 456,
         "nearby": [
           "ON",
           "OFF",
@@ -31580,7 +31580,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 389,
+        "line": 390,
         "nearby": [
           "Preview",
           "Item Name",
@@ -31680,7 +31680,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 389,
+        "line": 390,
         "nearby": [
           "Care Package items are granted as live-safe Grade 0 rewards. Use Give Items for graded or augmented gear.",
           "Preview",
@@ -32766,7 +32766,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 443,
+        "line": 444,
         "nearby": [
           "Grant When",
           "First Online",
@@ -35196,7 +35196,7 @@
     "Manual Grant": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 429,
+        "line": 430,
         "nearby": [
           "Care Package grants",
           "Auto Grant",
@@ -37163,7 +37163,7 @@
     "Name Required": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 362,
+        "line": 363,
         "nearby": [
           "Add Package",
           "Select Package",
@@ -37173,7 +37173,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 442,
+        "line": 443,
         "nearby": [
           "Check Every (s)",
           "Package",
@@ -37183,7 +37183,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 464,
+        "line": 465,
         "nearby": [
           "No eligible players were found for this rule.",
           "Package",
@@ -37573,7 +37573,7 @@
     "New package": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 358,
+        "line": 359,
         "nearby": [
           "Configure",
           "New Package Name",
@@ -37585,7 +37585,7 @@
     "New Package Name": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 358,
+        "line": 359,
         "nearby": [
           "Create",
           "Configure",
@@ -38079,7 +38079,7 @@
     "No Care Package grants have been recorded yet.": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 545,
+        "line": 546,
         "nearby": [
           "Package",
           "Player",
@@ -38337,7 +38337,7 @@
     "No eligible players were found for this rule.": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 458,
+        "line": 459,
         "nearby": [
           "Expand",
           "Eligibility",
@@ -38972,7 +38972,7 @@
     "No players are online": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 466,
+        "line": 467,
         "nearby": [
           "Player",
           "Select player",
@@ -40422,7 +40422,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 347,
+        "line": 348,
         "nearby": [
           "Care Package",
           "ON",
@@ -40432,7 +40432,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 454,
+        "line": 455,
         "nearby": [
           "Rule",
           "ON",
@@ -40665,7 +40665,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 347,
+        "line": 348,
         "nearby": [
           "Care Package Configuration",
           "Care Package",
@@ -40675,7 +40675,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 454,
+        "line": 455,
         "nearby": [
           "Create Rule",
           "Rule",
@@ -40781,7 +40781,7 @@
     "One item per line: item name or raw item ID, quantity. Extra legacy grade or augment columns are ignored for Care Packages.": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 398,
+        "line": 399,
         "nearby": [
           "Remove",
           "Developer raw package item textarea",
@@ -41925,7 +41925,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 404,
+        "line": 405,
         "nearby": [
           "Save Package",
           "Save",
@@ -41935,7 +41935,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 442,
+        "line": 443,
         "nearby": [
           "Manual Grant",
           "Check Every (s)",
@@ -41945,7 +41945,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 464,
+        "line": 465,
         "nearby": [
           "Eligibility",
           "No eligible players were found for this rule.",
@@ -41955,7 +41955,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 482,
+        "line": 483,
         "nearby": [
           "Grant Package",
           "Grant",
@@ -41964,7 +41964,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 539,
+        "line": 540,
         "nearby": [
           "Retry Grant",
           "Retry",
@@ -42028,7 +42028,7 @@
     "Package Items": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 398,
+        "line": 399,
         "nearby": [
           "Developer raw package item textarea",
           "One item per line: item name or raw item ID, quantity. Extra legacy grade or augment columns are ignored for Care Packages.",
@@ -42040,7 +42040,7 @@
     "Package Name": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 365,
+        "line": 366,
         "nearby": [
           "Name Required",
           "Delete Package",
@@ -42073,7 +42073,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 414,
+        "line": 415,
         "nearby": [
           "Saving Package...",
           "Package was saved successfully.",
@@ -42085,7 +42085,7 @@
     "Package was saved successfully.": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 412,
+        "line": 413,
         "nearby": [
           "Package",
           "Saving Package...",
@@ -43487,7 +43487,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 465,
+        "line": 466,
         "nearby": [
           "Package",
           "Name Required",
@@ -43497,7 +43497,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 483,
+        "line": 484,
         "nearby": [
           "Grant",
           "Package",
@@ -43507,7 +43507,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 540,
+        "line": 541,
         "nearby": [
           "Retry",
           "Package",
@@ -44620,7 +44620,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 389,
+        "line": 390,
         "nearby": [
           "Add Item",
           "Care Package items are granted as live-safe Grade 0 rewards. Use Give Items for graded or augmented gear.",
@@ -45610,7 +45610,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 379,
+        "line": 380,
         "nearby": [
           "Select Items",
           "Selected Item",
@@ -45620,7 +45620,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 389,
+        "line": 390,
         "nearby": [
           "Item Name",
           "Item ID",
@@ -46083,7 +46083,7 @@
     "Raw Care Package JSON": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 550,
+        "line": 551,
         "nearby": [
           "Player",
           "No Care Package grants have been recorded yet.",
@@ -46771,7 +46771,7 @@
     "RedBlink#75570": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 514,
+        "line": 515,
         "nearby": [
           "Advanced manual player ID override",
           "Admin action ID",
@@ -48036,7 +48036,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 396,
+        "line": 397,
         "nearby": [
           "Cancel",
           "Edit",
@@ -50801,7 +50801,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 537,
+        "line": 538,
         "nearby": [
           "Clear",
           "Retry Grant",
@@ -50929,7 +50929,7 @@
     "Retry Grant": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 536,
+        "line": 537,
         "nearby": [
           "Grant History",
           "Clear",
@@ -51458,7 +51458,7 @@
     "Rule": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 454,
+        "line": 455,
         "nearby": [
           "Days Ago",
           "Create Rule",
@@ -52073,7 +52073,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 391,
+        "line": 392,
         "nearby": [
           "Quantity",
           "Actions",
@@ -52083,7 +52083,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 403,
+        "line": 404,
         "nearby": [
           "Package Items",
           "Save Package",
@@ -52525,7 +52525,7 @@
     "Save Package": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 402,
+        "line": 403,
         "nearby": [
           "One item per line: item name or raw item ID, quantity. Extra legacy grade or augment columns are ignored for Care Packages.",
           "Package Items",
@@ -52535,7 +52535,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 416,
+        "line": 417,
         "nearby": [
           "Package was saved successfully.",
           "Package Save Failed.",
@@ -53116,7 +53116,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 406,
+        "line": 407,
         "nearby": [
           "Save",
           "Package",
@@ -54826,7 +54826,7 @@
     "Select Items": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 373,
+        "line": 374,
         "nearby": [
           "Collapse Select Items",
           "Expand Select Items",
@@ -54862,7 +54862,7 @@
     "Select Package": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 362,
+        "line": 363,
         "nearby": [
           "New package",
           "Add Package",
@@ -54874,7 +54874,7 @@
     "Select player": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 466,
+        "line": 467,
         "nearby": [
           "Name Required",
           "Player",
@@ -55074,7 +55074,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 378,
+        "line": 379,
         "nearby": [
           "Expand Select Items",
           "Select Items",
@@ -55086,7 +55086,7 @@
     "Selected player has no Admin action ID, so CLI-backed grants are disabled.": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 511,
+        "line": 512,
         "nearby": [
           "Player",
           "Grant Package",
@@ -55188,7 +55188,7 @@
       },
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 371,
+        "line": 372,
         "nearby": [
           "Grant",
           "XP",
@@ -64448,7 +64448,7 @@
     "Unknown Package": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 611,
+        "line": 612,
         "nearby": [
           "Raw Care Package JSON",
           "Care Package save failed.",
@@ -67247,7 +67247,7 @@
     "Whisper Message": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 764,
+        "line": 765,
         "nearby": [
           "First Online",
           "Care Package Result"
@@ -67525,7 +67525,7 @@
     "XP": [
       {
         "file": "console/web/src/features/carePackage/CarePackagePanel.tsx",
-        "line": 369,
+        "line": 370,
         "nearby": [
           "Enter package name",
           "Grant",
