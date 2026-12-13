@@ -2596,8 +2596,8 @@ describe("BaseInventoryTab", () => {
       const [message, options] = confirmAction.mock.calls[1];
       expect(message).toContain("AzuriteOre");
       expect(message).toContain("51");
-      expect(options?.details?.[0]).toMatchObject({ label: "AzuriteOre" });
-      expect(options?.details?.[0].value).toContain("51");
+      const itemDetail = options?.details?.find((detail) => detail.label === "AzuriteOre");
+      expect(itemDetail?.value).toContain("51");
       expect(basesApi.giveContainerItem).not.toHaveBeenCalled();
       answer.resolve(true);
       await waitFor(() => expect(basesApi.giveContainerItem).toHaveBeenCalledTimes(1));
@@ -2643,7 +2643,7 @@ describe("BaseInventoryTab", () => {
       await pickItem("Item to give", "PlantFiber");
       fireEvent.change(giveQuantity(), { target: { value: "5" } });
       fireEvent.click(screen.getByRole("button", { name: /Give 2 Items/ }));
-      await waitFor(() => expect(confirmAction.mock.calls.some((call) => call[1]?.title === "Confirm Large Quantity")).toBe(true));
+      await waitFor(() => expect(confirmAction.mock.calls.map((call) => call[1]?.title)).toContain("Confirm Large Quantity"));
       const large = confirmAction.mock.calls.find((call) => call[1]?.title === "Confirm Large Quantity");
       expect(large?.[1]?.details?.map((detail) => detail.label)).toEqual(["AzuriteOre"]);
       await waitFor(() => expect(basesApi.giveContainerItems).toHaveBeenCalledTimes(1));
@@ -2675,7 +2675,10 @@ describe("BaseInventoryTab", () => {
       expect(batchButton().disabled).toBe(true);
       expect(screen.getByRole("alert").textContent).toMatch(/between 1 and 1,000,000/);
       expect(giveQuantity().value).toBe(value);
+      // Switching mode puts the quantity back to Fill's own default; the same bad value is typed again there.
       switchToFillMode();
+      expect(fillQuantity().value).toBe("100");
+      fireEvent.change(fillQuantity(), { target: { value } });
       expect((screen.getByRole("button", { name: "Fill Amount" }) as HTMLButtonElement).disabled).toBe(true);
       // Fill to Capacity does not use the quantity at all.
       expect((screen.getByRole("button", { name: "Fill to Capacity" }) as HTMLButtonElement).disabled).toBe(false);
@@ -2707,7 +2710,9 @@ describe("BaseInventoryTab", () => {
       fireEvent.change(giveQuantity(), { target: { value: "9" } });
       fireEvent.keyDown(window, { key: "Escape" });
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      await openVaultContents();
+      const vault = [...document.querySelectorAll(".bases-inventory-cards .bases-card")].find((card) => card.textContent?.includes("Vault")) as HTMLElement;
+      fireEvent.click(within(vault).getByRole("button", { name: /View Contents/ }));
+      await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
       await showGiveFill();
       expect(giveItemBox().value).toBe("");
       expect(giveQuantity().value).toBe("1");
