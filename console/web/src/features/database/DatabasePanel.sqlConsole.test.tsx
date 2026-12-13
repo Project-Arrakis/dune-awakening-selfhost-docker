@@ -66,6 +66,35 @@ describe("SQL Console Run Query (1581)", () => {
     await waitFor(() => expect(exportButton).toBeEnabled());
   });
 
+  it("holds Run Query and a second export while an export runs, and frees both buttons when it fails or finishes", async () => {
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() });
+    const failing = deferred();
+    vi.mocked(databaseApi.export).mockReturnValueOnce(failing.promise as never);
+    const { run, exportButton, editor } = await openConsole();
+    fireEvent.change(editor, { target: { value: "select 1" } });
+    fireEvent.click(exportButton);
+    await waitFor(() => expect(run).toBeDisabled());
+    expect(exportButton).toBeDisabled();
+    act(() => { run.click(); exportButton.click(); });
+    expect(databaseApi.query).not.toHaveBeenCalled();
+    expect(databaseApi.export).toHaveBeenCalledTimes(1);
+    await act(async () => { failing.reject(new Error("export refused")); });
+    await screen.findByText(/export refused/);
+    await waitFor(() => expect(run).toBeEnabled());
+    expect(exportButton).toBeEnabled();
+
+    const finishing = deferred();
+    vi.mocked(databaseApi.export).mockReturnValueOnce(finishing.promise as never);
+    vi.mocked(databaseApi.query).mockResolvedValueOnce({ columns: [], rows: [], rowCount: 0 });
+    fireEvent.click(exportButton);
+    await waitFor(() => expect(run).toBeDisabled());
+    await act(async () => { finishing.resolve({ columns: [], rows: [] }); });
+    await waitFor(() => expect(run).toBeEnabled());
+    expect(exportButton).toBeEnabled();
+    fireEvent.click(run);
+    await waitFor(() => expect(databaseApi.query).toHaveBeenCalledTimes(1));
+  });
+
   it("keeps the SQL text and allows a retry after a failed run", async () => {
     vi.mocked(databaseApi.query).mockRejectedValueOnce(new Error("syntax error near x")).mockResolvedValueOnce({ columns: [], rows: [], rowCount: 0 });
     const { run, editor } = await openConsole();
