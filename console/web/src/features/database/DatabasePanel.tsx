@@ -640,7 +640,7 @@ export function DatabasePanel({ embeddedWidgetId }: { embeddedWidgetId?: string 
       <button className="playerAdmin_toggleHeader" aria-label={advancedSqlOpen ? "Collapse Advanced SQL Console" : "Expand Advanced SQL Console"} onClick={() => setAdvancedSqlOpen(!advancedSqlOpen)}>{advancedSqlOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}<span>Advanced SQL Console</span></button>
       {advancedSqlOpen && <div className="playerAdmin_toggleBody">
         <textarea ref={sqlEditorRef} value={sql} onChange={(event) => setSql(event.target.value)} rows={5} />
-        <div className="action-row"><button disabled={Boolean(queryBusy)} onClick={runQuery}>{queryBusy === "query" ? "Running…" : "Run Query"}</button><button disabled={Boolean(queryBusy)} onClick={exportQueryJson}>{queryBusy === "export" ? "Exporting…" : "Export Query JSON"}</button></div>
+        <div className="action-row"><button disabled={Boolean(queryBusy)} onClick={runQuery}>{queryBusy === "query" ? "Running…" : "Run Query"}</button><button disabled={Boolean(queryBusy)} onClick={exportQueryJson}>Export Query JSON</button></div>
         {queryRan && queryError && <div className="empty database-empty danger-note">{formatResultMessage(`Query failed: ${queryError}`)}</div>}
         {queryRan && !queryError && queryResult && (queryRows.length
           ? <DataTable rows={querySort.sortedRows} columns={queryColumns} sortColumn={querySort.sortColumn} sortDirection={querySort.sortDirection} onSort={querySort.onSort} />
