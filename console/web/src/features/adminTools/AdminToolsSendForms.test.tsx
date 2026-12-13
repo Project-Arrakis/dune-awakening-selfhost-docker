@@ -206,6 +206,44 @@ describe("Admin Tools one-request-per-action guard (1581)", () => {
     await waitFor(() => expect(kick).toBeEnabled());
   });
 
+  it("takes the global action key before the online-player lookup, so a second global action cannot reach its confirmation", async () => {
+    const lookup = deferred();
+    vi.mocked(playersApi.online).mockReturnValue(lookup.promise as never);
+    vi.mocked(playersApi.giveItems).mockResolvedValue({ ok: true } as never);
+    const confirmAction = vi.fn(async () => true);
+    await openBroadcasts(confirmAction);
+    fireEvent.click(await screen.findByRole("button", { name: "Private Messages" }));
+    const hydrate = screen.getByRole("button", { name: "Hydrate All" }) as HTMLButtonElement;
+    const kick = screen.getByRole("button", { name: "Kick All" }) as HTMLButtonElement;
+    fireEvent.click(hydrate);
+    await waitFor(() => expect(kick).toBeDisabled());
+    act(() => { kick.click(); });
+    expect(playersApi.online).toHaveBeenCalledTimes(1);
+    await act(async () => { lookup.resolve({ rows: [{ action_player_id: "p1" }] }); });
+    await waitFor(() => expect(playersApi.giveItems).toHaveBeenCalledTimes(1));
+    expect(confirmAction).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(kick).toBeEnabled());
+  });
+
+  it("frees the global action key when the lookup fails, finds nobody online or the confirmation is declined", async () => {
+    const confirmAction = vi.fn(async () => false);
+    vi.mocked(playersApi.online)
+      .mockRejectedValueOnce(new Error("lookup failed"))
+      .mockResolvedValueOnce({ rows: [] } as never)
+      .mockResolvedValue({ rows: [{ action_player_id: "p1" }] } as never);
+    await openBroadcasts(confirmAction);
+    fireEvent.click(await screen.findByRole("button", { name: "Private Messages" }));
+    const hydrate = screen.getByRole("button", { name: "Hydrate All" }) as HTMLButtonElement;
+    const kick = screen.getByRole("button", { name: "Kick All" }) as HTMLButtonElement;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      fireEvent.click(hydrate);
+      await waitFor(() => expect(playersApi.online).toHaveBeenCalledTimes(attempt + 1));
+      await waitFor(() => expect(hydrate).toBeEnabled());
+      expect(kick).toBeEnabled();
+    }
+    expect(playersApi.giveItems).not.toHaveBeenCalled();
+  });
+
   it("does not flip the MOTD switch while a MOTD save is running", async () => {
     const pending = deferred();
     vi.mocked(adminApi.saveMessageOfTheDay).mockReturnValue(pending.promise as never);
