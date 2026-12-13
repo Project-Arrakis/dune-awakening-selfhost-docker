@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { serverApi } from "../../api/server";
 import { type Task } from "../../api/setup";
 import { worldDataApi } from "../../api/worldData";
@@ -8,9 +8,6 @@ import { confirmLargeQuantities } from "../../components/common/itemGiveRules";
 import { useItemGiveForm } from "../../components/common/useItemGiveForm";
 
 type ConfirmAction = (message: string, options?: { title?: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean; details?: { label: string; value: string; tone?: "accent" | "success" | "danger" }[] }) => Promise<boolean>;
-
-// Fill and Give share one quantity box whose default has always been 100.
-const STORAGE_DEFAULT_QUANTITY = "100";
 
 type StoragePanelProps = {
   onError: (text: string) => void;
@@ -28,7 +25,13 @@ export function StoragePanel({ onError, confirmAction, formatMutationResult, wai
   // table for its stack size; choosing another name puts the quantity back to the default (#1580).
   const [itemName, setItemName] = useState("");
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
-  const form = useItemGiveForm({ defaultQuantity: STORAGE_DEFAULT_QUANTITY });
+  // Give and Fill share one quantity box; like every other give form it starts at 1 (a typed 100 would
+  // otherwise be a hundred swords). The item table can arrive after a name was typed, so the stack size is
+  // looked up again from the latest table when the request is made.
+  const catalogRef = useRef<CatalogItem[]>([]);
+  catalogRef.current = catalog;
+  const openContainerId = useRef("");
+  const form = useItemGiveForm();
   const quantityText = form.quantity;
   const [canGiveItem, setCanGiveItem] = useState(false);
   const [canFillItem, setCanFillItem] = useState(false);
@@ -70,6 +73,7 @@ export function StoragePanel({ onError, confirmAction, formatMutationResult, wai
     // Another container: nothing typed for the previous one carries over.
     setItemName("");
     form.reset();
+    openContainerId.current = String(row.id);
     setSelected(row);
     void loadFullCatalog().then(setCatalog).catch(() => undefined);
     setItems((await worldDataApi.storageItems(String(row.id))).rows || []);
@@ -80,9 +84,11 @@ export function StoragePanel({ onError, confirmAction, formatMutationResult, wai
   async function sendStorageRequest(kind: "give" | "fill") {
     if (!selected || form.quantityValue === null) return;
     const quantity = form.quantityValue;
-    const stackSize = form.item?.stackSize;
+    const typedName = itemName.trim().toLowerCase();
+    const known = typedName ? catalogRef.current.find((row) => row.name.toLowerCase() === typedName || row.id.toLowerCase() === typedName) : undefined;
+    const stackSize = known?.stackSize ?? form.item?.stackSize;
     const containerId = String(selected.id);
-    await form.submit(async () => {
+    await form.submit(async (isCurrent) => {
       onError("");
       let sent = false;
       try {
@@ -101,8 +107,9 @@ export function StoragePanel({ onError, confirmAction, formatMutationResult, wai
         if (outcome?.skippedNotAccepted?.length || outcome?.given === 0) return false;
         sent = true;
         // The request is done: the name box starts over (the shared form resets the quantity) even if the list refresh below fails.
-        setItemName("");
-        setItems((await worldDataApi.storageItems(containerId)).rows || []);
+        if (isCurrent()) setItemName("");
+        const refreshed = (await worldDataApi.storageItems(containerId)).rows || [];
+        if (openContainerId.current === containerId) setItems(refreshed);
         return true;
       } catch (error) {
         const text = error instanceof Error ? error.message : String(error);
