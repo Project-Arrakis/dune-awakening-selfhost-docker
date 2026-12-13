@@ -197,13 +197,31 @@ test("real PostgreSQL: applying the same set twice gives the same stored result"
   });
 });
 
-test("real PostgreSQL: the owner's crafting slot keystones are unlocked, once", async (t) => {
+test("real PostgreSQL: no character's progression is written, because the edit is made on the vehicle", async (t) => {
   await withDatabase(t, async (db, pool) => {
-    const result = await apply(db, [AIR]);
-    assert.deepEqual(result.slotUnlocks.keystoneIds, [222, 228]);
-    assert.deepEqual((await keystones(pool)).map((row) => [Number(row.player_id), Number(row.keystone_id)]), [[OWNER.controller, 222], [OWNER.controller, 228]]);
+    await pool.query("create table dune.specialization_tracks (player_id bigint, track_type text, xp_amount bigint, level real)");
     await apply(db, [AIR, HEAT]);
-    assert.equal((await keystones(pool)).length, 2);
+    assert.equal((await keystones(pool)).length, 0);
+    assert.equal((await pool.query("select count(*)::int as n from dune.specialization_tracks")).rows[0].n, 0);
+  });
+});
+
+test("real PostgreSQL: stats outside the augment key keep their stored bytes, including numbers JavaScript would round", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    await pool.query(`update dune.vehicle_modules set stats = '{"FVehicleModuleDurabilityStats":[[],{"CurrentDurability":1750.0,"Big":9007199254740993}],"FAugmentedItemStats":[[],{}]}'::jsonb where id = 1`);
+    const before = (await pool.query("select (stats - 'FAugmentedItemStats')::text as rest from dune.vehicle_modules where id = 1")).rows[0].rest;
+    await apply(db, [AIR]);
+    const after = (await pool.query("select (stats - 'FAugmentedItemStats')::text as rest from dune.vehicle_modules where id = 1")).rows[0].rest;
+    assert.equal(after, before);
+    assert.match(after, /9007199254740993/);
+  });
+});
+
+test("real PostgreSQL: removing the augments keeps any other key stored beside them", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    await pool.query(`update dune.vehicle_modules set stats = jsonb_set(stats, '{FAugmentedItemStats,1,Extra}', '7'::jsonb) where id = 3`);
+    await augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments: [] });
+    assert.deepEqual((await stats(pool, 3)).FAugmentedItemStats, [[], { Extra: 7 }]);
   });
 });
 
@@ -215,6 +233,7 @@ const refusals = [
   ["more augments than the PSU has slots", (db) => apply(db, [AIR, HEAT, ARMOR]), /supports up to 2/],
   ["a part that is not on the named vehicle", (db) => augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 1, augments: [AIR] }), /not found/i],
   ["a vehicle owned by someone else", (db) => augmentVehicleModule(db, OWNER.pawn, { vehicleId: 300, moduleId: 5, augments: [AIR] }), /not owned by the selected player/i],
+  ["a request with no augment list (which must not be read as remove-all)", (db) => augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 3 }), /must be a list/],
   ["a player that does not exist", (db) => augmentVehicleModule(db, 9999, { vehicleId: 200, moduleId: 1, augments: [AIR] }), /player/i]
 ];
 
@@ -258,6 +277,16 @@ test("real PostgreSQL: refuses when the game update that adds vehicle augment sl
     await pool.query("delete from dune.specialization_keystones_map");
     const before = await snapshot(pool);
     await assert.rejects(() => apply(db, [AIR]), /Blood and Ice/);
+    assert.deepEqual(await snapshot(pool), before);
+  });
+});
+
+test("real PostgreSQL: a database that cannot tell a vehicle's lifecycle state is refused rather than assumed idle", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    await pool.query("alter table dune.actors drop column state");
+    const before = await snapshot(pool);
+    await assert.rejects(() => apply(db, [AIR]), /lifecycle state/);
+    await assert.rejects(() => inspectVehicleModuleAugment(db, OWNER.pawn, { vehicleId: 200, moduleId: 1, augments: [AIR] }), /lifecycle state/);
     assert.deepEqual(await snapshot(pool), before);
   });
 });

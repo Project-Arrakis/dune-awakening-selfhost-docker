@@ -12,7 +12,7 @@ A mounted part is a row in `dune.vehicle_modules`, not an item. Its augments are
 
 Augments that stay on the part keep the roll and grade they already have, so adding or removing one never re-rolls the others. Newly added augments take the grade chosen in the dialog, raised to the augment's own minimum. Removing every augment writes the empty form the game uses.
 
-Applying an augment also unlocks the owner's two Crafting keystones that open vehicle augment slots (the same step the player Loadout takes), once. A database without those keystones, meaning one from before the Blood and Ice update, is refused with nothing written.
+No character's progression is written: the edit is made on the vehicle, so the Crafting keystones that open vehicle augment slots are not unlocked for anyone. A database from before the Blood and Ice update, which has no such keystones, is refused with nothing written.
 
 ## Rules
 
@@ -24,10 +24,12 @@ Applying an augment also unlocks the owner's two Crafting keystones that open ve
 | A full database backup is taken first | The edit changes saved vehicle state. |
 | A running map holding the vehicle is stopped, then started again | Same reason as the offline rule, and the same procedure as Repair vehicle decay. Only a map stopped by this edit is started again. |
 | A vehicle on a map the console cannot verify is refused before anything is backed up or stopped | An unverifiable running state is treated as unsafe. |
+| A database that does not expose the vehicle lifecycle state is refused | Without it the console cannot tell a vehicle in transit from an idle one. |
+| Only one edit per vehicle runs at a time, and the map state is read again after the backup | The backup can take minutes; the map may have started meanwhile. |
 | Only a PSU with augment slots, and only augments that fit it | The gate is the compatibility data, not a guess from the part's name. |
 
 ## API
 
-`POST /api/players/{playerId}/augment-vehicle-module`, permission `players:give-item` (the same action as augmenting an item), confirmation phrase `APPLY AUGMENTS`. Body: `vehicleId`, `moduleId`, `augments` (0 to 2 template ids; an empty list removes all), `augmentQuality`. The request is audited as `players.augment-vehicle-module`. See the [API reference](API-REFERENCE.md).
+`POST /api/players/{playerId}/augment-vehicle-module`, permission `players:give-item` (the same action as augmenting an item), confirmation phrase `APPLY AUGMENTS`. Body: `vehicleId`, `moduleId`, `augments` (required: 0 to 2 template ids; an empty list removes all, a missing list is refused), `augmentQuality`. The request is audited as `players.augment-vehicle-module`. See the [API reference](API-REFERENCE.md).
 
 `GET /api/vehicles` and `GET /api/players/{id}/vehicles` list each part with its `moduleId`, `augmentable`, `augmentSlots` and `augments`, and each vehicle with `ownerPlayerId`, one character of the owning account, which is the id the edit route takes. All four fields are additive.

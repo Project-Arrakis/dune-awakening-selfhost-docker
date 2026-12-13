@@ -6766,12 +6766,32 @@ async function playerVehicleDecayRepairRoute(req, res, path) {
 // vehicle's parts in memory, so a live map would overwrite the edit: the
 // request is fully checked first, a backup is taken, the connected map is
 // stopped, the part is written, and only maps stopped here are started again.
+const vehicleModuleAugmentsInFlight = new Set();
+
 async function playerVehicleModuleAugmentRoute(req, res, path) {
   const playerId = decodeURIComponent(path.split("/")[3]);
   return directDbMutation(req, res, "players.augment-vehicle-module", "APPLY AUGMENTS", async (body) => {
     if (vehicleDeletePending(Number(body?.vehicleId))) throw new Error(VEHICLE_DELETE_PENDING_MESSAGE);
-    const inspection = await duneDb.inspectVehicleModuleAugment(db, playerId, body);
-    const target = inspection.target;
+    // One edit per vehicle at a time: a second request would otherwise stop or
+    // restart the map under the first one's write.
+    const vehicleKey = String(Number(body?.vehicleId));
+    if (vehicleModuleAugmentsInFlight.has(vehicleKey)) throw new Error("Another augment edit is already running on this vehicle. Wait for it to finish.");
+    vehicleModuleAugmentsInFlight.add(vehicleKey);
+    try {
+      return await applyVehicleModuleAugments(playerId, body);
+    } finally {
+      vehicleModuleAugmentsInFlight.delete(vehicleKey);
+    }
+  }, { playerId });
+}
+
+async function applyVehicleModuleAugments(playerId, body) {
+    // Checked once before the backup so a refusal costs nothing, and again right
+    // after it: the backup can take minutes, and the map the vehicle sits on may
+    // have started in that time.
+    const preflight = await duneDb.inspectVehicleModuleAugment(db, playerId, body);
+    const target = preflight.target;
+    const inspection = preflight;
     // A vehicle with no partition is stored or unloaded and safe to update. One
     // on a partition is only safe once the console can tell whether that map
     // server is running.
@@ -6784,14 +6804,15 @@ async function playerVehicleModuleAugmentRoute(req, res, path) {
       }
     }
     await runDune(config, buildDuneArgs("backupCreate"), { env: { DB_BACKUP_ORIGIN: "restore-safety" } });
+    const live = (await duneDb.inspectVehicleModuleAugment(db, playerId, body)).target;
 
     const stoppedTargets = [];
     let operationError = null;
     let result = null;
     try {
-      if (target.partitionId > 0 && target.connected) {
-        await runVehicleRepairRestartCommand(vehicleRepairRestartCommands(target).stop);
-        stoppedTargets.push(target);
+      if (live.partitionId > 0 && live.connected) {
+        await runVehicleRepairRestartCommand(vehicleRepairRestartCommands(live).stop);
+        stoppedTargets.push(live);
       }
       result = await duneDb.augmentVehicleModule(db, playerId, body);
     } catch (error) {
@@ -6817,7 +6838,6 @@ async function playerVehicleModuleAugmentRoute(req, res, path) {
           ? `Vehicle part augments were saved and the affected map server was restarted.`
           : "Vehicle part augments were saved. The vehicle's map was not running."
     };
-  }, { playerId });
 }
 
 async function playerCharacterRecoveryRoute(req, res, path) {

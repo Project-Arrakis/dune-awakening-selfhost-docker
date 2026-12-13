@@ -85,7 +85,8 @@ export function VehiclePartAugments({ vehicle, module, confirmAction, onError, o
   }
 
   async function apply() {
-    if (blockedReason || unchanged) return;
+    if (blockedReason || unchanged || applying) return;
+    setApplying(true);
     const removing = selected.length === 0;
     const confirmed = await confirmAction(
       removing ? `Remove every augment from this ${module.name}?` : `Set ${selected.length} augment(s) on this ${module.name}?`,
@@ -101,8 +102,10 @@ export function VehiclePartAugments({ vehicle, module, confirmAction, onError, o
         ]
       }
     );
-    if (!confirmed) return;
-    setApplying(true);
+    if (!confirmed) {
+      setApplying(false);
+      return;
+    }
     setMessage("");
     try {
       const response = await playersApi.augmentVehicleModule(ownerPlayerId, {

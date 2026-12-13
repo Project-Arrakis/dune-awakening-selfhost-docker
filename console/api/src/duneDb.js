@@ -10650,10 +10650,18 @@ async function attachVehicleModuleAugments(db, rows) {
   }
   const installed = new Map();
   if (moduleIds.length) {
-    const found = await db.query(
-      "select id::text as id, stats->'FAugmentedItemStats' as augmented from dune.vehicle_modules where id = any($1::bigint[])",
-      [moduleIds]
-    ).catch(() => ({ rows: [] }));
+    let found;
+    try {
+      found = await db.query(
+        "select id::text as id, stats->'FAugmentedItemStats' as augmented from dune.vehicle_modules where id = any($1::bigint[])",
+        [moduleIds]
+      );
+    } catch {
+      // Showing "no augments" for parts whose augments could not be read would
+      // invite an edit that overwrites them, so nothing is editable instead.
+      for (const row of rows) for (const module of row.modules) { module.augmentable = false; module.augmentSlots = 0; }
+      return;
+    }
     for (const entry of found.rows) {
       installed.set(entry.id, [...installedVehicleModuleAugments({ FAugmentedItemStats: entry.augmented }).keys()]);
     }
@@ -12337,11 +12345,15 @@ async function supportsVehicleModuleAugment(db) {
   if (!(await tableExists(db, "vehicle_modules")) || !(await tableExists(db, "actors"))) return false;
   const moduleColumns = await columnsFor(db, "vehicle_modules");
   const actorColumns = await columnsFor(db, "actors");
-  return ["id", "vehicle_id", "template_id", "stats"].every((column) => moduleColumns.has(column)) &&
+  // The lifecycle state is what keeps a vehicle in transit or in recovery from
+  // being edited, so a schema that does not expose it is unsupported rather
+  // than treated as "no blocked state".
+  const hasLifecycleState = actorColumns.has("state") || (await tableExists(db, "actor_state"));
+  return hasLifecycleState && ["id", "vehicle_id", "template_id", "stats"].every((column) => moduleColumns.has(column)) &&
     ["id", "owner_account_id"].every((column) => actorColumns.has(column));
 }
 
-const VEHICLE_MODULE_AUGMENT_UNSUPPORTED = "Vehicle part augments require dune.vehicle_modules.stats and dune.actors.owner_account_id.";
+const VEHICLE_MODULE_AUGMENT_UNSUPPORTED = "Vehicle part augments require dune.vehicle_modules.stats, dune.actors.owner_account_id and the vehicle lifecycle state.";
 
 // Only a power supply unit that the augment catalog gives slots to can carry
 // augments. The generic item-kind guess used for inventory items is
@@ -12407,6 +12419,9 @@ async function loadVehicleModuleForAugment(db, player, vehicleId, moduleId, { lo
 }
 
 function vehicleModuleAugmentInput({ vehicleId, moduleId, augments, augmentQuality } = {}) {
+  // An empty list removes every augment, so a body with no list at all must
+  // not be read as one.
+  if (!Array.isArray(augments)) throw new Error("augments must be a list of augment template ids (an empty list removes them all)");
   return {
     vehicleId: intParam(vehicleId, "vehicle id", 1),
     moduleId: intParam(moduleId, "vehicle part id", 1),
@@ -12472,20 +12487,29 @@ export async function augmentVehicleModule(db, playerId, options = {}) {
     requireVehicleModuleAugmentable(templateId, augmentIds);
     const existing = row.stats && typeof row.stats === "object" && !Array.isArray(row.stats) ? row.stats : {};
     const installed = installedVehicleModuleAugments(existing);
+    if (!row.stats || typeof row.stats !== "object" || Array.isArray(row.stats)) {
+      throw new Error("The vehicle part's saved stats are not in the expected form, so they were not changed");
+    }
     let augmented;
-    let slotUnlocks = { supported: true, insertedRows: 0, keystoneIds: [] };
     if (augmentIds.length === 0) {
-      augmented = [Array.isArray(existing.FAugmentedItemStats?.[0]) ? existing.FAugmentedItemStats[0] : [], {}];
+      const { AppliedAugments, AppliedAugmentRollData, AppliedAugmentQualities, ...rest } = existing.FAugmentedItemStats?.[1] && typeof existing.FAugmentedItemStats[1] === "object" ? existing.FAugmentedItemStats[1] : {};
+      augmented = [Array.isArray(existing.FAugmentedItemStats?.[0]) ? existing.FAugmentedItemStats[0] : [], rest];
     } else {
       const rollPayloads = await loadAugmentRollPayloads(tx, augmentIds, quality, { sourceTemplateId: templateId });
       for (const id of augmentIds) {
         if (installed.has(id)) rollPayloads.set(id, installed.get(id));
       }
-      slotUnlocks = await ensureAugmentSlotKeystones(tx, player, templateId, augmentIds);
       augmented = buildAugmentedItemStats(augmentIds, rollPayloads, existing.FAugmentedItemStats || []);
     }
-    await tx.query("update dune.vehicle_modules set stats = $1::jsonb where id = $2::bigint", [JSON.stringify({ ...existing, FAugmentedItemStats: augmented }), moduleId]);
-    return { ok: true, vehicleId, moduleId, templateId, augments: augmentIds, augmentQuality: quality, previous: [...installed.keys()], slotUnlocks };
+    // Only this key is written, inside the database, so every other part of the
+    // stats keeps its stored bytes. No character's progression is touched: the
+    // edit is made on the vehicle, not on whichever character of the account
+    // the list happened to name.
+    await tx.query(
+      "update dune.vehicle_modules set stats = jsonb_set(stats, '{FAugmentedItemStats}', $1::jsonb, true) where id = $2::bigint",
+      [JSON.stringify(augmented), moduleId]
+    );
+    return { ok: true, vehicleId, moduleId, templateId, augments: augmentIds, augmentQuality: quality, previous: [...installed.keys()] };
   });
 }
 

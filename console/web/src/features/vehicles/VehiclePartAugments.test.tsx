@@ -86,6 +86,20 @@ describe("VehiclePartAugments", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Vehicle part augments were saved.");
   });
 
+  it("sends one request when Apply is clicked twice before the confirmation closes", async () => {
+    let answer: (value: boolean) => void = () => undefined;
+    const props = mount();
+    props.confirmAction.mockReturnValue(new Promise<boolean>((resolve) => { answer = resolve; }));
+    fireEvent.click(await editButton());
+    await pick("Name of AirHandling1");
+    const apply = screen.getByRole("button", { name: "Apply 1 Augment(s)" });
+    fireEvent.click(apply);
+    fireEvent.click(apply);
+    answer(true);
+    await waitFor(() => expect(playersApi.augmentVehicleModule).toHaveBeenCalledTimes(1));
+    expect(props.confirmAction).toHaveBeenCalledTimes(1);
+  });
+
   it("removes every augment with an empty list", async () => {
     const props = mount({ module: psu({ augments: [AIR, HEAT] }) });
     fireEvent.click(await editButton());

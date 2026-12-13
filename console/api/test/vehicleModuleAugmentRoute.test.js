@@ -35,12 +35,13 @@ test("the vehicle part augment route is registered and sits behind the same perm
 });
 
 test("the vehicle part augment route checks first, takes a backup, stops a live map, writes, then restarts only what it stopped", () => {
-  const body = functionBody(serverSource, "playerVehicleModuleAugmentRoute");
-  assert.match(body, /"players\.augment-vehicle-module", "APPLY AUGMENTS"/);
+  const route = functionBody(serverSource, "playerVehicleModuleAugmentRoute");
+  assert.match(route, /"players\.augment-vehicle-module", "APPLY AUGMENTS"/);
+  const body = route + functionBody(serverSource, "applyVehicleModuleAugments");
   const pending = body.indexOf("vehicleDeletePending");
   const inspect = body.indexOf("duneDb.inspectVehicleModuleAugment");
   const backup = body.indexOf('buildDuneArgs("backupCreate")');
-  const stop = body.indexOf("vehicleRepairRestartCommands(target).stop");
+  const stop = body.indexOf("vehicleRepairRestartCommands(live).stop");
   const write = body.indexOf("await duneDb.augmentVehicleModule", stop);
   const restart = body.indexOf("restartVehicleRepairTargets", write);
   assert.ok(pending >= 0 && inspect > pending && backup > inspect && stop > backup && write > stop && restart > write,
@@ -51,8 +52,23 @@ test("the vehicle part augment route checks first, takes a backup, stops a live 
   assert.match(body, /DB_BACKUP_ORIGIN: "restore-safety"/);
 });
 
-test("a vehicle on a partition the console cannot verify is refused before anything is backed up or stopped", () => {
+test("the map state is read again after the backup and only then used to decide what to stop", () => {
+  const body = functionBody(serverSource, "applyVehicleModuleAugments");
+  const backup = body.indexOf('buildDuneArgs("backupCreate")');
+  const again = body.indexOf("inspectVehicleModuleAugment", backup);
+  const stop = body.indexOf("vehicleRepairRestartCommands(live).stop");
+  assert.ok(backup >= 0 && again > backup && stop > again);
+  assert.doesNotMatch(body.slice(backup), /vehicleRepairRestartCommands\(target\)/);
+});
+
+test("only one augment edit runs on a vehicle at a time", () => {
   const body = functionBody(serverSource, "playerVehicleModuleAugmentRoute");
+  assert.match(body, /vehicleModuleAugmentsInFlight\.has\(vehicleKey\)/);
+  assert.match(body, /finally \{\s*vehicleModuleAugmentsInFlight\.delete\(vehicleKey\)/);
+});
+
+test("a vehicle on a partition the console cannot verify is refused before anything is backed up or stopped", () => {
+  const body = functionBody(serverSource, "applyVehicleModuleAugments");
   const unverifiable = body.indexOf("restartSupported");
   const unresolved = body.indexOf("partitionMap");
   const backup = body.indexOf('buildDuneArgs("backupCreate")');
