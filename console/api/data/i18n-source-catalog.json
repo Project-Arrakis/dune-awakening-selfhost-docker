@@ -8145,12 +8145,12 @@
     "Advanced SQL Console": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 624,
+        "line": 640,
         "nearby": [
           "Collapse Advanced SQL Console",
           "Expand Advanced SQL Console",
-          "Run Query",
-          "Export Query JSON"
+          "Running…",
+          "Run Query"
         ]
       }
     ],
@@ -10218,7 +10218,7 @@
     "Authenticate and keep the terminal open": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 516,
+        "line": 532,
         "nearby": [
           "SSH tunnel command",
           "Copy",
@@ -13989,7 +13989,7 @@
     "Change Database Password": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 490,
+        "line": 506,
         "nearby": [
           "Change Password",
           "SSH Tunnel Access",
@@ -14063,7 +14063,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 488,
+        "line": 504,
         "nearby": [
           "Connection Details",
           "Database sections",
@@ -14097,7 +14097,7 @@
     "Change the default database password before connecting an external database tool.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 508,
+        "line": 524,
         "nearby": [
           "Checking the database listener...",
           "The Console could not connect to the database.",
@@ -14193,7 +14193,7 @@
     "Changing Password...": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 344,
+        "line": 348,
         "nearby": [
           "Password Change Failed",
           "Passwords do not match.",
@@ -14880,7 +14880,7 @@
     "Checking the database listener...": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 505,
+        "line": 521,
         "nearby": [
           "SSH Tunnel Access",
           "Connect DBeaver or another PostgreSQL application without exposing the database to your network. PostgreSQL remains bound to the server loopback interface, and the encrypted SSH connection carries database traffic.",
@@ -15129,7 +15129,7 @@
     "Choose a port on your computer": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 510,
+        "line": 526,
         "nearby": [
           "The Console could not connect to the database.",
           "Change the default database password before connecting an external database tool.",
@@ -16202,7 +16202,7 @@
     "Collapse Advanced SQL Console": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 624,
+        "line": 640,
         "nearby": [
           "Expand Database Objects",
           "Database Objects",
@@ -16286,7 +16286,7 @@
     "Collapse Database Objects": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 618,
+        "line": 634,
         "nearby": [
           "Search",
           "No matching tables or columns found.",
@@ -16560,7 +16560,7 @@
     "Columns": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 571,
+        "line": 587,
         "nearby": [
           "Next",
           "Last",
@@ -17235,7 +17235,7 @@
     "Confirm password": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 494,
+        "line": 510,
         "nearby": [
           "New password",
           "Confirm Password",
@@ -17247,7 +17247,7 @@
     "Confirm Password": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 494,
+        "line": 510,
         "nearby": [
           "New Password",
           "New password",
@@ -17329,7 +17329,7 @@
     "Connect DBeaver or another PostgreSQL application without exposing the database to your network. PostgreSQL remains bound to the server loopback interface, and the encrypted SSH connection carries database traffic.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 504,
+        "line": 520,
         "nearby": [
           "Save Password",
           "SSH Tunnel Access",
@@ -17341,7 +17341,7 @@
     "Connect DBeaver to PostgreSQL": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 519,
+        "line": 535,
         "nearby": [
           "when finished.",
           "Optional Windows check",
@@ -17442,7 +17442,7 @@
     "Connection Details": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 477,
+        "line": 493,
         "nearby": [
           "Refresh Status",
           "The Console could not connect to the database.",
@@ -18265,7 +18265,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 514,
+        "line": 530,
         "nearby": [
           "with its LAN IP, VPN address, hostname, or public SSH address.",
           "SSH tunnel command",
@@ -19534,7 +19534,7 @@
     "Database Browser": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 462,
+        "line": 478,
         "nearby": [
           "The row was not updated. Refresh the table and try again.",
           "Row Save Failed",
@@ -19546,7 +19546,7 @@
     "Database edits may require relog or map/server restart.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 583,
+        "line": 599,
         "nearby": [
           "This table has no rows to preview.",
           "Edit Row",
@@ -19589,7 +19589,7 @@
     "Database Objects": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 618,
+        "line": 634,
         "nearby": [
           "Collapse Database Objects",
           "Expand Database Objects",
@@ -19601,7 +19601,7 @@
     "Database password must be at least 4 characters.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 337,
+        "line": 341,
         "nearby": [
           "SQL Console",
           "Password Change Failed",
@@ -19712,7 +19712,7 @@
     "Database sections": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 486,
+        "line": 502,
         "nearby": [
           "The Console could not connect to the database.",
           "Connection Details",
@@ -19724,7 +19724,7 @@
     "Database Status": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 466,
+        "line": 482,
         "nearby": [
           "Row Save Failed",
           "Database Browser",
@@ -22483,7 +22483,7 @@
     "Do not run it inside the Dune server’s SSH terminal. Replace": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 513,
+        "line": 529,
         "nearby": [
           "Local Port",
           "Run the command on the computer running DBeaver",
@@ -23600,7 +23600,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 575,
+        "line": 591,
         "nearby": [
           "No matching columns found.",
           "No columns found.",
@@ -23701,7 +23701,7 @@
     "Edit Row": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 582,
+        "line": 598,
         "nearby": [
           "No matching rows found.",
           "This table has no rows to preview.",
@@ -24505,7 +24505,7 @@
     "Enter the server’s SSH password when prompted. Password characters will not appear while typing. A blank terminal after login means the tunnel is active; close it with": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 516,
+        "line": 532,
         "nearby": [
           "Copy",
           "Authenticate and keep the terminal open",
@@ -25160,12 +25160,12 @@
     "Expand Advanced SQL Console": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 624,
+        "line": 640,
         "nearby": [
           "Database Objects",
           "Collapse Advanced SQL Console",
           "Advanced SQL Console",
-          "Run Query"
+          "Running…"
         ]
       }
     ],
@@ -25244,7 +25244,7 @@
     "Expand Database Objects": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 618,
+        "line": 634,
         "nearby": [
           "No matching tables or columns found.",
           "Collapse Database Objects",
@@ -25561,9 +25561,9 @@
     "Export Query JSON": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 627,
+        "line": 643,
         "nearby": [
-          "Advanced SQL Console",
+          "Running…",
           "Run Query",
           "Query completed. Rows affected:"
         ]
@@ -25606,7 +25606,7 @@
     "External access:": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 529,
+        "line": 545,
         "nearby": [
           "Connect DBeaver to PostgreSQL",
           "Select PostgreSQL and use these values. Leave DBeaver’s built-in SSH tab disabled because the separate terminal already provides the tunnel.",
@@ -26624,7 +26624,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 563,
+        "line": 579,
         "nearby": [
           "rows.",
           "Rows",
@@ -32012,7 +32012,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 510,
+        "line": 526,
         "nearby": [
           "Change the default database password before connecting an external database tool.",
           "Choose a port on your computer",
@@ -32559,7 +32559,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 567,
+        "line": 583,
         "nearby": [
           "of",
           "Next",
@@ -34380,7 +34380,7 @@
     "Loading table page...": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 548,
+        "line": 564,
         "nearby": [
           "Table Preview",
           "No table selected. Select a table to preview and edit rows.",
@@ -34774,7 +34774,7 @@
     "Local Port": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 511,
+        "line": 527,
         "nearby": [
           "Keep",
           "unless another application on your computer already uses it. This does not change the server’s database port.",
@@ -37557,7 +37557,7 @@
     "New password": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 493,
+        "line": 509,
         "nearby": [
           "The default password is \"dune\".",
           "New Password",
@@ -37579,7 +37579,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 493,
+        "line": 509,
         "nearby": [
           "Change Database Password",
           "The default password is \"dune\".",
@@ -37745,7 +37745,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 566,
+        "line": 582,
         "nearby": [
           "Page",
           "of",
@@ -38099,7 +38099,7 @@
     "No columns found.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 572,
+        "line": 588,
         "nearby": [
           "Columns",
           "No matching columns found.",
@@ -38506,7 +38506,7 @@
     "No matching columns found.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 572,
+        "line": 588,
         "nearby": [
           "Last",
           "Columns",
@@ -38599,7 +38599,7 @@
     "No matching rows found.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 576,
+        "line": 592,
         "nearby": [
           "No columns found.",
           "Edit",
@@ -38611,7 +38611,7 @@
     "No matching tables found.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 544,
+        "line": 560,
         "nearby": [
           "Clear",
           "Refresh Tables",
@@ -38633,7 +38633,7 @@
     "No matching tables or columns found.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 614,
+        "line": 630,
         "nearby": [
           "Search tables or columns",
           "Search",
@@ -39357,7 +39357,7 @@
     "No table selected. Select a table to preview and edit rows.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 546,
+        "line": 562,
         "nearby": [
           "No matching tables found.",
           "Table Preview",
@@ -40693,7 +40693,7 @@
     "on your router.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 529,
+        "line": 545,
         "nearby": [
           "External access:",
           "use a VPN address or an SSH-reachable public hostname. Never forward or expose PostgreSQL port",
@@ -41002,7 +41002,7 @@
     "Open Large JSON Editor": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 590,
+        "line": 606,
         "nearby": [
           "Edit Row",
           "Database edits may require relog or map/server restart.",
@@ -41214,7 +41214,7 @@
     "Optional Windows check": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 517,
+        "line": 533,
         "nearby": [
           "Enter the server’s SSH password when prompted. Password characters will not appear while typing. A blank terminal after login means the tunnel is active; close it with",
           "when finished.",
@@ -42126,7 +42126,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 565,
+        "line": 581,
         "nearby": [
           "First",
           "Previous",
@@ -42545,7 +42545,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 337,
+        "line": 341,
         "nearby": [
           "Column Search",
           "SQL Console",
@@ -42554,7 +42554,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 341,
+        "line": 345,
         "nearby": [
           "Database password must be at least 4 characters.",
           "Passwords do not match.",
@@ -42563,7 +42563,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 353,
+        "line": 357,
         "nearby": [
           "Changing Password...",
           "Restarting Server...",
@@ -42632,7 +42632,7 @@
     "Passwords do not match.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 341,
+        "line": 345,
         "nearby": [
           "Database password must be at least 4 characters.",
           "Password Change Failed",
@@ -44634,7 +44634,7 @@
     "Preview failed:": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 549,
+        "line": 565,
         "nearby": [
           "No table selected. Select a table to preview and edit rows.",
           "Loading table page...",
@@ -44762,7 +44762,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 564,
+        "line": 580,
         "nearby": [
           "Rows",
           "First",
@@ -45627,7 +45627,7 @@
     "Query completed. Rows affected:": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 631,
+        "line": 647,
         "nearby": [
           "Run Query",
           "Export Query JSON"
@@ -47388,7 +47388,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 473,
+        "line": 489,
         "nearby": [
           "Database Browser",
           "Database Status",
@@ -47412,7 +47412,7 @@
     "Refresh Tables": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 540,
+        "line": 556,
         "nearby": [
           "Search table names",
           "Clear",
@@ -49993,7 +49993,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 349,
+        "line": 353,
         "nearby": [
           "Passwords do not match.",
           "Changing Password...",
@@ -51202,7 +51202,7 @@
     "Row Save Failed": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 384,
+        "line": 388,
         "nearby": [
           "Saving Row...",
           "Row Saved Successfully",
@@ -51211,7 +51211,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 386,
+        "line": 390,
         "nearby": [
           "The row was not updated. Refresh the table and try again.",
           "Database Browser",
@@ -51222,7 +51222,7 @@
     "Row Saved Successfully": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 383,
+        "line": 387,
         "nearby": [
           "Password Change Failed",
           "Saving Row...",
@@ -51324,7 +51324,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 560,
+        "line": 576,
         "nearby": [
           "of",
           "rows.",
@@ -51376,7 +51376,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 557,
+        "line": 573,
         "nearby": [
           "Showing",
           "of",
@@ -51549,10 +51549,10 @@
     "Run Query": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 627,
+        "line": 643,
         "nearby": [
-          "Expand Advanced SQL Console",
           "Advanced SQL Console",
+          "Running…",
           "Export Query JSON",
           "Query completed. Rows affected:"
         ]
@@ -51643,7 +51643,7 @@
     "Run the command on the computer running DBeaver": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 513,
+        "line": 529,
         "nearby": [
           "unless another application on your computer already uses it. This does not change the server’s database port.",
           "Local Port",
@@ -51754,6 +51754,16 @@
           "Save Reseed Schedule",
           "Run Reseed Now",
           "Removing…"
+        ]
+      },
+      {
+        "file": "console/web/src/features/database/DatabasePanel.tsx",
+        "line": 643,
+        "nearby": [
+          "Expand Advanced SQL Console",
+          "Advanced SQL Console",
+          "Run Query",
+          "Export Query JSON"
         ]
       }
     ],
@@ -52489,7 +52499,7 @@
     "Save Password": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 495,
+        "line": 511,
         "nearby": [
           "Confirm Password",
           "Confirm password",
@@ -52595,7 +52605,7 @@
     "Save Row": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 595,
+        "line": 611,
         "nearby": [
           "Database edits may require relog or map/server restart.",
           "Open Large JSON Editor",
@@ -53092,7 +53102,7 @@
     "Saving Row...": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 365,
+        "line": 369,
         "nearby": [
           "Restarting Server...",
           "Password Change Failed",
@@ -53875,7 +53885,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 552,
+        "line": 568,
         "nearby": [
           "Preview failed:",
           "Search columns, or column='value' and/or ...",
@@ -54024,7 +54034,7 @@
     "Search columns, or column='value' and/or ...": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 551,
+        "line": 567,
         "nearby": [
           "Loading table page...",
           "Preview failed:",
@@ -54282,7 +54292,7 @@
     "Search table names": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 538,
+        "line": 554,
         "nearby": [
           "The console is using a non-loopback database connection, so tunnel instructions are unavailable. No public binding will be created automatically.",
           "Tables",
@@ -54294,7 +54304,7 @@
     "Search Tables and Columns": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 612,
+        "line": 628,
         "nearby": [
           "Save Row",
           "Cancel",
@@ -54306,7 +54316,7 @@
     "Search tables or columns": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 613,
+        "line": 629,
         "nearby": [
           "Cancel",
           "Search Tables and Columns",
@@ -54816,7 +54826,7 @@
     "Select PostgreSQL and use these values. Leave DBeaver’s built-in SSH tab disabled because the separate terminal already provides the tunnel.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 519,
+        "line": 535,
         "nearby": [
           "Optional Windows check",
           "Connect DBeaver to PostgreSQL",
@@ -56744,7 +56754,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 557,
+        "line": 573,
         "nearby": [
           "Search",
           "Clear",
@@ -58014,7 +58024,7 @@
     "SSH Tunnel Access": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 488,
+        "line": 504,
         "nearby": [
           "Database sections",
           "Change Password",
@@ -58024,7 +58034,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 503,
+        "line": 519,
         "nearby": [
           "Confirm password",
           "Save Password",
@@ -58036,7 +58046,7 @@
     "SSH tunnel command": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 514,
+        "line": 530,
         "nearby": [
           "with the server’s SSH username and",
           "with its LAN IP, VPN address, hostname, or public SSH address.",
@@ -59668,7 +59678,7 @@
     "Table Preview": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 545,
+        "line": 561,
         "nearby": [
           "Refresh Tables",
           "No matching tables found.",
@@ -59690,7 +59700,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 536,
+        "line": 552,
         "nearby": [
           "on your router.",
           "The console is using a non-loopback database connection, so tunnel instructions are unavailable. No public binding will be created automatically.",
@@ -60630,7 +60640,7 @@
     "The Console could not connect to the database.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 475,
+        "line": 491,
         "nearby": [
           "Database Status",
           "Refresh Status",
@@ -60640,7 +60650,7 @@
       },
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 506,
+        "line": 522,
         "nearby": [
           "Connect DBeaver or another PostgreSQL application without exposing the database to your network. PostgreSQL remains bound to the server loopback interface, and the encrypted SSH connection carries database traffic.",
           "Checking the database listener...",
@@ -60675,7 +60685,7 @@
     "The console is using a non-loopback database connection, so tunnel instructions are unavailable. No public binding will be created automatically.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 532,
+        "line": 548,
         "nearby": [
           "use a VPN address or an SSH-reachable public hostname. Never forward or expose PostgreSQL port",
           "on your router.",
@@ -60835,7 +60845,7 @@
     "The default password is \"dune\".": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 491,
+        "line": 507,
         "nearby": [
           "SSH Tunnel Access",
           "Change Database Password",
@@ -61511,7 +61521,7 @@
     "The row was not updated. Refresh the table and try again.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 384,
+        "line": 388,
         "nearby": [
           "Row Saved Successfully",
           "Row Save Failed",
@@ -62730,7 +62740,7 @@
     "This table has no rows to preview.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 576,
+        "line": 592,
         "nearby": [
           "Edit",
           "No matching rows found.",
@@ -64402,7 +64412,7 @@
     "unless another application on your computer already uses it. This does not change the server’s database port.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 510,
+        "line": 526,
         "nearby": [
           "Choose a port on your computer",
           "Keep",
@@ -65453,7 +65463,7 @@
     "use a VPN address or an SSH-reachable public hostname. Never forward or expose PostgreSQL port": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 529,
+        "line": 545,
         "nearby": [
           "Select PostgreSQL and use these values. Leave DBeaver’s built-in SSH tab disabled because the separate terminal already provides the tunnel.",
           "External access:",
@@ -67083,7 +67093,7 @@
     "when finished.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 516,
+        "line": 532,
         "nearby": [
           "Authenticate and keep the terminal open",
           "Enter the server’s SSH password when prompted. Password characters will not appear while typing. A blank terminal after login means the tunnel is active; close it with",
@@ -67269,7 +67279,7 @@
     "with its LAN IP, VPN address, hostname, or public SSH address.": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 513,
+        "line": 529,
         "nearby": [
           "Do not run it inside the Dune server’s SSH terminal. Replace",
           "with the server’s SSH username and",
@@ -67305,7 +67315,7 @@
     "with the server’s SSH username and": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
-        "line": 513,
+        "line": 529,
         "nearby": [
           "Run the command on the computer running DBeaver",
           "Do not run it inside the Dune server’s SSH terminal. Replace",
