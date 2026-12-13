@@ -2620,6 +2620,24 @@ describe("BaseInventoryTab", () => {
       expect(fillQuantity().value).toBe("30");
     });
 
+    it("Give: a successful batch empties the queued list and the form", async () => {
+      vi.mocked(basesApi.giveContainerItems).mockResolvedValue({ supported: true, result: { ok: true, results: [
+        { templateId: "AzuriteOre", requested: 40, given: 40, attempted: true, clamped: false },
+        { templateId: "PlantFiber", requested: 5, given: 5, attempted: true, clamped: false }
+      ] } } as never);
+      await openGive();
+      await pickItem("Item to give", "AzuriteOre");
+      fireEvent.change(giveQuantity(), { target: { value: "40" } });
+      fireEvent.click(batchButton());
+      await pickItem("Item to give", "PlantFiber");
+      fireEvent.change(giveQuantity(), { target: { value: "5" } });
+      fireEvent.click(screen.getByRole("button", { name: /Give 2 Items/ }));
+      await waitFor(() => expect(basesApi.giveContainerItems).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(giveItemBox().value).toBe(""));
+      expect(giveQuantity().value).toBe("1");
+      expect(screen.queryByRole("button", { name: /Give 2 Items/ })).toBeNull();
+    });
+
     it("Give: a queued batch stays when the batch gave nothing", async () => {
       vi.mocked(basesApi.giveContainerItems).mockResolvedValue({ supported: true, result: { ok: true, results: [
         { templateId: "AzuriteOre", requested: 60, given: 0, attempted: true, clamped: true },
