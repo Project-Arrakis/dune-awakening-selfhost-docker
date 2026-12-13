@@ -166,6 +166,10 @@ export function DatabasePanel({ embeddedWidgetId }: { embeddedWidgetId?: string 
   const [queryResult, setQueryResult] = useState<{ columns?: { name: string }[]; rows?: Record<string, unknown>[]; rowCount?: number; command?: string } | null>(null);
   const [queryError, setQueryError] = useState("");
   const [queryRan, setQueryRan] = useState(false);
+  // One SQL request at a time. Run Query can be a write: the server takes a full backup first and then executes it, so a
+  // second click must not send it again. The ref is the synchronous guard, the state only drives the disabled buttons.
+  const queryInFlight = useRef(false);
+  const [queryBusy, setQueryBusy] = useState<"" | "query" | "export">("");
   const [databaseStatus, setDatabaseStatus] = useState<Record<string, unknown> | null>(null);
   const [databaseStatusError, setDatabaseStatusError] = useState("");
   const [databaseStatusLoading, setDatabaseStatusLoading] = useState(true);
@@ -387,6 +391,9 @@ export function DatabasePanel({ embeddedWidgetId }: { embeddedWidgetId?: string 
     }
   }
   async function runQuery() {
+    if (queryInFlight.current) return;
+    queryInFlight.current = true;
+    setQueryBusy("query");
     setQueryRan(true);
     setQueryError("");
     try {
@@ -394,9 +401,15 @@ export function DatabasePanel({ embeddedWidgetId }: { embeddedWidgetId?: string 
     } catch (error) {
       setQueryResult(null);
       setQueryError(error instanceof Error ? error.message : String(error));
+    } finally {
+      queryInFlight.current = false;
+      setQueryBusy("");
     }
   }
   async function exportQueryJson() {
+    if (queryInFlight.current) return;
+    queryInFlight.current = true;
+    setQueryBusy("export");
     setQueryRan(true);
     setQueryError("");
     try {
@@ -406,6 +419,9 @@ export function DatabasePanel({ embeddedWidgetId }: { embeddedWidgetId?: string 
     } catch (error) {
       setQueryResult(null);
       setQueryError(error instanceof Error ? error.message : String(error));
+    } finally {
+      queryInFlight.current = false;
+      setQueryBusy("");
     }
   }
   async function searchColumns() {
@@ -624,7 +640,7 @@ export function DatabasePanel({ embeddedWidgetId }: { embeddedWidgetId?: string 
       <button className="playerAdmin_toggleHeader" aria-label={advancedSqlOpen ? "Collapse Advanced SQL Console" : "Expand Advanced SQL Console"} onClick={() => setAdvancedSqlOpen(!advancedSqlOpen)}>{advancedSqlOpen ? <ChevronUp size={18} /> : <ChevronDown size={18} />}<span>Advanced SQL Console</span></button>
       {advancedSqlOpen && <div className="playerAdmin_toggleBody">
         <textarea ref={sqlEditorRef} value={sql} onChange={(event) => setSql(event.target.value)} rows={5} />
-        <div className="action-row"><button onClick={runQuery}>Run Query</button><button onClick={exportQueryJson}>Export Query JSON</button></div>
+        <div className="action-row"><button disabled={Boolean(queryBusy)} onClick={runQuery}>{queryBusy === "query" ? "Running…" : "Run Query"}</button><button disabled={Boolean(queryBusy)} onClick={exportQueryJson}>{queryBusy === "export" ? "Exporting…" : "Export Query JSON"}</button></div>
         {queryRan && queryError && <div className="empty database-empty danger-note">{formatResultMessage(`Query failed: ${queryError}`)}</div>}
         {queryRan && !queryError && queryResult && (queryRows.length
           ? <DataTable rows={querySort.sortedRows} columns={queryColumns} sortColumn={querySort.sortColumn} sortDirection={querySort.sortDirection} onSort={querySort.onSort} />
