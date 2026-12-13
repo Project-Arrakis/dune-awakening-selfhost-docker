@@ -64,6 +64,7 @@ export function VehiclePartAugments({ vehicle, module, confirmAction, onError, o
     return () => { live = false; };
   }, []);
 
+  const catalogReady = catalog.length > 0;
   const ownerPlayerId = vehicle.ownerPlayerId ? String(vehicle.ownerPlayerId) : "";
   const blockedReason = BLOCKED_STATES[String(vehicle.lifecycle_state || "")]
     || (!ownerPlayerId ? "This vehicle has no owner on record, so its parts cannot be edited." : "")
@@ -73,7 +74,6 @@ export function VehiclePartAugments({ vehicle, module, confirmAction, onError, o
   // stay selectable: the dropdown drops any selected id that has no option, which
   // would turn a save into a silent removal.
   const options = [...eligible, ...installed.filter((id) => !eligible.some((option) => option.id === id)).map((id) => ({ id, name: readableAugment(id) }))];
-  const catalogReady = catalog.length > 0;
   const nameOf = (id: string) => catalog.find((entry) => entry.id === id)?.name || readableAugment(id);
   const unchanged = selected.length === installed.length && selected.every((id) => installed.includes(id));
   const vehicleLabel = String(vehicle.name || `vehicle ${vehicle.id}`);
