@@ -15907,7 +15907,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
     // guarantees one exists, because count < max_item_count rows cannot occupy
     // every in-range slot; the claimer throws rather than write outside if the
     // indexes are inconsistent anyway. An uncapped container keeps max+1.
-    if (maxItemCount > 0 && positionIndex >= maxItemCount) {
+    if (maxItemCount > 0 && (positionIndex < 0 || positionIndex >= maxItemCount)) {
       positionIndex = (await createStackPositionClaimer(tx, inventoryId, maxItemCount, "low"))();
     }
 

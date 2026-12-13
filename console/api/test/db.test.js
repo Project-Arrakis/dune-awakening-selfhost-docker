@@ -6092,6 +6092,17 @@ test("container item add never picks an occupied slot, even for duplicate or out
   assert.equal(insertCalls(calls)[0].values[4], 3);
 });
 
+test("container item add never writes a negative slot when every existing index is below -1", async () => {
+  const calls = [];
+  // max(position_index) = -3 gives -3 + 1 = -2, which is outside the grid.
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [CONTAINER_ADD_ROW], count: 2, maxPositionIndex: -3,
+    positionRows: [{ position_index: -3 }, { position_index: -5 }]
+  });
+  await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
+  assert.equal(insertCalls(calls)[0].values[4], 0);
+});
+
 test("container item add refuses rather than write outside the grid when no in-range slot is free", async () => {
   const calls = [];
   // count says there is room (44 of 45) but every in-range slot is taken: the
@@ -6107,7 +6118,7 @@ test("container item add refuses rather than write outside the grid when no in-r
   assert.equal(insertCalls(calls).length, 0);
 });
 
-test("container item add never uses max+1 for an uncapped container", async () => {
+test("container item add keeps max+1 for an uncapped container", async () => {
   const calls = [];
   const db = fakeContainerAddDb(calls, {
     containerRows: [{ ...CONTAINER_ADD_ROW, max_item_count: 0 }], count: 3, maxPositionIndex: 200
