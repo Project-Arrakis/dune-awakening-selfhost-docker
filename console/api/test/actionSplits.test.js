@@ -52,6 +52,7 @@ const EXPECTED = [
   ["POST", p("/customizations/grant"), "players:grant"],
   ["POST", p("/crafting-recipes/unlock"), "players:grant"],
   ["POST", p("/crafting-recipes/unlock-all"), "players:grant"],
+  ["POST", p("/crafting-recipes/repair-research"), "players:grant"],
   ["POST", p("/research-items/unlock"), "players:grant"],
   ["POST", p("/research-items/unlock-all"), "players:grant"],
   ["POST", p("/research-items/unlock-group"), "players:grant"],
@@ -120,6 +121,7 @@ test("players: an unclassified mutation fails closed, not to players:read", () =
   // Reads still resolve to reads.
   assert.equal(actionForRoute(p("/ban"), "GET"), "players:read");
   assert.equal(actionForRoute(p("/inventory"), "GET"), "players:read");
+  assert.equal(actionForRoute(p("/crafting-recipes/repair-research"), "GET"), "players:read");
 });
 
 test("players: no tier below admin can reach the catch-all", () => {
