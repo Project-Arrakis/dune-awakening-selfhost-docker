@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApi } from "../../api/admin";
 import { basesApi, type BaseContainerSlots, type BaseInventory } from "../../api/bases";
+import { loadFullCatalog } from "../../components/common/ItemCatalog";
 import { BaseInventoryTab } from "./BaseInventoryTab";
 // Only this file needs the real cascade: jsdom applies no CSS at all unless a
 // stylesheet is actually imported, so the column-hiding, header/body-split
@@ -2485,8 +2486,19 @@ describe("BaseInventoryTab", () => {
     });
 
     // clearAllMocks (above) keeps implementations, so a give that was made to fail here must not leak into the next test.
-    beforeEach(() => {
+    // The Give/Fill combobox reads the module-cached catalog (loaded once per file), so the stack sizes are set on that
+    // cached list here and removed again afterwards; the Add panel loads its own copy through mockCatalog().
+    beforeEach(async () => {
       for (const fn of [basesApi.giveContainerItem, basesApi.giveContainerItems, basesApi.fillContainerItem, basesApi.addContainerItem]) vi.mocked(fn).mockReset();
+      mockCatalog(STACKED_CATALOG);
+      const cached = await loadFullCatalog();
+      for (const item of cached) {
+        const stacked = STACKED_CATALOG.find((row) => row.id === item.id) as { stackSize?: number } | undefined;
+        if (stacked?.stackSize) item.stackSize = stacked.stackSize; else delete item.stackSize;
+      }
+    });
+    afterEach(async () => {
+      for (const item of await loadFullCatalog()) delete item.stackSize;
     });
 
     function deferred<T>() {
@@ -2495,6 +2507,7 @@ describe("BaseInventoryTab", () => {
       return { promise, resolve };
     }
 
+    const largeAsks = () => confirmAction.mock.calls.filter((call) => call[1]?.title === "Confirm Large Quantity");
     const giveQuantity = () => screen.getByLabelText("Quantity to give") as HTMLInputElement;
     const fillQuantity = () => screen.getByLabelText("Quantity to fill") as HTMLInputElement;
     const giveItemBox = () => screen.getByRole("combobox", { name: "Item to give" }) as HTMLInputElement;
@@ -2591,13 +2604,12 @@ describe("BaseInventoryTab", () => {
       const answer = deferred<boolean>();
       confirmAction.mockImplementationOnce(() => answer.promise);
       fireEvent.click(giveButton());
-      await waitFor(() => expect(confirmAction).toHaveBeenCalledTimes(2));
-      // 2 = the one that opened the Give/Fill panel plus this one.
-      const [message, options] = confirmAction.mock.calls[1];
+      await waitFor(() => expect(largeAsks()).toHaveLength(1));
+      const [message, options] = largeAsks()[0];
       expect(message).toContain("AzuriteOre");
       expect(message).toContain("51");
-      const itemDetail = options?.details?.find((detail) => detail.label === "AzuriteOre");
-      expect(itemDetail?.value).toContain("51");
+      expect(options?.details?.[0]).toMatchObject({ label: "AzuriteOre" });
+      expect(options?.details?.[0].value).toContain("51");
       expect(basesApi.giveContainerItem).not.toHaveBeenCalled();
       answer.resolve(true);
       await waitFor(() => expect(basesApi.giveContainerItem).toHaveBeenCalledTimes(1));
@@ -2610,8 +2622,10 @@ describe("BaseInventoryTab", () => {
       fireEvent.change(giveQuantity(), { target: { value: "51" } });
       confirmAction.mockImplementationOnce(async () => false);
       fireEvent.click(giveButton());
-      await waitFor(() => expect(confirmAction).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(largeAsks()).toHaveLength(1));
       await waitFor(() => expect(giveButton().disabled).toBe(false));
+      // Declined at the large-amount question: the usual Give Item question was never reached either.
+      expect(confirmAction.mock.calls.map((call) => call[1]?.title)).not.toContain("Give Item");
       expect(basesApi.giveContainerItem).not.toHaveBeenCalled();
       expect(giveQuantity().value).toBe("51");
       expect(giveItemBox().value).toBe("AzuriteOre");
@@ -2643,8 +2657,8 @@ describe("BaseInventoryTab", () => {
       await pickItem("Item to give", "PlantFiber");
       fireEvent.change(giveQuantity(), { target: { value: "5" } });
       fireEvent.click(screen.getByRole("button", { name: /Give 2 Items/ }));
-      await waitFor(() => expect(confirmAction.mock.calls.map((call) => call[1]?.title)).toContain("Confirm Large Quantity"));
-      const large = confirmAction.mock.calls.find((call) => call[1]?.title === "Confirm Large Quantity");
+      await waitFor(() => expect(largeAsks()).toHaveLength(1));
+      const large = largeAsks()[0];
       expect(large?.[1]?.details?.map((detail) => detail.label)).toEqual(["AzuriteOre"]);
       await waitFor(() => expect(basesApi.giveContainerItems).toHaveBeenCalledTimes(1));
       expect(vi.mocked(basesApi.giveContainerItems).mock.calls[0][2]).toEqual([
@@ -2661,9 +2675,9 @@ describe("BaseInventoryTab", () => {
       fireEvent.change(fillQuantity(), { target: { value: "500" } });
       confirmAction.mockImplementationOnce(async () => false);
       fireEvent.click(screen.getByRole("button", { name: "Fill Amount" }));
-      await waitFor(() => expect(confirmAction).toHaveBeenCalledTimes(2));
-      expect(confirmAction.mock.calls[1][0]).toContain("AzuriteOre");
-      expect(confirmAction.mock.calls[1][0]).toContain("500");
+      await waitFor(() => expect(largeAsks()).toHaveLength(1));
+      expect(largeAsks()[0][0]).toContain("AzuriteOre");
+      expect(largeAsks()[0][0]).toContain("500");
       expect(basesApi.fillContainerItem).not.toHaveBeenCalled();
     });
 
