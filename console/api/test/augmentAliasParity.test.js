@@ -40,6 +40,12 @@ test("every alias item accepts each augment that matches its tags and rejects on
   const problems = [];
   const notAugmentable = [];
   for (const [templateId, itemTags] of aliasEntries) {
+    if (itemTags.length === 0) {
+      // An alias with no tags gives nothing to match: neither layer offers or accepts an augment for it.
+      const outcome = await validationOutcome(templateId, [augmentIds[0]]);
+      if (outcome === "accepted") problems.push(`${templateId} has no tags and must not accept an augment`);
+      continue;
+    }
     const matching = augmentIds.filter((id) => tagsMatch(itemTags, catalog.augments[id].tags || []));
     const nonMatching = augmentIds.filter((id) => !tagsMatch(itemTags, catalog.augments[id].tags || []));
     assert.ok(matching.length > 0, `${templateId} has alias tags no augment matches: ${itemTags.join(", ")}`);
