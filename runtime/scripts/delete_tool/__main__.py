@@ -442,7 +442,8 @@ def _delete_one_player(args, partition_checker, full_backup, prompt, interactive
         return 3
     players_dir = os.path.join(run, "players")
     parent = os.path.dirname(run)
-    all_actors = sorted({a for v in views for a in v["roots"]["actors"]})
+    all_actors = sorted({a for v in views for a in v["roots"]["actors"]}
+                        | {h["actor"] for v in views for h in v["roots"].get("handovers", [])})
     batch = {c["controller"] for v in views for c in v["plan"]["characters"]}
     plan_members = {}
     for v in views:

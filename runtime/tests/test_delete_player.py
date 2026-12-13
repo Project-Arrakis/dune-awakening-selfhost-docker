@@ -1114,6 +1114,88 @@ class DeletePlayerOnThrowAwayCopy(unittest.TestCase):
         finally:
             self._helper("set search_path to dune, public; select dune.permission_remove_player_rank(%d, %d)" % (actor, other))
 
+    def test_a_roster_edit_committed_after_the_snapshot_is_found_under_the_lock(self):
+        from delete_tool import handover
+        from delete_tool.delete_base import DeleteTransaction
+        fx = self._shared_base()
+        actor, other = fx["actor"], fx["other"]
+        third = next(int(r[0]) for r in db.query_rows(
+            "select player_controller_id from dune.encrypted_player_state where character_state::text = 'Active' "
+            "and player_controller_id not in (%d, %d, 900000101, 900000201, 900000301) order by id limit 1"
+            % (fx["owner"], other)))
+        tx = DeleteTransaction()
+        try:
+            tx.query("select count(*) from dune.permission_actor_rank")          # the snapshot is taken here
+            self._helper("set search_path to dune, public; select dune.permission_set_player_rank(%d, %d, 2::smallint, '%d')"
+                         % (actor, third, fx["map"]))                             # a Console edit commits
+            self.assertNotIn(third, [p for p, r in handover.read_roster(actor, tx.query)])
+            with self.assertRaises(handover.HandoverError):
+                handover.apply(tx, self.roots["handovers"])
+            self.assertEqual([p for p, r in self._roster(actor) if r == 1], [fx["owner"]])
+        finally:
+            tx.close()
+            self._helper("set search_path to dune, public; select dune.permission_remove_player_rank(%d, %d); "
+                         "select dune.permission_remove_player_rank(%d, %d)" % (actor, other, actor, third))
+
+    def test_a_restore_after_the_shared_base_was_removed_still_restores_the_player(self):
+        fx = self._shared_base()
+        actor, other = fx["actor"], fx["other"]
+        self._helper("create table public.pa_keep as select * from dune.permission_actor where actor_id = %d; "
+                     "create table public.par_keep as select * from dune.permission_actor_rank "
+                     "where permission_actor_id = %d" % (actor, actor))
+        try:
+            out, code, _, err = self._run("sh5", "--confirm", "delete")
+            self.assertEqual(code, 0, err)
+            self._helper("delete from dune.permission_actor where actor_id = %d" % actor)   # the base is removed
+            notes = []
+            restore.restore(out, partition_checker=self.OK, report=notes)
+            self.assertTrue(self._present())
+            self.assertEqual(self._roster(actor), [])
+            self.assertTrue(any("nothing to put back" in n or "row(s) of" in n for n in notes), notes)
+        finally:
+            self._helper("insert into dune.permission_actor select * from public.pa_keep; "
+                         "insert into dune.permission_actor_rank select * from public.par_keep "
+                         "on conflict do nothing; drop table public.pa_keep; drop table public.par_keep; "
+                         "set search_path to dune, public; select dune.permission_remove_player_rank(%d, %d); "
+                         "select dune.permission_remove_player_rank(%d, 900000201)" % (actor, other, actor))
+
+    def test_the_partition_of_a_handed_over_base_must_be_down_for_the_delete_and_the_restore(self):
+        fx = self._shared_base()
+        actor, other = fx["actor"], fx["other"]
+        row = db.query_rows("select coalesce(partition_id::text, 'null') from dune.actors where id = %d" % actor)[0][0]
+        # Move the base to a partition none of the player's own actors is on, so only a check that
+        # includes the surviving base can notice it.
+        own = restore.partitions_of_roots(self.roots["actors"])
+        free = db.query_rows("select partition_id from dune.world_partition where partition_id not in (%s) "
+                             "order by partition_id limit 1" % ",".join(str(i) for i in sorted(own) or [0]))
+        if not free:
+            self.skipTest("every partition of this copy holds an actor of the player")
+        pid = int(free[0][0])
+        self._helper("update dune.actors set partition_id = %d where id = %d" % (pid, actor))
+        seen = []
+
+        def checker(ids):
+            seen.append(set(ids))
+            bad = [(p, "running", "test") for p in ids if p == pid]
+            return (False, bad) if bad else (True, [(p, "down", "test") for p in ids])
+        try:
+            self.assertNotIn(pid, restore.partitions_of_roots(self.roots["actors"]))
+            out, _ = self._backup("sh6")
+            before = dict(db.query_rows(self.COUNT_ALL))
+            with self.assertRaises(delete_player.PreflightRefused) as cm:
+                delete_player.delete_player(out, partition_checker=checker)
+            self.assertIn("partition %d" % pid, str(cm.exception))
+            self.assertEqual(dict(db.query_rows(self.COUNT_ALL)), before)       # nothing changed
+            delete_player.delete_player(out, partition_checker=self.OK)
+            with self.assertRaises(restore.RestoreError) as cm:
+                restore.restore(out, partition_checker=checker)
+            self.assertIn("partition %d" % pid, str(cm.exception))
+            self.assertFalse(self._present())
+            restore.restore(out, partition_checker=self.OK)
+        finally:
+            self._helper("update dune.actors set partition_id = %s where id = %d" % (row, actor))
+            self._helper("set search_path to dune, public; select dune.permission_remove_player_rank(%d, %d); "
+                         "select dune.permission_remove_player_rank(%d, 900000201)" % (actor, other, actor))
 
 if __name__ == "__main__":
     unittest.main()

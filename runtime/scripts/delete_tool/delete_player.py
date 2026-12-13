@@ -25,7 +25,7 @@ from .db import WriteTransaction  # noqa: F401  (kept for symmetry with delete_b
 from .db import query_rows
 from .delete_base import (BackupInvalid, DeleteError, DeleteTransaction, PreflightRefused,  # noqa: F401
                           _ownerless, _safe_rollback, measure_delete, measure_handover, read_counters)
-from .restore import RestoreError, _check_partitions, _partitions_of, reach_tables
+from .restore import RestoreError, _check_partitions, _partitions_of, handover_partitions, reach_tables
 
 
 def _read_manifest(backup_dir):
@@ -119,7 +119,7 @@ def delete_player(backup_dir, partition_checker=None, report=None, progress=None
         if any(k.split("(")[0] in ("placeables", "building_instances") for k in manifest["nulled_rows"]):
             raise PreflightRefused("another base's pieces or placeables point at this player's things: not deleted")
         ownerless_before, orphans_before = _ownerless(tx), _stored_orphans(tx)
-        partitions = _partitions_of(tx, by_table)
+        partitions = _partitions_of(tx, by_table) | handover_partitions(tx.query, now["handovers"])
         try:
             _check_partitions(partitions, checker)           # first write is next
         except RestoreError as exc:

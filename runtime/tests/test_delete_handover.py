@@ -124,48 +124,63 @@ class ApplyAndReverse(unittest.TestCase):
 
     def test_the_leaving_owner_is_demoted_first_and_the_server_promoted_last(self):
         tx = FakeTx({OWNER: 1, MEMBER: 2})
-        handover.apply(tx, [self.entry])
+        handover.apply(tx, [self.entry], fresh=tx.query)
         sets = [u for u in tx.updates if "permission_set_player_rank" in u]
         self.assertEqual(len(sets), 2)
         self.assertIn("(%d, %d, 2::smallint" % (BASE, OWNER), sets[0])
         self.assertIn("(%d, %d, 1::smallint" % (BASE, SERVER), sets[1])
         self.assertEqual(tx.rows, {OWNER: 2, MEMBER: 2, SERVER: 1})
         self.assertTrue(any("for update" in u for u in tx.updates))     # the base's actor row is locked first
+        self.assertLess([i for i, u in enumerate(tx.updates) if "for update" in u][0],
+                        [i for i, u in enumerate(tx.updates) if "permission_set" in u][0])
 
     def test_a_roster_that_changed_since_the_plan_refuses_and_writes_nothing(self):
         tx = FakeTx({OWNER: 1, MEMBER: 2, 999: 3})
         with self.assertRaises(handover.HandoverError):
-            handover.apply(tx, [self.entry])
+            handover.apply(tx, [self.entry], fresh=tx.query)
         self.assertFalse([u for u in tx.updates if "permission_set" in u])
+
+    def test_an_edit_the_transaction_snapshot_cannot_see_is_found_by_the_fresh_read(self):
+        # The transaction (REPEATABLE READ) still shows the planned roster; a Console edit committed since
+        # is only visible to a fresh session.
+        tx = FakeTx({OWNER: 1, MEMBER: 2})
+        committed = FakeTx({OWNER: 1, MEMBER: 2, 999: 3})
+        with self.assertRaises(handover.HandoverError) as cm:
+            handover.apply(tx, [self.entry], fresh=committed.query)
+        self.assertIn("changed since the plan", str(cm.exception))
+        self.assertFalse([u for u in tx.updates if "permission_set" in u])
+        self.assertTrue(any("for update" in u for u in tx.updates))
 
     def test_a_changed_game_function_refuses_before_anything_is_written(self):
         tx = FakeTx({OWNER: 1, MEMBER: 2})
         with mock.patch.object(functions, "check", side_effect=functions.FunctionError("changed")):
             with self.assertRaises(handover.HandoverError):
-                handover.apply(tx, [self.entry])
+                handover.apply(tx, [self.entry], fresh=tx.query)
         self.assertEqual(tx.updates, [])
 
     def test_reverse_puts_the_owner_and_the_server_row_back(self):
-        # after the delete the owner row came back at rank 1 from the backup; the Server is still at 1
+        # the restore inserted the owner row at rank 1 in its transaction; a fresh session sees only the Server
+        committed = FakeTx({MEMBER: 2, SERVER: 1})
         tx = FakeTx({OWNER: 1, MEMBER: 2, SERVER: 1})
-        notes = handover.reverse(tx, [self.entry])
+        notes = handover.reverse(tx, [self.entry], fresh=committed.query)
         self.assertEqual(tx.rows, {OWNER: 1, MEMBER: 2})
         self.assertIn("removed", notes[0])
+        self.assertTrue(any("for update" in u for u in tx.updates))     # same lock the Console edits take
         keep = dict(self.entry, server_rank=3)
         tx = FakeTx({OWNER: 1, MEMBER: 2, SERVER: 1})
-        handover.reverse(tx, [keep])
+        handover.reverse(tx, [keep], fresh=committed.query)
         self.assertEqual(tx.rows, {OWNER: 1, MEMBER: 2, SERVER: 3})
 
     def test_reverse_refuses_a_base_that_was_handed_on_since(self):
-        tx = FakeTx({OWNER: 1, MEMBER: 1})                  # someone else owns it now, the Server is gone
+        committed = FakeTx({MEMBER: 1})                     # someone else owns it now, the Server is gone
+        tx = FakeTx({OWNER: 1, MEMBER: 1})
         with self.assertRaises(handover.HandoverError):
-            handover.reverse(tx, [self.entry])
-        self.assertEqual(tx.updates, [])
+            handover.reverse(tx, [self.entry], fresh=committed.query)
+        self.assertFalse([u for u in tx.updates if "permission_set" in u or "permission_remove" in u])
 
     def test_reverse_skips_a_base_that_no_longer_exists(self):
-        tx = FakeTx({})
-        tx.query = lambda sql: []
-        notes = handover.reverse(tx, [self.entry])
+        gone = mock.Mock(return_value=[])
+        notes = handover.reverse(FakeTx({}), [self.entry], fresh=gone)
         self.assertIn("nothing to put back", notes[0])
 
 

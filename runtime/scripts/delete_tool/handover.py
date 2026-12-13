@@ -102,7 +102,15 @@ def expected_after(entry):
     return sorted(rows.items())
 
 
-def apply(tx, entries):
+def lock(tx, entries):
+    """Take the lock the Console's roster edits take (the base's actor row), in actor order so two
+    runs cannot deadlock. A concurrent edit then waits for this transaction, and a roster read from a
+    fresh session under the lock stays true until the commit."""
+    for actor in sorted({int_id(e["actor"]) for e in entries}):
+        tx.execute_update("select id from dune.actors where id = %d for update" % actor)
+
+
+def apply(tx, entries, fresh=None):
     """Hand every entry over inside the caller's write transaction. Refuses (HandoverError) when a
     roster is not what the plan recorded, and checks the result inside the same transaction.
 
@@ -114,19 +122,22 @@ def apply(tx, entries):
         functions.check(FUNCTIONS, query=tx.query)
     except functions.FunctionError as exc:
         raise HandoverError(str(exc))
+    fq = fresh or query_rows
+    lock(tx, entries)
     for e in sorted(entries, key=lambda x: x["actor"]):
         actor = int_id(e["actor"])
-        tx.execute_update("select id from dune.actors where id = %d for update" % actor)
-        if not tx.query("select 1 from dune.permission_actor where actor_id = %d" % actor):
+        if not fq("select 1 from dune.permission_actor where actor_id = %d" % actor):
             raise HandoverError("base %d is no longer claimed" % actor)
-        now = [[p, r] for p, r in read_roster(actor, tx.query)]
+        # A fresh session, under the lock: the transaction is REPEATABLE READ, so its own reads would
+        # still show the roster as of its first statement and miss a Console edit committed since.
+        now = [[p, r] for p, r in read_roster(actor, fq)]
         if now != e["roster"]:
             raise HandoverError("the roster of base %d changed since the plan: %s now, %s planned"
                                 % (actor, now, e["roster"]))
         tx.execute_update("select dune.permission_set_player_rank(%d, %d, %d::smallint, '%d')"
-                 % (actor, e["owner"], MEMBER_RANK, int(e["map_name_id"])))
+                          % (actor, e["owner"], MEMBER_RANK, int(e["map_name_id"])))
         tx.execute_update("select dune.permission_set_player_rank(%d, %d, %d::smallint, '%d')"
-                 % (actor, e["server"], OWNER_RANK, int(e["map_name_id"])))
+                          % (actor, e["server"], OWNER_RANK, int(e["map_name_id"])))
         after = read_roster(actor, tx.query)
         if after != expected_after(e):
             raise HandoverError("base %d after the hand-over holds %s, expected %s"
@@ -135,7 +146,7 @@ def apply(tx, entries):
             raise HandoverError("base %d does not have exactly one owner, the Server identity" % actor)
 
 
-def reverse(tx, entries):
+def reverse(tx, entries, fresh=None):
     """Put the rosters back after a restore of the player (spec 4.6.1 rule 5).
 
     Runs inside the restore transaction, after the backup's rows are inserted: the former owner is
@@ -150,15 +161,18 @@ def reverse(tx, entries):
         functions.check(FUNCTIONS, query=tx.query)
     except functions.FunctionError as exc:
         raise HandoverError(str(exc))
+    fq = fresh or query_rows
+    lock(tx, entries)                      # idempotent: restore takes it before its first write too
     for e in entries:
         actor = int_id(e["actor"])
-        if not tx.query("select 1 from dune.permission_actor where actor_id = %d" % actor):
+        if not fq("select 1 from dune.permission_actor where actor_id = %d" % actor):
             notes.append("base %d no longer exists or is unclaimed: nothing to put back" % actor)
             continue
-        now = read_roster(actor, tx.query)
-        owners = sorted(p for p, r in now if r == OWNER_RANK)
-        want = sorted([e["owner"], e["server"]])
-        if owners != want:
+        # Committed state from a fresh session, under the lock (the transaction's own snapshot may be old).
+        # The former owner's row is only in this transaction, so the Server identity must still be the
+        # only owner.
+        owners = sorted(p for p, r in read_roster(actor, fq) if r == OWNER_RANK)
+        if owners != [e["server"]]:
             raise HandoverError(
                 "base %d is not as the hand-over left it (rank-1 holders now %s): hand it back by hand in the "
                 "Console, then restore" % (actor, owners))
