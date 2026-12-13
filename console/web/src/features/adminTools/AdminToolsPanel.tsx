@@ -630,6 +630,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   }, [transferResult?.status, transferResult?.title]);
 
   async function hydrateOnlinePlayers() {
+    if (inFlightActions.current.has("global")) return; // do not ask for confirmation of an action that would be dropped
     const response = await playersApi.online();
     const targets = (response.rows || []).map((player) => String(player.action_player_id || player.funcom_id || player.fls_id || "")).filter(Boolean);
     if (!targets.length) {
@@ -646,6 +647,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   }
 
   async function kickAllPlayers() {
+    if (inFlightActions.current.has("global")) return;
     const response = await playersApi.online();
     const onlineCount = (response.rows || []).filter((player) => String(player.action_player_id || player.funcom_id || player.fls_id || "")).length;
     if (!onlineCount) {
@@ -682,6 +684,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   }
 
   async function toggleMessageOfTheDay(nextEnabled: boolean) {
+    if (inFlightActions.current.has("message-of-the-day")) return; // no optimistic flip for a request that will not be sent
     const previous = messageOfTheDay;
     const next = { ...messageOfTheDay, enabled: nextEnabled };
     setMessageOfTheDay(next);
@@ -698,6 +701,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   }
 
   async function restoreMessageOfTheDay() {
+    if (inFlightActions.current.has("message-of-the-day")) return;
     if (!(await confirmAction("Restore the Message of the Day defaults?", { title: "Restore Message of the Day", confirmLabel: "Restore Defaults" }))) return;
     await runAdminAction("message-of-the-day", "Restoring Message of the Day", async () => {
       const result = await adminApi.restoreMessageOfTheDay();
@@ -718,6 +722,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   }
 
   async function restorePlayerAnnouncements() {
+    if (inFlightActions.current.has("player-announcements")) return;
     if (!(await confirmAction("Restore the join and leave announcement defaults?", { title: "Restore Player Announcements", confirmLabel: "Restore Defaults" }))) return;
     await runAdminAction("player-announcements", "Restoring player announcements", async () => {
       const result = await adminApi.restorePlayerAnnouncements();
@@ -766,8 +771,8 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
           <div className="live-player-action-row">
             <h4 id="live-player-actions-title" className="live-tool-section-title">Player Actions</h4>
             <div className="action-line">
-              <button type="button" className="success" onClick={() => run(hydrateOnlinePlayers)}>Hydrate All</button>
-              <button type="button" className="danger" onClick={() => run(kickAllPlayers)}>Kick All</button>
+              <button type="button" className="success" disabled={actionBusy("global")} onClick={() => run(hydrateOnlinePlayers)}>Hydrate All</button>
+              <button type="button" className="danger" disabled={actionBusy("global")} onClick={() => run(kickAllPlayers)}>Kick All</button>
             </div>
           </div>
           <InlineActionResult result={actionResult} resultKey="global" />
@@ -786,7 +791,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
           <section className="broadcast-line motd-line">
             <div className="panel-title schedule-panel-title motd-panel-title">
               <h4>Message of the Day</h4>
-              <label className={`switch-checkbox ${messageOfTheDay.enabled ? "enabled" : "disabled"}`}><input type="checkbox" checked={messageOfTheDay.enabled} onChange={(event) => run(() => toggleMessageOfTheDay(event.target.checked))} /><span className="switch-label">MOTD</span><strong className="switch-state">{messageOfTheDay.enabled ? "ON" : "OFF"}</strong></label>
+              <label className={`switch-checkbox ${messageOfTheDay.enabled ? "enabled" : "disabled"}`}><input type="checkbox" checked={messageOfTheDay.enabled} disabled={actionBusy("message-of-the-day")} onChange={(event) => run(() => toggleMessageOfTheDay(event.target.checked))} /><span className="switch-label">MOTD</span><strong className="switch-state">{messageOfTheDay.enabled ? "ON" : "OFF"}</strong></label>
             </div>
             {messageOfTheDayDirty && <p className="dirty-note">Unsaved changes: Message of the Day</p>}
             <p className="muted">Private message shown {messageOfTheDayDeliveryDescription(messageOfTheDay.deliveryMode)}. Use <code>{"{playerName}"}</code> for the character's name.</p>
@@ -795,8 +800,8 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
             <label className="compact-select motd-delivery-field">Delivery<select value={messageOfTheDay.deliveryMode} onChange={(event) => setMessageOfTheDay((current) => ({ ...current, deliveryMode: event.target.value as MessageOfTheDaySettings["deliveryMode"] }))}><option value="login">Once Per Login</option><option value="daily">Once Per Day</option><option value="map">Every Map Transfer</option></select></label>
             <label className="broadcast-message">Message<textarea rows={3} value={messageOfTheDay.message} onChange={(event) => setMessageOfTheDay((current) => ({ ...current, message: event.target.value }))} placeholder="Message shown to players" /></label>
             <div className="broadcast-controls-row">
-              <button disabled={!messageOfTheDayDirty} onClick={() => run(saveMessageOfTheDay)}>Save MOTD</button>
-              <button onClick={() => run(restoreMessageOfTheDay)}>Restore Defaults</button>
+              <button disabled={!messageOfTheDayDirty || actionBusy("message-of-the-day")} onClick={() => run(saveMessageOfTheDay)}>Save MOTD</button>
+              <button disabled={actionBusy("message-of-the-day")} onClick={() => run(restoreMessageOfTheDay)}>Restore Defaults</button>
               <InlineActionResult result={actionResult} resultKey="message-of-the-day" />
             </div>
           </section>
@@ -814,8 +819,8 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
             </label>
             <label className="broadcast-message">Leave Message<textarea rows={2} value={playerAnnouncements.leaveMessage} onChange={(event) => setPlayerAnnouncements((current) => ({ ...current, leaveMessage: event.target.value }))} placeholder={DEFAULT_PLAYER_LEAVE_MESSAGE} /></label>
             <div className="broadcast-controls-row">
-              <button disabled={!playerAnnouncementsDirty} onClick={() => run(savePlayerAnnouncements)}>Save</button>
-              <button onClick={() => run(restorePlayerAnnouncements)}>Restore Defaults</button>
+              <button disabled={!playerAnnouncementsDirty || actionBusy("player-announcements")} onClick={() => run(savePlayerAnnouncements)}>Save</button>
+              <button disabled={actionBusy("player-announcements")} onClick={() => run(restorePlayerAnnouncements)}>Restore Defaults</button>
               <InlineActionResult result={actionResult} resultKey="player-announcements" />
             </div>
           </section>
