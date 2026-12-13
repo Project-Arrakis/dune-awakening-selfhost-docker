@@ -102,6 +102,10 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   const [mapChatMode, setMapChatMode] = useState<"send" | "schedules">("send");
   const [history, setHistory] = useState("");
   const [actionResult, setActionResult] = useState<InlineResult | null>(null);
+  // Keys of admin actions that are in flight. The ref is the synchronous guard (a second click in the same
+  // tick must not start a second request); the state mirrors it so buttons can render disabled.
+  const inFlightActions = useRef<Set<string>>(new Set());
+  const [busyActions, setBusyActions] = useState<string[]>([]);
   const resultTimer = useRef<number | null>(null);
   const scheduleSaving = scheduleResult?.status === "running";
   const restartScheduleValues = parseKeyValueText(restartSchedule?.stdout || "");
@@ -166,14 +170,22 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   }
 
   async function runAdminAction(key: string, pendingText: string, action: () => Promise<unknown>, successText: string, successTone: "success" | "danger" = "success", failureText?: string | ((error: unknown) => string)) {
+    // One request per action key at a time: a double click or Enter-repeat must not send the same broadcast twice.
+    if (inFlightActions.current.has(key)) return;
+    inFlightActions.current.add(key);
+    setBusyActions(Array.from(inFlightActions.current));
     showActionResult(key, pendingText, "neutral", true);
     try {
       await action();
       showActionResult(key, successText, successTone);
     } catch (error) {
       showActionResult(key, typeof failureText === "function" ? failureText(error) : failureText || friendlyInlineError(error), "danger");
+    } finally {
+      inFlightActions.current.delete(key);
+      setBusyActions(Array.from(inFlightActions.current));
     }
   }
+  const actionBusy = (key: string) => busyActions.includes(key);
 
   async function loadHistory(open = false) {
     setHistory((await adminApi.history()).stdout || "");
@@ -645,9 +657,17 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   }
 
   async function sendBroadcast() {
+    const sentTitle = broadcastTitle;
+    const sentBody = broadcastBody;
+    const sentDuration = broadcastDuration;
     await runAdminAction("broadcast", "Sending broadcast message", async () => {
-      await adminApi.broadcast(broadcastTitle, broadcastBody, Number(broadcastDuration || 30));
-      await loadHistory(true);
+      await adminApi.broadcast(sentTitle, sentBody, Number(sentDuration || 30));
+      // The message is out: clear the form (unless the operator already started a new one) before anything
+      // that can fail, so a failed history refresh is never reported as a failed send that invites a resend.
+      setBroadcastTitle((current) => current === sentTitle ? "" : current);
+      setBroadcastBody((current) => current === sentBody ? "" : current);
+      setBroadcastDuration((current) => current === sentDuration ? "30" : current);
+      await loadHistory(true).catch(() => undefined);
     }, "Broadcast message was sent successfully.");
   }
 
@@ -709,9 +729,11 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
 
   async function sendMapChat() {
     const target = mapChatOptions.find((option) => option.key === mapChatTarget) || mapChatOptions[0] || defaultMapChatOptions()[0];
+    const sentBody = mapChatBody;
     await runAdminAction("map-chat", "Sending map chat message", async () => {
-      await adminApi.mapChat(target.chatRegion, target.dimension, mapChatBody);
-      await loadHistory(true);
+      await adminApi.mapChat(target.chatRegion, target.dimension, sentBody);
+      setMapChatBody((current) => current === sentBody ? "" : current);
+      await loadHistory(true).catch(() => undefined);
     }, "Map chat message was sent successfully.");
   }
 
@@ -805,7 +827,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
             <label className="broadcast-message">Broadcast Body<textarea rows={3} value={broadcastBody} onChange={(event) => setBroadcastBody(event.target.value)} placeholder="Message shown to online players" /></label>
             <div className="broadcast-controls-row">
               <label className="inline-field">Duration Seconds<input type="number" min="1" max="3600" value={broadcastDuration} onChange={(event) => setBroadcastDuration(event.target.value)} /></label>
-              <button onClick={() => run(sendBroadcast)}>Send Broadcast</button>
+              <button disabled={actionBusy("broadcast")} onClick={() => run(sendBroadcast)}>Send Broadcast</button>
               <InlineActionResult result={actionResult} resultKey="broadcast" />
             </div>
           </section>
@@ -818,7 +840,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
               </select></label>
               <label className="broadcast-message">Message<textarea rows={3} value={mapChatBody} onChange={(event) => setMapChatBody(event.target.value)} placeholder="Message shown in this map chat" /></label>
               <div className="broadcast-controls-row">
-                <button onClick={() => run(sendMapChat)}>Send Message</button>
+                <button disabled={actionBusy("map-chat")} onClick={() => run(sendMapChat)}>Send Message</button>
                 <InlineActionResult result={actionResult} resultKey="map-chat" />
               </div>
             </div> : <ScheduledMapMessages mapOptions={mapChatOptions} confirmAction={confirmAction} onDelivery={() => loadHistory(true)} />}
