@@ -2609,8 +2609,9 @@ describe("BaseInventoryTab", () => {
       expect(giveItemBox().value).toBe("AzuriteOre");
       expect(giveQuantity().value).toBe("20");
 
+      // The selected item stays across the mode switch (see the test above), so Fill starts with it chosen.
       switchToFillMode();
-      await pickItem("Item to fill", "AzuriteOre");
+      expect(fillItemBox().value).toBe("AzuriteOre");
       fireEvent.change(fillQuantity(), { target: { value: "30" } });
       fireEvent.click(screen.getByRole("button", { name: "Fill Amount" }));
       await waitFor(() => expect(basesApi.fillContainerItem).toHaveBeenCalledTimes(1));
