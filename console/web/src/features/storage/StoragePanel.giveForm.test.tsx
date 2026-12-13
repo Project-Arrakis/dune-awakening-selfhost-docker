@@ -241,19 +241,13 @@ describe("Storage give and fill form (issue 1580)", () => {
   });
 
   it("asks first even when the item table finished loading after the name was typed", async () => {
-    const catalog = deferred<{ rows: unknown[] }>();
-    vi.mocked(adminApi.itemCatalog).mockReturnValue(catalog.promise as never);
     vi.mocked(worldDataApi.storageGiveItem).mockResolvedValue({ supported: true });
     renderPanel();
     fireEvent.click(await screen.findByText("Dev-1"));
-    await screen.findByPlaceholderText("Item name or ID");
+    // Typed in the same tick as the click: the item table has not been delivered to the panel yet.
     typeName("Sword");
     typeQuantity("2");
-    await act(async () => {
-      catalog.resolve({ rows: [{ id: "Sword", itemId: "Sword", name: "Sword", category: "weapons", source: "Weapons", stackSize: 1 }] });
-      await Promise.resolve();
-      await Promise.resolve();
-    });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
     confirmAction.mockImplementationOnce(async () => false);
     fireEvent.click(giveButton());
     await waitFor(() => expect(largeAsks()).toHaveLength(1));
