@@ -132,7 +132,9 @@ that already holds 500 leaves two rows, not one of 800. Merging would have to pi
 game's own stack limits are not modelled here.
 
 **The slot is not chooseable.** The row lands at `max(position_index) + 1` within the resolved inventory —
-0 for an empty container. Clicking an empty grid cell is a shortcut to the form, not a placement target, and
+0 for an empty container. When that index would be past the last slot of a slot-capped container (the top slot
+is taken while the container is not full, which Storage Give can leave behind), the row lands in the **lowest
+free slot inside the grid** instead, so an add never writes outside `max_item_count`. Clicking an empty grid cell is a shortcut to the form, not a placement target, and
 nothing in the UI may promise a specific slot: the empty cell's accessible name is "Add an item to this
 container", and the confirm dialog's Slot line reads "Next free slot". The response reports where it
 actually landed, which is a statement of fact rather than a promise.
@@ -143,6 +145,15 @@ uncapped, matching `giveItemToStorage` and `giveItemToPlayer`; no shipped storag
 path deliberately places exactly one row in one slot, an item with catalogued stack data (issue #430) has an
 oversized quantity **clamped to one full stack** (reported via `requested`/`clamped` and named in the
 response message) rather than split across rows the way Give/Fill splits.
+
+**Volume is enforced like Give.** When the container has a `max_item_volume` above 0 and the item has a
+catalogued volume, a quantity that does not fit the remaining volume is **clamped to what fits** (reported via
+`requested`/`clamped`, `clampReason: "volume"` and the response message), and a container with no room for
+even one unit refuses the add. `volume_override` is per unit, so every resident row counts its volume times
+its stack, and a resident item of unknown volume refuses the add rather than being guessed at. A
+`max_item_volume` of 0, a schema without the column, or an item with no catalogued volume means no volume
+check, as for Give. When both limits apply the volume clamp wins the reported `clampReason`; a stack-limit
+clamp alone reports `"stack-limit"`.
 
 **Durability is left alone.** The insert calls `buildItemStats` without a durability argument, so clothing
 and weapons get the usual 100/100 fallback while ore, spice and salvage get an empty stat block — which is
