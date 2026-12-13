@@ -45,7 +45,7 @@ next regression of the same item. Every reason has a **decision**:
 
 Also recorded, from the same investigation: Glacial Ice and Processed Ice stay out on purpose
 (`ice-buyback-loop`: their vendor prices would let buyback pay for a free refining loop); the placeholder-named
-and NPC items are `placeholder`; every other item the game tags `Items.ExcludeFromExchange` is `game-excluded`.
+and NPC items are `placeholder`; every other item the game tags as not exchangeable is `game-excluded`.
 
 ## What this does not do
 

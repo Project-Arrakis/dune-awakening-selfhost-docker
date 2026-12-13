@@ -4,7 +4,7 @@
   "sources": {
     "Contracts": {
       "decision": "excluded",
-      "reason": "Contract items are not tradeable. The plan's notes list contracts as excluded, and the game tags every contract Items.ExcludeFromExchange."
+      "reason": "Contract items are not tradeable. The plan's notes list contracts as excluded, and the game tags every contract as not exchangeable."
     },
     "Customizations": {
       "decision": "unverified",
@@ -18,7 +18,7 @@
   "reasons": {
     "game-excluded": {
       "decision": "excluded",
-      "text": "Tagged Items.ExcludeFromExchange by the game (build 1.6.0.1), so the exchange refuses it."
+      "text": "Tagged by the game as not exchangeable, so the exchange refuses it."
     },
     "placeholder": {
       "decision": "excluded",
