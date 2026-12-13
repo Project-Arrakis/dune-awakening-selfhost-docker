@@ -50,7 +50,7 @@ const editButton = () => screen.findByRole("button", { name: /Edit augments on O
 
 async function pick(name: string) {
   fireEvent.click(document.querySelector(".augment-dropdown-control") as HTMLElement);
-  fireEvent.click(await screen.findByLabelText(name));
+  fireEvent.click(await screen.findByLabelText(new RegExp(name)));
 }
 
 beforeEach(() => {
@@ -138,7 +138,7 @@ describe("VehiclePartAugments", () => {
     mount({ module: psu({ augments: [AIR, HEAT] }) });
     fireEvent.click(await editButton());
     fireEvent.click(document.querySelector(".augment-dropdown-control") as HTMLElement);
-    expect(await screen.findByLabelText("Name of Armor1")).toBeDisabled();
+    expect(await screen.findByLabelText(/Name of Armor1/)).toBeDisabled();
   });
 
   it.each([
