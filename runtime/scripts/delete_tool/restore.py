@@ -24,7 +24,7 @@ import json
 import os
 import re
 
-from . import backup, closure, db, partition, schema, triggers
+from . import backup, closure, db, handover, partition, schema, triggers
 from .db import WriteTransaction
 
 
@@ -239,6 +239,14 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
         if counts != want or ncounts != manifest["nulled_rows"]:
             raise RestoreError("restored closure differs from the backup: %s %s vs %s %s"
                                % (counts, ncounts, want, manifest["nulled_rows"]))
+        shared = manifest.get("player", {}).get("handovers") if isinstance(manifest.get("player"), dict) else None
+        if shared:                                      # spec 4.6.1 rule 5: the rosters go back as they were
+            try:
+                notes = handover.reverse(tx, shared)
+            except handover.HandoverError as exc:
+                raise RestoreError(str(exc))
+            if report is not None:
+                report.extend(notes)
         _check_partitions(partitions, checker)          # again, right before the commit
         tx.commit()
         return {t: len(k) for t, k in inserted.items()}

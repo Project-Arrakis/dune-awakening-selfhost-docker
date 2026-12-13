@@ -2,6 +2,9 @@
  "format": 1,
  "functions": {
   "dune.disband_guild(bigint)": "c2c7b3633310fc451c9fd7f73d6a940ff196a6c817e40ac45a66185ee1ec959a",
-  "dune.guilds_get_exclusive_operation_lock()": "cbb05436f0d30c876410f224ea122e79908e28d2df7f26424f6bfd2b99a643dd"
+  "dune.guilds_get_exclusive_operation_lock()": "cbb05436f0d30c876410f224ea122e79908e28d2df7f26424f6bfd2b99a643dd",
+  "dune.permission_actor_create_or_update_base_marker(bigint,bigint,smallint)": "50d9ed5c005691a146d3b2e05d2353d5dd1176b9f196b969338a34910b1af460",
+  "dune.permission_remove_player_rank(bigint,bigint)": "7ae69119748c258207fe2be2c5ff701a43725ed03eec313269f98816b79fbd8e",
+  "dune.permission_set_player_rank(bigint,bigint,smallint,text)": "f9cd2b33917e6ba4e67a542581b3f972a64c2d80dee4b92adff9b84ba0ef98ac"
  }
 }

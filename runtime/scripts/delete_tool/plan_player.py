@@ -12,6 +12,7 @@ import hashlib
 import re
 
 from .db import int_id, query_rows
+from . import handover
 from .plan_base import SERVER_PLAYER_ID
 
 RESERVED_IDENTITIES = (SERVER_PLAYER_ID, 900000101, 900000301)   # Server, GM, Message of the Day
@@ -151,7 +152,7 @@ def plan_player(ident, query=None):
                                  % len(c["backed_up_bases"]))
         for t in c["owned"]:
             if t["shared_with"]:
-                c["warnings"].append("%s %d is used by other active players %s: goes to the server / a co-user (spec 4.6)"
+                c["warnings"].append("%s %d is used by other active players %s: a base goes to the server, a vehicle blocks for now (spec 4.6)"
                                      % (t["kind"], t["actor"], t["shared_with"]))
     return {"requested": shown(ident), "found": True, "account": account, "characters": chars}
 
@@ -174,7 +175,7 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, batch
     from . import online, plan_base          # online needs the database layer; keep imports local
     query = query or query_rows
     out = {"characters": [], "account": plan.get("account"), "actors": set(), "kinds": {},
-           "blocks": [], "notices": [], "guild_disbands": set(), "guild_members": {}}
+           "blocks": [], "notices": [], "guild_disbands": set(), "guild_members": {}, "handovers": []}
     if not plan.get("found"):
         out["blocks"].append("player not found")
         out["actors"] = []
@@ -183,7 +184,7 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, batch
     # Controllers of every player in this run: a guild whose members are all in it is disbanded first.
     batch = set(batch_controllers) if batch_controllers is not None else {c["controller"] for c in plan["characters"]}
     totems = []
-    counts = out["counts"] = {"bases": 0, "vehicles": 0, "stored": 0, "loose": 0}
+    counts = out["counts"] = {"bases": 0, "vehicles": 0, "stored": 0, "loose": 0, "handover": 0}
 
     def add(kind, ids):
         ids = {int(i) for i in ids}
@@ -222,9 +223,19 @@ def delete_roots(plan, query=None, raw_only=False, partition_checker=None, batch
         for t in c["owned"]:
             if t["actor"] in stored_ids:
                 continue                      # a stored vehicle goes with its owner (spec 4.6.3)
-            if t["shared_with"]:
+            if t["shared_with"] and t["kind"] == "base":
+                # Spec 4.6.1: the base stays and the Server identity owns it. Nothing of it is backed up
+                # or deleted, so it is not counted among the bases or added to the actors.
+                entry, why = handover.plan_one(t, k, query)
+                if entry is None:
+                    out["blocks"].append(why)
+                else:
+                    entry["with"] = list(t["shared_with"])
+                    out["handovers"].append(entry)
+                    counts["handover"] += 1
+            elif t["shared_with"]:
                 out["blocks"].append(
-                    "%s %d is used by other active players %s: the hand-over to the server is not built yet"
+                    "%s %d is used by other active players %s: a shared vehicle's hand-over is not built yet"
                     % (t["kind"], t["actor"], t["shared_with"]))
             elif t["kind"] == "base":
                 totems.append(t["actor"])
