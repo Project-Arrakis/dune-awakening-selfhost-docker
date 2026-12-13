@@ -38,6 +38,7 @@ const EXPECTED = [
   ["POST", p("/give-item-id"), "players:give-item"],
   ["POST", p("/give-items"), "players:give-item"],
   ["POST", p("/augment-item"), "players:give-item"],
+  ["POST", p("/augment-vehicle-module"), "players:give-item"],
   ["POST", p("/spawn-vehicle"), "players:give-item"],
 
   ["POST", p("/add-currency"), "players:grant"],

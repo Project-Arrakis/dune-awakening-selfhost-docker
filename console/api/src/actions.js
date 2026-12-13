@@ -874,6 +874,9 @@ export const REGEX_ACTIONS_BY_METHOD_PATTERN = [
   { method: "POST",   pattern: /^\/api\/players\/[^/]+\/give-item-id$/, action: "players:give-item" },
   { method: "POST",   pattern: /^\/api\/players\/[^/]+\/give-items$/, action: "players:give-item" },
   { method: "POST",   pattern: /^\/api\/players\/[^/]+\/augment-item$/, action: "players:give-item" },
+  // Vehicle part (PSU) augments are the same kind of write as augmenting an item,
+  // so they sit behind the same action rather than a new one.
+  { method: "POST",   pattern: /^\/api\/players\/[^/]+\/augment-vehicle-module$/, action: "players:give-item" },
   { method: "POST",   pattern: /^\/api\/players\/[^/]+\/spawn-vehicle$/, action: "players:give-item" },
 
   { method: "POST",   pattern: /^\/api\/players\/[^/]+\/add-currency$/, action: "players:grant" },

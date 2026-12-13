@@ -2274,6 +2274,7 @@ async function handleApi(req, res, path) {
     if (vehicleDeletePending(Number(body?.vehicleId))) throw new Error(VEHICLE_DELETE_PENDING_MESSAGE);
     return duneDb.refuelVehicle(db, playerId, body);
   });
+  if (path.match(/^\/api\/players\/[^/]+\/augment-vehicle-module$/) && req.method === "POST") return playerVehicleModuleAugmentRoute(req, res, path);
   if (path.match(/^\/api\/players\/[^/]+\/augment-item$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.augment-item", "APPLY AUGMENTS", (playerId, body) => duneDb.augmentInventoryItem(db, playerId, body.itemId, { augments: body.augments, augmentQuality: body.augmentQuality }));
   if (path.match(/^\/api\/players\/[^/]+\/inventory\/[^/]+$/) && req.method === "DELETE") return inventoryDeleteRoute(req, res, path);
   if (path.match(/^\/api\/players\/[^/]+\/inventory\/[^/]+$/) && req.method === "PATCH") return inventoryUpdateRoute(req, res, path);
@@ -6757,6 +6758,64 @@ async function playerVehicleDecayRepairRoute(req, res, path) {
         : stoppedTargets.length
           ? `Vehicle durability was repaired and ${stoppedTargets.length} affected map server${stoppedTargets.length === 1 ? " was" : "s were"} restarted.`
           : "Vehicle durability was repaired. All affected maps were already stopped."
+    };
+  }, { playerId });
+}
+
+// Sets the augments of one mounted vehicle part (a PSU). The game keeps a loaded
+// vehicle's parts in memory, so a live map would overwrite the edit: the
+// request is fully checked first, a backup is taken, the connected map is
+// stopped, the part is written, and only maps stopped here are started again.
+async function playerVehicleModuleAugmentRoute(req, res, path) {
+  const playerId = decodeURIComponent(path.split("/")[3]);
+  return directDbMutation(req, res, "players.augment-vehicle-module", "APPLY AUGMENTS", async (body) => {
+    if (vehicleDeletePending(Number(body?.vehicleId))) throw new Error(VEHICLE_DELETE_PENDING_MESSAGE);
+    const inspection = await duneDb.inspectVehicleModuleAugment(db, playerId, body);
+    const target = inspection.target;
+    // A vehicle with no partition is stored or unloaded and safe to update. One
+    // on a partition is only safe once the console can tell whether that map
+    // server is running.
+    if (target.partitionId > 0) {
+      if (!inspection.restartSupported) {
+        throw new Error("Vehicle augments cannot safely verify the affected map server on this database version.");
+      }
+      if (!target.partitionMap) {
+        throw new Error(`Vehicle augments cannot safely resolve ${vehicleRepairTargetLabel(target)} to a managed map server.`);
+      }
+    }
+    await runDune(config, buildDuneArgs("backupCreate"), { env: { DB_BACKUP_ORIGIN: "restore-safety" } });
+
+    const stoppedTargets = [];
+    let operationError = null;
+    let result = null;
+    try {
+      if (target.partitionId > 0 && target.connected) {
+        await runVehicleRepairRestartCommand(vehicleRepairRestartCommands(target).stop);
+        stoppedTargets.push(target);
+      }
+      result = await duneDb.augmentVehicleModule(db, playerId, body);
+    } catch (error) {
+      operationError = error;
+    }
+
+    const restartFailures = await restartVehicleRepairTargets(stoppedTargets);
+    if (operationError) {
+      if (restartFailures.length) {
+        throw new Error(`${operationError.message} Affected map restart also failed: ${restartFailures.join("; ")}`);
+      }
+      throw operationError;
+    }
+    return {
+      ...result,
+      backupCreated: true,
+      mapServersRestarted: stoppedTargets.length,
+      restartedMaps: stoppedTargets.map(vehicleRepairTargetLabel),
+      restartFailures,
+      message: restartFailures.length
+        ? `Vehicle part augments were saved, but the affected map did not restart: ${restartFailures.join("; ")}`
+        : stoppedTargets.length
+          ? `Vehicle part augments were saved and the affected map server was restarted.`
+          : "Vehicle part augments were saved. The vehicle's map was not running."
     };
   }, { playerId });
 }
