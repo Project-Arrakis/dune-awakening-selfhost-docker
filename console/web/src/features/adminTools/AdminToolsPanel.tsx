@@ -169,11 +169,21 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
     if (!pending) resultTimer.current = window.setTimeout(() => setActionResult(null), 5000);
   }
 
-  async function runAdminAction(key: string, pendingText: string, action: () => Promise<unknown>, successText: string, successTone: "success" | "danger" = "success", failureText?: string | ((error: unknown) => string)) {
-    // One request per action key at a time: a double click or Enter-repeat must not send the same broadcast twice.
-    if (inFlightActions.current.has(key)) return;
+  function reserveAction(key: string) {
+    if (inFlightActions.current.has(key)) return false;
     inFlightActions.current.add(key);
     setBusyActions(Array.from(inFlightActions.current));
+    return true;
+  }
+  function releaseAction(key: string) {
+    inFlightActions.current.delete(key);
+    setBusyActions(Array.from(inFlightActions.current));
+  }
+
+  async function runAdminAction(key: string, pendingText: string, action: () => Promise<unknown>, successText: string, successTone: "success" | "danger" = "success", failureText?: string | ((error: unknown) => string), alreadyReserved = false) {
+    // One request per action key at a time: a double click or Enter-repeat must not send the same broadcast twice.
+    // A caller that took the key earlier (to cover a lookup and a confirmation) passes alreadyReserved.
+    if (!alreadyReserved && !reserveAction(key)) return;
     showActionResult(key, pendingText, "neutral", true);
     try {
       await action();
@@ -181,8 +191,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
     } catch (error) {
       showActionResult(key, typeof failureText === "function" ? failureText(error) : failureText || friendlyInlineError(error), "danger");
     } finally {
-      inFlightActions.current.delete(key);
-      setBusyActions(Array.from(inFlightActions.current));
+      releaseAction(key);
     }
   }
   const actionBusy = (key: string) => busyActions.includes(key);
@@ -629,33 +638,43 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
     return () => window.clearTimeout(id);
   }, [transferResult?.status, transferResult?.title]);
 
+  // Hydrate All and Kick All share the "global" key. It is taken before the online-player lookup and held through
+  // the confirmation, so a second global action never reaches a confirmation that would then be silently dropped.
   async function hydrateOnlinePlayers() {
-    if (inFlightActions.current.has("global")) return; // do not ask for confirmation of an action that would be dropped
-    const response = await playersApi.online();
-    const targets = (response.rows || []).map((player) => String(player.action_player_id || player.funcom_id || player.fls_id || "")).filter(Boolean);
-    if (!targets.length) {
-      showActionResult("global", "No players are currently online.", "neutral");
-      return;
+    if (!reserveAction("global")) return;
+    try {
+      const response = await playersApi.online();
+      const targets = (response.rows || []).map((player) => String(player.action_player_id || player.funcom_id || player.fls_id || "")).filter(Boolean);
+      if (!targets.length) {
+        showActionResult("global", "No players are currently online.", "neutral");
+        return;
+      }
+      if (!(await confirmAction(`Hydrate all ${targets.length} online player${targets.length === 1 ? "" : "s"}?`))) return;
+      await runAdminAction("global", `Hydrating ${targets.length} online player${targets.length === 1 ? "" : "s"}`, async () => {
+        const results = await Promise.allSettled(targets.map((target) => playersApi.giveItems(target, [{ itemId: "WaterPack_Consumable", quantity: 10, durability: 1 }], { historyScope: "admin-tools", historyFriendly: "Hydrate All" })));
+        const failed = results.filter((result) => result.status === "rejected" || (result.status === "fulfilled" && result.value.ok === false)).length;
+        await loadHistory(true);
+        if (failed) throw new Error(`Hydration completed with ${failed} failed player${failed === 1 ? "" : "s"}.`);
+      }, `Hydrated ${targets.length} online player${targets.length === 1 ? "" : "s"} successfully.`, "success", undefined, true);
+    } finally {
+      releaseAction("global");
     }
-    if (!(await confirmAction(`Hydrate all ${targets.length} online player${targets.length === 1 ? "" : "s"}?`))) return;
-    await runAdminAction("global", `Hydrating ${targets.length} online player${targets.length === 1 ? "" : "s"}`, async () => {
-      const results = await Promise.allSettled(targets.map((target) => playersApi.giveItems(target, [{ itemId: "WaterPack_Consumable", quantity: 10, durability: 1 }], { historyScope: "admin-tools", historyFriendly: "Hydrate All" })));
-      const failed = results.filter((result) => result.status === "rejected" || (result.status === "fulfilled" && result.value.ok === false)).length;
-      await loadHistory(true);
-      if (failed) throw new Error(`Hydration completed with ${failed} failed player${failed === 1 ? "" : "s"}.`);
-    }, `Hydrated ${targets.length} online player${targets.length === 1 ? "" : "s"} successfully.`);
   }
 
   async function kickAllPlayers() {
-    if (inFlightActions.current.has("global")) return;
-    const response = await playersApi.online();
-    const onlineCount = (response.rows || []).filter((player) => String(player.action_player_id || player.funcom_id || player.fls_id || "")).length;
-    if (!onlineCount) {
-      showActionResult("global", "No players are currently online.", "neutral");
-      return;
+    if (!reserveAction("global")) return;
+    try {
+      const response = await playersApi.online();
+      const onlineCount = (response.rows || []).filter((player) => String(player.action_player_id || player.funcom_id || player.fls_id || "")).length;
+      if (!onlineCount) {
+        showActionResult("global", "No players are currently online.", "neutral");
+        return;
+      }
+      if (!(await confirmAction(`Kick ${onlineCount} online player${onlineCount === 1 ? "" : "s"}?`))) return;
+      await runAdminAction("global", `Kicking ${onlineCount} online player${onlineCount === 1 ? "" : "s"}`, () => runInlineTask(() => adminApi.kickAllOnline("KICK ALL ONLINE PLAYERS")), "All online players were kicked.", "danger", undefined, true);
+    } finally {
+      releaseAction("global");
     }
-    if (!(await confirmAction(`Kick ${onlineCount} online player${onlineCount === 1 ? "" : "s"}?`))) return;
-    await runAdminAction("global", `Kicking ${onlineCount} online player${onlineCount === 1 ? "" : "s"}`, () => runInlineTask(() => adminApi.kickAllOnline("KICK ALL ONLINE PLAYERS")), "All online players were kicked.", "danger");
   }
 
   async function sendBroadcast() {
