@@ -446,6 +446,10 @@ export function VehiclesPanel({ onError, confirmAction, focusRequest }: Vehicles
             vehiclesCache = null;
             void load({ q: submittedQ, status, page, pageSize, sortColumn, sortDirection }, { silent: true });
           }}
+          onAugmentsSaved={() => {
+            vehiclesCache = null;
+            void load({ q: submittedQ, status, page, pageSize, sortColumn, sortDirection }, { silent: true });
+          }}
           canDeleteVehicle={canDeleteVehicle}
           storageSupported={storageSupported}
           canDeleteStoredVehicle={canDeleteStoredVehicle}

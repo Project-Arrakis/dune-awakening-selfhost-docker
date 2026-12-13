@@ -13,6 +13,12 @@ export type VehicleModule = {
   // Server-flagged (isVehicleStorageModule) rather than matched here, so the
   // template-id pattern lives next to the query that reads the hold.
   isStorage?: boolean;
+  // The part's row id, and (for a PSU that has augment slots) its slot count and
+  // installed augment template ids. Absent from an older API.
+  moduleId?: string;
+  augmentable?: boolean;
+  augmentSlots?: number;
+  augments?: string[];
 };
 
 // One stack in a vehicle's cargo hold. Same shape as bases.ts's
@@ -141,6 +147,9 @@ export type VehicleRow = {
   // Basin). Absent for maps without one, or when marker data is unavailable.
   region?: string | null;
   modules: VehicleModule[];
+  // One character of the account that owns the vehicle: the player id the
+  // augment edit takes. Null when the owner cannot be resolved.
+  ownerPlayerId?: string | null;
 };
 
 export type VehiclesListResponse = {
