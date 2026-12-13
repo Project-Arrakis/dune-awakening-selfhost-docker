@@ -319,7 +319,7 @@ test("archive self-update replaces project files and preserves local state", asy
   mkdirSync(fakeBin, { recursive: true });
   // Archive the files that are really there, not `git archive HEAD`: the tests also run on an exported tree with no .git (#1569).
   const archiveResult = spawnSync("tar", [
-    "-czf", archive, "--exclude=.git", "--exclude=node_modules", "--exclude=console/web/dist",
+    "-czf", archive, "--exclude=.git", "--exclude=node_modules", "--exclude=console/web/dist", "--exclude=__pycache__", "--exclude=*.pyc",
     "--transform", "s,^\\.,candidate,", "-C", repoRoot, "."
   ]);
   assert.equal(archiveResult.status, 0, archiveResult.stderr?.toString());
