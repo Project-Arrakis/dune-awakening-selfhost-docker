@@ -1,17 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { adminApi } from "../../api/admin";
+import { playersApi } from "../../api/players";
 import { AdminToolsPanel } from "./AdminToolsPanel";
 
 vi.mock("../../api/admin", () => ({ adminApi: {
-  broadcast: vi.fn(), mapChat: vi.fn(),
+  broadcast: vi.fn(), mapChat: vi.fn(), saveMessageOfTheDay: vi.fn(), kickAllOnline: vi.fn(),
   history: vi.fn(async () => ({ stdout: "" })),
   characterTransferSettings: vi.fn(async () => { throw new Error("not under test"); }),
   messageOfTheDay: vi.fn(async () => ({ settings: { enabled: false, title: "", message: "", deliveryMode: "login" }, status: {} })),
   playerAnnouncements: vi.fn(async () => ({ settings: { joinEnabled: false, joinMessage: "", leaveEnabled: false, leaveMessage: "" } }))
 } }));
 vi.mock("../../api/setup", () => ({ setupApi: { task: vi.fn() } }));
-vi.mock("../../api/players", () => ({ playersApi: { listAll: vi.fn(async () => ({ rows: [] })) } }));
+vi.mock("../../api/players", () => ({ playersApi: { listAll: vi.fn(async () => ({ rows: [] })), online: vi.fn(), giveItems: vi.fn() } }));
 vi.mock("../../api/liveMap", () => ({ liveMapApi: { services: vi.fn(async () => ({ rows: [] })) } }));
 vi.mock("../../api/maps", () => ({ mapsApi: { deferredRestartPending: vi.fn(async () => ({ pending: false })) } }));
 vi.mock("../../api/server", () => ({ serverApi: {
@@ -33,8 +34,8 @@ beforeEach(() => {
   vi.mocked(adminApi.history).mockResolvedValue({ stdout: "" } as never);
 });
 
-async function openBroadcasts() {
-  render(<AdminToolsPanel onError={vi.fn()} confirmAction={vi.fn(async () => true)} />);
+async function openBroadcasts(confirmAction = vi.fn(async () => true)) {
+  render(<AdminToolsPanel onError={vi.fn()} confirmAction={confirmAction} />);
   fireEvent.click(await screen.findByRole("button", { name: /Broadcasts/ }));
   return {
     title: screen.getByLabelText("Broadcast Title") as HTMLInputElement,
@@ -162,5 +163,61 @@ describe("Admin Tools map chat form (1581)", () => {
     fireEvent.click(ui.send);
     await waitFor(() => expect(adminApi.broadcast).toHaveBeenCalledTimes(1));
     pending.resolve({});
+  });
+});
+
+describe("Admin Tools one-request-per-action guard (1581)", () => {
+  it("drops a second Send Broadcast that arrives before React has re-rendered the button as disabled", async () => {
+    const pending = deferred();
+    vi.mocked(adminApi.broadcast).mockReturnValue(pending.promise as never);
+    const ui = await openBroadcasts();
+    fireEvent.change(ui.body, { target: { value: "Restart in 5 minutes" } });
+    act(() => { ui.send.click(); ui.send.click(); });
+    expect(adminApi.broadcast).toHaveBeenCalledTimes(1);
+    pending.resolve({});
+    await screen.findByText(/Broadcast message was sent successfully/i);
+  });
+
+  it("drops a second Send Message that arrives in the same tick", async () => {
+    const pending = deferred();
+    vi.mocked(adminApi.mapChat).mockReturnValue(pending.promise as never);
+    const ui = await openBroadcasts();
+    fireEvent.change(ui.chat, { target: { value: "Storm incoming" } });
+    act(() => { ui.sendChat.click(); ui.sendChat.click(); });
+    expect(adminApi.mapChat).toHaveBeenCalledTimes(1);
+    pending.resolve({});
+    await screen.findByText(/Map chat message was sent successfully/i);
+  });
+
+  it("disables Kick All while Hydrate All runs, so a confirmed kick is never silently dropped", async () => {
+    const pending = deferred();
+    vi.mocked(playersApi.online).mockResolvedValue({ rows: [{ action_player_id: "p1" }] } as never);
+    vi.mocked(playersApi.giveItems).mockReturnValue(pending.promise as never);
+    const confirmAction = vi.fn(async () => true);
+    await openBroadcasts(confirmAction);
+    fireEvent.click(await screen.findByRole("button", { name: "Private Messages" }));
+    const hydrate = screen.getByRole("button", { name: "Hydrate All" }) as HTMLButtonElement;
+    const kick = screen.getByRole("button", { name: "Kick All" }) as HTMLButtonElement;
+    fireEvent.click(hydrate);
+    await waitFor(() => expect(kick).toBeDisabled());
+    expect(hydrate).toBeDisabled();
+    expect(confirmAction).toHaveBeenCalledTimes(1);
+    pending.resolve({ ok: true });
+    await waitFor(() => expect(kick).toBeEnabled());
+  });
+
+  it("does not flip the MOTD switch while a MOTD save is running", async () => {
+    const pending = deferred();
+    vi.mocked(adminApi.saveMessageOfTheDay).mockReturnValue(pending.promise as never);
+    await openBroadcasts();
+    fireEvent.click(await screen.findByRole("button", { name: /Announcements/ }));
+    fireEvent.change(screen.getByPlaceholderText("Message shown to players"), { target: { value: "Welcome" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save MOTD" }));
+    const motdSwitch = screen.getByRole("checkbox", { name: /MOTD/ }) as HTMLInputElement;
+    await waitFor(() => expect(motdSwitch).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Save MOTD" })).toBeDisabled();
+    pending.resolve({ settings: { enabled: false, title: "", message: "Welcome", deliveryMode: "login" }, status: {} });
+    await waitFor(() => expect(motdSwitch).toBeEnabled());
+    expect(adminApi.saveMessageOfTheDay).toHaveBeenCalledTimes(1);
   });
 });
