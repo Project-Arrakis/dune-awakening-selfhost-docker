@@ -36,11 +36,11 @@ const SCHEMA = `
   );
 `;
 
-// Both are in the recipe catalog; HealthPackRecipe and BuggyEngine_4_Recipe have a node in the tech tree (the test database gives
-// a donor character the entries), AmmoRecipe is a catalog recipe the donor does not have a node for.
+// Both are in the recipe catalog; HealthPackRecipe and a vehicle module recipe have a node in the tech tree (the test database gives
+// a donor character the entries), the other vehicle module recipe is a catalog recipe the donor does not have a node for.
 const WITH_NODE = "HealthPackRecipe";
-const WITH_NODE_TWO = "BuggyEngine_4_Recipe";
-const NO_NODE = "AmmoRecipe";
+const WITH_NODE_TWO = "OrnithopterLightLocomotion_Unique_Speed_4_Recipe";
+const NO_NODE = "OrnithopterLightLocomotion_Unique_Speed_5_Recipe";
 const entry = (key, state, isNew = false) => ({ ItemKey: key, bIsNewEntry: isNew, UnlockedState: state });
 const recipe = (name, extra = {}) => ({ BaseRecipeId: { Name: name }, m_Source: "SchematicPickup", m_QualityLevel: 0, ...extra });
 
