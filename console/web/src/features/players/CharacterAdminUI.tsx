@@ -415,7 +415,8 @@ export function CharacterAdminUI({ detail, fallback, dbPlayerId, actionPlayerId,
     }
   }
   function playerAdmin_addSelectedItem() {
-    if (!playerAdmin_selectedItem || playerAdmin_giveForm.quantityValue === null) return;
+    const quantity = playerAdmin_giveForm.quantityValue;
+    if (!playerAdmin_selectedItem || quantity === null) return;
     const allowedAugments = playerAdmin_selectedAugments.filter((augmentId) => playerAdmin_filteredAugments.some((augment) => augment.id === augmentId));
     playerAdmin_setMultiList((current) => [...current, {
       itemName: playerAdmin_itemName,
@@ -424,7 +425,7 @@ export function CharacterAdminUI({ detail, fallback, dbPlayerId, actionPlayerId,
       category: playerAdmin_selectedItem.category,
       source: playerAdmin_selectedItem.source,
       stackSize: playerAdmin_selectedItem.stackSize,
-      quantity: playerAdmin_giveForm.quantityValue,
+      quantity,
       quality: playerAdmin_effectiveGrade(playerAdmin_grade, playerAdmin_selectedItem),
       augments: allowedAugments.length > 0 ? [...allowedAugments] : undefined,
       augmentQuality: allowedAugments.length > 0 ? playerAdmin_augmentGrade(playerAdmin_augmentGradeValue) : undefined

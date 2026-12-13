@@ -226,6 +226,7 @@
     "Confirm Large Quantity",
     "Enter a quantity of at least 1.",
     "Quantity must be a whole number of at least 1.",
-    "does not stack"
+    "does not stack",
+    "one stack is {count0}"
   ]
 }
