@@ -45,11 +45,10 @@ const SCHEMA = `
     player_controller_id bigint,
     character_name text,
     online_status dune.playerconnectionstatus not null default 'Offline',
-    character_state text not null default 'Active',
-    player_pawn_id bigint
+    character_state text not null default 'Active'
   );
   create view dune.player_state as
-    select id, account_id, player_controller_id, player_pawn_id, character_name, online_status
+    select id, account_id, player_controller_id, character_name, online_status
     from dune.encrypted_player_state where character_state = 'Active';
 
   create table dune.permission_actor (
@@ -106,7 +105,6 @@ const SEED = `
   insert into dune.encrypted_player_state (id, account_id, player_controller_id, character_name) values
     (${DUNCAN.character}, ${DUNCAN.account}, ${DUNCAN.controller}, 'Duncan'),
     (${GURNEY.character}, ${GURNEY.account}, ${GURNEY.controller}, 'Gurney');
-  update dune.encrypted_player_state set player_pawn_id = 1100 where id = ${DUNCAN.character};
   insert into dune.encrypted_player_state (id, account_id, character_name, character_state)
     values (${DELETED.character}, ${DELETED.account}, 'Gone', 'Deleted');
   insert into dune.actors (id, owner_account_id) values (${DUNCAN.controller}, ${DUNCAN.account}), (${GURNEY.controller}, ${GURNEY.account});
@@ -396,7 +394,13 @@ test("real PostgreSQL: the player tier lists only vehicles it owns and never ano
 });
 
 test("real PostgreSQL: each part lists its id, whether it can carry augments and what is installed, and the owner's player id is resolved (1592)", async (t) => {
-  await withDatabase(t, async (db) => {
+  await withDatabase(t, async (db, pool) => {
+    await pool.query(`
+      alter table dune.encrypted_player_state add column player_pawn_id bigint;
+      create or replace view dune.player_state as
+        select id, account_id, player_controller_id, character_name, online_status, player_pawn_id
+        from dune.encrypted_player_state where character_state = 'Active';
+      update dune.encrypted_player_state set player_pawn_id = 1100 where id = ${DUNCAN.character};`);
     const result = await listed(db, { status: "all" });
     const owned = byId(result, OWNED);
     const parts = Object.fromEntries(owned.modules.map((module) => [module.moduleId, module]));
