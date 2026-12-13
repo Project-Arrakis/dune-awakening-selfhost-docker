@@ -222,6 +222,10 @@
     "Loading Themes",
     "Applies to this browser only. Choose Default to restore the standard look.",
     "Palettes: Fedaykin Dune Themes and Tabr (MIT).",
-    "The standard console look."
+    "The standard console look.",
+    "Confirm Large Quantity",
+    "Enter a quantity of at least 1.",
+    "Quantity must be a whole number of at least 1.",
+    "does not stack"
   ]
 }
