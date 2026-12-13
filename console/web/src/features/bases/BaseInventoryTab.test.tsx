@@ -2596,6 +2596,48 @@ describe("BaseInventoryTab", () => {
       expect(fillQuantity().value).toBe("100");
     });
 
+    it("Give and Fill: the values stay when nothing was written (the container refused the item)", async () => {
+      const refused = { supported: true, result: { ok: true, requested: 20, given: 0, clamped: false, skippedNotAccepted: [{ templateId: "AzuriteOre" }] } } as never;
+      vi.mocked(basesApi.giveContainerItem).mockResolvedValue(refused);
+      vi.mocked(basesApi.fillContainerItem).mockResolvedValue(refused);
+      await openGive();
+      await pickItem("Item to give", "AzuriteOre");
+      fireEvent.change(giveQuantity(), { target: { value: "20" } });
+      fireEvent.click(giveButton());
+      await waitFor(() => expect(basesApi.giveContainerItem).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(giveButton().disabled).toBe(false));
+      expect(giveItemBox().value).toBe("AzuriteOre");
+      expect(giveQuantity().value).toBe("20");
+
+      switchToFillMode();
+      await pickItem("Item to fill", "AzuriteOre");
+      fireEvent.change(fillQuantity(), { target: { value: "30" } });
+      fireEvent.click(screen.getByRole("button", { name: "Fill Amount" }));
+      await waitFor(() => expect(basesApi.fillContainerItem).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect((screen.getByRole("button", { name: "Fill Amount" }) as HTMLButtonElement).disabled).toBe(false));
+      expect(fillItemBox().value).toBe("AzuriteOre");
+      expect(fillQuantity().value).toBe("30");
+    });
+
+    it("Give: a queued batch stays when the batch gave nothing", async () => {
+      vi.mocked(basesApi.giveContainerItems).mockResolvedValue({ supported: true, result: { ok: true, results: [
+        { templateId: "AzuriteOre", requested: 60, given: 0, attempted: true, clamped: true },
+        { templateId: "PlantFiber", requested: 5, given: 0, attempted: false, clamped: false }
+      ] } } as never);
+      await openGive();
+      await pickItem("Item to give", "AzuriteOre");
+      fireEvent.change(giveQuantity(), { target: { value: "40" } });
+      fireEvent.click(batchButton());
+      await pickItem("Item to give", "PlantFiber");
+      fireEvent.change(giveQuantity(), { target: { value: "5" } });
+      fireEvent.click(screen.getByRole("button", { name: /Give 2 Items/ }));
+      await waitFor(() => expect(basesApi.giveContainerItems).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.getByRole("button", { name: /Give 2 Items/ }).hasAttribute("disabled")).toBe(false));
+      expect(giveItemBox().value).toBe("PlantFiber");
+      expect(giveQuantity().value).toBe("5");
+      expect(screen.getByRole("button", { name: /Give 2 Items/ })).toBeTruthy();
+    });
+
     it("Give: asks first above the stack size, names the item and the count, and sends nothing until confirmed", async () => {
       mockGiveOk();
       await openGive();

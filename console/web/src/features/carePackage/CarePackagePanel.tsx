@@ -485,11 +485,15 @@ export function CarePackagePanel({ onError, confirmAction }: { onError: (text: s
               }))) return;
               setManualGrantResult({ status: "running", title: `Granting ${manualKit.name || "package"} to ${manualGrantTargetName}...` });
               try {
-                showGrantResult("grant", await carePackageApi.grant(grantPlayerId, "GRANT CARE PACKAGE", manualKit.id));
+                const grantResult = await carePackageApi.grant(grantPlayerId, "GRANT CARE PACKAGE", manualKit.id);
+                showGrantResult("grant", grantResult);
                 // The package was sent: the target goes back to its defaults so the next grant is chosen again.
-                // After a failure the player stays selected so it can be retried.
-                setSelectedPlayer("");
-                setManualPlayerId("");
+                // After a failure the player stays selected so it can be retried. The server answers a grant whose items
+                // failed with ok: false and a success-class HTTP status, so that is a failure here too.
+                if (grantResult.ok !== false) {
+                  setSelectedPlayer("");
+                  setManualPlayerId("");
+                }
                 setHistory((await carePackageApi.history()).rows || []);
               } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);

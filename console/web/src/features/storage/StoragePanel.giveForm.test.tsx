@@ -93,6 +93,25 @@ describe("Storage give and fill form (issue 1580)", () => {
     expect(quantityInput().value).toBe("100");
   });
 
+  it("keeps the values when the container refused the item and nothing was written", async () => {
+    vi.mocked(worldDataApi.storageGiveItem).mockResolvedValueOnce({ supported: true, result: { ok: true, given: 0, skippedNotAccepted: [{ templateId: "CopperIngot" }] } } as never);
+    vi.mocked(worldDataApi.storageFillItem).mockResolvedValueOnce({ supported: true, result: { ok: true, given: 0, skippedNotAccepted: [{ templateId: "CopperIngot" }] } } as never);
+    renderPanel();
+    await openContainer();
+    typeName("Copper Ingot");
+    typeQuantity("40");
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(worldDataApi.storageGiveItem).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(giveButton().disabled).toBe(false));
+    expect(nameInput().value).toBe("Copper Ingot");
+    expect(quantityInput().value).toBe("40");
+    fireEvent.click(fillButton());
+    await waitFor(() => expect(worldDataApi.storageFillItem).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(fillButton().disabled).toBe(false));
+    expect(nameInput().value).toBe("Copper Ingot");
+    expect(quantityInput().value).toBe("40");
+  });
+
   it("goes back to the defaults after a successful fill and keeps the values after a failed one", async () => {
     vi.mocked(worldDataApi.storageFillItem).mockRejectedValueOnce(new Error("storage is full")).mockResolvedValueOnce({ supported: true });
     renderPanel();

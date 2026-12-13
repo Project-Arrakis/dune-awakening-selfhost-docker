@@ -94,9 +94,12 @@ export function StoragePanel({ onError, confirmAction, formatMutationResult, wai
         const response = kind === "give"
           ? await worldDataApi.storageGiveItem(containerId, { itemName, quantity, confirmation: "GIVE ITEM TO STORAGE" })
           : await worldDataApi.storageFillItem(containerId, { itemName, quantity, confirmation: "FILL ITEM TO STORAGE" });
-        sent = true;
         setStorageResult(formatMutationResult(response));
         setStorageResultIsError(false);
+        // A container that refuses the item type answers 200 with nothing written: the form keeps its values for another try.
+        const outcome = response.result as { skippedNotAccepted?: unknown[]; given?: unknown } | undefined;
+        if (outcome?.skippedNotAccepted?.length || outcome?.given === 0) return false;
+        sent = true;
         // The request is done: the name box starts over (the shared form resets the quantity) even if the list refresh below fails.
         setItemName("");
         setItems((await worldDataApi.storageItems(containerId)).rows || []);

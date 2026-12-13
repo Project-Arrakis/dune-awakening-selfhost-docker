@@ -205,6 +205,17 @@ describe("Care Package manual grant (issue 1580)", () => {
     expect(grant).toHaveBeenLastCalledWith("76561190000000001", "GRANT CARE PACKAGE", "kit-1");
   });
 
+  it("keeps the chosen player when the server answers a grant whose items failed (ok: false)", async () => {
+    // The server sends this with a success-class HTTP status, so the client does not throw.
+    const grant = vi.spyOn(carePackageApi, "grant").mockResolvedValueOnce({ ok: false, results: [{ status: "failed" }] });
+    const select = await openManual();
+    const button = () => screen.getByRole("button", { name: "Grant Package" }) as HTMLButtonElement;
+    fireEvent.click(button());
+    await waitFor(() => expect(grant).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button().disabled).toBe(false));
+    expect(select.value).toBe("a1");
+  });
+
   it("asks only once when the button is clicked twice while the question is open", async () => {
     const grant = vi.spyOn(carePackageApi, "grant").mockResolvedValue({ ok: true });
     const answer = deferred<boolean>();

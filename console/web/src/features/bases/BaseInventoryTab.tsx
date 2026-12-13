@@ -916,6 +916,8 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
             ? `${given.toLocaleString()} of the requested ${requested.toLocaleString()} x ${pending[0].itemName} was given -- stopped at the per-operation stack cap, not because the container is full; run Give again to add more.`
             : `Only ${given.toLocaleString()} of the requested ${requested.toLocaleString()} x ${pending[0].itemName} fit and was given to the container.`)
           : `${pending[0].itemName} was given to the container.`);
+        // Nothing was written (a refusal, or no room): the form keeps its values.
+        if (given === 0) return false;
       } else {
         const response = await basesApi.giveContainerItems(baseId, contentsFor, pending.map((item) => ({ itemName: item.itemName, itemId: item.itemId, quantity: item.quantity })), "GIVE ITEMS TO STORAGE");
         if (!response.supported || !response.result?.ok) {
@@ -933,6 +935,8 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
           : `${pending.length} items were given to the container.`;
         const skippedLine = notAcceptedNotice(response.result.skippedNotAccepted, givenCount > 0);
         setDeleteNotice(skippedLine ? (givenCount > 0 ? `${outcome} ${skippedLine}` : skippedLine) : outcome);
+        // Nothing was written: the queued list and the form keep their values for a retry.
+        if (givenCount === 0) return false;
       }
       setAddBatch([]);
       giveForm.setItem(null);
@@ -1018,6 +1022,8 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
             ? `${given.toLocaleString()} of the requested ${quantity.toLocaleString()} x ${filledName} was filled -- stopped at the per-operation stack cap, not because the container is full; run Fill again to add more.`
             : `Only ${given.toLocaleString()} of the requested ${quantity.toLocaleString()} x ${filledName} fit and was filled into the container.`)
           : `${filledName} was filled into the container.`);
+      // Nothing was written (a refusal, or no room): the form keeps its values.
+      if (given === 0) return false;
       giveForm.setItem(null);
       await Promise.all([loadSlots(contentsFor), load()]);
       return true;
@@ -1512,7 +1518,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
               Appends to the next free slot. Existing stacks are never topped up — this always creates a new slot.
             </p>
 
-            <ItemCatalogSelector label="Select item to add" selected={addItem} onSelect={addForm.setItem} />
+            <ItemCatalogSelector label="Select item to add" selected={addItem} onSelect={(picked) => { addForm.setItem(picked); setAddAugments([]); setAddAugmentGrade("1"); }} />
 
             <div className="bases-inventory-add-controls">
               <label className="bases-inventory-add-field">
