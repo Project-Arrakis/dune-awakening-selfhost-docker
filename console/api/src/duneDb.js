@@ -10502,6 +10502,7 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
           coalesce(vc.clean_name, vc.type) as name,
           vc.type,
           coalesce(own.owner, '') as owner,
+          vc.owner_account_id,
           ${relationshipSql} as relationship,
           min(case when md.current_durability is not null and md.max_durability > 0 then
             greatest(0, least(100, floor(100 * md.current_durability / nullif(md.max_durability, 0))))::int
@@ -10519,6 +10520,7 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
           ((vc.transform).location).y::numeric y,
           ((vc.transform).location).z::numeric z,
           coalesce(jsonb_agg(jsonb_build_object(
+            'moduleId', md.id::text,
             'templateId', md.template_id,
             'condition', md.current_durability,
             'maxCondition', md.max_durability,
@@ -10576,8 +10578,9 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
 
     const rows = result.rows
       .filter((row) => row.id !== null && row.id !== undefined)
-      .map(({ total_count, ...row }) => ({
+      .map(({ total_count, owner_account_id, ...row }) => ({
         ...row,
+        ownerAccountId: owner_account_id,
         shared_with: (Array.isArray(row.shared_with) ? row.shared_with : []).map((entry) => ({
           name: entry.name,
           rank: entry.rank,
@@ -10590,6 +10593,7 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
         }))
       }));
     await attachVehicleRegions(db, rows);
+    await attachVehicleModuleAugments(db, rows);
 
     // requiredTables above already proved permission_actor_rank/permission_actor/
     // actors/player_state exist, so this only has to check map_names and the two
@@ -10622,6 +10626,56 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
   } catch (error) {
     const result = unsupported("vehicles", requiredTables.map((t) => `dune.${t}`));
     return { ...result, capabilities: { ...result.capabilities, vehiclePermissions: false, vehicleDelete: false, vehicleDeleteQueue: false, vehicleStorage: false, vehicleStoredDelete: false }, totalCount: 0, totalVehicles: 0, reason: `Vehicles query failed: ${error.message}` };
+  }
+}
+
+// Adds what the Components tab needs to show and edit augments: which parts can
+// carry them, which are installed, and one character of the owning account (the
+// player id the edit route takes). The vehicle's account id itself is dropped
+// again so the list does not widen what it already exposes. Degrades to "not
+// editable" on a schema without the columns rather than failing the list.
+async function attachVehicleModuleAugments(db, rows) {
+  const editable = await supportsVehicleModuleAugment(db).catch(() => false);
+  const accountIds = new Set();
+  const moduleIds = [];
+  for (const row of rows) {
+    for (const module of row.modules) {
+      const profile = vehicleModuleAugmentProfile(module.templateId);
+      module.augmentable = Boolean(profile && editable && module.moduleId);
+      module.augmentSlots = module.augmentable ? profile.slots : 0;
+      module.augments = [];
+      if (module.augmentable) moduleIds.push(module.moduleId);
+    }
+    if (row.ownerAccountId !== null && row.ownerAccountId !== undefined) accountIds.add(String(row.ownerAccountId));
+  }
+  const installed = new Map();
+  if (moduleIds.length) {
+    const found = await db.query(
+      "select id::text as id, stats->'FAugmentedItemStats' as augmented from dune.vehicle_modules where id = any($1::bigint[])",
+      [moduleIds]
+    ).catch(() => ({ rows: [] }));
+    for (const entry of found.rows) {
+      installed.set(entry.id, [...installedVehicleModuleAugments({ FAugmentedItemStats: entry.augmented }).keys()]);
+    }
+  }
+  const pawns = new Map();
+  if (editable && accountIds.size && (await tableExists(db, "player_state"))) {
+    const columns = await columnsFor(db, "player_state");
+    if (columns.has("account_id") && columns.has("player_pawn_id")) {
+      const found = await db.query(`
+        select distinct on (account_id) account_id::text as account_id, player_pawn_id::text as pawn_id
+        from dune.player_state
+        where account_id = any($1::bigint[]) and player_pawn_id is not null
+        order by account_id, ${columns.has("character_name") ? "character_name," : ""} player_pawn_id`, [[...accountIds]]).catch(() => ({ rows: [] }));
+      for (const entry of found.rows) pawns.set(entry.account_id, entry.pawn_id);
+    }
+  }
+  for (const row of rows) {
+    for (const module of row.modules) {
+      if (module.augmentable) module.augments = installed.get(String(module.moduleId)) || [];
+    }
+    row.ownerPlayerId = pawns.get(String(row.ownerAccountId)) || null;
+    delete row.ownerAccountId;
   }
 }
 
