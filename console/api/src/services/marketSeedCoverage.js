@@ -15,17 +15,25 @@ function ids(list) {
 
 export function findCoverageGaps({ catalog, plan, exclusions }) {
   const catalogRows = Array.isArray(catalog) ? catalog : [];
-  const catalogIds = new Set(catalogRows.map((row) => String(row?.id ?? "")).filter(Boolean));
-  const catalogSource = new Map(catalogRows.map((row) => [String(row?.id ?? ""), String(row?.source ?? "")]));
+  const catalogIds = new Set();
+  const catalogSource = new Map();
+  const problems = [];
+  for (const row of catalogRows) {
+    const id = String(row?.id ?? "").trim();
+    if (!id) { problems.push("a catalog row has no id"); continue; }
+    if (catalogIds.has(id)) problems.push(`catalog id ${id} appears more than once`);
+    catalogIds.add(id);
+    catalogSource.set(id, String(row?.source ?? ""));
+  }
   const planIds = new Set((Array.isArray(plan?.rows) ? plan.rows : []).map((row) => String(row?.template_id ?? "")).filter(Boolean));
 
   const sources = exclusions?.sources && typeof exclusions.sources === "object" ? exclusions.sources : {};
   const reasons = exclusions?.reasons && typeof exclusions.reasons === "object" ? exclusions.reasons : {};
   const listed = exclusions?.items && typeof exclusions.items === "object" ? exclusions.items : {};
 
-  const problems = [];
   const listedBy = new Map();
   for (const [code, list] of Object.entries(listed)) {
+    if (!Array.isArray(list)) { problems.push(`exclusion group "${code}" is not a list`); continue; }
     const reason = reasons[code];
     if (!reason || !String(reason.text || "").trim()) problems.push(`exclusion group "${code}" has no reason text`);
     else if (!EXCLUSION_DECISIONS.includes(reason.decision)) problems.push(`exclusion group "${code}" has an unknown decision "${reason.decision}"`);
@@ -39,6 +47,14 @@ export function findCoverageGaps({ catalog, plan, exclusions }) {
     if (!EXCLUSION_DECISIONS.includes(rule?.decision)) problems.push(`source rule "${source}" has an unknown decision "${rule?.decision}"`);
   }
 
+  for (const code of Object.keys(reasons)) {
+    if (!Object.hasOwn(listed, code)) problems.push(`reason "${code}" has no list of items`);
+  }
+  const catalogSources = new Set(catalogSource.values());
+  for (const source of Object.keys(sources)) {
+    if (!catalogSources.has(source)) problems.push(`source rule "${source}" matches no catalog item`);
+  }
+
   const missing = [];
   for (const id of [...catalogIds].sort()) {
     if (planIds.has(id) || listedBy.has(id) || Object.hasOwn(sources, catalogSource.get(id))) continue;
@@ -50,6 +66,14 @@ export function findCoverageGaps({ catalog, plan, exclusions }) {
   for (const [id, code] of listedBy) {
     if (planIds.has(id)) stale.push(`${id} (${code}) is now a plan row; remove it from the exclusion list`);
     else if (!catalogIds.has(id)) stale.push(`${id} (${code}) is not in the catalog; remove it from the exclusion list`);
+  }
+  // A plan row, or a listed id, inside a source a whole-source rule covers
+  // would be hidden by the rule: report it so the rule or the row is fixed.
+  for (const id of planIds) {
+    if (catalogIds.has(id) && Object.hasOwn(sources, catalogSource.get(id))) stale.push(`${id} is a plan row in source ${catalogSource.get(id)}, which a source rule excludes`);
+  }
+  for (const [id, code] of listedBy) {
+    if (catalogIds.has(id) && Object.hasOwn(sources, catalogSource.get(id))) stale.push(`${id} (${code}) is already covered by the ${catalogSource.get(id)} source rule`);
   }
   const planNotInCatalog = [...planIds].filter((id) => !catalogIds.has(id)).sort();
 

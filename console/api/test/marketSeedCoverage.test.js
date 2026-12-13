@@ -125,3 +125,25 @@ test("the check itself: stale, duplicated and dangling entries are reported", ()
   assert.match(gaps.problems.join("\n"), /B is listed twice/);
   assert.deepEqual(gaps.planNotInCatalog, ["Ghost"]);
 });
+
+test("the check itself: duplicate catalog ids, a rule over nothing, a rule beside a plan row and a reason without a list are reported", () => {
+  const dup = findCoverageGaps({ catalog: [{ id: "A", source: "X" }, { id: "A", source: "Y" }], plan: { rows: [{ template_id: "A" }] }, exclusions: { sources: {}, reasons: {}, items: {} } });
+  assert.match(dup.problems.join("\n"), /catalog id A appears more than once/);
+
+  const noRows = findCoverageGaps({ catalog: [{ id: "A", source: "X" }], plan: { rows: [{ template_id: "A" }] }, exclusions: { sources: { Ghost: { decision: "excluded", reason: "A reason." } }, reasons: {}, items: {} } });
+  assert.match(noRows.problems.join("\n"), /source rule "Ghost" matches no catalog item/);
+
+  const overlap = findCoverageGaps({
+    catalog: [{ id: "E1", source: "Emotes" }, { id: "E2", source: "Emotes" }],
+    plan: { rows: [{ template_id: "E1" }] },
+    exclusions: { sources: { Emotes: { decision: "unverified", reason: "A reason." } }, reasons: { why: { decision: "excluded", text: "A recorded reason." } }, items: { why: ["E2"] } }
+  });
+  assert.match(overlap.stale.join("\n"), /E1 is a plan row in source Emotes/);
+  assert.match(overlap.stale.join("\n"), /E2 \(why\) is already covered by the Emotes source rule/);
+
+  const noList = findCoverageGaps({ catalog: [{ id: "A", source: "X" }], plan: { rows: [{ template_id: "A" }] }, exclusions: { sources: {}, reasons: { orphan: { decision: "excluded", text: "A reason." } }, items: {} } });
+  assert.match(noList.problems.join("\n"), /reason "orphan" has no list of items/);
+
+  const notAList = findCoverageGaps({ catalog: [{ id: "A", source: "X" }], plan: { rows: [] }, exclusions: { sources: {}, reasons: { why: { decision: "excluded", text: "A reason." } }, items: { why: "A" } } });
+  assert.match(notAList.problems.join("\n"), /exclusion group "why" is not a list/);
+});

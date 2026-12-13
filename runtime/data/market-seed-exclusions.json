@@ -22,7 +22,7 @@
     },
     "placeholder": {
       "decision": "excluded",
-      "text": "Placeholder or unfinished item: its name is an unresolved text key or starts with XX_, PH_, NA_ or NOTUSED, or it is an NPC item. The plan's generator drops these (plan notes: templates with no string-table name, plot/story/NPC items)."
+      "text": "Placeholder or unfinished item: its name is an unresolved text key or starts with XX, PH_, NA_ or NOTUSED, or it is an NPC item. The plan's generator drops these (plan notes: templates with no string-table name, plot/story/NPC items)."
     },
     "not-an-item": {
       "decision": "excluded",
@@ -42,7 +42,7 @@
     },
     "building-set-unverified": {
       "decision": "unverified",
-      "text": "Polar Cap building set (container or machine patent). The plan has no building-set rows and the exchange tree it is built from has no building-set folder, so it is not added. Unlike 267 other building sets the game does not tag these for exclusion, so whether the exchange lists them has not been checked in game."
+      "text": "Polar Cap building set (container or machine patent). The plan has no building-set rows and the exchange tree it is built from has no building-set folder, so it is not added. Unlike the other building sets, which the game tags for exclusion, these are untagged, so whether the exchange lists them has not been checked in game."
     },
     "consumable-candidate": {
       "decision": "candidate",
@@ -475,6 +475,7 @@
       "MTX_Roof_Spire_Pack_2_Patent",
       "MTX_SardaukarDecorationSet_Patent",
       "MTX_SardaukarFightingDummy_Patent",
+      "MTX_Sardaukar_BuildingSet_Patent",
       "MTX_Smug_BuildingSet_Patent",
       "MTX_Smug_BuildingSet_Placeables_Patent",
       "MTX_TheGluttonRedLight_Glowglobe_Patent",
@@ -640,7 +641,6 @@
       "Hook_NPC_01",
       "MOrnithopterLasgunAbility",
       "MOrnithopterRocketsAbility",
-      "MTX_Sardaukar_BuildingSet_Patent",
       "OrnithopterDashAbility",
       "OrnithopterHarnessAbility",
       "OrnithopterLasgunAbility",

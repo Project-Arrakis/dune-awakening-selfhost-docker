@@ -39,9 +39,9 @@ next regression of the same item. Every reason has a **decision**:
 
 | Items | Decision | Why |
 |---|---|---|
-| Ammunition Chest, Industrial Cooling System, Isotope Generator, Medical Storage Bin, Mineral Vault, Rapid Refinery, Salvage Locker, Sand Silo, Schematic Archive | `unverified` (`building-set-unverified`) | The plan has no building-set rows and the exchange tree it is built from has no building-set folder. Unlike 267 other building sets the game does not tag these for exclusion, so whether the exchange lists them is still to be checked in game. |
+| Ammunition Chest, Industrial Cooling System, Isotope Generator, Medical Storage Bin, Mineral Vault, Rapid Refinery, Salvage Locker, Sand Silo, Schematic Archive | `unverified` (`building-set-unverified`) | The plan has no building-set rows and the exchange tree it is built from has no building-set folder. Unlike the other building sets, which the game tags for exclusion, these are untagged, so whether the exchange lists them is still to be checked in game. |
 | Assault Ornithopter Water Storage Schematic, Scout Ornithopter Water Storage Schematic, Buggy Water Storage Schematic, Buggy Ice Cutteray Mk6 Schematic | `excluded` (`no-source`) | No source anywhere in the build 1.6.0.1 game data: nothing gives them out, so there is nothing real to sell. Re-check when a build adds a source. |
-| Thermo-cap, Potent Thermo-cap, Thermal Stabilizer, Vial of Pestilent Mien | `candidate` (`consumable-candidate`) | Sourced consumables of a kind the plan already lists, not tagged by the game. Not added in this change: their exchange folder and price were not checked against the game build, and the plan is regenerated, not hand-edited. |
+| Thermo-cap (`HeatConsumable`), Potent Thermo-cap (`B1C4_Unique_Consumable_T2`), Thermal Stabilizer (`B1C4_ThermalNeutralizer`), Vial of Pestilent Mien (`Halloween_Consumable`) | `candidate` (`consumable-candidate`) | Sourced consumables of a kind the plan already lists, not tagged by the game. Not added in this change: their exchange folder and price were not checked against the game build, and the plan is regenerated, not hand-edited. |
 
 Also recorded, from the same investigation: Glacial Ice and Processed Ice stay out on purpose
 (`ice-buyback-loop`: their vendor prices would let buyback pay for a free refining loop); the placeholder-named
