@@ -184,12 +184,12 @@ test("real PostgreSQL: the recipe and its research row are written in one transa
   });
 });
 
-test("real PostgreSQL: unlock all writes a research row for every recipe that has a node, none for the rest, and leaves a locked one out", async (t) => {
+test("real PostgreSQL: unlock all writes a research row for every recipe that has a node, none for the rest, and is idempotent", async (t) => {
   await isolated(t, "dune_recipe_research_all", async (pool, db) => {
     await addDonor(pool);
     await addCharacter(pool, 109, { research: [entry("RCP_SomethingElse", "Purchased"), entry("RCP_Gurney_Locked_Recipe", "ManuallyLocked")] });
-    const lockedNodeCharacter = 109;
-    const result = await unlockAllCraftingRecipes(db, lockedNodeCharacter);
+    const character = 109;
+    const result = await unlockAllCraftingRecipes(db, character);
     assert.equal(result.skippedLocked.length, 0);
     const stored = await readCharacter(pool, 109);
     assert.ok(stored.recipes.length > 500, "the whole catalog is in the library");
@@ -203,7 +203,7 @@ test("real PostgreSQL: unlock all writes a research row for every recipe that ha
 
     // Running it again changes nothing.
     const before = JSON.stringify(stored);
-    const again = await unlockAllCraftingRecipes(db, lockedNodeCharacter);
+    const again = await unlockAllCraftingRecipes(db, character);
     assert.equal(again.unlocked, 0);
     assert.equal(again.researchWritten, 0);
     assert.equal(JSON.stringify(await readCharacter(pool, 109)), before);
