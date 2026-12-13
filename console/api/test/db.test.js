@@ -6119,10 +6119,10 @@ test("container item add never uses max+1 for an uncapped container", async () =
 // Issue 1369: the add had no volume limit at all.
 test("container item add clamps the quantity to the container's remaining volume", async () => {
   const calls = [];
-  // ScrapMetal is 0.15 each: 3.0 left = 20 units.
+  // ScrapMetal is 0.15 each: 40 resident = 6.0 of 9, so 3.0 left = 20 units.
   const db = fakeContainerAddDb(calls, {
-    containerRows: [{ ...CONTAINER_ADD_ROW, max_item_volume: 10 }], count: 1, maxPositionIndex: 0,
-    volumeRows: [{ template_id: "ScrapMetal", stack_size: 47, volume_override: null }]
+    containerRows: [{ ...CONTAINER_ADD_ROW, max_item_volume: 9 }], count: 1, maxPositionIndex: 0,
+    volumeRows: [{ template_id: "ScrapMetal", stack_size: 40, volume_override: null }]
   });
   const result = await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 100 });
   assert.equal(insertCalls(calls)[0].values[2], 20);
