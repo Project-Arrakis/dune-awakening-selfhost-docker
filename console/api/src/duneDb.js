@@ -12273,6 +12273,168 @@ export async function augmentInventoryItem(db, playerId, itemId, { augments = []
   });
 }
 
+// Mounted vehicle parts are dune.vehicle_modules rows, not dune.items rows, so a
+// part that carries augments is edited here rather than by augmentInventoryItem.
+// The game stores them under the same key an item uses,
+// stats->'FAugmentedItemStats' = [[], { AppliedAugments, AppliedAugmentRollData,
+// AppliedAugmentQualities }], and an empty part holds [[], {}]. Only that key is
+// written; durability, water and customization stats are left exactly as found.
+async function supportsVehicleModuleAugment(db) {
+  if (!(await tableExists(db, "vehicle_modules")) || !(await tableExists(db, "actors"))) return false;
+  const moduleColumns = await columnsFor(db, "vehicle_modules");
+  const actorColumns = await columnsFor(db, "actors");
+  return ["id", "vehicle_id", "template_id", "stats"].every((column) => moduleColumns.has(column)) &&
+    ["id", "owner_account_id"].every((column) => actorColumns.has(column));
+}
+
+const VEHICLE_MODULE_AUGMENT_UNSUPPORTED = "Vehicle part augments require dune.vehicle_modules.stats and dune.actors.owner_account_id.";
+
+// Only a power supply unit that the augment catalog gives slots to can carry
+// augments. The generic item-kind guess used for inventory items is
+// deliberately not consulted: a vehicle part whose name happens to contain a
+// clothing or weapon word must never pass for an augmentable item.
+export function vehicleModuleAugmentProfile(templateId) {
+  const profile = equipmentAugmentProfile(String(templateId || ""));
+  return profile?.kind === "vehiclePsu" ? profile : null;
+}
+
+function requireVehicleModuleAugmentable(templateId, augmentIds) {
+  if (!vehicleModuleAugmentProfile(templateId)) {
+    throw new Error(`${templateId} cannot carry augments. Only a vehicle power supply unit with augment slots can.`);
+  }
+  validateAugmentsForTemplate(templateId, augmentIds);
+}
+
+function installedVehicleModuleAugments(stats) {
+  const payload = stats?.FAugmentedItemStats?.[1];
+  const applied = Array.isArray(payload?.AppliedAugments) ? payload.AppliedAugments : [];
+  const rollData = Array.isArray(payload?.AppliedAugmentRollData) ? payload.AppliedAugmentRollData : [];
+  const qualities = Array.isArray(payload?.AppliedAugmentQualities) ? payload.AppliedAugmentQualities : [];
+  const installed = new Map();
+  applied.forEach((entry, index) => {
+    const id = typeof entry === "string" ? entry : entry?.Name;
+    if (!id || installed.has(id)) return;
+    installed.set(id, { quality: Number(qualities[index]) || 1, rollData: rollData[index] || perfectAugmentRollPayload({}, id) });
+  });
+  return installed;
+}
+
+// Reads one part and applies every rule that must hold before it is edited.
+// lock is true inside the write transaction so the row cannot change between
+// the checks and the update.
+async function loadVehicleModuleForAugment(db, player, vehicleId, moduleId, { lock = false } = {}) {
+  const found = await db.query(`
+    select vm.id, vm.vehicle_id, vm.template_id, vm.stats, a.owner_account_id
+    from dune.vehicle_modules vm
+    join dune.actors a on a.id = vm.vehicle_id
+    where vm.id = $1::bigint and vm.vehicle_id = $2::bigint
+    ${lock ? "for update of vm" : ""}`, [moduleId, vehicleId]);
+  const row = found.rows[0];
+  if (!row) throw new Error("The vehicle part was not found on that vehicle");
+  if (!Number(player.accountId) || Number(row.owner_account_id || 0) !== Number(player.accountId)) {
+    throw new Error("Vehicle is not owned by the selected player's account");
+  }
+  // The game keeps a vehicle's parts in memory while any character of the
+  // owning account is playing, so every character on the account must be out.
+  if (await tableExists(db, "player_state")) {
+    const online = await db.query(`
+      select count(*)::int as online
+      from dune.player_state
+      where account_id = $1::bigint and lower(coalesce(online_status::text, 'offline')) <> 'offline'`, [player.accountId]);
+    if (Number(online.rows[0]?.online || 0) > 0) {
+      throw new Error("Vehicle part augments require every character on the owner's account to be offline. Have them log out fully, then apply the edit.");
+    }
+  }
+  const state = await vehicleBlockedDeleteState(db, vehicleId);
+  if (state) {
+    throw new Error(`This vehicle is ${VEHICLE_BLOCKED_STATE_PHRASES[state]}, so its parts cannot be edited.`);
+  }
+  return row;
+}
+
+function vehicleModuleAugmentInput({ vehicleId, moduleId, augments, augmentQuality } = {}) {
+  return {
+    vehicleId: intParam(vehicleId, "vehicle id", 1),
+    moduleId: intParam(moduleId, "vehicle part id", 1),
+    augmentIds: [...new Set(validateAugmentIds(augments))].slice(0, 20),
+    quality: normalizeAugmentQuality(augmentQuality)
+  };
+}
+
+// The read-only half of the edit, run before the route takes a backup or stops
+// a map: the same ownership, offline, state and fit rules as the write, plus
+// the map partition the vehicle lives on so the route knows what to stop.
+export async function inspectVehicleModuleAugment(db, playerId, options = {}) {
+  await requireCapability(await supportsVehicleModuleAugment(db), VEHICLE_MODULE_AUGMENT_UNSUPPORTED);
+  const { vehicleId, moduleId, augmentIds } = vehicleModuleAugmentInput(options);
+  const player = await resolvePlayerMutationTarget(db, playerId);
+  requireOfflinePlayer(player, "Apply vehicle augments");
+  const row = await loadVehicleModuleForAugment(db, player, vehicleId, moduleId);
+  requireVehicleModuleAugmentable(row.template_id, augmentIds);
+  const hasWorldPartitions = await tableExists(db, "world_partition");
+  const actorColumns = await columnsFor(db, "actors");
+  const placement = await db.query(`
+    select ${actorColumns.has("map") ? "coalesce(a.map, '')" : "''::text"} as actor_map,
+           ${actorColumns.has("partition_id") ? "coalesce(a.partition_id, 0)::int" : "0::int"} as partition_id,
+           ${hasWorldPartitions ? "coalesce(wp.map, '')" : "''::text"} as partition_map,
+           ${hasWorldPartitions ? "coalesce(wp.dimension_index, 0)::int" : "0::int"} as dimension_index,
+           ${hasWorldPartitions ? `exists (
+             select 1 from pg_stat_activity sa
+             where sa.application_name = 'DuneSandbox - ' || nullif(wp.server_id, '')
+           )` : "false"} as connected
+    from dune.actors a
+    ${hasWorldPartitions && actorColumns.has("partition_id") ? "left join dune.world_partition wp on wp.partition_id = a.partition_id" : ""}
+    where a.id = $1::bigint`, [vehicleId]);
+  const place = placement.rows[0] || {};
+  return {
+    ok: true,
+    player,
+    vehicleId,
+    module: { id: moduleId, templateId: row.template_id },
+    augments: augmentIds,
+    previous: [...installedVehicleModuleAugments(row.stats).keys()],
+    target: {
+      partitionId: Number(place.partition_id || 0),
+      actorMap: String(place.actor_map || ""),
+      partitionMap: String(place.partition_map || ""),
+      dimensionIndex: Number(place.dimension_index || 0),
+      connected: place.connected === true || place.connected === "t"
+    },
+    restartSupported: hasWorldPartitions && actorColumns.has("partition_id")
+  };
+}
+
+// Sets the complete augment list of one mounted PSU (an empty list removes
+// them all). Augments that stay keep their stored roll and grade, so adding or
+// removing one never re-rolls the others.
+export async function augmentVehicleModule(db, playerId, options = {}) {
+  await requireCapability(await supportsVehicleModuleAugment(db), VEHICLE_MODULE_AUGMENT_UNSUPPORTED);
+  const { vehicleId, moduleId, augmentIds, quality } = vehicleModuleAugmentInput(options);
+  return db.transaction(async (tx) => {
+    const player = await resolvePlayerMutationTarget(tx, playerId);
+    requireOfflinePlayer(player, "Apply vehicle augments");
+    const row = await loadVehicleModuleForAugment(tx, player, vehicleId, moduleId, { lock: true });
+    const templateId = row.template_id;
+    requireVehicleModuleAugmentable(templateId, augmentIds);
+    const existing = row.stats && typeof row.stats === "object" && !Array.isArray(row.stats) ? row.stats : {};
+    const installed = installedVehicleModuleAugments(existing);
+    let augmented;
+    let slotUnlocks = { supported: true, insertedRows: 0, keystoneIds: [] };
+    if (augmentIds.length === 0) {
+      augmented = [Array.isArray(existing.FAugmentedItemStats?.[0]) ? existing.FAugmentedItemStats[0] : [], {}];
+    } else {
+      const rollPayloads = await loadAugmentRollPayloads(tx, augmentIds, quality, { sourceTemplateId: templateId });
+      for (const id of augmentIds) {
+        if (installed.has(id)) rollPayloads.set(id, installed.get(id));
+      }
+      slotUnlocks = await ensureAugmentSlotKeystones(tx, player, templateId, augmentIds);
+      augmented = buildAugmentedItemStats(augmentIds, rollPayloads, existing.FAugmentedItemStats || []);
+    }
+    await tx.query("update dune.vehicle_modules set stats = $1::jsonb where id = $2::bigint", [JSON.stringify({ ...existing, FAugmentedItemStats: augmented }), moduleId]);
+    return { ok: true, vehicleId, moduleId, templateId, augments: augmentIds, augmentQuality: quality, previous: [...installed.keys()], slotUnlocks };
+  });
+}
+
 export async function playerInventoryItemIds(db, playerId, templateId) {
   const target = intParam(playerId, "player id", 1);
   const resolvedTemplate = validateTemplateId(templateId);
