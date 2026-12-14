@@ -287,3 +287,23 @@ test("RBAC: separate read and write actions, admin tiers only, never a key level
   assert.equal(evaluate({ tier: "player" }, "exchange:sweep-read"), false);
   assert.equal(SWEEP_CONFIRMATION_PHRASE, "CANCEL EXCLUDED LISTINGS");
 });
+
+test("F5: the plan hash covers the ready rows in full and only the ids of refused rows, and not the fee status", () => {
+  const { planHashOf } = excludedListingsInternals;
+  const ready = { orderId: "1", ownerId: "9", templateId: "ProcessedIce", itemId: "5", itemPrice: "3", initialStack: "2", remainingStack: "2", expirationTime: "7", exchangeId: "77", revision: "1", status: "ready", reason: "", fee: "1" };
+  const refused = { ...ready, orderId: "2", itemId: "6", remainingStack: "1", status: "refused", reason: "Partly sold: the seller keeps what is left; the operator decides.", fee: "1" };
+  const base = { rows: [ready, refused], feePercent: "2.0", feeStatus: "known", cancelWithoutFeeRefund: false, exchangeId: "" };
+  const hash = planHashOf(base);
+  const changed = (change) => { const plan = structuredClone(base); change(plan); return planHashOf(plan); };
+  assert.equal(changed((plan) => { plan.rows[1].remainingStack = "0"; plan.rows[1].reason = "another reason"; plan.rows[1].itemPrice = "99"; plan.rows[1].fee = ""; }), hash, "a refused row's details are not part of the plan");
+  assert.notEqual(changed((plan) => { plan.rows[1].orderId = "3"; }), hash, "which listings are refused is");
+  assert.notEqual(changed((plan) => { plan.rows.push({ ...refused, orderId: "4" }); }), hash);
+  assert.notEqual(changed((plan) => { plan.rows[0].itemPrice = "4"; }), hash, "a ready row is covered in full");
+  assert.equal(changed((plan) => { plan.feeStatus = "unknown"; plan.feePercent = null; plan.rows[0].fee = ""; plan.cancelWithoutFeeRefund = true; plan.rows[0].fee = ""; }) === hash, false, "the mode is part of it");
+  // without a refund the fee (and whether it could be read) is irrelevant
+  const noRefund = { ...structuredClone(base), cancelWithoutFeeRefund: true };
+  const noRefundHash = planHashOf(noRefund);
+  const unreadable = structuredClone(noRefund);
+  unreadable.feeStatus = "unknown"; unreadable.feePercent = null; unreadable.rows.forEach((row) => { row.fee = ""; });
+  assert.equal(planHashOf(unreadable), noRefundHash);
+});
