@@ -70,12 +70,14 @@ by nature, so it gets its own.
 
 ## Console (`console/api`, `console/web`)
 
+- [mutating-actions.md](console/mutating-actions.md) — Current. Every Console client function that writes, its class and the rule for each class (reset after success, keep after failure, reset when the target changes); a test fails when a new write is not listed (#1581).
 - [API-REFERENCE.md](console/API-REFERENCE.md) — Current. Full HTTP API reference for every console endpoint.
 - [rbac-roles-and-architecture.md](console/rbac-roles-and-architecture.md) — Current. The four role tiers, how a person gets one, the generated per-action permission matrix (owner/admin/moderator/player) and the console-to-bot architecture; lists where the bot and console defaults disagree.
 - [api-keys.md](console/api-keys.md) — Current. Named, revocable API keys for external callers: scopes that default to no access, given per namespace as Read/Read+write or as an explicit list of actions, the `settings`/`database`/`setup` namespaces no key can ever reach and the write-denied `updates` and `addons`, hash-only storage with a one-time reveal, and per-key expiry, disable and rate limits.
 - [themes.md](console/themes.md) — Current. The per-browser Console Theme picker: what is offered (23 palettes in Console and Dune faction sections, plus 42 House and outfit swatch palettes, filterable), what the swatch palettes derive from, why light themes are hidden, how themes map onto the console's CSS variables, the contrast guard, and how to add a palette.
 - [blueprints.md](console/blueprints.md) — Current. Blueprint import/export developer documentation.
 - [PRE-AUGMENTED-GEAR.md](console/PRE-AUGMENTED-GEAR.md) — Current. API reference for granting gear with augments pre-applied.
+- [data-file-changes.md](console/data-file-changes.md) — Current. Checklist for changing a data file that more than one layer reads: list every reader with a grep, test each reader against the new rows, and the reviewer's question "who else reads this file?", with the augment catalog as the worked example.
 - [generator-fuel-burn-rates.md](console/generator-fuel-burn-rates.md) — Current. Per-generator fuel burn constants and where they live in code.
 - [generator-refill-caps.md](console/generator-refill-caps.md) — Current. Refill-generators endpoint behavior and per-type fuel caps.
 - [base-permissions.md](console/base-permissions.md) — Current. Editing base ownership and sharing: ranks, the config-driven roster cap, and why the change needs no map restart.

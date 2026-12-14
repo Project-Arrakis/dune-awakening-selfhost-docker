@@ -39,7 +39,9 @@ to 5,000) is
 listed but not refilled, and an override cannot enable it. It has the fuel
 generator's 5-slot, volume-100 inventory and Isotope Fuel is volume 0.27, so
 370 units should fill it, but no 1.6.0 server has confirmed that. The Water
-Tower is left out of water refill for the same reason.
+Tower is refilled with the cisterns to 750,000: its capacity (`m_WaterCapacity`) is
+in the game's 1.6.0.1 placeable data, the same field that gives the cistern
+capacities (issue #1583).
 
 The Industrial Cooling System (1.6.0) is not refilled either. Its 5 slots and
 volume 25 should hold 25,000 Processed Ice (volume 0.001, stacks of 5,000). It
