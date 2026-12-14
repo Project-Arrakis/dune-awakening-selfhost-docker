@@ -8556,7 +8556,7 @@ async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
   }
 }
 
-function giveItemsRoute(req, res, path) {
+async function giveItemsRoute(req, res, path) {
   return handleGiveItems({
     readJson,
     applyMutationRateLimit,
