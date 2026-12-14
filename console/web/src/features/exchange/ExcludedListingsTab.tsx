@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { excludedListingsApi, type ExcludedListingOutcome, type ExcludedListingsPreview, type ExcludedListingsResult } from "../../api/exchange";
+import { excludedListingsApi, type ExcludedListingOutcome, type ExcludedListingRow, type ExcludedListingsPreview, type ExcludedListingsResult } from "../../api/exchange";
 
 const CONFIRMATION_PHRASE = "CANCEL EXCLUDED LISTINGS";
 const SELLER_MESSAGE = "Each seller finds the item under Collected in the Exchange screen and the fee refund under Take Solari; nothing is delivered to a backpack. Open exchange windows may need to be reopened.";
@@ -32,12 +32,14 @@ export function ExcludedListingsTab({ onError }: Props) {
   const [result, setResult] = useState<ExcludedListingsResult | null>(null);
   const requestId = useRef(0);
 
-  const load = useCallback(async (cancelWithoutFeeRefund: boolean) => {
+  // The server answers once for both modes (its rows say which are ready without a refund, and it gives each mode's plan hash),
+  // so the refund tick is worked out here and never asks again: each ask makes the server read the fee of every partition.
+  const load = useCallback(async () => {
     const current = ++requestId.current;
     setLoading(true);
     onError("");
     try {
-      const next = await excludedListingsApi.preview({ cancelWithoutFeeRefund });
+      const next = await excludedListingsApi.preview({});
       if (requestId.current === current) setPreview(next);
     } catch (error) {
       if (requestId.current === current) { setPreview(null); onError(errorText(error)); }
@@ -46,9 +48,14 @@ export function ExcludedListingsTab({ onError }: Props) {
     }
   }, [onError]);
 
-  useEffect(() => { void load(withoutRefund); }, [load, withoutRefund]);
+  useEffect(() => { void load(); }, [load]);
 
-  const ready = preview?.totals.ready ?? 0;
+  const rowReady = (row: ExcludedListingRow) => (withoutRefund && row.readyWithoutRefund !== undefined ? row.readyWithoutRefund : row.status === "ready");
+  const readyRows = preview ? preview.rows.filter(rowReady) : [];
+  const ready = preview ? (withoutRefund ? readyRows.length : preview.totals.ready) : 0;
+  const refusedCount = preview ? preview.rows.length - readyRows.length : 0;
+  const sumUnits = (pick: (row: ExcludedListingRow) => string) => readyRows.reduce((total, row) => { try { return total + BigInt(pick(row) || "0"); } catch { return total; } }, BigInt(0)).toString();
+  const planHash = preview ? (withoutRefund ? preview.planHashes?.withoutRefund ?? preview.planHash : preview.planHash) : "";
   const maxOrders = preview?.limits?.maxOrders ?? 0;
   const needsCount = ready > maxOrders;
   const feeKnown = preview?.fee?.status === "known";
@@ -74,17 +81,17 @@ export function ExcludedListingsTab({ onError }: Props) {
     try {
       const outcome = await excludedListingsApi.apply({
         confirmation: phrase,
-        planHash: preview.planHash,
+        planHash,
         cancelWithoutFeeRefund: withoutRefund,
         ...(needsCount ? { typedCount: typedCount.trim() } : {})
       });
       setResult(outcome);
       setPhrase("");
       setTypedCount("");
-      await load(withoutRefund);
+      await load();
     } catch (error) {
       onError(errorText(error));
-      await load(withoutRefund);
+      await load();
     } finally {
       setApplying(false);
     }
@@ -93,11 +100,11 @@ export function ExcludedListingsTab({ onError }: Props) {
   return (
     <div className="excluded-listings">
       <p className="action-help-note">
-        Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game&apos;s own cancel. The item stays with the seller, and the listing fee is refunded to their exchange wallet. A backup is always taken before anything changes.
+        Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game&apos;s own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.
       </p>
 
       <div className="action-row">
-        <button onClick={() => void load(withoutRefund)} disabled={loading || applying}>Refresh</button>
+        <button onClick={() => void load()} disabled={loading || applying}>Refresh</button>
         <label className="excluded-listings-check">
           <input type="checkbox" checked={withoutRefund} onChange={(event) => setWithoutRefund(event.target.checked)} disabled={applying} />
           Cancel without fee refund
@@ -114,7 +121,7 @@ export function ExcludedListingsTab({ onError }: Props) {
             <div><span>Listing fee</span><strong>{feeKnown ? `${preview.fee?.percent}% (estimate)` : "Unknown"}</strong><em>{feeKnown ? preview.fee?.source : preview.fee?.reason}</em></div>
             <div><span>Cancel code</span><strong>{preview.cancelCode?.verified ? "Verified for this build" : "Not verified for this build"}</strong></div>
             <div><span>Game</span><strong>{preview.gameState?.ready ? "Ready" : "Not ready"}</strong>{!preview.gameState?.ready && <em>{preview.gameState?.reason}</em>}</div>
-            <div><span>Listings</span><strong>{ready.toLocaleString()} ready, {(preview.totals.refused).toLocaleString()} refused</strong></div>
+            <div><span>Listings</span><strong>{ready.toLocaleString()} ready, {refusedCount.toLocaleString()} refused</strong></div>
           </div>
           {preview.exclusionSet?.note ? <p className="action-help-note" role="note">{preview.exclusionSet.note}</p> : null}
           <p className="action-help-note">{preview.fee?.note} The refund is only the current listing&apos;s fee.</p>
@@ -127,7 +134,7 @@ export function ExcludedListingsTab({ onError }: Props) {
                   <thead><tr><th>Item</th><th>Order</th><th>Exchange</th><th className="exchange-num">Units listed</th><th className="exchange-num">Units left</th><th className="exchange-num">Price per unit</th><th className="exchange-num">Est. fee</th><th>Status</th></tr></thead>
                   <tbody>
                     {preview.rows.map((row) => (
-                      <tr key={row.orderNumber} className={row.status === "refused" ? "excluded-listings-refused" : undefined}>
+                      <tr key={row.orderNumber} className={rowReady(row) ? undefined : "excluded-listings-refused"}>
                         <td className="excluded-listings-name">{row.templateId}</td>
                         <td><code>{row.orderNumber}</code></td>
                         <td>{row.exchangeId}</td>
@@ -135,12 +142,12 @@ export function ExcludedListingsTab({ onError }: Props) {
                         <td className="exchange-num">{whole(row.unitsRemaining)}</td>
                         <td className="exchange-num exchange-price">{whole(row.pricePerUnit)}</td>
                         <td className="exchange-num exchange-price">{row.estimatedFee === null ? "Unknown" : whole(row.estimatedFee)}</td>
-                        <td>{row.status === "ready" ? "Ready" : `Refused: ${row.reason}`}</td>
+                        <td>{rowReady(row) ? "Ready" : `Refused: ${row.reason}`}</td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr><td colSpan={3}>Ready to cancel</td><td className="exchange-num">{whole(preview.totals.unitsListed)}</td><td className="exchange-num">{whole(preview.totals.unitsRemaining)}</td><td /><td className="exchange-num">{feeKnown && !withoutRefund ? whole(preview.totals.estimatedFee) : "No refund"}</td><td /></tr>
+                    <tr><td colSpan={3}>Ready to cancel</td><td className="exchange-num">{whole(sumUnits((row) => row.unitsListed))}</td><td className="exchange-num">{whole(sumUnits((row) => row.unitsRemaining))}</td><td /><td className="exchange-num">{feeKnown && !withoutRefund ? whole(preview.totals.estimatedFee) : "No refund"}</td><td /></tr>
                   </tfoot>
                 </table>
               </div>
@@ -167,6 +174,7 @@ export function ExcludedListingsTab({ onError }: Props) {
         <div className="excluded-listings-result" role="status" aria-label="Sweep Result">
           <h3>Result</h3>
           <p><strong>{result.done.toLocaleString()}</strong> cancelled, <strong>{result.skipped.toLocaleString()}</strong> skipped, <strong>{result.failed.toLocaleString()}</strong> failed{result.unknown ? `, ${result.unknown.toLocaleString()} unknown (check them)` : ""}{result.notAttempted ? `, ${result.notAttempted.toLocaleString()} not attempted` : ""}. Refunded {whole(result.creditedSolari)} Solari.</p>
+          {result.warnings?.map((text) => <p key={text} className="action-help-note" role="alert">{text}</p>)}
           <p>Backup: {result.backup.taken ? (result.backup.name || "taken") : "none needed"}. Ledger: <code>{result.ledgerFile || "none"}</code></p>
           {result.rows.length > 0 && (
             <div className="table-wrap exchange-table-wrap">

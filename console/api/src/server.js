@@ -4931,10 +4931,13 @@ function excludedListingsContext() {
 }
 
 async function excludedListingsPreviewRoute(req, res, url) {
+  // Each preview reads the fee setting of every partition (one process each) unless the last minute's read is reused, and writes an audit row.
+  if (!applyMutationRateLimit(req, res, "exchange.sweep.preview")) return;
   try {
     const plan = await previewExcludedListings(excludedListingsContext(), {
       exchangeId: url.searchParams.get("exchangeId") || "",
-      cancelWithoutFeeRefund: url.searchParams.get("cancelWithoutFeeRefund") === "1"
+      cancelWithoutFeeRefund: url.searchParams.get("cancelWithoutFeeRefund") === "1",
+      cacheFee: true
     });
     audit(config, req, "exchange.sweep", { op: "preview", ready: plan.totals?.ready, refused: plan.totals?.refused, ok: true });
     return json(res, 200, plan, { "cache-control": "private, no-store" });
@@ -4952,7 +4955,7 @@ async function excludedListingsApplyRoute(req, res) {
     const result = await applyExcludedListings(excludedListingsContext(), body && typeof body === "object" ? body : {}, { actor: ledgerActorFrom(req.authSession) });
     audit(config, req, "exchange.sweep", {
       op: "apply", status: result.status, done: result.done, skipped: result.skipped, failed: result.failed, notAttempted: result.notAttempted,
-      unknown: result.unknown, creditedSolari: result.creditedSolari, cancelWithoutFeeRefund: result.cancelWithoutFeeRefund === true, ledgerFile: result.ledgerFile, ok: true
+      unknown: result.unknown, warnings: Array.isArray(result.warnings) ? result.warnings.length : 0, creditedSolari: result.creditedSolari, cancelWithoutFeeRefund: result.cancelWithoutFeeRefund === true, ledgerFile: result.ledgerFile, ok: true
     });
     return json(res, 200, result, { "cache-control": "private, no-store" });
   } catch (error) {

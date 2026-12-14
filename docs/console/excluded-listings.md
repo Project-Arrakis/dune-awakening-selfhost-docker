@@ -1,7 +1,7 @@
 # Excluded listings (Exchange)
 
 The **Excluded** tab in the Exchange panel (shown to accounts that hold the sweep-read action:
-owners and admins) finds player listings of items the Exchange should never carry, shows exactly
+owners and admins by default, and any custom tier whose policy allows `exchange:*`; see "Access") finds player listings of items the Exchange should never carry, shows exactly
 what a clean-up would do, and cancels them on request. Nothing happens until an owner or admin
 previews the list, types the confirmation phrase and presses the button.
 
@@ -11,8 +11,10 @@ can list.
 > **Gate: this tool has not been run against the game's real functions.** The cancel code table
 > ships empty, so apply is refused on every game build. Before any cancel code is added, the
 > cancel and a concurrent buy by a second player must be exercised with the game's REAL functions
-> on a test server with an operator in the game (a request to the test-server coordinator, answered
-> before it starts), and the result read back from the game. Until then everything below that says
+> on a test server with an operator in the game, and the result read back from the game, including
+> the seller's exchange wallet before and after the cancel (the Console assumes the cancel does not
+> touch it, and rolls the order back if it does). That test is arranged by the maintainers and is
+> not part of this tool. Until then everything below that says
 > what the game does with a cancel is the Console's expectation, checked by the Console after every
 > cancel, not a verified fact. The tests of this repository use a stand-in for the game's cancel
 > function; they prove the Console's own checks, not the game.
@@ -53,6 +55,17 @@ reversed by trying every number). The seller ids are in the ledger file only. Th
 shows totals, the fee percentage in force and where it was read from, and the plan hash that
 apply must repeat.
 
+The preview works out both modes (with and without the fee refund) in one answer, so ticking
+**Cancel without fee refund** on the screen asks nothing again. The fee setting is read through one
+settings process per partition, so the preview keeps that read for one minute per exchange (an
+unreadable fee is never kept), and the preview route is rate limited like apply. **Apply always
+reads the fee setting afresh.**
+
+The plan hash covers every **ready** listing in full and only the numbers of the refused ones: a
+refused listing that changes (a partly sold row sells one more unit) does not void the plan, because
+it is never touched. A fee that cannot be read when apply runs is refused as "fee unknown", not as
+"the list changed".
+
 An order is **refused** (listed, never touched) when it is partly sold, its item row is
 missing, it has no expiry, its exchange is unknown, or the seller has no exchange wallet.
 
@@ -82,7 +95,7 @@ refused unless **Cancel without fee refund** is ticked.
 - the game build has no verified cancel code (see below);
 - a seed, buyback or unseed job is running in this Console (they share one lock with this tool),
   or another sweep is running anywhere against the same database (a database-wide advisory lock,
-  so a second Console process or a command-line run is refused too);
+  so a second Console process is refused too);
 - a partition is **blocked** or **starting** (alive but not ready), or no partition is running and
   ready. Partitions that are offline or not assigned to a server do not block the sweep: nothing
   is running there to compete with it;
@@ -92,11 +105,15 @@ refused unless **Cancel without fee refund** is ticked.
 
 Then, in this order:
 
-1. **Ledger file.** The ledger file is created first (mode 600, in a mode 700 folder). If it cannot be
-   created, nothing is changed. The ledger is also written when the backup fails (the run is recorded as refused).
+1. **Ledger file.** The ledger file is created first (mode 600; a new folder is created mode 700, an
+   existing folder such as the market-bot one keeps its mode, so the file's own mode is what protects
+   it). Its entry in the folder is flushed to disk. If it cannot be created, nothing is changed. The
+   ledger is also written when the backup fails (the run is recorded as refused).
 2. **Backup.** A database backup is taken. There is no switch to skip it. If it fails, nothing is changed.
 3. **One transaction per order.** Each transaction waits at most 5 seconds for any lock and
-   30 seconds for any statement; an order that times out is rolled back whole and skipped. The whole
+   30 seconds for any statement (the database pool's own, shorter client-side query timeout is lifted
+   for these transactions so the 30 seconds is what applies); an order that times out is rolled back
+   whole and skipped. The seller's exchange wallet is locked and read too, **in both modes**. The whole
    listing is locked (the order, its sell order and its item row, `FOR UPDATE SKIP LOCKED`); if any of
    the three is held by something else the order is skipped as busy. The listing is checked again
    against the preview (including the order's revision number, when the game has one). The
@@ -104,8 +121,9 @@ Then, in this order:
    own `dune_exchange_cancel_order` function is called with the never-purge time `999999999`, so the game
    never deletes the order or the item. The Console then checks the game's result: the order has
    the never-purge time, there is **exactly one** completed row with the verified code, no sell
-   order row is left, and the item still exists with the same stack and template. Any other result
-   rolls the order back. The fee is credited to the seller's exchange wallet, the "applied" ledger line is
+   order row is left, the item still exists with the same stack and template, and **the seller's
+   wallet is exactly as it was before the cancel** (a cancel that credited or debited it would make the
+   Console's own credit a double one). Any other result rolls the order back and stops the run. The fee is credited to the seller's exchange wallet, the "applied" ledger line is
    written, and the transaction commits; the "committed" line follows.
 4. The run stops on the first failure. Orders after it are reported as not attempted. Running
    it again is safe: finished orders are no longer selected.
@@ -123,8 +141,11 @@ and the operator must check the order in the game and in the fulfilled-orders ta
   order commits or rolls back whole.
 - The run lock is one per Console process (shared with the Market Bot's seed, buyback and unseed)
   plus the database-wide guard above. The guard is held by one idle transaction for the whole run
-  and is released when it ends or the connection drops; a database that kills idle transactions
-  sooner would also end the guard.
+  and is released when it ends or the connection drops. Before every order the Console checks that
+  the guard's connection is still alive; if it is not (a database that kills idle transactions, a
+  pooler, the network), no further order is started, the orders already committed are reported as
+  usual, and the result carries the warning "Guard lost during the run; a second sweep could have
+  started". The same warning appears when only the guard's final close fails after a complete run.
 
 ### The cancel code
 
@@ -145,7 +166,8 @@ reopened. The result panel repeats this.
 - The backup is a normal Console database backup, tagged with the origin `exchange-sweep`.
   Its name is shown in the result. **Restoring it rolls back the whole game database to the moment
   of the backup**, not only the sweep: everything every player did since is lost.
-- The ledger is a JSON-lines file under `runtime/generated/market-bot/` (mode 600). It holds the raw
+- The ledger is a JSON-lines file under `runtime/generated/market-bot/` (the file is mode 600; every line is
+  flushed to disk, and a line that failed half-way is cut off from the next one by a newline). It holds the raw
   order and seller ids, the amounts and the outcome per order, and who ran the sweep (user id, name
   and tier; never the login session id). Per order: "prepared" (before state, written and flushed
   before the cancel), "applied" (the result, written before the commit), then "committed",

@@ -187,10 +187,17 @@ export function createDb(config) {
   // statements of this one transaction (node-pg takes it per query). Work that
   // legitimately outlasts the 15 s pool default, such as a large base export,
   // sets its own bound instead of loosening it for every console query.
+  // options.onClientError(error) listens for errors of the connection while this
+  // transaction holds it. A checked-out connection that dies (a terminated backend,
+  // a dropped network) raises an 'error' event nobody listens to once it left the
+  // pool, which would end the whole process; a caller that holds a connection idle
+  // for long (a run guard) passes this to survive it and report it instead.
   async function transaction(fn, options = {}) {
     if (databaseRestoreMaintenanceActive(repoRoot)) throw new Error(DATABASE_RESTORE_MAINTENANCE_MESSAGE);
     const queryTimeoutMs = Number(options?.queryTimeoutMs);
     const client = await pool.connect();
+    const onClientError = typeof options?.onClientError === "function" ? options.onClientError : null;
+    if (onClientError) client.on("error", onClientError);
     let ranDdl = false;
     try {
       await client.query("begin");
@@ -213,6 +220,7 @@ export function createDb(config) {
       if (ranDdl) schemaCache.invalidate();
       throw transactionError(error);
     } finally {
+      if (onClientError) client.removeListener("error", onClientError);
       client.release();
     }
   }

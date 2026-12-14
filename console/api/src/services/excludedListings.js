@@ -61,6 +61,13 @@ const DEFAULT_LOCK_TIMEOUT_MS = 5000;
 const DEFAULT_STATEMENT_TIMEOUT_MS = 30000;
 // Database-wide guard (a transaction-level advisory lock): a second sweep, from another Console process or a command, is refused.
 const RUN_GUARD_KEY = "1651102401";
+// The pool's client-side query timeout (15 s) is shorter than the sweep's own statement limit. Each order's transaction asks for
+// a client-side bound this much longer than the server-side statement limit, so the server's limit (a clean rollback) always fires first.
+const QUERY_TIMEOUT_MARGIN_MS = 5000;
+// The preview's fee read (one settings process per partition, up to 64) is kept this long per exchange; apply never uses it.
+const FEE_CACHE_MS = 60000;
+const FEE_CACHE_MAX_KEYS = 50;
+const defaultFeeCache = new Map();
 
 export const SELLER_MESSAGE = "Each seller finds the item under Collected in the Exchange screen and the fee refund under Take Solari; nothing is delivered to a backpack. Open exchange windows may need to be reopened.";
 
@@ -212,16 +219,26 @@ function ledgerActorRecord(actor) {
   return { type: text(actor?.type) || "unknown", userId: text(actor?.userId), username: text(actor?.username), tier: text(actor?.tier) };
 }
 
+// What the operator approved: every READY listing in full, and only the ids of the refused ones (a refused listing is never
+// touched, so a change in it, a partly sold row selling one more unit, must not void the plan). The fee enters only when it
+// is refunded and was read; whether the read worked is not part of it (apply refuses an unreadable fee as its own case).
 function planHashOf(plan) {
-  const rows = (plan.rows || []).map((row) => [row.orderId, row.ownerId, row.templateId, row.itemId, row.itemPrice, row.initialStack, row.remainingStack, row.expirationTime, row.exchangeId, row.revision, row.status, row.reason, row.fee]);
-  return sha256(JSON.stringify({ v: 1, exchangeId: plan.exchangeId || "", feeStatus: plan.feeStatus, feePercent: plan.feePercent, cancelWithoutFeeRefund: plan.cancelWithoutFeeRefund === true, rows }));
+  const all = plan.rows || [];
+  const refund = plan.cancelWithoutFeeRefund !== true;
+  const feeCounts = refund && plan.feeStatus === "known";
+  const ready = all.filter((row) => row.status === "ready").map((row) => [row.orderId, row.ownerId, row.templateId, row.itemId, row.itemPrice, row.initialStack, row.remainingStack, row.expirationTime, row.exchangeId, row.revision, feeCounts ? row.fee : ""]);
+  const refusedIds = all.filter((row) => row.status !== "ready").map((row) => row.orderId);
+  return sha256(JSON.stringify({ v: 2, exchangeId: plan.exchangeId || "", feePercent: feeCounts ? plan.feePercent : "", cancelWithoutFeeRefund: !refund, ready, refusedIds }));
 }
 
 // ---------------------------------------------------------------------------------------------
-// Ledger: JSON lines, mode 600, next to the market-bot files. Raw ids live only here.
+// Ledger: JSON lines, mode 600, next to the market-bot files. Raw ids live only here. The folder is created 700 when it is
+// new; an existing folder keeps its mode (the market-bot files in it are read by others), so the file's own mode 600 is the
+// protection. Every line is flushed to disk, the folder entry of the file is flushed once at creation, a line that failed
+// half-way is cut off by a newline before the next one, and a short write is repeated until the line is whole.
 // ---------------------------------------------------------------------------------------------
 
-export function createFileLedger(config, now = () => Date.now(), { fsyncImpl = fsyncSync } = {}) {
+export function createFileLedger(config, now = () => Date.now(), { fsyncImpl = fsyncSync, writeImpl = writeSync } = {}) {
   const directory = resolve(config.repoRoot, LEDGER_DIRECTORY);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const stamp = new Date(now()).toISOString().replace(/[:.]/g, "-");
@@ -229,10 +246,29 @@ export function createFileLedger(config, now = () => Date.now(), { fsyncImpl = f
   for (let n = 2; existsSync(path); n += 1) path = resolve(directory, `excluded-listings-${stamp}-${n}.jsonl`);
   const fd = openSync(path, "wx", 0o600);
   try { chmodSync(path, 0o600); } catch { /* not supported on every file system */ }
+  // The file's entry in its folder is part of the record: without this flush a power cut can lose the whole file.
+  try {
+    const dirFd = openSync(directory, "r");
+    try { fsyncImpl(dirFd); } finally { closeSync(dirFd); }
+  } catch { /* a folder cannot be opened for flushing on every platform (Windows) */ }
+  let broken = false;
   return {
     file: relative(config.repoRoot, path).split("\\").join("/"),
     append(entry) {
-      writeSync(fd, `${JSON.stringify({ at: new Date(now()).toISOString(), ...entry })}\n`);
+      const bytes = Buffer.from(`${broken ? "\n" : ""}${JSON.stringify({ at: new Date(now()).toISOString(), ...entry })}\n`, "utf8");
+      try {
+        let written = 0;
+        while (written < bytes.length) {
+          const count = writeImpl(fd, bytes, written, bytes.length - written);
+          if (!(count > 0)) throw new Error("the ledger write made no progress");
+          written += count;
+        }
+      } catch (error) {
+        // A fragment of this line may be in the file: the next line starts on a new line of its own.
+        broken = true;
+        throw error;
+      }
+      broken = false;
       // On disk before the caller goes on: a line that only sits in the operating system's cache is no record.
       fsyncImpl(fd);
     },
@@ -329,8 +365,9 @@ function judgeRow(row, { feePercent, refund }) {
 // What the screen and the HTTP answer carry about a listing. No seller identifier of any kind: a short hash of a
 // small whole-number id can be reversed by trying every number, so it would only look anonymous. The raw ids live
 // in the ledger file (mode 600) and nowhere else.
-function publicRow(row) {
+function publicRow(row, rowWithoutRefund) {
   return {
+    ...(rowWithoutRefund ? { readyWithoutRefund: rowWithoutRefund.status === "ready" } : {}),
     orderNumber: row.orderId,
     templateId: row.templateId,
     exchangeId: row.exchangeId,
@@ -361,6 +398,7 @@ function withDefaults(deps = {}) {
     statementTimeoutMs: DEFAULT_STATEMENT_TIMEOUT_MS,
     feeBudgetMs: FEE_READ_BUDGET_MS,
     scheduler: null,
+    feeCache: defaultFeeCache,
     ...deps
   };
 }
@@ -368,6 +406,23 @@ function withDefaults(deps = {}) {
 async function loadFeeEntries(ctx, deps, partitionRows) {
   if (deps.readFeeEntries) return deps.readFeeEntries(partitionRows);
   return readFeeEntriesFromUsersettings(ctx.config, partitionRows, { runDuneImpl: deps.runDuneImpl, buildDuneArgs: deps.buildDuneArgs, now: deps.now, budgetMs: deps.feeBudgetMs });
+}
+
+// The fee setting. The preview (the screen, Refresh) may use a read from the last minute; apply never does. A fee that could not
+// be read is never kept, so the next look tries again.
+async function readFeeSetting(ctx, deps, partitionRows, { exchangeId, useCache }) {
+  const key = exchangeId || "all";
+  const at = Number(deps.now());
+  if (useCache) {
+    const hit = deps.feeCache.get(key);
+    if (hit && at - hit.at >= 0 && at - hit.at < FEE_CACHE_MS) return hit.fee;
+  }
+  const fee = resolveFeeSetting(await loadFeeEntries(ctx, deps, partitionRows));
+  if (useCache && fee.status === "known") {
+    if (deps.feeCache.size >= FEE_CACHE_MAX_KEYS) deps.feeCache.clear();
+    deps.feeCache.set(key, { at, fee });
+  }
+  return fee;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -387,22 +442,21 @@ export async function previewExcludedListings(ctx, options = {}) {
   const templateIds = excludedListingTemplateIds(config.repoRoot);
   const partitionRows = await readPartitionRows(db);
   const gameState = judgeGameState(partitionRows);
-  const fee = resolveFeeSetting(await loadFeeEntries(ctx, deps, partitionRows || []));
+  const fee = await readFeeSetting(ctx, deps, partitionRows || [], { exchangeId, useCache: options.cacheFee === true });
   const cancelCode = verifiedCancelCode(config.repoRoot, { table: deps.cancelCodeTable });
   const query = SELECT_LISTINGS.replace("%EXCHANGE%", exchangeId ? "and o.exchange_id = $2::bigint" : "");
   const result = await db.query(query, exchangeId ? [templateIds, exchangeId] : [templateIds]);
   const refund = !cancelWithoutFeeRefund;
-  const rows = result.rows.map((row) => judgeRow(row, { feePercent: fee.status === "known" ? fee.percent : null, refund }));
-
+  // Both modes are judged: a listing whose seller has no wallet is refused when a fee is refunded and ready when it is not. The
+  // screen shows either mode from this one answer, so the refund tick needs no new request (and no new fee read).
+  const judged = (mode) => result.rows.map((row) => judgeRow(row, { feePercent: fee.status === "known" ? fee.percent : null, refund: mode }));
+  const rows = judged(refund);
+  const otherRows = judged(!refund);
+  const planOf = (mode, modeRows) => ({ exchangeId, feeStatus: fee.status, feePercent: fee.percent, cancelWithoutFeeRefund: !mode, rows: modeRows });
+  const planHashes = { refund: planHashOf(planOf(true, refund ? rows : otherRows)), withoutRefund: planHashOf(planOf(false, refund ? otherRows : rows)) };
+  const planHash = refund ? planHashes.refund : planHashes.withoutRefund;
   const ready = rows.filter((row) => row.status === "ready");
-  const plan = {
-    exchangeId,
-    feeStatus: fee.status,
-    feePercent: fee.percent,
-    cancelWithoutFeeRefund,
-    rows
-  };
-  const planHash = planHashOf(plan);
+  const plan = planOf(refund, rows);
   const preview = {
     supported: true,
     reason: "",
@@ -414,7 +468,7 @@ export async function previewExcludedListings(ctx, options = {}) {
     gameState: { ready: gameState.ready, reason: gameState.reason },
     jobRunning: Boolean(deps.scheduler?.isRunning?.()),
     limits: { maxOrders: deps.maxOrders, hardMaxOrders: deps.hardMaxOrders },
-    rows: rows.map((row) => publicRow(row)),
+    rows: rows.map((row, index) => publicRow(row, refund ? otherRows[index] : row)),
     totals: {
       ready: ready.length,
       refused: rows.length - ready.length,
@@ -424,6 +478,7 @@ export async function previewExcludedListings(ctx, options = {}) {
     },
     confirmationPhrase: SWEEP_CONFIRMATION_PHRASE,
     planHash,
+    planHashes
   };
   // For the apply step only: not enumerable, so it never reaches JSON (raw owner ids).
   Object.defineProperty(preview, "internal", { value: { rows, plan }, enumerable: false });
@@ -470,7 +525,9 @@ function snapshotDiffers(snapshot, row, templateIds) {
   return "";
 }
 
-const isWaitTimeout = (error) => /lock timeout|statement timeout/i.test(String(error?.message || ""));
+// The server's own limits (lock_timeout, statement_timeout) and the pool's client-side query timeout all end the order's
+// transaction, which is then rolled back whole: a timeout, not a failure.
+const isWaitTimeout = (error) => /lock timeout|statement timeout|query read timeout/i.test(String(error?.message || ""));
 
 // One order, one transaction. Returns { outcome: "done" | "skipped", reason, ... } or throws (the
 // transaction is rolled back and the caller reports "failed"; an error with commitUnknown set came
@@ -481,11 +538,13 @@ async function sweepOneOrder(ctx, row, { code, refund, templateIds, ledger }) {
   if (!/^[0-9]+$/.test(orderId)) return { outcome: "skipped", reason: "The order id is not valid." };
   await deps.faultInjection("beforeLock", { orderId });
   let reachedCommit = false;
+  const lockMs = Math.max(1, Math.trunc(Number(deps.lockTimeoutMs) || DEFAULT_LOCK_TIMEOUT_MS));
+  const statementMs = Math.max(1, Math.trunc(Number(deps.statementTimeoutMs) || DEFAULT_STATEMENT_TIMEOUT_MS));
   try {
     return await ctx.db.transaction(async (tx) => {
       // Nothing here waits for long: a lock the game or someone else holds, or a slow statement, ends this order's
       // transaction (rolled back whole) instead of holding the run, the job lock and the order lock for ever.
-      await tx.query("select set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)", [`${Math.max(1, Math.trunc(Number(deps.lockTimeoutMs) || DEFAULT_LOCK_TIMEOUT_MS))}ms`, `${Math.max(1, Math.trunc(Number(deps.statementTimeoutMs) || DEFAULT_STATEMENT_TIMEOUT_MS))}ms`]);
+      await tx.query("select set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)", [`${lockMs}ms`, `${statementMs}ms`]);
       const locked = await tx.query(LOCK_LISTING, [orderId]);
       const snapshot = (await tx.query(ORDER_SNAPSHOT, [orderId])).rows[0] || {};
       const changed = snapshotDiffers(snapshot, row, templateIds);
@@ -493,12 +552,11 @@ async function sweepOneOrder(ctx, row, { code, refund, templateIds, ledger }) {
       if (locked.rows.length === 0) return { outcome: "skipped", reason: "The listing is busy: the order, its sell order or its item is locked by the game, the seller or another job. It was left alone; run the sweep again." };
 
       const fee = refund && row.fee && row.fee !== "0" ? row.fee : "0";
-      let balanceBefore = "";
-      if (fee !== "0") {
-        const wallet = await tx.query(`select solari_balance::text as balance from dune.dune_exchange_users where owner_id = $1::bigint for update`, [row.ownerId]);
-        if (wallet.rows.length === 0) return { outcome: "skipped", reason: "The seller has no exchange wallet, so the fee cannot be refunded." };
-        balanceBefore = wallet.rows[0].balance;
-      }
+      // The seller's wallet is locked and read in BOTH modes: with a refund the Console credits it, without one it must come out
+      // of the game's cancel exactly as it went in (a cancel that touched it would make the Console's own credit a double one).
+      const wallet = await tx.query(`select solari_balance::text as balance from dune.dune_exchange_users where owner_id = $1::bigint for update`, [row.ownerId]);
+      if (fee !== "0" && wallet.rows.length === 0) return { outcome: "skipped", reason: "The seller has no exchange wallet, so the fee cannot be refunded." };
+      const balanceBefore = wallet.rows.length > 0 ? wallet.rows[0].balance : "";
 
       // The ledger line goes in, and is flushed to disk, BEFORE the game's cancel runs: if it cannot be written, nothing is changed.
       try {
@@ -527,6 +585,8 @@ async function sweepOneOrder(ctx, row, { code, refund, templateIds, ledger }) {
       if (sellRowsLeft !== 0) throw new Error("The game's cancel left the sell order row in place: rolled back.");
       if (!afterItem?.item) throw new Error("The game's cancel removed the item: rolled back.");
       if (afterItem.item.stack_size !== snapshot.item.stack_size || afterItem.item.template_id !== snapshot.item.template_id) throw new Error("The game's cancel changed the item stack or template: rolled back.");
+      const walletAfter = (await tx.query(`select solari_balance::text as balance from dune.dune_exchange_users where owner_id = $1::bigint`, [row.ownerId])).rows;
+      if ((walletAfter.length > 0 ? walletAfter[0].balance : "") !== balanceBefore) throw new Error("The seller's wallet changed by the cancel (the game's cancel must not touch it, the Console credits the fee itself): rolled back.");
 
       let balanceAfter = balanceBefore;
       if (fee !== "0") {
@@ -544,7 +604,7 @@ async function sweepOneOrder(ctx, row, { code, refund, templateIds, ledger }) {
       await deps.faultInjection("beforeCommit", { orderId });
       reachedCommit = true;
       return { outcome: "done", reason: "", fee, balanceBefore, balanceAfter };
-    });
+    }, { queryTimeoutMs: statementMs + QUERY_TIMEOUT_MARGIN_MS });
   } catch (error) {
     // From the commit on, an error does not say whether the commit happened (a dropped connection can hide a success).
     if (reachedCommit) throw Object.assign(new Error(`The commit ended with an error (${redact(String(error?.message || "error")).slice(0, 160)}); it may or may not have happened`), { commitUnknown: true });
@@ -575,40 +635,68 @@ export async function applyExcludedListings(ctx, body = {}, { actor } = {}) {
   }
   if (typeof ctx.db?.transaction !== "function") throw new ExcludedListingsRefusal("unsupported", "The sweep needs database transaction support.", 409);
   // Two guards: this process's one job lock (the Market Bot's seed, buyback and unseed share it) and a database-wide
-  // advisory lock, so a second Console process or a command-line run is refused as well.
-  const run = () => withRunGuard(ctx.db, () => applyLocked(ctx, deps, body, cancelCode.code, actor));
+  // advisory lock, so a second Console process is refused as well.
+  const run = () => withRunGuard(ctx.db, (guard) => applyLocked(ctx, deps, body, cancelCode.code, actor, guard));
   return deps.scheduler?.runExclusive ? deps.scheduler.runExclusive("excluded-listings-sweep", run) : run();
 }
 
 // Holds a transaction-level advisory lock for the whole run. The run's own transactions use other connections, so
 // they do not collide with it; a second sweep anywhere in the same database does, and is refused before it reads
 // or writes anything. The lock goes with the transaction, so a crashed Console cannot leave it behind.
+//
+// The guard's connection sits idle for the whole run, so it can die while orders are still being cancelled on their own
+// connections (a terminated backend, an idle-in-transaction limit, a pooler, the network). That must neither crash the
+// Console nor throw away the result of orders that did commit: the work asks `guard.alive()` before every order and stops
+// when the guard is gone, and a guard that is lost, or whose final commit fails, only adds a warning to the result.
 async function withRunGuard(db, work) {
   let value;
   let captured = null;
-  const outcome = await db.transaction(async (tx) => {
-    const got = await tx.query("select pg_try_advisory_xact_lock($1::bigint) as ok", [RUN_GUARD_KEY]);
-    if (got.rows[0]?.ok !== true) return "busy";
-    try { value = await work(); } catch (error) { captured = error; }
-    return "ran";
-  });
-  if (outcome === "busy") throw new ExcludedListingsRefusal("sweep-running", "Another excluded-listings sweep is already running (another Console process or a command-line run). Wait until it has finished.", 409);
+  let finished = false;
+  let lost = "";
+  const outcome = await (async () => {
+    try {
+      return await db.transaction(async (tx) => {
+        const got = await tx.query("select pg_try_advisory_xact_lock($1::bigint) as ok", [RUN_GUARD_KEY]);
+        if (got.rows[0]?.ok !== true) return "busy";
+        const guard = {
+          alive: async () => {
+            if (lost) return false;
+            try { await tx.query("select 1"); return true; } catch (error) { lost = String(error?.message || "the guard connection failed"); return false; }
+          }
+        };
+        try { value = await work(guard); } catch (error) { captured = error; }
+        finished = true;
+        return "ran";
+      }, { onClientError: (error) => { lost = lost || String(error?.message || "the guard connection reported an error"); } });
+    } catch (error) {
+      // The guard's own commit or close failed after the run: the run happened and its result must reach the operator.
+      if (!finished) throw error;
+      lost = lost || String(error?.message || "the guard could not be closed");
+      return "ran";
+    }
+  })();
+  if (outcome === "busy") throw new ExcludedListingsRefusal("sweep-running", "Another excluded-listings sweep is already running (from another Console process). Wait until it has finished.", 409);
   if (captured) throw captured;
+  if (lost && value && typeof value === "object") {
+    value.warnings = [...(Array.isArray(value.warnings) ? value.warnings : []), "Guard lost during the run; a second sweep could have started. Check that no other sweep ran at the same time before running again."];
+  }
   return value;
 }
 
-async function applyLocked(ctx, deps, body, code, actor) {
+async function applyLocked(ctx, deps, body, code, actor, guard) {
   const { config } = ctx;
   const cancelWithoutFeeRefund = body.cancelWithoutFeeRefund === true;
+  // Apply reads the fee setting itself, never from the preview's one-minute cache.
   const plan = await previewExcludedListings(ctx, { exchangeId: body.exchangeId, cancelWithoutFeeRefund });
   if (!plan.supported) throw new ExcludedListingsRefusal("unsupported", plan.reason, 409);
+  // An unreadable fee is its own refusal (before the plan comparison, which would only say "changed").
+  if (plan.fee.status !== "known" && !cancelWithoutFeeRefund) {
+    throw new ExcludedListingsRefusal("fee-unknown", `The listing fee could not be read right now (${plan.fee.reason}) so no refund can be computed. Try again, tick "cancel without fee refund" to cancel anyway, or fix the setting first.`, 409);
+  }
   if (typeof body.planHash !== "string" || body.planHash !== plan.planHash) {
     throw new ExcludedListingsRefusal("plan-changed", "The list changed since the preview (or the preview is missing). Run the preview again and check it.", 409);
   }
   if (!plan.gameState.ready) throw new ExcludedListingsRefusal("game-not-ready", `The game is not ready: ${plan.gameState.reason}`, 409);
-  if (plan.fee.status !== "known" && !cancelWithoutFeeRefund) {
-    throw new ExcludedListingsRefusal("fee-unknown", `The listing fee is unknown (${plan.fee.reason}) so no refund can be computed. Tick "cancel without fee refund" to cancel anyway, or fix the setting first.`, 409);
-  }
   const readyRows = plan.internal.rows.filter((row) => row.status === "ready");
   if (readyRows.length === 0) {
     return { status: "nothing", done: 0, skipped: 0, failed: 0, unknown: 0, notAttempted: 0, creditedSolari: "0", backup: { taken: false, name: "" }, ledgerFile: "", planHash: plan.planHash, rows: [], refused: plan.totals.refused, message: SELLER_MESSAGE };
@@ -651,9 +739,16 @@ async function applyLocked(ctx, deps, body, code, actor) {
   const results = [];
   let credited = 0n;
   let stopped = false;
+  let guardLost = false;
   for (const row of readyRows) {
+    // Before every order: is the guard still ours? If not, nothing else is started.
+    if (!stopped && guard && !(await guard.alive())) {
+      stopped = true;
+      guardLost = true;
+      try { ledger.append({ kind: "guard", status: "lost" }); } catch { /* best effort */ }
+    }
     if (stopped) {
-      results.push({ ...publicRow(row), outcome: "not-attempted", reason: "An earlier order failed, so the run stopped. Fix the cause and run it again." });
+      results.push({ ...publicRow(row), outcome: "not-attempted", reason: guardLost ? "The run guard was lost (guard lost), so no further order was started. Check that no other sweep is running, then run it again." : "An earlier order failed, so the run stopped. Fix the cause and run it again." });
       continue;
     }
     try {
