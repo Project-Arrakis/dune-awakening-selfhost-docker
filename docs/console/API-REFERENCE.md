@@ -350,6 +350,8 @@ Player rows include `total_playtime_seconds`. The console samples `player_state.
 | POST | `/api/players/{playerId}/customizations/grant` | Grant a cosmetic or set; a cosmetic with a pending token is always skipped (`status: "Pending"`, `skipped: true`); a group grant also skips a cosmetic the character's library already holds (`status: "Unlocked"`, `skipped: true`); a grant by `itemId` still delivers an Unlocked one that has no pending token (API only: the Customizations tab does not offer it) | `itemId` or `groupId` (`all` grants every group), `confirmation: "GRANT CUSTOMIZATIONS"` |
 | GET | `/api/players/{playerId}/appearance` | Read-only: helmet and Eyes of Ibad toggles and the armor variant and dye of each worn and loadout piece. See [Appearance](#appearance-read-only-routes-for-players-vehicles-and-bases) | `playerId` |
 
+Grade (`quality` or `grade`): every give route (player, Storage tab, base give, fill, batch and add) takes 0 to 5; a larger value is refused. The grade is kept on augments, on items that take augments (clothing, weapons, shields, power packs, vehicle power supply units) and on schematics (the rank). On any other item it is ignored, 0 is stored and the answer carries `gradeIgnored` with the value that was asked for (not set when the value was 0 or the route's own default).
+
 Name lookup (`itemName`, here and in the other give-item routes and in
 `runtime/scripts/dune admin grant-item`) matches the catalog display name,
 ignoring case. When several catalog rows carry the name, the lookup picks the
