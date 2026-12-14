@@ -50,6 +50,14 @@ test("redactSharedWith removes other players from every row and keeps the rest",
   assert.ok(JSON.stringify(result).includes("Bob"), "input must not be mutated");
 });
 
+// Independent review L4 (1592): the part editor's player id is another account's character when a reassigned rank-1
+// holder sees the vehicle, so the player tier never gets it.
+test("redactSharedWith clears the part editor's owner character id from every row", () => {
+  const out = redactSharedWith({ rows: [{ id: "1", owner: "Someone", ownerPlayerId: "9001", modules: [{ moduleId: "5", augmentable: true }] }], totalCount: 1, totalVehicles: 3 });
+  assert.equal(out.rows[0].ownerPlayerId, null);
+  assert.equal("ownerAccountId" in out.rows[0], false);
+});
+
 test("redactSharedWith passes non-list results through", () => {
   assert.equal(redactSharedWith(null), null);
   assert.deepEqual(redactSharedWith({ unsupported: true }), { unsupported: true });
