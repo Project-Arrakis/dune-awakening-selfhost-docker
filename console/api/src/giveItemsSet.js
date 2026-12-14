@@ -84,7 +84,14 @@ export async function runGiveItemsSet({ ctx, playerId, items, target, grant, red
   let planned = planAll(current);
   if (planned.refusal) return planned.refusal;
   if (refreshTarget) {
-    const fresh = await refreshTarget();
+    let fresh;
+    try {
+      fresh = await refreshTarget();
+    } catch (error) {
+      // Nothing has been granted yet, so the set is refused whole and the caller audits it like any other refusal.
+      const message = redact(`The player's online state could not be read (${error?.message || "database error"}), so the set was refused. Nothing was granted.`);
+      return { status: 400, refused: true, error: message, body: { ok: false, error: message, results: [] }, results: [] };
+    }
     if (Boolean(fresh?.online) !== Boolean(current.online)) {
       current = fresh;
       planned = planAll(current);
