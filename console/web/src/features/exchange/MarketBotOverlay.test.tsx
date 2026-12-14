@@ -672,6 +672,7 @@ describe("MarketBotOverlay", () => {
       warnings: ["Left out 2 item(s) the Exchange never carries: Minotaur_Sword, ProcessedIce."]
     });
     renderOverlay();
+    fireEvent.change(await screen.findByLabelText("Seed Plan Name"), { target: { value: "Old Export" } });
     const file = new File(["template_id,price\nWaterBottle,10\nMinotaur_Sword,5\n"], "old.csv", { type: "text/csv" });
     fireEvent.change(await screen.findByLabelText("Upload CSV"), { target: { files: [file] } });
     await waitFor(() => expect(marketBotApi.uploadPlanCsv).toHaveBeenCalled());
