@@ -5944,7 +5944,7 @@
     "+A": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 384,
+        "line": 396,
         "nearby": [
           "Apply Augments",
           "Delete item"
@@ -9067,7 +9067,7 @@
     "allowed augment(s).": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 420,
+        "line": 432,
         "nearby": [
           "Selected",
           "of",
@@ -9655,7 +9655,7 @@
     "Applied Successfully": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 372,
+        "line": 384,
         "nearby": [
           "Save Item",
           "Cancel",
@@ -9755,7 +9755,7 @@
     "Apply {count0} Augment(s)": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 424,
+        "line": 436,
         "nearby": [
           "allowed augment(s).",
           "Applying...",
@@ -9786,7 +9786,7 @@
       },
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 384,
+        "line": 396,
         "nearby": [
           "Edit item",
           "Player must be offline to apply augments",
@@ -9795,7 +9795,7 @@
       },
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 396,
+        "line": 408,
         "nearby": [
           "Delete item",
           "The player must be offline so live server state cannot overwrite this database edit.",
@@ -10071,7 +10071,7 @@
       },
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 424,
+        "line": 436,
         "nearby": [
           "of",
           "allowed augment(s).",
@@ -10433,7 +10433,7 @@
       },
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 416,
+        "line": 428,
         "nearby": [
           "No augment in the catalog matches this item type.",
           "Augments",
@@ -10570,7 +10570,7 @@
       },
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 413,
+        "line": 425,
         "nearby": [
           "Schematics cannot be augmented.",
           "No augment in the catalog matches this item type.",
@@ -21282,7 +21282,7 @@
     "Delete item": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 385,
+        "line": 397,
         "nearby": [
           "Apply Augments",
           "+A"
@@ -24545,15 +24545,14 @@
         "nearby": [
           "Aug. Grade",
           "Augments",
-          "Grade",
-          "Max Durability (Read-only)"
+          "Grade"
         ]
       }
     ],
     "Edit item": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 383,
+        "line": 395,
         "nearby": [
           "Applied Successfully",
           "Result",
@@ -29597,9 +29596,17 @@
       },
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 328,
+        "line": 333,
         "nearby": [
           "Augments",
+          "Edit Inventory Item",
+          "Max Durability (Read-only)"
+        ]
+      },
+      {
+        "file": "console/web/src/features/players/PlayerDetailTab.tsx",
+        "line": 340,
+        "nearby": [
           "Edit Inventory Item",
           "Max Durability (Read-only)",
           "N/A"
@@ -29612,16 +29619,6 @@
           "Item",
           "Category",
           "Tier"
-        ]
-      },
-      {
-        "file": "console/web/src/features/exchange/ExchangeTable.tsx",
-        "line": 77,
-        "nearby": [
-          "Price",
-          "Qty",
-          "Listing",
-          "Loading listings…"
         ]
       }
     ],
@@ -37343,9 +37340,8 @@
     "Max Durability (Read-only)": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 332,
+        "line": 344,
         "nearby": [
-          "Edit Inventory Item",
           "Grade",
           "N/A",
           "Maximum durability is set by the game when the item is created. Current durability can be repaired up to that stored maximum."
@@ -37390,7 +37386,7 @@
     "Maximum durability is set by the game when the item is created. Current durability can be repaired up to that stored maximum.": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 339,
+        "line": 351,
         "nearby": [
           "Max Durability (Read-only)",
           "N/A",
@@ -38394,7 +38390,7 @@
     "N/A": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 335,
+        "line": 347,
         "nearby": [
           "Grade",
           "Max Durability (Read-only)",
@@ -39366,7 +39362,7 @@
     "No augment in the catalog matches this item type.": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 410,
+        "line": 422,
         "nearby": [
           "The player must be offline so live server state cannot overwrite this database edit.",
           "Schematics cannot be augmented.",
@@ -45347,7 +45343,7 @@
     "Player must be offline to apply augments": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 384,
+        "line": 396,
         "nearby": [
           "Edit item",
           "Apply Augments"
@@ -52525,7 +52521,7 @@
       },
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 372,
+        "line": 384,
         "nearby": [
           "Cancel",
           "Applied Successfully",
@@ -54262,7 +54258,7 @@
     "Save Item": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 341,
+        "line": 353,
         "nearby": [
           "Maximum durability is set by the game when the item is created. Current durability can be repaired up to that stored maximum.",
           "Saving...",
@@ -55271,7 +55267,7 @@
       },
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 341,
+        "line": 353,
         "nearby": [
           "N/A",
           "Maximum durability is set by the game when the item is created. Current durability can be repaired up to that stored maximum.",
@@ -55627,7 +55623,7 @@
     "Schematics cannot be augmented.": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 401,
+        "line": 413,
         "nearby": [
           "Apply Augments",
           "The player must be offline so live server state cannot overwrite this database edit.",
@@ -56965,7 +56961,7 @@
     "Selected": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 420,
+        "line": 432,
         "nearby": [
           "Augments",
           "Aug. Grade",
@@ -63774,7 +63770,7 @@
     "The player must be offline so live server state cannot overwrite this database edit.": [
       {
         "file": "console/web/src/features/players/PlayerDetailTab.tsx",
-        "line": 397,
+        "line": 409,
         "nearby": [
           "Delete item",
           "Apply Augments",
