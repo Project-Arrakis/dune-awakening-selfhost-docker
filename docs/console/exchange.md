@@ -158,7 +158,8 @@ Exchange Bot addon drives through the scheduler bridge, now first-class):
   with only those columns: extra metadata, SQL/JSON/HTML, spreadsheet formulas,
   and non-numeric cells are rejected. Missing fields are filled from the bundled
   catalog; a `template_id` without a grade expands every bundled grade of that
-  item. Unsafe template ids are rejected.
+  item. Unsafe template ids, and every item in the Exchange exclusion list (see
+  [market-seed-coverage.md](market-seed-coverage.md)), are rejected.
 - **Category multipliers** (1–5x, default 1 = no change) additionally scale the
   seeded prices of three endgame categories on top of the base price multiplier:
   **augments & augment schematics** (matched by template, so the augment pricing
@@ -381,9 +382,12 @@ category-wide multipliers and its ~30-item commodity stack allowlist:
   Give Items / Care Packages), never typed freely. `buildings`, `contracts`,
   and `emotes` categories are excluded from the picker. Any template id in the
   seed plan's own `unsafe_template_ids` list (NPC-only weapon variants,
-  story-unique items, etc., flagged by the upstream generator) is hard-blocked
-  from both the picker and from being edited if it already exists as an
-  override.
+  story-unique items, etc., flagged by the upstream generator), and every
+  item in `runtime/data/market-exchange-exclusions.json` (what the game keeps off
+  the Exchange, plus the Console's own additions Processed Ice and Solari), is
+  hard-blocked from both the picker and from being edited if it already exists as
+  an override. Giving those items (Give Ice, give-item, Quick Rewards) is not an
+  Exchange path and is unchanged.
 - Overrides are stored console-side in `runtime/generated/market-bot/items.json`
   (`{ overrides: { <template_id>: { enabled, price, listings } }, newItems: {
   <template_id>: { name, category, price, listings, ... } } }`) and are never
