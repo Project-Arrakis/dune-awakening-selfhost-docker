@@ -586,7 +586,7 @@ function loadSaved(adminStatements) {
 const SYSTEM_BACKUP = ["backups:download-system", "backups:import-system", "backups:restore-system"];
 // Every Deny the shipped defaults add to a saved admin policy that predates it (policy.js SHIPPED_DEFAULT_DENIES.admin).
 const RESTART_HISTORY_CLEAR = "admin:restart-history:clear";
-const SHIPPED_ADMIN_DENIES = [RESTART_HISTORY_CLEAR, ...SYSTEM_BACKUP];
+const SHIPPED_ADMIN_DENIES = [...SYSTEM_BACKUP, RESTART_HISTORY_CLEAR]; // the order SHIPPED_DEFAULT_DENIES adds them in
 
 test("a saved policy that predates the system-backup actions still denies them to admin", () => {
   try {
