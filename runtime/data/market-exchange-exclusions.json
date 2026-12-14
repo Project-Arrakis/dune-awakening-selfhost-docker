@@ -6,7 +6,7 @@
       "Items.ExcludeFromExchange",
       "Items.HideFromExchange"
     ],
-    "restrictedTo": "ids in runtime/data/admin-items.json (matched by id or grantId)",
+    "restrictedTo": "ids in runtime/data/admin-items.json (matched by id or grantId; grantIds lists the game ids that matched through a grantId)",
     "generator": "scripts/market-exchange-exclusions.mjs",
     "input": "the game's item table (private, not in this repository); only the ids are kept",
     "gameCount": 661
@@ -683,5 +683,8 @@
     "wy1ll",
     "xlkqy",
     "yhxzy"
+  ],
+  "gameGrantIds": [
+    "MTX_Neut_DesertMechanicSet_02_Patent"
   ]
 }

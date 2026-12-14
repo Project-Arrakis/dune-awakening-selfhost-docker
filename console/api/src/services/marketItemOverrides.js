@@ -131,33 +131,106 @@ function resolveSeedPlanFile(repoRoot) {
 // resource, not a currency, and is not excluded here (the shipped bot plan still leaves it out on its own).
 export const CONSOLE_EXCHANGE_ADDITION_IDS = Object.freeze(["ProcessedIce", "SolarisCoin"]);
 const EXCHANGE_EXCLUSIONS_FILE = "runtime/data/market-exchange-exclusions.json";
+const EXCHANGE_EXCLUSIONS_LABEL = "market-exchange-exclusions.json";
 const exchangeExclusionsCache = new Map();
 
-// id -> "console" | "game": the built-in additions, plus the generated file's game list and consoleAdditions.
+// Where a warning about the list goes. A test replaces warn; nothing else should.
+export const exchangeExclusionLog = { warn: (message) => console.warn(message) };
+
+function idList(value, field, { optional = false } = {}) {
+  if (value === undefined && optional) return [];
+  if (!Array.isArray(value) || value.some((id) => typeof id !== "string" || !id.trim())) {
+    throw new Error(`${EXCHANGE_EXCLUSIONS_LABEL} has no valid "${field}" list (expected a list of item ids)`);
+  }
+  return value.map((id) => id.trim());
+}
+
+// Throws on any wrong shape, so a half-written or hand-damaged file is never read as a smaller list.
+function parseExchangeExclusions(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(`${EXCHANGE_EXCLUSIONS_LABEL} is not readable JSON (truncated or damaged)`);
+  }
+  if (!isPlainObject(data)) throw new Error(`${EXCHANGE_EXCLUSIONS_LABEL} is not an object`);
+  const additions = data.consoleAdditions === undefined ? [] : data.consoleAdditions;
+  if (!Array.isArray(additions) || additions.some((entry) => !isPlainObject(entry) || typeof entry.id !== "string" || !entry.id.trim())) {
+    throw new Error(`${EXCHANGE_EXCLUSIONS_LABEL} has no valid "consoleAdditions" list`);
+  }
+  return {
+    game: idList(data.game, "game"),
+    gameGrantIds: idList(data.gameGrantIds, "gameGrantIds", { optional: true }),
+    console: additions.map((entry) => entry.id.trim()),
+    build: typeof data.provenance?.gameBuild === "string" ? data.provenance.gameBuild : ""
+  };
+}
+
+// The list as it is now. A file that cannot be read or has the wrong shape never replaces a list that was read
+// before: the last good one stays in force and the problem is kept for the status and logged once. With no good list
+// yet, only the built-in additions apply (stricter than nothing, never looser than before this list existed).
+function loadExchangeExclusions(repoRoot) {
+  const path = resolve(repoRoot, EXCHANGE_EXCLUSIONS_FILE);
+  let entry = exchangeExclusionsCache.get(path);
+  let stamp;
+  try {
+    const stat = statSync(path, { bigint: true });
+    stamp = `${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`;
+  } catch {
+    stamp = "missing";
+  }
+  if (entry && entry.stamp === stamp) return entry;
+  if (!entry) {
+    if (exchangeExclusionsCache.size > 16) exchangeExclusionsCache.clear();
+    entry = { stamp, good: null, problem: "", reported: "" };
+    exchangeExclusionsCache.set(path, entry);
+  }
+  entry.stamp = stamp;
+  if (stamp === "missing") {
+    entry.problem = `${EXCHANGE_EXCLUSIONS_LABEL} is missing`;
+  } else {
+    try {
+      entry.good = parseExchangeExclusions(readFileSync(path, "utf8"));
+      entry.problem = "";
+    } catch (error) {
+      entry.problem = String(error?.message || error);
+    }
+  }
+  if (entry.problem !== entry.reported) {
+    const using = entry.good ? "keeping the last good list" : "only the built-in Processed Ice and Solari rules apply";
+    if (entry.problem) exchangeExclusionLog.warn(`[exchange exclusions] ${entry.problem}; ${using}.`);
+    else exchangeExclusionLog.warn(`[exchange exclusions] ${EXCHANGE_EXCLUSIONS_LABEL} is readable again.`);
+    entry.reported = entry.problem;
+  }
+  return entry;
+}
+
+// For the market bot status: whether the game's list is in force, and why not if it is not.
+export function readExchangeExclusionStatus(repoRoot) {
+  const entry = loadExchangeExclusions(repoRoot);
+  return {
+    state: entry.good ? (entry.problem ? "degraded" : "ok") : "unavailable",
+    usingLastGood: Boolean(entry.good && entry.problem),
+    problem: entry.problem,
+    gameBuild: entry.good?.build || "",
+    gameCount: entry.good?.game.length || 0
+  };
+}
+
+// id -> "console" | "game": the built-in additions, plus the game list, its grant ids and the file's additions.
 function exchangeExclusionSources(repoRoot) {
   const sources = new Map(CONSOLE_EXCHANGE_ADDITION_IDS.map((id) => [id, "console"]));
-  try {
-    const path = resolve(repoRoot, EXCHANGE_EXCLUSIONS_FILE);
-    const stat = statSync(path, { bigint: true });
-    const stamp = `${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`;
-    let fromFile = exchangeExclusionsCache.get(path);
-    if (!fromFile || fromFile.stamp !== stamp) {
-      const data = JSON.parse(readFileSync(path, "utf8"));
-      const ids = (list) => (Array.isArray(list) ? list.map(String).filter(Boolean) : []);
-      fromFile = {
-        stamp,
-        game: ids(data?.game),
-        console: ids((Array.isArray(data?.consoleAdditions) ? data.consoleAdditions : []).map((entry) => entry?.id))
-      };
-      if (exchangeExclusionsCache.size > 16) exchangeExclusionsCache.clear();
-      exchangeExclusionsCache.set(path, fromFile);
-    }
-    for (const id of fromFile.game) if (!sources.has(id)) sources.set(id, "game");
-    for (const id of fromFile.console) sources.set(id, "console");
-  } catch {
-    // No file or a damaged one: the built-in additions still apply.
+  const good = loadExchangeExclusions(repoRoot).good;
+  if (good) {
+    for (const id of [...good.game, ...good.gameGrantIds]) if (!sources.has(id)) sources.set(id, "game");
+    for (const id of good.console) sources.set(id, "console");
   }
   return sources;
+}
+
+// Every id the Exchange never carries (the game's list and the Console's additions).
+export function readExchangeExclusionIds(repoRoot) {
+  return [...exchangeExclusionSources(repoRoot).keys()];
 }
 
 function exchangeExclusionMessage(templateId, source, verb) {
@@ -169,17 +242,19 @@ function exchangeExclusionMessage(templateId, source, verb) {
 // The upstream generator's own blocklist (NPC-only weapon variants, story-unique items, etc.) plus everything the
 // Exchange never carries (above) — used here as a hard block, not a warning.
 export function readUnsafeTemplateIds(repoRoot) {
-  const ids = new Set(exchangeExclusionSources(repoRoot).keys());
+  return [...new Set([...readExchangeExclusionIds(repoRoot), ...readPlanUnsafeTemplateIds(repoRoot)])];
+}
+
+// Only the shipped plan's own unsafe list (NPC-only variants and the like), without the Exchange exclusions.
+export function readPlanUnsafeTemplateIds(repoRoot) {
   const path = resolveSeedPlanFile(repoRoot);
-  if (path) {
-    try {
-      readSeedPlanCached(path);
-      for (const id of seedPlanFileCache.get(path)?.unsafeIds || []) ids.add(id);
-    } catch {
-      // An unreadable plan leaves only the Exchange exclusions.
-    }
+  if (!path) return [];
+  try {
+    readSeedPlanCached(path);
+    return [...(seedPlanFileCache.get(path)?.unsafeIds || [])];
+  } catch {
+    return [];
   }
-  return [...ids];
 }
 
 // templateId -> content pack id, from the shipped plan. Keyed by template so a
@@ -363,8 +438,10 @@ export function saveMarketItemOverrides(repoRoot, payload = {}) {
   }
   for (const [rawId, byQuality] of Object.entries(payload.overrides || {})) {
     const templateId = validateTemplateId(rawId);
-    if (exclusionSources.has(templateId)) throw new Error(exchangeExclusionMessage(templateId, exclusionSources.get(templateId), "edited"));
-    if (unsafeSet.has(templateId)) throw new Error(`${templateId} is flagged unsafe and cannot be edited.`);
+    // An old override for an excluded or unsafe id can be cleared (an empty patch) but never set again.
+    const blocked = exclusionSources.has(templateId)
+      ? exchangeExclusionMessage(templateId, exclusionSources.get(templateId), "edited")
+      : (unsafeSet.has(templateId) ? `${templateId} is flagged unsafe and cannot be edited.` : "");
     if (!isPlainObject(byQuality)) throw new Error(`Item override for ${templateId} must be an object keyed by quality level.`);
     for (const [rawQuality, rawRow] of Object.entries(byQuality)) {
       const qualityLevel = clampInt(rawQuality, -1, -1, 5);
@@ -372,6 +449,7 @@ export function saveMarketItemOverrides(repoRoot, payload = {}) {
         throw new Error(`${templateId} has an invalid quality level override key: ${rawQuality}.`);
       }
       const normalized = normalizeOverrideRow(rawRow);
+      if (blocked && Object.keys(normalized).length > 0) throw new Error(blocked);
       const key = String(qualityLevel);
       if (Object.keys(normalized).length === 0) {
         if (nextOverrides[templateId]) {

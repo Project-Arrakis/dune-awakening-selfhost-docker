@@ -5,23 +5,26 @@
 //   node scripts/market-exchange-exclusions.mjs --items <path to the private game item table, items.json> --build 1.6.0.1
 //   node scripts/market-exchange-exclusions.mjs --items <path> --build 1.6.0.1 --check     (exit 1 if the file is stale)
 //
+// Optional: --catalog <path> and --out <path> replace the catalog and output files (used by the tests). The output is
+// written to a temporary file and renamed, so a reader never sees a half-written list.
+//
 // The game item table is private and is never committed. Only plain item ids are written, restricted to ids that
 // exist in the catalog (matched by catalog id or by the catalog's grantId). The "consoleAdditions" list is kept by
 // hand and is preserved as it is.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const GAME_TAGS = ["Items.ExcludeFromExchange", "Items.HideFromExchange"];
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const outFile = resolve(root, "runtime/data/market-exchange-exclusions.json");
-const catalogFile = resolve(root, "runtime/data/admin-items.json");
 
 function argValue(name) {
   const index = process.argv.indexOf(name);
   return index > 0 ? process.argv[index + 1] : "";
 }
 
+const outFile = argValue("--out") ? resolve(argValue("--out")) : resolve(root, "runtime/data/market-exchange-exclusions.json");
+const catalogFile = argValue("--catalog") ? resolve(argValue("--catalog")) : resolve(root, "runtime/data/admin-items.json");
 const itemsPath = argValue("--items");
 const build = argValue("--build");
 const check = process.argv.includes("--check");
@@ -36,10 +39,19 @@ const taggedGameIds = new Set((Array.isArray(gameItems) ? gameItems : Object.val
   .map((item) => String(item.id)));
 const catalog = JSON.parse(readFileSync(catalogFile, "utf8"));
 const catalogItems = Array.isArray(catalog) ? catalog : (catalog.items || Object.values(catalog));
-const game = catalogItems
-  .filter((item) => taggedGameIds.has(String(item.id)) || (item.grantId && taggedGameIds.has(String(item.grantId))))
-  .map((item) => String(item.id))
-  .sort();
+const game = [];
+const gameGrantIds = new Set();
+for (const item of catalogItems) {
+  const id = String(item.id);
+  if (taggedGameIds.has(id)) {
+    game.push(id);
+  } else if (item.grantId && taggedGameIds.has(String(item.grantId))) {
+    // The game tags the grant id; the catalog id is a different spelling of the same item. Both are kept.
+    game.push(id);
+    gameGrantIds.add(String(item.grantId));
+  }
+}
+game.sort();
 
 let previous = {};
 try { previous = JSON.parse(readFileSync(outFile, "utf8")); } catch { /* first run */ }
@@ -48,13 +60,14 @@ const next = {
   provenance: {
     gameBuild: build,
     gameTags: GAME_TAGS,
-    restrictedTo: "ids in runtime/data/admin-items.json (matched by id or grantId)",
+    restrictedTo: "ids in runtime/data/admin-items.json (matched by id or grantId; grantIds lists the game ids that matched through a grantId)",
     generator: "scripts/market-exchange-exclusions.mjs",
     input: "the game's item table (private, not in this repository); only the ids are kept",
     gameCount: game.length
   },
   consoleAdditions: previous.consoleAdditions || [],
-  game
+  game,
+  gameGrantIds: [...gameGrantIds].sort()
 };
 const text = `${JSON.stringify(next, null, 2)}\n`;
 if (check) {
@@ -62,5 +75,7 @@ if (check) {
   console.log(same ? "market-exchange-exclusions.json is current" : "market-exchange-exclusions.json is STALE: regenerate it");
   process.exit(same ? 0 : 1);
 }
-writeFileSync(outFile, text);
+const temporary = `${outFile}.tmp-${process.pid}`;
+writeFileSync(temporary, text);
+renameSync(temporary, outFile);
 console.log(`wrote ${outFile}: ${game.length} game-excluded catalog ids (build ${build}), ${next.consoleAdditions.length} Console additions`);
