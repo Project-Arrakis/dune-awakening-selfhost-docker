@@ -692,7 +692,7 @@ The bulk routes (`research-items/unlock-all`, `crafting-recipes/unlock-all`, `bu
 | Method | Route | Description | Parameters |
 |--------|-------|-------------|------------|
 | DELETE | `/api/players/{playerId}/inventory/{itemId}` | Delete inventory item | `confirmation: "DELETE ITEM"` |
-| PATCH | `/api/players/{playerId}/inventory/{itemId}` | Modify inventory item | `confirmation: "SAVE ITEM"`, `values` (object; editable keys `stack_size`, `quality_level`, `position_index`, `current_durability`; others are ignored; `max_durability` is rejected) |
+| PATCH | `/api/players/{playerId}/inventory/{itemId}` | Modify inventory item | `confirmation: "SAVE ITEM"`, `values` (object; editable keys `stack_size`, `quality_level`, `position_index`, `current_durability`; others are ignored; `max_durability` is rejected). Same item rule as the give routes: a new non-zero `quality_level` is refused on an item that takes no grade, a grade outside 0 to 5 is refused, and `current_durability` is refused on an item the game's item table gives none; a value the row already holds is never refused, so old rows can still be edited and cleared. The generic row update on `dune.items` applies the same grade rule |
 
 ### Bulk Actions
 
