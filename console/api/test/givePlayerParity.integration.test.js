@@ -12,6 +12,8 @@ import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgInteg
 //
 // KNOWN DIFFERENCE 1 (today): the Storage give writes volume_override (NULL when the
 // item has no catalog volume), the player give does not write the column at all.
+// KNOWN DIFFERENCE 3 (found by the first run of this file): the player give writes the durability
+// stats 100/100 for every item, a resource included; the Storage give writes only DecayedMaxDurability 0.
 // KNOWN DIFFERENCE 2 (today): the default grade is 0 on the Storage give and 1 on the
 // player give; the tests below pass the grade explicitly.
 const PLAYER_ACTOR = 123;
@@ -51,12 +53,13 @@ function withDatabase(t, run) {
   });
 }
 
-async function shape(pool, { withVolume = false } = {}) {
+async function shape(pool, { withVolume = false, withStats = false } = {}) {
   const { rows } = await pool.query(
-    `select template_id, stack_size::text as stack_size, quality_level::text as quality_level, stats::text as stats
+    `select template_id, stack_size::text as stack_size, quality_level::text as quality_level
+            ${withStats ? ", stats::text as stats" : ""}
             ${withVolume ? ", volume_override::text as volume_override" : ""}
        from dune.items where inventory_id = $1
-      order by template_id, stack_size, stats, position_index`, [BACKPACK]);
+      order by template_id, stack_size, position_index`, [BACKPACK]);
   return rows;
 }
 
@@ -80,6 +83,19 @@ for (const { name, request } of CASES) {
     });
   });
 }
+
+test("real PostgreSQL: KNOWN DIFFERENCE 3: the player give stores 100/100 durability stats, the Storage give only DecayedMaxDurability", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 25, quality: 3 });
+    const viaPlayer = (await shape(pool, { withStats: true })).map((row) => JSON.parse(row.stats));
+    await empty(pool);
+    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 25, quality: 3 });
+    const viaStorage = (await shape(pool, { withStats: true })).map((row) => JSON.parse(row.stats));
+    assert.deepEqual(viaPlayer, [{ FItemStackAndDurabilityStats: [[], { MaxDurability: 100, CurrentDurability: 100, DecayedMaxDurability: 100 }] }]);
+    assert.deepEqual(viaStorage, [{ FItemStackAndDurabilityStats: [[], { DecayedMaxDurability: 0 }] }]);
+  });
+});
 
 test("real PostgreSQL: KNOWN DIFFERENCE 1: the Storage give writes volume_override, the player give leaves it unset", async (t) => {
   await withDatabase(t, async (pool) => {
