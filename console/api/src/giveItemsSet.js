@@ -58,26 +58,49 @@ export function planPlayerItemGrant(ctx, playerId, item, target) {
 }
 
 // grant(playerId, item, target, plan) does one write. redact cleans an error message for the response.
-export async function runGiveItemsSet({ ctx, playerId, items, target, grant, redact = (message) => message }) {
-  const plans = [];
-  for (const [index, item] of items.entries()) {
-    try {
-      const plan = planPlayerItemGrant(ctx, playerId, item, target);
-      if (plan.payload.augments.length > 0 || plan.hasExplicitGrade) {
-        preflightItemAugments([{ index, templateId: plan.resolved.itemId || "", augments: item.augments, quality: item.quality ?? item.grade, augmentQuality: item.augmentQuality }], { targetOnline: !ctx.mockMode && Boolean(target.online) });
+// refreshTarget() (optional) reads the player's grant target again: once after the plan, and again before each
+// database grant of an augmented item, because a player who logs in during a long set must not receive augmented
+// items while online. A change seen after the plan re-plans the whole set, so it is still all-or-nothing.
+export async function runGiveItemsSet({ ctx, playerId, items, target, grant, redact = (message) => message, refreshTarget = null }) {
+  const planAll = (current) => {
+    const plans = [];
+    for (const [index, item] of items.entries()) {
+      try {
+        const plan = planPlayerItemGrant(ctx, playerId, item, current);
+        if (plan.payload.augments.length > 0 || plan.hasExplicitGrade) {
+          preflightItemAugments([{ index, templateId: plan.resolved.itemId || "", augments: item.augments, quality: item.quality ?? item.grade, augmentQuality: item.augmentQuality }], { targetOnline: !ctx.mockMode && Boolean(current.online) });
+        }
+        plans.push(plan);
+      } catch (error) {
+        const message = error?.itemIndex !== undefined
+          ? error.message
+          : `Item ${index + 1} (${item?.itemId || item?.itemName || "unnamed item"}): ${error?.message || "the item was refused."} Nothing was granted.`;
+        return { refusal: { status: 400, refused: true, error: redact(message), body: { ok: false, error: redact(message), failedIndex: index, results: [] }, results: [] } };
       }
-      plans.push(plan);
-    } catch (error) {
-      const message = error?.itemIndex !== undefined
-        ? error.message
-        : `Item ${index + 1} (${item?.itemId || item?.itemName || "unnamed item"}): ${error?.message || "the item was refused."} Nothing was granted.`;
-      return { status: 400, refused: true, error: redact(message), body: { ok: false, error: redact(message), failedIndex: index, results: [] }, results: [] };
+    }
+    return { plans };
+  };
+  let current = target;
+  let planned = planAll(current);
+  if (planned.refusal) return planned.refusal;
+  if (refreshTarget) {
+    const fresh = await refreshTarget();
+    if (Boolean(fresh?.online) !== Boolean(current.online)) {
+      current = fresh;
+      planned = planAll(current);
+      if (planned.refusal) return planned.refusal;
     }
   }
+  const { plans } = planned;
   const results = [];
   for (const [index, item] of items.entries()) {
     try {
-      results.push({ index, ...(await grant(playerId, item, target, plans[index])) });
+      let itemTarget = current;
+      if (refreshTarget && !ctx.mockMode && plans[index].usesDatabaseGrant && plans[index].payload.augments.length > 0) {
+        itemTarget = await refreshTarget();
+        if (itemTarget?.online) throw new Error("The player came online while the set was being granted, so this augmented item was not granted.");
+      }
+      results.push({ index, ...(await grant(playerId, item, itemTarget, plans[index])) });
     } catch (error) {
       results.push({ index, ok: false, item, error: redact(error?.message || "Unexpected error.") });
     }
@@ -87,4 +110,36 @@ export async function runGiveItemsSet({ ctx, playerId, items, target, grant, red
     .map((entry) => (entry?.result?.clamped && entry?.result?.message ? String(entry.result.message) : null))
     .filter(Boolean);
   return { status: ok ? 200 : 207, refused: false, ok, results, body: { ok, results, message: clampMessages.length > 0 ? clampMessages.join(" ") : undefined } };
+}
+
+// The give-items route with its dependencies passed in, so a test can run it with a spy grant.
+export async function handleGiveItems(deps, req, res, path) {
+  const body = await deps.readJson(req);
+  const playerId = decodeURIComponent(path.split("/")[3]);
+  if (!Array.isArray(body.items)) {
+    if (!deps.applyMutationRateLimit(req, res, "players.give-items")) return;
+    await deps.resolvePlayerGrantTarget(playerId);
+    return deps.task(req, res, "admin", "adminGiveItems", { ...body, playerId });
+  }
+  if (body.items.length < 1 || body.items.length > 25) return deps.json(res, 400, { error: "Give Multiple Items requires 1-25 items" });
+  if (!deps.applyMutationRateLimit(req, res, "players.give-items")) return;
+  const target = await deps.resolvePlayerGrantTarget(playerId);
+  const outcome = await runGiveItemsSet({
+    ctx: deps.grantContext, playerId, items: body.items, target, grant: deps.grant, redact: deps.redact,
+    refreshTarget: () => deps.resolvePlayerGrantTarget(playerId)
+  });
+  const friendly = body.historyFriendly || "Grant Items";
+  if (outcome.refused) {
+    deps.audit("players.give-items", { playerId, count: body.items.length, ok: false, error: outcome.body.error });
+    if (body.historyScope === "admin-tools") {
+      deps.recordAdminHistory({ command: "web-hydrate-all", target: "all", friendly, path: "players.give-items", result: "failed", message: `${friendly} for ${playerId} was refused before anything was granted` });
+    }
+    return deps.json(res, outcome.status, outcome.body);
+  }
+  deps.audit("players.give-items", { playerId, count: body.items.length, ok: outcome.ok, results: outcome.results });
+  if (body.historyScope === "admin-tools") {
+    deps.recordAdminHistory({ command: "web-hydrate-all", target: "all", friendly, path: "players.give-items", result: outcome.ok ? "published" : "failed", message: `${friendly} for ${playerId}` });
+  }
+  // A clamped grant (per-item stack limit x free-slot budget, issue #430) reaches the operator through body.message.
+  return deps.json(res, outcome.status, outcome.body);
 }

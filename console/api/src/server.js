@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { planPlayerItemGrant, runGiveItemsSet } from "./giveItemsSet.js";
+import { handleGiveItems, planPlayerItemGrant } from "./giveItemsSet.js";
 import { loadRefiningRecipes } from "./refiningRecipes.js";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
@@ -8556,38 +8556,19 @@ async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
   }
 }
 
-async function giveItemsRoute(req, res, path) {
-  const body = await readJson(req);
-  const playerId = decodeURIComponent(path.split("/")[3]);
-  if (!Array.isArray(body.items)) {
-    if (!applyMutationRateLimit(req, res, "players.give-items")) return;
-    await resolvePlayerGrantTarget(playerId);
-    return task(req, res, "admin", "adminGiveItems", { ...body, playerId });
-  }
-  if (body.items.length < 1 || body.items.length > 25) return json(res, 400, { error: "Give Multiple Items requires 1-25 items" });
-  if (!applyMutationRateLimit(req, res, "players.give-items")) return;
-
-  const target = await resolvePlayerGrantTarget(playerId);
-  // Every refusal that can be known before a write is checked for the whole set first (giveItemsSet.js): one refused
-  // item refuses the set and nothing is granted. Only a refusal the write itself finds (a full inventory, a database
-  // error) can still leave the items before it granted, and then the answer is 207 with one result per item (#1578).
-  const outcome = await runGiveItemsSet({ ctx: grantContext(), playerId, items: body.items, target, grant: grantPlayerItem, redact });
-  if (outcome.refused) {
-    audit(config, req, "players.give-items", { playerId, count: body.items.length, ok: false, error: outcome.body.error });
-    if (body.historyScope === "admin-tools") {
-      const friendly = body.historyFriendly || "Grant Items";
-      recordAdminHistory(config, { command: "web-hydrate-all", target: "all", friendly, path: "players.give-items", result: "failed", message: `${friendly} for ${playerId} was refused before anything was granted` });
-    }
-    return json(res, outcome.status, outcome.body);
-  }
-  audit(config, req, "players.give-items", { playerId, count: body.items.length, ok: outcome.ok, results: outcome.results });
-  if (body.historyScope === "admin-tools") {
-    const friendly = body.historyFriendly || "Grant Items";
-    recordAdminHistory(config, { command: "web-hydrate-all", target: "all", friendly, path: "players.give-items", result: outcome.ok ? "published" : "failed", message: `${friendly} for ${playerId}` });
-  }
-  // A clamped grant (per-item stack limit x free-slot budget, issue #430) must reach the operator: the Players UI shows
-  // this route's top-level message when present, and would otherwise report unconditional success for a partial delivery.
-  return json(res, outcome.status, outcome.body);
+function giveItemsRoute(req, res, path) {
+  return handleGiveItems({
+    readJson,
+    applyMutationRateLimit,
+    resolvePlayerGrantTarget,
+    task,
+    json,
+    audit: (name, data) => audit(config, req, name, data),
+    recordAdminHistory: (entry) => recordAdminHistory(config, entry),
+    redact,
+    grantContext: grantContext(),
+    grant: grantPlayerItem
+  }, req, res, path);
 }
 
 async function giveSingleItemRoute(req, res, path, operation) {
