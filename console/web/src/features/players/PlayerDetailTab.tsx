@@ -8,7 +8,7 @@ import { AugmentDropdown } from "../../components/common/AugmentDropdown";
 import { ItemGradeSelect } from "../../components/common/ItemCatalog";
 import { formatUiSentence, friendlyColumnName } from "../../lib/display";
 import { serializeEditableDbValue, parseEditableDbValue } from "../../lib/dbValues";
-import { augmentLimitForItem, filterAugmentsForItem, formatAugmentOptions, itemCanUseAugments } from "../../lib/augmentEligibility";
+import { augmentLimitForItem, augmentUnavailableReason, filterAugmentsForItem, formatAugmentOptions, itemCanUseAugments } from "../../lib/augmentEligibility";
 import { inventoryDurabilityError } from "./inventoryDurability";
 
 const EDITABLE_INVENTORY_COLUMNS = ["stack_size", "quality_level", "position_index", "current_durability", "max_durability"];
@@ -404,10 +404,10 @@ export function PlayerDetailTab({
               category: String(row.category || ""),
               source: String(row.source || "")
             };
-            if (!itemCanUseAugments(itemMeta)) return <p>No matching augments for this item type.</p>;
+            if (!itemCanUseAugments(itemMeta)) return <p>{augmentUnavailableReason(itemMeta)}</p>;
             const limit = inventoryRowAugmentLimit(row);
             const filtered = formatAugmentOptions(filterAugmentsForItem(itemMeta, all), augmentGrade);
-            return filtered.length === 0 ? <p>No matching augments for this item type.</p> : <>
+            return filtered.length === 0 ? <p>No augment in the catalog matches this item type.</p> : <>
             <div className="playerAdmin_itemInputLine inventory-augment-input-line">
               <div className="playerAdmin_itemNumberField inventory-augment-select-field">
                 <span>Augments</span>

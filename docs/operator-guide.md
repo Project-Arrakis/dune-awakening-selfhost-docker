@@ -151,8 +151,8 @@ update or setup task is running waits for it. See
 restarts with their time, type (Battlegroup, Map or Service), target, source
 (for example Console, Scheduled, Game Update or Automatic), reason, duration and result (Succeeded or
 Failed), and can be filtered by type. Records are kept in
-`runtime/generated/restart-history.jsonl`, trimmed to the most recent 500
-entries once the file passes 2 MB.
+`runtime/generated/restart-history.jsonl`, trimmed by the restart-history
+script to the most recent 5000 entries (there is no size limit besides that).
 
 **Stalled game-server recovery.** The Autoscaler watches the Director's view of
 server capacity. If maps stop reporting usable capacity, it first republishes
