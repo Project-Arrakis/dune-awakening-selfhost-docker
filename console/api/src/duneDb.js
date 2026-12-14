@@ -12626,9 +12626,10 @@ export function resolvedItemUnitVolume(templateId, volumeOverride) {
   return null;
 }
 
-export async function inventoryVolumeState(tx, inventoryId) {
+export async function inventoryVolumeState(tx, inventoryId, { hasVolumeOverride = true } = {}) {
+  // A schema without items.volume_override has no per-row override to read: every row then uses the catalog volume.
   const result = await tx.query(
-    "select template_id, stack_size, volume_override from dune.items where inventory_id = $1",
+    `select template_id, stack_size, ${hasVolumeOverride ? "volume_override" : "null::real as volume_override"} from dune.items where inventory_id = $1`,
     [inventoryId]
   );
   let currentVolume = 0;
@@ -15935,7 +15936,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
     let placedQuantity = stackSize;
     let volumeClamped = false;
     if (maxVolume > 0 && itemVolumeNum > 0) {
-      const volume = await inventoryVolumeState(tx, inventoryId);
+      const volume = await inventoryVolumeState(tx, inventoryId, { hasVolumeOverride: (await columnsFor(tx, "items")).has("volume_override") });
       requireCompleteInventoryVolume(volume);
       const maxFit = quantityThatFitsByVolume(maxVolume, volume.currentVolume, itemVolumeNum);
       if (placedQuantity > maxFit) {
