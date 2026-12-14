@@ -89,7 +89,8 @@ function failingAfterFirstInsert(pool) {
         query: async (text, values) => {
           if (inserted) throw new Error("injected failure after the first inserted row");
           const result = await tx.query(text, values);
-          if (String(text).includes("insert into dune.items")) inserted = true;
+          // Fail right after the insert ran: the row is in the transaction when the error lands.
+          if (String(text).includes("insert into dune.items")) { inserted = true; throw new Error("injected failure after the first inserted row"); }
           return result;
         }
       });
