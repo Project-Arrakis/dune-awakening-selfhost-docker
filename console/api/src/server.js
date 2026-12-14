@@ -8023,7 +8023,10 @@ async function baseContainerItemAddRoute(req, res, path) {
     // Spread order matters: the catalog-resolved id must win over whatever
     // templateId the client sent alongside an itemName.
     const resolved = resolveCatalogItem(config.repoRoot, body);
-    const result = await duneDb.addBaseContainerItem(db, baseId, placeableId, { ...body, templateId: resolved.itemId });
+    // Per-unit volume for the container's volume limit (issue #1369), resolved
+    // as Give does; 0 for an item with no catalogued volume skips the check.
+    const itemVolume = resolved.volume || resolveItemVolume(config.repoRoot, resolved.itemId);
+    const result = await duneDb.addBaseContainerItem(db, baseId, placeableId, { ...body, templateId: resolved.itemId, itemVolume });
     return { ...result, addSafety: safety };
   }, { baseId, placeableId });
 }
@@ -8997,7 +9000,7 @@ function grantContext() {
 }
 
 async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGrant(grantContext(), playerId, item, target)) {
-  const { resolved, operation, rankedSchematic, usesDatabaseGrant, databaseGrade, payload } = plan;
+  const { resolved, operation, rankedSchematic, usesDatabaseGrant, databaseGrade, gradeIgnored, payload } = plan;
   const liveAugmentRefreshWarning = "Augments were written to the database. If the player was online, the weapon may need a relog before the augment slots appear in-game.";
   if (usesDatabaseGrant) {
     const result = config.mockMode
@@ -9014,6 +9017,7 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
       ok: true,
       operation: "dbGiveItemToPlayer",
       item: { ...payload, quality: databaseGrade },
+      gradeIgnored,
       result,
       warning: result?.requiresRelog
         ? (rankedSchematic
@@ -9023,7 +9027,7 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
     };
   }
   const command = buildDuneArgs(operation, payload);
-  if (config.mockMode) return { ok: true, operation, command };
+  if (config.mockMode) return { ok: true, operation, command, gradeIgnored };
   const result = await runDune(config, command);
   const warning = liveItemGrantWarning(result);
   return {
@@ -9031,6 +9035,7 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
     published: liveItemGrantPublished(result),
     operation,
     item: payload,
+    gradeIgnored,
     stdout: result.stdout,
     stderr: result.stderr,
     exitCode: result.code,

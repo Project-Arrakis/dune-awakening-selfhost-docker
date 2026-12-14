@@ -106,3 +106,34 @@ test("an augment that does not fit its item refuses the whole set before any gra
   assert.equal(outcome.status, 400);
   assert.equal(outcome.body.failedIndex, 1);
 });
+
+// Review finding L4 on #1637: a grade on an item that takes none is ignored, so it must not send an online player's
+// give down the database path (which exists to write a grade), and an explicit 1 is reported like any other grade.
+test("planPlayerItemGrant: a grade on a resource is ignored, reported, and keeps an online give on the game command", () => {
+  const five = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quantity: 3, quality: 5 }, ONLINE);
+  assert.equal(five.usesDatabaseGrant, false);
+  assert.equal(five.gradeIgnored, 5);
+  assert.equal(five.databaseGrade, 0);
+  assert.equal(five.payload.quality, 0);
+  const one = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quantity: 3, quality: 1 }, ONLINE);
+  assert.equal(one.gradeIgnored, 1);
+  assert.equal(one.usesDatabaseGrant, false);
+  const none = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quantity: 3 }, ONLINE);
+  assert.equal(none.gradeIgnored, undefined);
+  const zero = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quantity: 3, quality: 0 }, ONLINE);
+  assert.equal(zero.gradeIgnored, undefined);
+});
+
+test("planPlayerItemGrant: gear keeps its grade and the database path for an online player", () => {
+  const gear = planPlayerItemGrant(ctx, "7001", { itemId: "AtreLMG1", quantity: 1, quality: 3 }, ONLINE);
+  assert.equal(gear.usesDatabaseGrant, true);
+  assert.equal(gear.databaseGrade, 3);
+  assert.equal(gear.gradeIgnored, undefined);
+});
+
+test("planPlayerItemGrant: an offline give of a resource still goes to the database, at grade 0", () => {
+  const plan = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quantity: 1, quality: 4 }, OFFLINE);
+  assert.equal(plan.usesDatabaseGrant, true);
+  assert.equal(plan.databaseGrade, 0);
+  assert.equal(plan.gradeIgnored, 4);
+});
