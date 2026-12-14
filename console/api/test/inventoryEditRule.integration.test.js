@@ -136,3 +136,14 @@ test("real PostgreSQL: the player inventory rows say whether an item takes a gra
     assert.deepEqual(by, { ScrapMetal: [false, false], AtreLMG1: [true, true] });
   });
 });
+
+test("real PostgreSQL: the inventory edit does not judge an item id the shipped catalog does not know (a newer game build)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "FutureBuildItem_Xyz", { stats: FULL });
+    await updateInventoryItem(db, PLAYER_ACTOR, id, { quality_level: 3, current_durability: 60 });
+    const after = await row(pool, id);
+    assert.equal(after.grade, 3);
+    assert.equal(currentDurability(after), 60);
+  });
+});

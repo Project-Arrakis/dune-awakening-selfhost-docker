@@ -72,4 +72,7 @@ test("assertItemGradeEditAllowed: same rule as the give, an unchanged old value 
   assert.doesNotThrow(() => assertItemGradeEditAllowed({ templateId: "ScrapMetal", currentGrade: 5, nextGrade: "5" }));
   assert.doesNotThrow(() => assertItemGradeEditAllowed({ templateId: "ScrapMetal", currentGrade: 5, nextGrade: 0 }));
   assert.doesNotThrow(() => assertItemGradeEditAllowed({ templateId: "ScrapMetal", currentGrade: 400, nextGrade: 400 }));
+  // An id the shipped catalog does not know (a newer game build, a modded item) is not judged: only the 0 to 5 range applies.
+  assert.doesNotThrow(() => assertItemGradeEditAllowed({ templateId: "FutureBuildItem_Xyz", currentGrade: 0, nextGrade: 4 }));
+  assert.throws(() => assertItemGradeEditAllowed({ templateId: "FutureBuildItem_Xyz", currentGrade: 0, nextGrade: 6 }), /grade/i);
 });
