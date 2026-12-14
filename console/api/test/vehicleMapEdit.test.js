@@ -12,14 +12,16 @@ const mapKeyOf = (target) => (target.partitionId > 0 ? String(target.partitionMa
 const pause = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Stubs that record every step. `fail` names the steps that throw; `state.connected` follows stop and start like a real map.
-function rig({ target = HAGGA, fail = {}, lock = createKeyedLock(), liveTarget, deletePending = false, stopLeavesRunning = false, isDownThrows = false } = {}) {
+function rig({ target = HAGGA, fail = {}, lock = createKeyedLock(), liveTarget, deletePending = false, stopLeavesRunning = false, isDownThrows = false, downAfterPolls = 0, acknowledgedMap = "Survival_1" } = {}) {
   const log = [];
-  const state = { connected: target.connected };
+  const state = { connected: target.connected, polls: 0 };
   const inspectCalls = { n: 0 };
   const deps = {
     lock,
     mapKeyOf,
     label,
+    acknowledgedMap,
+    sleep: async () => { log.push("sleep"); },
     redact: (message) => message,
     inspect: async () => {
       inspectCalls.n += 1;
@@ -53,7 +55,9 @@ function rig({ target = HAGGA, fail = {}, lock = createKeyedLock(), liveTarget, 
     },
     isDown: async () => {
       log.push("isDown");
+      state.polls += 1;
       if (isDownThrows) throw new Error("cannot tell");
+      if (downAfterPolls && state.polls >= downAfterPolls) state.connected = false;
       return !state.connected;
     },
     write: async () => {
@@ -107,11 +111,63 @@ test("a stop that fails while the map is still running does not start it a secon
   assert.equal(state.connected, true);
 });
 
-test("a stop that fails when the map state cannot be read is treated as down and started again", async () => {
-  const { deps, log, state } = rig({ fail: { stop: true }, isDownThrows: true });
+// Verification round 2 (e): one read after a failed stop can be stale, so the map is read again a few times before it is
+// called down or running, and an unreadable state is never answered with a start.
+test("a stop that fails while the map's connection lingers: the map is read again, seen down on a later read, and started", async () => {
+  const { deps, log, state } = rig({ fail: { stop: true }, stopLeavesRunning: true, downAfterPolls: 3 });
   await assert.rejects(() => runVehiclePartEdit(deps), /stop timed out/);
-  assert.ok(log.includes("start"));
+  assert.equal(log.filter((entry) => entry === "isDown").length, 3);
+  assert.ok(log.includes("start"), "the map that went down a moment after the failed stop is started again");
+  assert.ok(!log.includes("write"));
   assert.equal(state.connected, true);
+});
+
+test("a stop that fails with the map still running after every read does not start it, and writes nothing", async () => {
+  const { deps, log, state } = rig({ fail: { stop: true }, stopLeavesRunning: true });
+  await assert.rejects(() => runVehiclePartEdit(deps), /stop timed out/);
+  assert.equal(log.filter((entry) => entry === "isDown").length, 3);
+  assert.ok(!log.includes("start"));
+  assert.ok(!log.includes("write"));
+  assert.equal(state.connected, true);
+});
+
+test("a stop that fails when the map state cannot be read sends no start and tells the operator to check Server Control", async () => {
+  const { deps, log } = rig({ fail: { stop: true }, isDownThrows: true });
+  await assert.rejects(() => runVehiclePartEdit(deps), (error) => /stop timed out/.test(error.message) && /Survival_1/.test(error.message) && /state could not be read/i.test(error.message) && /Server Control/.test(error.message));
+  assert.ok(!log.includes("start"), "a start is never sent to a map whose state is unknown");
+  assert.ok(!log.includes("write"));
+});
+
+// Verification round 2 (g): the stop itself must be acknowledged by name, server-side.
+test("an edit on a running map without the stop acknowledgement is refused before the backup, with a code and the map", async () => {
+  const { deps, log, state } = rig({ acknowledgedMap: "" });
+  await assert.rejects(() => runVehiclePartEdit(deps), (error) => error.conflict === true && error.code === "map_stop_required" && error.map === "Survival_1" && /disconnects every player/.test(error.message));
+  assert.deepEqual(log, ["inspect"]);
+  assert.equal(state.connected, true);
+});
+
+test("an acknowledgement for a different map does not count", async () => {
+  const { deps, log } = rig({ acknowledgedMap: "DeepDesert_1" });
+  await assert.rejects(() => runVehiclePartEdit(deps), (error) => error.code === "map_stop_required");
+  assert.deepEqual(log, ["inspect"]);
+});
+
+test("a map that started while the edit waited needs the acknowledgement too: refused after the backup, before any stop", async () => {
+  const { deps, log, state } = rig({ target: { ...HAGGA, connected: false }, acknowledgedMap: "" });
+  // Looks stopped on the first read; a map started outside the Console before the second.
+  let reads = 0;
+  const inspect = deps.inspect;
+  deps.inspect = async () => { const out = await inspect(); reads += 1; if (reads === 1) state.connected = true; return reads === 1 ? { ...out, target: { ...out.target, connected: false } } : out; };
+  await assert.rejects(() => runVehiclePartEdit(deps), (error) => error.code === "map_stop_required");
+  assert.ok(!log.includes("stop"));
+  assert.ok(!log.includes("write"));
+  assert.equal(state.connected, true);
+});
+
+test("a map that is not running needs no acknowledgement", async () => {
+  const { deps, log } = rig({ target: { ...HAGGA, connected: false }, acknowledgedMap: "" });
+  await runVehiclePartEdit(deps);
+  assert.deepEqual(log, ["inspect", "backup", "inspect", "write"]);
 });
 
 test("a write that fails after the map was stopped still starts the map and reports the write error", async () => {
@@ -187,12 +243,12 @@ test("edits on different maps do not wait for each other", async () => {
 });
 
 // Vehicle decay repair shares the lock and has the same stop and restart steps.
-function decayRig({ targets = [HAGGA], fail = {}, lock = createKeyedLock(), restartSupported = true, secondTargets } = {}) {
+function decayRig({ targets = [HAGGA], fail = {}, lock = createKeyedLock(), restartSupported = true, secondTargets, isDownThrows = false } = {}) {
   const log = [];
   const state = new Map(targets.map((target) => [target.partitionId, target.connected]));
   let calls = 0;
   const deps = {
-    lock, mapKeyOf, label, redact: (message) => message,
+    lock, mapKeyOf, label, redact: (message) => message, sleep: async () => {},
     inspect: async () => {
       calls += 1;
       log.push("inspect");
@@ -202,7 +258,7 @@ function decayRig({ targets = [HAGGA], fail = {}, lock = createKeyedLock(), rest
     repairWithoutMaps: async () => { log.push("repair without maps"); return { ok: true, repaired: 0 }; },
     stop: async (target) => { log.push(`stop ${target.partitionId}`); if (fail.stop) { state.set(target.partitionId, false); throw new Error("stop timed out"); } state.set(target.partitionId, false); },
     start: async (target) => { log.push(`start ${target.partitionId}`); if (fail.start) throw new Error("start failed"); state.set(target.partitionId, true); },
-    isDown: async (target) => { log.push(`isDown ${target.partitionId}`); return !state.get(target.partitionId); },
+    isDown: async (target) => { log.push(`isDown ${target.partitionId}`); if (isDownThrows) throw new Error("cannot tell"); return !state.get(target.partitionId); },
     write: async () => { log.push("repair"); if (fail.write) throw new Error("repair failed"); return { ok: true, repaired: 1 }; }
   };
   return { deps, log, state };
@@ -244,6 +300,13 @@ test("a decay repair whose stop fails after the map went down starts it again an
   assert.equal(state.get(12), true);
 });
 
+test("a decay repair whose stop fails when the map state cannot be read sends no start and says to check Server Control", async () => {
+  const { deps, log } = decayRig({ fail: { stop: true }, isDownThrows: true });
+  await assert.rejects(() => runVehicleDecayRepair(deps), (error) => /stop timed out/.test(error.message) && /Server Control/.test(error.message));
+  assert.ok(!log.some((entry) => entry.startsWith("start")));
+  assert.ok(!log.includes("repair"));
+});
+
 test("a decay repair and a part edit on the same map take turns", async () => {
   const lock = createKeyedLock();
   const edit = rig({ lock });
@@ -263,10 +326,21 @@ test("runWithStoppedMaps stops only the maps it is given and starts them back in
   const log = [];
   const targets = [{ partitionId: 1, partitionMap: "A" }, { partitionId: 2, partitionMap: "B" }];
   const outcome = await runWithStoppedMaps({
-    targets, label, redact: (m) => m,
+    targets, label, redact: (m) => m, sleep: async () => {},
     stop: async (t) => log.push(`stop ${t.partitionMap}`), start: async (t) => log.push(`start ${t.partitionMap}`),
     isDown: async () => true, write: async () => { log.push("write"); return { ok: true }; }
   });
   assert.deepEqual(log, ["stop A", "stop B", "write", "start B", "start A"]);
   assert.equal(outcome.stopped.length, 2);
+});
+
+test("a part edit says how many unusable stored entries the rewrite dropped", async () => {
+  const { deps } = rig();
+  deps.write = async () => ({ ok: true, droppedStoredEntries: 2 });
+  const result = await runVehiclePartEdit(deps);
+  assert.equal(result.droppedStoredEntries, 2);
+  assert.match(result.message, /2 stored augment entries/);
+  const clean = rig();
+  clean.deps.write = async () => ({ ok: true, droppedStoredEntries: 0 });
+  assert.doesNotMatch((await runVehiclePartEdit(clean.deps)).message, /stored augment/);
 });

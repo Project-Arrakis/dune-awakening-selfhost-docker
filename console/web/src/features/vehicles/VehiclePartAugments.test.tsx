@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApi } from "../../api/admin";
+import { ApiError } from "../../api/client";
 import { playersApi } from "../../api/players";
 import type { VehicleModule, VehicleRow } from "../../api/vehicles";
 import { VehiclePartAugments, resetVehiclePartAugmentCatalogForTests } from "./VehiclePartAugments";
@@ -77,8 +78,8 @@ describe("VehiclePartAugments", () => {
     expect(playersApi.augmentVehicleModule).toHaveBeenCalledWith("1100", {
       vehicleId: "5001", moduleId: "7001", augments: [AIR, HEAT], augmentQuality: 5, confirmation: "APPLY AUGMENTS"
     });
-    // One confirmation for the edit and a second for the map that is stopped (see the disconnect tests below).
-    expect(props.confirmAction).toHaveBeenCalledTimes(2);
+    // The API did not ask for a map stop, so one confirmation is all there is (see the map-stop tests below).
+    expect(props.confirmAction).toHaveBeenCalledTimes(1);
     expect(props.confirmAction.mock.calls[0][1].details).toEqual(expect.arrayContaining([
       expect.objectContaining({ label: "Vehicle", value: "Sihaya" }),
       expect.objectContaining({ label: "Augments", value: "Name of AirHandling1, Name of HeatReduction1" })
@@ -98,8 +99,8 @@ describe("VehiclePartAugments", () => {
     fireEvent.click(apply);
     answer(true);
     await waitFor(() => expect(playersApi.augmentVehicleModule).toHaveBeenCalledTimes(1));
-    // The edit's own confirmation and the map-stop confirmation, once each: the second click did nothing.
-    expect(props.confirmAction).toHaveBeenCalledTimes(2);
+    // The edit's own confirmation, once: the second click did nothing.
+    expect(props.confirmAction).toHaveBeenCalledTimes(1);
   });
 
   it("removes every augment with an empty list", async () => {
@@ -124,28 +125,50 @@ describe("VehiclePartAugments", () => {
     expect(warning).toMatch(/disconnect/i);
   });
 
-  it("asks a second, dangerous confirmation that names the map before it stops it", async () => {
+  // Verification round 2 (g): the API requires the stop to be acknowledged for a map that is running, and answers 409 with
+  // the code map_stop_required and the map. The second dialog is shown only then, and the answer is sent back by name.
+  const mapStopRequired = () => new ApiError("Applying this edit stops HaggaBasin and disconnects every player on it.", 409, { code: "map_stop_required", map: "HaggaBasin" });
+
+  it("asks a second, dangerous confirmation that names the map when the API says a running map must be stopped, and sends the acknowledgement", async () => {
     const props = mount();
+    vi.mocked(playersApi.augmentVehicleModule).mockRejectedValueOnce(mapStopRequired());
     fireEvent.click(await editButton());
     await pick("Name of AirHandling1");
     fireEvent.click(screen.getByRole("button", { name: "Apply 1 Augment(s)" }));
-    await waitFor(() => expect(playersApi.augmentVehicleModule).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(playersApi.augmentVehicleModule).toHaveBeenCalledTimes(2));
     expect(props.confirmAction).toHaveBeenCalledTimes(2);
     const [message, options] = props.confirmAction.mock.calls[1];
     expect(message).toMatch(/HaggaBasin/);
     expect(message).toMatch(/every player/i);
     expect(options.danger).toBe(true);
+    const calls = vi.mocked(playersApi.augmentVehicleModule).mock.calls;
+    expect(calls[0][1]).not.toHaveProperty("acknowledgeMapStop");
+    expect(calls[1][1]).toMatchObject({ acknowledgeMapStop: "HaggaBasin", augments: [AIR] });
+    await waitFor(() => expect(props.onSaved).toHaveBeenCalledTimes(1));
   });
 
-  it("writes nothing when the second confirmation is declined", async () => {
+  it("writes nothing more when the second confirmation is declined, and does not report an error", async () => {
     const props = mount();
+    vi.mocked(playersApi.augmentVehicleModule).mockRejectedValueOnce(mapStopRequired());
     props.confirmAction.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     fireEvent.click(await editButton());
     await pick("Name of AirHandling1");
     fireEvent.click(screen.getByRole("button", { name: "Apply 1 Augment(s)" }));
     await waitFor(() => expect(props.confirmAction).toHaveBeenCalledTimes(2));
-    expect(playersApi.augmentVehicleModule).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Apply 1 Augment(s)" })).not.toBeDisabled());
+    expect(playersApi.augmentVehicleModule).toHaveBeenCalledTimes(1);
     expect(props.onSaved).not.toHaveBeenCalled();
+    expect(props.onError).not.toHaveBeenCalled();
+  });
+
+  it("asks no second confirmation when the API stops nothing (the map is not running)", async () => {
+    const props = mount();
+    fireEvent.click(await editButton());
+    await pick("Name of AirHandling1");
+    fireEvent.click(screen.getByRole("button", { name: "Apply 1 Augment(s)" }));
+    await waitFor(() => expect(props.onSaved).toHaveBeenCalledTimes(1));
+    expect(playersApi.augmentVehicleModule).toHaveBeenCalledTimes(1);
+    expect(props.confirmAction).toHaveBeenCalledTimes(1);
   });
 
   it("asks only once for a vehicle that is not on a map (stored or unloaded), because no map is stopped", async () => {

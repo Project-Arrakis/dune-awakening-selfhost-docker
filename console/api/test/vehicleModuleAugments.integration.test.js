@@ -379,3 +379,67 @@ test("real PostgreSQL: the update check also refuses a remove-all write and the 
     assert.deepEqual(await snapshot(pool), before);
   });
 });
+
+// Verification round 2 (f): a map that is connected when the write runs must stop the write, whatever the route saw
+// earlier. The row is locked first, so nothing is changed and the whole transaction rolls back.
+test("real PostgreSQL: a write while the vehicle's map server is connected is refused and changes nothing", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    await pool.query(`
+      create table dune.world_partition (partition_id bigint primary key, map text, dimension_index int, server_id text);
+      insert into dune.world_partition values (1, 'Survival_1', 0, 'fixture-server');`);
+    const before = await snapshot(pool);
+    const client = await pool.connect();
+    try {
+      await client.query("set application_name = 'DuneSandbox - fixture-server'");
+      await assert.rejects(() => apply(db, [AIR]), /map is running|connected/i);
+      assert.deepEqual(await snapshot(pool), before);
+    } finally {
+      client.release();
+    }
+    // The same write goes through once no server holds a connection for that map.
+    const result = await apply(db, [AIR]);
+    assert.equal(result.ok, true);
+    assert.deepEqual((await stats(pool, 1)).FAugmentedItemStats[1].AppliedAugments, [{ Name: AIR }]);
+  });
+});
+
+test("real PostgreSQL: a vehicle on no partition is written whatever map servers are connected", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    await pool.query(`
+      create table dune.world_partition (partition_id bigint primary key, map text, dimension_index int, server_id text);
+      insert into dune.world_partition values (1, 'Survival_1', 0, 'fixture-server');
+      update dune.actors set partition_id = 0 where id = 200;`);
+    const client = await pool.connect();
+    try {
+      await client.query("set application_name = 'DuneSandbox - fixture-server'");
+      const result = await apply(db, [AIR]);
+      assert.equal(result.ok, true);
+    } finally {
+      client.release();
+    }
+  });
+});
+
+// Verification round 2 (h): stored entries that the rewrite drops (a repeated name, or an entry with no name) are
+// counted and reported instead of vanishing.
+test("real PostgreSQL: duplicate and nameless stored augment entries are counted in the result when the edit rewrites the list", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    const damaged = [[], {
+      AppliedAugments: [{ Name: HEAT }, { Name: HEAT }, {}, "", { Name: ARMOR }],
+      AppliedAugmentRollData: [{ StatRolls: [0.5], AppliedEffectIndices: [] }, { StatRolls: [0.5], AppliedEffectIndices: [] }, {}, {}, { StatRolls: [1], AppliedEffectIndices: [] }],
+      AppliedAugmentQualities: [5, 5, 1, 1, 2]
+    }];
+    await pool.query("update dune.vehicle_modules set stats = jsonb_set(stats, '{FAugmentedItemStats}', $1::jsonb) where id = 3", [JSON.stringify(damaged)]);
+    const result = await augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments: [HEAT, ARMOR], augmentQuality: 2 });
+    assert.equal(result.droppedStoredEntries, 3);
+    const after = (await stats(pool, 3)).FAugmentedItemStats[1];
+    assert.deepEqual(after.AppliedAugments, [{ Name: HEAT }, { Name: ARMOR }]);
+  });
+});
+
+test("real PostgreSQL: a clean stored list reports no dropped entries", async (t) => {
+  await withDatabase(t, async (db) => {
+    const result = await augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments: [HEAT, ARMOR], augmentQuality: 2 });
+    assert.equal(result.droppedStoredEntries, 0);
+  });
+});
