@@ -4757,7 +4757,7 @@
     "— sent": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 860,
+        "line": 906,
         "nearby": [
           "). It will retry automatically.",
           "Last delivery attempt:",
@@ -4865,7 +4865,7 @@
     ", failed": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 860,
+        "line": 906,
         "nearby": [
           "Last delivery attempt:",
           "— sent",
@@ -5216,7 +5216,7 @@
     ". Use": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 858,
+        "line": 904,
         "nearby": [
           "Message of the Day",
           "Private message shown",
@@ -5502,7 +5502,7 @@
     "). It will retry automatically.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 859,
+        "line": 905,
         "nearby": [
           "Last MOTD scan was interrupted:",
           "time unavailable",
@@ -7162,7 +7162,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 119,
+        "line": 123,
         "nearby": [
           "Disabled",
           "Checking",
@@ -7172,7 +7172,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 139,
+        "line": 143,
         "nearby": [
           "Disabled",
           "Checking",
@@ -7182,7 +7182,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 149,
+        "line": 153,
         "nearby": [
           "Disabled",
           "Checking",
@@ -8173,7 +8173,7 @@
     "Admin command": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1324,
+        "line": 1370,
         "nearby": [
           "Grant command",
           "RabbitMQ command"
@@ -8265,7 +8265,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 827,
+        "line": 873,
         "nearby": [
           "Enabled",
           "Disabled",
@@ -8277,7 +8277,7 @@
     "Admin Tools sections": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 828,
+        "line": 874,
         "nearby": [
           "Disabled",
           "Admin Tools",
@@ -8325,7 +8325,7 @@
     "Advanced history output": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1044,
+        "line": 1090,
         "nearby": [
           "Clear",
           "Command history will appear here after an admin action runs.",
@@ -8512,7 +8512,7 @@
     "All": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1294,
+        "line": 1340,
         "nearby": [
           "Spawn Vehicle",
           "Specialization XP",
@@ -9549,7 +9549,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 852,
+        "line": 898,
         "nearby": [
           "Kick All",
           "Live Tools Sections",
@@ -10313,7 +10313,7 @@
     "at most once per player every 24 hours": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1155,
+        "line": 1201,
         "nearby": [
           "Message of the Day saved. Players already online will receive it after their next map transfer or login.",
           "Message of the Day saved. Players already online will receive it after their next login.",
@@ -11255,7 +11255,7 @@
     "Award XP": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Hydrate All",
           "Grant Item",
@@ -13149,7 +13149,7 @@
     "Broadcast Body": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 897,
+        "line": 943,
         "nearby": [
           "Broadcast Title",
           "Title shown in-game",
@@ -13161,7 +13161,7 @@
     "Broadcast Checkpoints (Min)": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 967,
+        "line": 1013,
         "nearby": [
           "When enabled and players are online, restart requests hold in a countdown queue with in-game warnings before the server cycles. Restarts requested while no players are online run immediately.",
           "Default Countdown (Min)",
@@ -13173,7 +13173,7 @@
     "Broadcast checkpoints must not exceed the default countdown": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 293,
+        "line": 314,
         "nearby": [
           "Default countdown must be 1 to 1440 minutes",
           "Default countdown must be between 1 and 1440 minutes.",
@@ -13185,7 +13185,7 @@
     "Broadcast Title": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 896,
+        "line": 942,
         "nearby": [
           "Server Broadcast",
           "Map Chat",
@@ -13995,7 +13995,7 @@
     "Cancel Restart": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 330,
+        "line": 351,
         "nearby": [
           "Restart Queue Save Failed",
           "Restart Messages Saved",
@@ -14004,7 +14004,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 943,
+        "line": 989,
         "nearby": [
           "Restarting",
           "Restart Now",
@@ -14973,7 +14973,7 @@
     "Character Transfer Defaults Applied": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 543,
+        "line": 564,
         "nearby": [
           "Restore Defaults",
           "Restoring Character Transfer Defaults",
@@ -14985,7 +14985,7 @@
     "Character Transfer Restore Failed": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 546,
+        "line": 567,
         "nearby": [
           "Restoring Character Transfer Defaults",
           "Character Transfer Defaults Applied",
@@ -14997,7 +14997,7 @@
     "Character Transfer Save Failed": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 529,
+        "line": 550,
         "nearby": [
           "Saving Character Transfer Settings",
           "Character Transfer Settings Applied",
@@ -15009,7 +15009,7 @@
     "Character Transfer Settings Applied": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 526,
+        "line": 547,
         "nearby": [
           "Shutdown Protection Remove Failed",
           "Saving Character Transfer Settings",
@@ -15233,7 +15233,7 @@
     "Check Every (Min)": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 980,
+        "line": 1026,
         "nearby": [
           "IP Monitor",
           "For public servers on dynamic IPs. When the public IP changes, the console updates SERVER_IP and restarts the console so the new address is advertised.",
@@ -15281,7 +15281,7 @@
     "Check interval must be between 1 and 1440 minutes.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 378,
+        "line": 399,
         "nearby": [
           "Restart Now",
           "IP Monitor Save Failed",
@@ -15292,7 +15292,7 @@
     "Check Now": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 983,
+        "line": 1029,
         "nearby": [
           "In-Game Notice (Min)",
           "Save IP Monitor",
@@ -15336,7 +15336,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 118,
+        "line": 122,
         "nearby": [
           "Command History",
           "Not Installed",
@@ -15346,7 +15346,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 119,
+        "line": 123,
         "nearby": [
           "Enabled",
           "Disabled",
@@ -15356,7 +15356,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 128,
+        "line": 132,
         "nearby": [
           "Inactive",
           "Unavailable",
@@ -15366,7 +15366,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 138,
+        "line": 142,
         "nearby": [
           "Disabled",
           "Not Installed",
@@ -15375,7 +15375,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 139,
+        "line": 143,
         "nearby": [
           "Enabled",
           "Disabled",
@@ -15385,7 +15385,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 148,
+        "line": 152,
         "nearby": [
           "Deactivating",
           "Inactive",
@@ -15395,7 +15395,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 149,
+        "line": 153,
         "nearby": [
           "Enabled",
           "Disabled",
@@ -15405,7 +15405,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 794,
+        "line": 840,
         "nearby": [
           "Unsaved",
           "Failed",
@@ -15415,7 +15415,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 802,
+        "line": 848,
         "nearby": [
           "Restarting",
           "Queued",
@@ -15425,7 +15425,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 810,
+        "line": 856,
         "nearby": [
           "Unsaved",
           "Failed",
@@ -15481,7 +15481,7 @@
     "Checking Public IP": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 415,
+        "line": 436,
         "nearby": [
           "IP Monitor Save Failed",
           "Public IP Check Complete",
@@ -15904,7 +15904,7 @@
     "Choose Map": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 904,
+        "line": 950,
         "nearby": [
           "Duration Seconds",
           "Send Broadcast",
@@ -16089,7 +16089,7 @@
     "Clean Inventory": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Set Skill Points",
           "Set Skill Module",
@@ -16101,7 +16101,7 @@
     "Clean Stop": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 988,
+        "line": 1034,
         "nearby": [
           "Save IP Monitor",
           "Check Now",
@@ -16165,7 +16165,7 @@
     "Clear": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1042,
+        "line": 1088,
         "nearby": [
           "Save",
           "Restore Defaults",
@@ -16873,7 +16873,7 @@
     "Collapse": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 771,
+        "line": 817,
         "nearby": [
           "ON",
           "OFF",
@@ -17463,7 +17463,7 @@
     "Command history will appear here after an admin action runs.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1043,
+        "line": 1089,
         "nearby": [
           "Restore Defaults",
           "Clear",
@@ -20148,7 +20148,7 @@
     "Daily Restart Time": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 954,
+        "line": 1000,
         "nearby": [
           "Cancel Restart",
           "Service Status",
@@ -20602,7 +20602,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 119,
+        "line": 123,
         "nearby": [
           "Checking",
           "Activating",
@@ -20612,7 +20612,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 139,
+        "line": 143,
         "nearby": [
           "Checking",
           "Activating",
@@ -20621,7 +20621,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 149,
+        "line": 153,
         "nearby": [
           "Checking",
           "Activating",
@@ -20721,7 +20721,7 @@
     "Deep Desert (Default, 0 Online)": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1214,
+        "line": 1260,
         "nearby": [
           "Survival Sietch (Default, 0 Online)",
           "Overland (Default, 0 Online)",
@@ -20836,7 +20836,7 @@
     "Default Countdown (Min)": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 966,
+        "line": 1012,
         "nearby": [
           "Queue Status",
           "When enabled and players are online, restart requests hold in a countdown queue with in-game warnings before the server cycles. Restarts requested while no players are online run immediately.",
@@ -20848,7 +20848,7 @@
     "Default countdown must be 1 to 1440 minutes": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 285,
+        "line": 306,
         "nearby": [
           "Schedule Save Failed",
           "Default countdown must be between 1 and 1440 minutes.",
@@ -20859,7 +20859,7 @@
     "Default countdown must be between 1 and 1440 minutes.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 285,
+        "line": 306,
         "nearby": [
           "Schedule Save Failed",
           "Default countdown must be 1 to 1440 minutes",
@@ -21749,7 +21749,7 @@
     "Delivery": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 862,
+        "line": 908,
         "nearby": [
           "— sent",
           ", failed",
@@ -21758,7 +21758,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 863,
+        "line": 909,
         "nearby": [
           ", failed",
           "Once Per Login",
@@ -22556,7 +22556,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 118,
+        "line": 122,
         "nearby": [
           "Checking",
           "Enabled",
@@ -22565,7 +22565,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 128,
+        "line": 132,
         "nearby": [
           "Checking",
           "Idle · Monitoring",
@@ -22574,7 +22574,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 138,
+        "line": 142,
         "nearby": [
           "Checking",
           "Enabled",
@@ -22583,7 +22583,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 148,
+        "line": 152,
         "nearby": [
           "Checking",
           "Enabled",
@@ -22592,7 +22592,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 795,
+        "line": 841,
         "nearby": [
           "Checking",
           "Enabled",
@@ -22602,7 +22602,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 803,
+        "line": 849,
         "nearby": [
           "Checking",
           "Enabled",
@@ -22612,7 +22612,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 811,
+        "line": 857,
         "nearby": [
           "Checking",
           "Enabled",
@@ -22621,7 +22621,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 815,
+        "line": 861,
         "nearby": [
           "Checking",
           "Enabled",
@@ -22631,7 +22631,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 818,
+        "line": 864,
         "nearby": [
           "Unsaved",
           "Failed",
@@ -24242,7 +24242,7 @@
     "Duration Seconds": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 899,
+        "line": 945,
         "nearby": [
           "Title shown in-game",
           "Broadcast Body",
@@ -24403,7 +24403,7 @@
     "Edit": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 771,
+        "line": 817,
         "nearby": [
           "OFF",
           "Collapse",
@@ -24585,7 +24585,7 @@
     "Edit Messages": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 969,
+        "line": 1015,
         "nearby": [
           "Broadcast Checkpoints (Min)",
           "Save Queue",
@@ -24944,7 +24944,7 @@
     "Enable Join Announcements": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 872,
+        "line": 918,
         "nearby": [
           "Save MOTD",
           "Restore Defaults",
@@ -24956,7 +24956,7 @@
     "Enable Leave Announcements": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 881,
+        "line": 927,
         "nearby": [
           "Save",
           "Restore Defaults",
@@ -25051,7 +25051,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 118,
+        "line": 122,
         "nearby": [
           "Not Installed",
           "Checking",
@@ -25060,7 +25060,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 138,
+        "line": 142,
         "nearby": [
           "Not Installed",
           "Checking",
@@ -25069,7 +25069,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 148,
+        "line": 152,
         "nearby": [
           "Inactive",
           "Checking",
@@ -25078,7 +25078,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 795,
+        "line": 841,
         "nearby": [
           "Failed",
           "Checking",
@@ -25088,7 +25088,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 803,
+        "line": 849,
         "nearby": [
           "Queued",
           "Checking",
@@ -25098,7 +25098,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 811,
+        "line": 857,
         "nearby": [
           "Failed",
           "Checking",
@@ -25107,7 +25107,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 815,
+        "line": 861,
         "nearby": [
           "Failed",
           "Checking",
@@ -25117,7 +25117,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 820,
+        "line": 866,
         "nearby": [
           "Failed",
           "Sent",
@@ -25126,7 +25126,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 823,
+        "line": 869,
         "nearby": [
           "Unsaved",
           "Disabled",
@@ -25729,7 +25729,7 @@
     "Every Map Transfer": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 863,
+        "line": 909,
         "nearby": [
           "Once Per Login",
           "Once Per Day",
@@ -26510,7 +26510,7 @@
     "Export timeout, seconds": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1021,
+        "line": 1067,
         "nearby": [
           "Live settings are not confirmed. Save to apply the saved settings again.",
           "Incoming character transfer policy",
@@ -26679,7 +26679,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 793,
+        "line": 839,
         "nearby": [
           "Edit",
           "Unsaved",
@@ -26689,7 +26689,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 809,
+        "line": 855,
         "nearby": [
           "Disabled",
           "Unsaved",
@@ -26699,7 +26699,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 813,
+        "line": 859,
         "nearby": [
           "Enabled",
           "Disabled",
@@ -26708,7 +26708,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 817,
+        "line": 863,
         "nearby": [
           "Disabled",
           "Unsaved"
@@ -26716,7 +26716,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 819,
+        "line": 865,
         "nearby": [
           "Disabled",
           "Sent",
@@ -26780,7 +26780,7 @@
     "False": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 755,
+        "line": 801,
         "nearby": [
           "Restore Defaults",
           "True",
@@ -28034,7 +28034,7 @@
     "For public servers on dynamic IPs. When the public IP changes, the console updates SERVER_IP and restarts the console so the new address is advertised.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 978,
+        "line": 1024,
         "nearby": [
           "Edit Messages",
           "IP Monitor",
@@ -28058,7 +28058,7 @@
     "for the character's name.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 858,
+        "line": 904,
         "nearby": [
           "Private message shown",
           ". Use",
@@ -29828,7 +29828,7 @@
     "Grant command": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1321,
+        "line": 1367,
         "nearby": [
           "Hydrated online players",
           "Kick command",
@@ -29904,7 +29904,7 @@
     "Grant Item": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Overland",
           "Hydrate All",
@@ -29984,7 +29984,7 @@
     "Grant Template": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Refill Container",
           "Kick Player",
@@ -30892,7 +30892,7 @@
     "Hydrate All": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 835,
+        "line": 881,
         "nearby": [
           "Admin Tools sections",
           "Player Actions",
@@ -30902,7 +30902,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Deep Desert (Default, 0 Online)",
           "Overland",
@@ -30914,7 +30914,7 @@
     "Hydrated online players": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1319,
+        "line": 1365,
         "nearby": [
           "Specialization XP",
           "All",
@@ -31033,7 +31033,7 @@
     "Idle · Monitoring": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 128,
+        "line": 132,
         "nearby": [
           "Unavailable",
           "Checking",
@@ -31091,7 +31091,7 @@
     "If automatic install is not available in this environment, run this on the Linux host:": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 996,
+        "line": 1042,
         "nearby": [
           "Optional Linux host integration. When the host shuts down or reboots, systemd runs the console clean-stop flow before Docker terminates containers. This is not required for Unraid, WSL, or custom environments that manage shutdown another way.",
           "Remove Service",
@@ -31468,7 +31468,7 @@
     "Import timeout, seconds": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1022,
+        "line": 1068,
         "nearby": [
           "Incoming character transfer policy",
           "Export timeout, seconds",
@@ -31656,7 +31656,7 @@
     "In-Game Notice (Min)": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 981,
+        "line": 1027,
         "nearby": [
           "For public servers on dynamic IPs. When the public IP changes, the console updates SERVER_IP and restarts the console so the new address is advertised.",
           "Check Every (Min)",
@@ -31668,7 +31668,7 @@
     "In-Game Notice Before (Min)": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 955,
+        "line": 1001,
         "nearby": [
           "Service Status",
           "Daily Restart Time",
@@ -31680,7 +31680,7 @@
     "In-game notice must be between 0 and 60 minutes.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 382,
+        "line": 403,
         "nearby": [
           "Check interval must be between 1 and 1440 minutes.",
           "IP Monitor Save Failed",
@@ -31702,7 +31702,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 119,
+        "line": 123,
         "nearby": [
           "Activating",
           "Deactivating",
@@ -31712,7 +31712,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 139,
+        "line": 143,
         "nearby": [
           "Activating",
           "Deactivating",
@@ -31812,7 +31812,7 @@
     "Incoming character transfer policy": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1019,
+        "line": 1065,
         "nearby": [
           "Saving applies these transfer rules immediately without restarting Director or game maps. Settings are also saved for future starts.",
           "Live settings are not confirmed. Save to apply the saved settings again.",
@@ -32383,7 +32383,7 @@
     "IP Monitor": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 974,
+        "line": 1020,
         "nearby": [
           "Save Queue",
           "Edit Messages",
@@ -32395,7 +32395,7 @@
     "IP Monitor Save Failed": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 378,
+        "line": 399,
         "nearby": [
           "Restart Now",
           "Check interval must be between 1 and 1440 minutes."
@@ -32403,7 +32403,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 382,
+        "line": 403,
         "nearby": [
           "Check interval must be between 1 and 1440 minutes.",
           "In-game notice must be between 0 and 60 minutes.",
@@ -32412,7 +32412,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 407,
+        "line": 428,
         "nearby": [
           "IP Monitor Saved Successfully",
           "IP Monitor Timer Failed",
@@ -32421,7 +32421,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 410,
+        "line": 431,
         "nearby": [
           "IP Monitor Timer Failed",
           "Checking Public IP",
@@ -32432,7 +32432,7 @@
     "IP Monitor Saved Successfully": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 406,
+        "line": 427,
         "nearby": [
           "In-game notice must be between 0 and 60 minutes.",
           "Saving IP Monitor",
@@ -32444,7 +32444,7 @@
     "IP Monitor Timer Failed": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 407,
+        "line": 428,
         "nearby": [
           "Saving IP Monitor",
           "IP Monitor Saved Successfully",
@@ -33132,7 +33132,7 @@
     "Join Message": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 874,
+        "line": 920,
         "nearby": [
           "Restore Defaults",
           "Enable Join Announcements",
@@ -33438,7 +33438,7 @@
     "Kick All": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 836,
+        "line": 882,
         "nearby": [
           "Player Actions",
           "Hydrate All",
@@ -33450,7 +33450,7 @@
     "Kick command": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1320,
+        "line": 1366,
         "nearby": [
           "All",
           "Hydrated online players",
@@ -33462,7 +33462,7 @@
     "Kick Player": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Award XP",
           "Refill Container",
@@ -33880,7 +33880,7 @@
     "Last delivery attempt:": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 860,
+        "line": 906,
         "nearby": [
           "time unavailable",
           "). It will retry automatically.",
@@ -33892,7 +33892,7 @@
     "Last MOTD scan was interrupted:": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 859,
+        "line": 905,
         "nearby": [
           ". Use",
           "for the character's name.",
@@ -34177,7 +34177,7 @@
     "Leave Message": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 883,
+        "line": 929,
         "nearby": [
           "Restore Defaults",
           "Enable Leave Announcements",
@@ -34559,7 +34559,7 @@
     "Live settings are not confirmed. Save to apply the saved settings again.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1016,
+        "line": 1062,
         "nearby": [
           "Unsaved changes: Character Transfer Settings",
           "Saving applies these transfer rules immediately without restarting Director or game maps. Settings are also saved for future starts.",
@@ -34606,7 +34606,7 @@
     "Live Tools Sections": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 841,
+        "line": 887,
         "nearby": [
           "Hydrate All",
           "Kick All",
@@ -36763,7 +36763,7 @@
     "Map Chat": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 894,
+        "line": 940,
         "nearby": [
           "Send Now",
           "Server Broadcast",
@@ -37813,7 +37813,7 @@
     "Message": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 865,
+        "line": 911,
         "nearby": [
           "Once Per Day",
           "Every Map Transfer",
@@ -37823,7 +37823,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 907,
+        "line": 953,
         "nearby": [
           "Send Broadcast",
           "Choose Map",
@@ -37874,7 +37874,7 @@
     "Message of the Day": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 856,
+        "line": 902,
         "nearby": [
           "Live Tools Sections",
           "Announcements",
@@ -37886,7 +37886,7 @@
     "Message of the Day saved. Players already online will become eligible again after 24 hours.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1149,
+        "line": 1195,
         "nearby": [
           "Not Installed",
           "Unset",
@@ -37898,7 +37898,7 @@
     "Message of the Day saved. Players already online will receive it after their next login.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1151,
+        "line": 1197,
         "nearby": [
           "Message of the Day saved. Players already online will become eligible again after 24 hours.",
           "Message of the Day saved. Players already online will receive it after their next map transfer or login.",
@@ -37910,7 +37910,7 @@
     "Message of the Day saved. Players already online will receive it after their next map transfer or login.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1150,
+        "line": 1196,
         "nearby": [
           "Unset",
           "Message of the Day saved. Players already online will become eligible again after 24 hours.",
@@ -41310,7 +41310,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 113,
+        "line": 117,
         "nearby": [
           "Character Transfer",
           "Command History",
@@ -41320,7 +41320,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 133,
+        "line": 137,
         "nearby": [
           "Idle · Monitoring",
           "Disabled",
@@ -41330,7 +41330,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 149,
+        "line": 153,
         "nearby": [
           "Activating",
           "Deactivating",
@@ -41340,7 +41340,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1081,
+        "line": 1127,
         "nearby": [
           "Command history will appear here after an admin action runs.",
           "Advanced history output",
@@ -41604,7 +41604,7 @@
     "Notification time must be between 1 and 1440 minutes.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 227,
+        "line": 248,
         "nearby": [
           "Restart time must be a valid 24-hour time, for example 05:00 or 23:30.",
           "Schedule Save Failed",
@@ -41900,7 +41900,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 765,
+        "line": 811,
         "nearby": [
           "False",
           "ON",
@@ -42167,7 +42167,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 765,
+        "line": 811,
         "nearby": [
           "True",
           "False",
@@ -42316,7 +42316,7 @@
     "Once Per Day": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 863,
+        "line": 909,
         "nearby": [
           "Delivery",
           "Once Per Login",
@@ -42328,7 +42328,7 @@
     "Once Per Login": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 863,
+        "line": 909,
         "nearby": [
           "Delivery",
           "Once Per Day",
@@ -42339,7 +42339,7 @@
     "once per player login; map transitions remain part of the same session": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1157,
+        "line": 1203,
         "nearby": [
           "at most once per player every 24 hours",
           "when a player logs in and whenever they transfer to another map",
@@ -42833,7 +42833,7 @@
     "Optional Linux host integration. When the host shuts down or reboots, systemd runs the console clean-stop flow before Docker terminates containers. This is not required for Unraid, WSL, or custom environments that manage shutdown another way.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 992,
+        "line": 1038,
         "nearby": [
           "Check Now",
           "Clean Stop",
@@ -43050,7 +43050,7 @@
     "Overland": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1224,
+        "line": 1270,
         "nearby": [
           "Overland (Default, 0 Online)",
           "Deep Desert (Default, 0 Online)",
@@ -43072,7 +43072,7 @@
     "Overland (Default, 0 Online)": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1213,
+        "line": 1259,
         "nearby": [
           "once per player login; map transitions remain part of the same session",
           "Survival Sietch (Default, 0 Online)",
@@ -45169,7 +45169,7 @@
     "Player Actions": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 833,
+        "line": 879,
         "nearby": [
           "Admin Tools",
           "Admin Tools sections",
@@ -46612,7 +46612,7 @@
     "Private message shown": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 858,
+        "line": 904,
         "nearby": [
           "Announcements",
           "Message of the Day",
@@ -46877,7 +46877,7 @@
     "Public IP Check Complete": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 422,
+        "line": 443,
         "nearby": [
           "IP Monitor Save Failed",
           "Checking Public IP",
@@ -46888,7 +46888,7 @@
     "Public IP Check Failed": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 423,
+        "line": 444,
         "nearby": [
           "Checking Public IP",
           "Public IP Check Complete",
@@ -46897,7 +46897,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 425,
+        "line": 446,
         "nearby": [
           "Public IP Check Complete",
           "Saving Shutdown Protection",
@@ -47415,7 +47415,7 @@
     "Queue Status": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 961,
+        "line": 1007,
         "nearby": [
           "In-Game Notice Before (Min)",
           "Save Schedule",
@@ -47439,7 +47439,7 @@
     "Queued": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 801,
+        "line": 847,
         "nearby": [
           "Unsaved",
           "Restarting",
@@ -47610,7 +47610,7 @@
     "RabbitMQ command": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1323,
+        "line": 1369,
         "nearby": [
           "Kick command",
           "Grant command",
@@ -48689,7 +48689,7 @@
     "Refill Container": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Grant Item",
           "Award XP",
@@ -49784,7 +49784,7 @@
     "Remove": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 469,
+        "line": 490,
         "nearby": [
           "Shutdown Protection Save Failed",
           "Remove Shutdown Protection",
@@ -50026,7 +50026,7 @@
     "Remove Service": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 994,
+        "line": 1040,
         "nearby": [
           "Clean Stop",
           "Optional Linux host integration. When the host shuts down or reboots, systemd runs the console clean-stop flow before Docker terminates containers. This is not required for Unraid, WSL, or custom environments that manage shutdown another way.",
@@ -50038,7 +50038,7 @@
     "Remove Shutdown Protection": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 469,
+        "line": 490,
         "nearby": [
           "Shutdown Protection Save Failed",
           "Remove",
@@ -50139,7 +50139,7 @@
     "Removing Shutdown Protection": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 470,
+        "line": 491,
         "nearby": [
           "Remove Shutdown Protection",
           "Remove",
@@ -51028,7 +51028,7 @@
     "Reset Progression": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Set Skill Module",
           "Clean Inventory",
@@ -51346,7 +51346,7 @@
     "Restart Messages Saved": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 321,
+        "line": 342,
         "nearby": [
           "Restart Queue Saved",
           "Restart Queue Save Failed",
@@ -51367,7 +51367,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 342,
+        "line": 363,
         "nearby": [
           "Cancel Restart",
           "IP Monitor Save Failed"
@@ -51375,7 +51375,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 942,
+        "line": 988,
         "nearby": [
           "Send Message",
           "Restarting",
@@ -51431,7 +51431,7 @@
     "Restart Queue Enabled": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 305,
+        "line": 326,
         "nearby": [
           "Broadcast checkpoints must not exceed the default countdown",
           "Saving Restart Queue",
@@ -51443,7 +51443,7 @@
     "Restart Queue Save Failed": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 307,
+        "line": 328,
         "nearby": [
           "Restart Queue Enabled",
           "Restart Queue Saved",
@@ -51455,7 +51455,7 @@
     "Restart Queue Saved": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 305,
+        "line": 326,
         "nearby": [
           "Saving Restart Queue",
           "Restart Queue Enabled",
@@ -51695,7 +51695,7 @@
     "Restart time must be a valid 24-hour time, for example 05:00 or 23:30.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 223,
+        "line": 244,
         "nearby": [
           "Not Installed",
           "Schedule Save Failed",
@@ -51724,7 +51724,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 800,
+        "line": 846,
         "nearby": [
           "Disabled",
           "Unsaved",
@@ -51734,7 +51734,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 938,
+        "line": 984,
         "nearby": [
           "Message",
           "Send Message",
@@ -52045,7 +52045,7 @@
     "Restore Character Transfer Defaults": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 534,
+        "line": 555,
         "nearby": [
           "Character Transfer Settings Applied",
           "Character Transfer Save Failed",
@@ -52091,7 +52091,7 @@
     "Restore Defaults": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 534,
+        "line": 555,
         "nearby": [
           "Character Transfer Save Failed",
           "Restore Character Transfer Defaults",
@@ -52101,7 +52101,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 683,
+        "line": 726,
         "nearby": [
           "Character Transfer Restore Failed",
           "Restore Message of the Day",
@@ -52110,7 +52110,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 726,
+        "line": 770,
         "nearby": [
           "Restore Player Announcements",
           "True",
@@ -52119,7 +52119,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 868,
+        "line": 914,
         "nearby": [
           "Message",
           "Save MOTD",
@@ -52129,7 +52129,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 877,
+        "line": 923,
         "nearby": [
           "Join Message",
           "Save",
@@ -52139,7 +52139,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 886,
+        "line": 932,
         "nearby": [
           "Leave Message",
           "Save",
@@ -52148,7 +52148,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1031,
+        "line": 1077,
         "nearby": [
           "Validate-before-import timeout, seconds",
           "Save",
@@ -52213,7 +52213,7 @@
     "Restore Message of the Day": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 683,
+        "line": 726,
         "nearby": [
           "Character Transfer Defaults Applied",
           "Character Transfer Restore Failed",
@@ -52237,7 +52237,7 @@
     "Restore Player Announcements": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 726,
+        "line": 770,
         "nearby": [
           "Restore Message of the Day",
           "Restore Defaults",
@@ -52440,7 +52440,7 @@
     "Restoring Character Transfer Defaults": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 536,
+        "line": 557,
         "nearby": [
           "Restore Character Transfer Defaults",
           "Restore Defaults",
@@ -53861,7 +53861,7 @@
     "Save": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 876,
+        "line": 922,
         "nearby": [
           "Enable Join Announcements",
           "Join Message",
@@ -53871,7 +53871,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 885,
+        "line": 931,
         "nearby": [
           "Enable Leave Announcements",
           "Leave Message",
@@ -53881,7 +53881,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1030,
+        "line": 1076,
         "nearby": [
           "Import timeout, seconds",
           "Validate-before-import timeout, seconds",
@@ -54250,7 +54250,7 @@
     "Save IP Monitor": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 982,
+        "line": 1028,
         "nearby": [
           "Check Every (Min)",
           "In-Game Notice (Min)",
@@ -54326,7 +54326,7 @@
     "Save MOTD": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 867,
+        "line": 913,
         "nearby": [
           "Every Map Transfer",
           "Message",
@@ -54454,7 +54454,7 @@
     "Save Queue": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 968,
+        "line": 1014,
         "nearby": [
           "Default Countdown (Min)",
           "Broadcast Checkpoints (Min)",
@@ -54525,7 +54525,7 @@
     "Save Schedule": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 956,
+        "line": 1002,
         "nearby": [
           "Daily Restart Time",
           "In-Game Notice Before (Min)",
@@ -54861,7 +54861,7 @@
     "Saving applies these transfer rules immediately without restarting Director or game maps. Settings are also saved for future starts.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1015,
+        "line": 1061,
         "nearby": [
           "If automatic install is not available in this environment, run this on the Linux host:",
           "Unsaved changes: Character Transfer Settings",
@@ -54907,7 +54907,7 @@
     "Saving Character Transfer Settings": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 519,
+        "line": 540,
         "nearby": [
           "Shutdown Protection Remove Failed",
           "Character Transfer Settings Applied",
@@ -54942,7 +54942,7 @@
     "Saving IP Monitor": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 387,
+        "line": 408,
         "nearby": [
           "IP Monitor Save Failed",
           "In-game notice must be between 0 and 60 minutes.",
@@ -55010,7 +55010,7 @@
     "Saving Restart Queue": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 297,
+        "line": 318,
         "nearby": [
           "Default countdown must be between 1 and 1440 minutes.",
           "Broadcast checkpoints must not exceed the default countdown",
@@ -55044,7 +55044,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 232,
+        "line": 253,
         "nearby": [
           "Schedule Save Failed",
           "Notification time must be between 1 and 1440 minutes.",
@@ -55124,7 +55124,7 @@
     "Saving Shutdown Protection": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 444,
+        "line": 465,
         "nearby": [
           "Public IP Check Failed",
           "Shutdown Protection Saved",
@@ -55520,7 +55520,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 223,
+        "line": 244,
         "nearby": [
           "Deactivating",
           "Not Installed",
@@ -55529,7 +55529,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 227,
+        "line": 248,
         "nearby": [
           "Restart time must be a valid 24-hour time, for example 05:00 or 23:30.",
           "Notification time must be between 1 and 1440 minutes.",
@@ -55538,7 +55538,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 250,
+        "line": 271,
         "nearby": [
           "Schedule Saved Successfully",
           "Timer Install Failed",
@@ -55547,7 +55547,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 253,
+        "line": 274,
         "nearby": [
           "Timer Install Failed",
           "Default countdown must be 1 to 1440 minutes",
@@ -55579,7 +55579,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 249,
+        "line": 270,
         "nearby": [
           "Notification time must be between 1 and 1440 minutes.",
           "Saving Schedule",
@@ -57079,7 +57079,7 @@
     "Send Broadcast": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 900,
+        "line": 946,
         "nearby": [
           "Broadcast Body",
           "Duration Seconds",
@@ -57091,7 +57091,7 @@
     "Send Message": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 909,
+        "line": 955,
         "nearby": [
           "Choose Map",
           "Message",
@@ -57113,7 +57113,7 @@
     "Send Now": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 893,
+        "line": 939,
         "nearby": [
           "Save",
           "Restore Defaults",
@@ -57122,7 +57122,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 894,
+        "line": 940,
         "nearby": [
           "Restore Defaults",
           "Server Broadcast",
@@ -57234,7 +57234,7 @@
     "Sent": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 819,
+        "line": 865,
         "nearby": [
           "Disabled",
           "Failed",
@@ -57321,7 +57321,7 @@
     "Server Broadcast": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 894,
+        "line": 940,
         "nearby": [
           "Send Now",
           "Map Chat",
@@ -57899,7 +57899,7 @@
     "Service Status": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 949,
+        "line": 995,
         "nearby": [
           "Restart Now",
           "Cancel Restart",
@@ -58138,7 +58138,7 @@
     "Set Skill Module": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Grant Template",
           "Set Skill Points",
@@ -58150,7 +58150,7 @@
     "Set Skill Points": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Kick Player",
           "Grant Template",
@@ -59012,7 +59012,7 @@
     "Shutdown Protection Install Failed": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 461,
+        "line": 482,
         "nearby": [
           "Saving Shutdown Protection",
           "Shutdown Protection Saved",
@@ -59023,7 +59023,7 @@
     "Shutdown Protection Remove Failed": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 480,
+        "line": 501,
         "nearby": [
           "Removing Shutdown Protection",
           "Shutdown Protection Removed",
@@ -59032,7 +59032,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 482,
+        "line": 503,
         "nearby": [
           "Shutdown Protection Removed",
           "Saving Character Transfer Settings",
@@ -59043,7 +59043,7 @@
     "Shutdown Protection Removed": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 479,
+        "line": 500,
         "nearby": [
           "Remove",
           "Removing Shutdown Protection",
@@ -59054,7 +59054,7 @@
     "Shutdown Protection Save Failed": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 461,
+        "line": 482,
         "nearby": [
           "Shutdown Protection Saved",
           "Shutdown Protection Install Failed",
@@ -59063,7 +59063,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 464,
+        "line": 485,
         "nearby": [
           "Shutdown Protection Install Failed",
           "Remove Shutdown Protection",
@@ -59074,7 +59074,7 @@
     "Shutdown Protection Saved": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 460,
+        "line": 481,
         "nearby": [
           "Public IP Check Failed",
           "Saving Shutdown Protection",
@@ -60022,7 +60022,7 @@
     "Spawn Vehicle": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Reset Progression",
           "Teleport Player",
@@ -60091,7 +60091,7 @@
     "Specialization XP": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Teleport Player",
           "Spawn Vehicle",
@@ -61658,7 +61658,7 @@
     "Survival Sietch (Default, 0 Online)": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1212,
+        "line": 1258,
         "nearby": [
           "when a player logs in and whenever they transfer to another map",
           "once per player login; map transitions remain part of the same session",
@@ -62415,7 +62415,7 @@
     "Teleport Player": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1282,
+        "line": 1328,
         "nearby": [
           "Clean Inventory",
           "Reset Progression",
@@ -65242,7 +65242,7 @@
     "time unavailable": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 859,
+        "line": 905,
         "nearby": [
           "for the character's name.",
           "Last MOTD scan was interrupted:",
@@ -65263,7 +65263,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 250,
+        "line": 271,
         "nearby": [
           "Saving Schedule",
           "Schedule Saved Successfully",
@@ -65329,7 +65329,7 @@
     "Title shown in-game": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 896,
+        "line": 942,
         "nearby": [
           "Map Chat",
           "Broadcast Title",
@@ -66013,7 +66013,7 @@
     "True": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 755,
+        "line": 801,
         "nearby": [
           "Restore Player Announcements",
           "Restore Defaults",
@@ -66358,7 +66358,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 126,
+        "line": 130,
         "nearby": [
           "Deactivating",
           "Inactive",
@@ -67079,7 +67079,7 @@
     "Unsaved": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 792,
+        "line": 838,
         "nearby": [
           "Collapse",
           "Edit",
@@ -67089,7 +67089,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 799,
+        "line": 845,
         "nearby": [
           "Enabled",
           "Disabled",
@@ -67099,7 +67099,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 808,
+        "line": 854,
         "nearby": [
           "Enabled",
           "Disabled",
@@ -67109,7 +67109,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 816,
+        "line": 862,
         "nearby": [
           "Enabled",
           "Disabled",
@@ -67118,7 +67118,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 822,
+        "line": 868,
         "nearby": [
           "Sent",
           "Enabled",
@@ -67237,7 +67237,7 @@
     "Unsaved changes: Character Transfer Settings": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1014,
+        "line": 1060,
         "nearby": [
           "Remove Service",
           "If automatic install is not available in this environment, run this on the Linux host:",
@@ -67290,7 +67290,7 @@
       },
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1087,
+        "line": 1133,
         "nearby": [
           "Advanced history output",
           "Not Installed",
@@ -68225,7 +68225,7 @@
     "Validate-before-import timeout, seconds": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1025,
+        "line": 1071,
         "nearby": [
           "Export timeout, seconds",
           "Import timeout, seconds",
@@ -69688,7 +69688,7 @@
     "when a player logs in and whenever they transfer to another map": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 1156,
+        "line": 1202,
         "nearby": [
           "Message of the Day saved. Players already online will receive it after their next login.",
           "at most once per player every 24 hours",
@@ -69700,7 +69700,7 @@
     "When enabled and players are online, restart requests hold in a countdown queue with in-game warnings before the server cycles. Restarts requested while no players are online run immediately.": [
       {
         "file": "console/web/src/features/adminTools/AdminToolsPanel.tsx",
-        "line": 963,
+        "line": 1009,
         "nearby": [
           "Save Schedule",
           "Queue Status",
