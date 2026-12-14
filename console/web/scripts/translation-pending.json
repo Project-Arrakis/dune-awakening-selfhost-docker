@@ -226,6 +226,14 @@
     "The standard console look.",
     "Remove All Augments",
     "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.",
-    "Disconnect Players"
+    "Disconnect Players",
+    "Confirm Large Quantity",
+    "Enter a quantity of at least 1.",
+    "Quantity must be a whole number of at least 1.",
+    "does not stack",
+    "one stack is {count0}",
+    "No augment in the catalog matches this item type.",
+    "This item type has no augment slots.",
+    "No augment compatibility data is known for this item, so no augments are offered."
   ]
 }

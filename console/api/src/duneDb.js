@@ -8528,17 +8528,23 @@ export async function unlockCraftingRecipe(db, id, { recipeId }) {
       for update`, [player.actorId]);
     if (!current.rows.length) throw new UnsupportedCapabilityError(`CraftingRecipesLibraryActorComponent not found for player ${player.actorId}.`);
     const recipes = Array.isArray(current.rows[0]?.recipes) ? current.rows[0].recipes : [];
-    if (recipes.some((recipe) => recipe?.BaseRecipeId?.Name === safeRecipeId)) {
-      return { ok: true, player, recipeId: safeRecipeId, alreadyUnlocked: true };
-    }
-    // Giving the recipe gives what the research entry gives, so the game's lock on that entry holds here too. The player's row
-    // is already locked by the select above; this reads the research list of the same row.
+    // The player's row is already locked by the select above; this reads the research list of the same row.
     const research = await tx.query(`
-      select properties->'TechKnowledgePlayerComponent'->'m_TechKnowledge'->'m_TechKnowledgeData' as items
+      select properties ? 'TechKnowledgePlayerComponent' as present,
+             properties->'TechKnowledgePlayerComponent'->'m_TechKnowledge'->'m_TechKnowledgeData' as items
       from dune.actors
       where id = $1
       for update`, [player.actorId]);
-    refuseGameLockedResearch(researchKeysForUnlockId(safeRecipeId), Array.isArray(research.rows[0]?.items) ? research.rows[0].items : []);
+    const researchState = { present: Boolean(research.rows[0]?.present), items: Array.isArray(research.rows[0]?.items) ? research.rows[0].items : [] };
+    if (recipes.some((recipe) => recipe?.BaseRecipeId?.Name === safeRecipeId)) {
+      // Learned before (possibly by an older console that wrote the library only): give it the research entry the game keeps for
+      // it, unless the game keeps that entry locked.
+      const lock = findResearchLock(researchKeysForUnlockId(safeRecipeId), { items: researchState.items, groupMembers: researchGroupMemberMap() });
+      const written = lock ? 0 : await writeRecipeResearchRows(tx, player.actorId, [safeRecipeId], researchState);
+      return { ok: true, player, recipeId: safeRecipeId, alreadyUnlocked: true, researchWritten: written > 0 };
+    }
+    // Giving the recipe gives what the research entry gives, so the game's lock on that entry holds here too.
+    refuseGameLockedResearch(researchKeysForUnlockId(safeRecipeId), researchState.items);
     const nextRecipes = [...recipes, {
       m_Source: "SchematicPickup",
       m_bIsNew: true,
@@ -8551,7 +8557,98 @@ export async function unlockCraftingRecipe(db, id, { recipeId }) {
       update dune.actors
       set properties = jsonb_set(properties, '{CraftingRecipesLibraryActorComponent,m_KnownItemRecipes}', $2::jsonb, true)
       where id = $1 and properties ? 'CraftingRecipesLibraryActorComponent'`, [player.actorId, JSON.stringify(nextRecipes)]);
-    return { ok: true, player, recipeId: safeRecipeId, alreadyUnlocked: false };
+    const written = await writeRecipeResearchRows(tx, player.actorId, [safeRecipeId], researchState);
+    return { ok: true, player, recipeId: safeRecipeId, alreadyUnlocked: false, researchWritten: written > 0 };
+  });
+}
+
+// #1582: the game keeps a research entry (ItemKey RCP_<recipe>, UnlockedState "Purchased") beside every learned recipe that has a
+// node in the tech tree. A recipe that is only in the recipe library shows as unknown in the game, and its schematic offers no
+// Research Schematic. A recipe has a node when some character in the game database holds that key (the same test the research
+// unlock uses to accept a key); patents, building sets and other recipes without a node get the library entry only.
+//
+// Marks the research entry of every recipe in `recipeIds` that has a node as Purchased, in one write to the character's row, which
+// the caller has locked and read (`state`: whether the character has the TechKnowledge component, and its list). Creates no
+// component: a character without one gets nothing (the library entry stands, as before). The caller has already left out the
+// recipes the game keeps locked. Returns how many entries were written or changed.
+async function writeRecipeResearchRows(tx, actorId, recipeIds, state) {
+  if (!state.present || !recipeIds.length) return 0;
+  const nodeKeys = await scanKnownResearchKeys(tx, recipeIds.map((recipeId) => `RCP_${recipeId}`));
+  let items = state.items;
+  let written = 0;
+  for (const key of nodeKeys) {
+    const marked = markResearchPurchased(items, key);
+    if (!marked.changed) continue;
+    items = marked.items;
+    written += 1;
+  }
+  if (!written) return 0;
+  await tx.query(`
+    update dune.actors
+    set properties = jsonb_set(properties, '{TechKnowledgePlayerComponent,m_TechKnowledge,m_TechKnowledgeData}', $2::jsonb, true)
+    where id = $1 and properties ? 'TechKnowledgePlayerComponent'`, [actorId, JSON.stringify(items)]);
+  return written;
+}
+
+// Reads one character's recipe library and research list (locking the row when `forUpdate`) and works out which learned recipes
+// that have a tech tree node lack a purchased research entry. A recipe whose entry the game keeps locked is named in
+// `skippedLocked` and never written. `repairs` lists { recipeId, itemKey, state } with state "missing" or the stored state.
+async function recipeResearchRepairPlan(db, player, { forUpdate = false } = {}) {
+  const row = await db.query(`
+    select properties->'CraftingRecipesLibraryActorComponent'->'m_KnownItemRecipes' as recipes,
+           properties ? 'TechKnowledgePlayerComponent' as present,
+           properties->'TechKnowledgePlayerComponent'->'m_TechKnowledge'->'m_TechKnowledgeData' as items
+    from dune.actors
+    where id = $1 ${forUpdate ? "for update" : ""}`, [player.actorId]);
+  const recipes = Array.isArray(row.rows[0]?.recipes) ? row.rows[0].recipes : [];
+  const state = { present: Boolean(row.rows[0]?.present), items: Array.isArray(row.rows[0]?.items) ? row.rows[0].items : [] };
+  const plan = { state, repairs: [], skippedLocked: [] };
+  if (!state.present) return plan;
+  const known = [...new Set(recipes.map((recipe) => recipe?.BaseRecipeId?.Name).filter((name) => typeof name === "string" && name))];
+  const nodeKeys = known.length ? await scanKnownResearchKeys(db, known.map((recipeId) => `RCP_${recipeId}`)) : new Set();
+  const own = new Map(state.items.filter((item) => item?.ItemKey).map((item) => [item.ItemKey, item]));
+  const lockContext = { items: state.items, groupMembers: researchGroupMemberMap() };
+  for (const recipeId of known) {
+    const itemKey = `RCP_${recipeId}`;
+    if (!nodeKeys.has(itemKey)) continue;
+    const stored = own.get(itemKey);
+    if (stored?.UnlockedState === "Purchased" && stored.bIsNewEntry === false) continue;
+    if (findResearchLock(researchKeysForUnlockId(recipeId), lockContext)) {
+      plan.skippedLocked.push(recipeId);
+      continue;
+    }
+    plan.repairs.push({ recipeId, itemKey, state: stored ? String(stored.UnlockedState || "Unknown") : "missing" });
+  }
+  return plan;
+}
+
+// Read only: the learned recipes whose research entry is missing or not purchased (#1582), as the repair would write them.
+export async function inspectRecipeResearchRepairs(db, id) {
+  await requireCapability(await supportsCraftingRecipes(db), "Crafting recipes require dune.actors.properties with CraftingRecipesLibraryActorComponent.");
+  await requireCapability(await supportsResearchItems(db), "Research unlocks require dune.actors.properties with TechKnowledgePlayerComponent.");
+  const player = await resolvePlayerMutationTarget(db, id);
+  const plan = await recipeResearchRepairPlan(db, player);
+  return { ok: true, dryRun: true, player, repairCount: plan.repairs.length, repairs: plan.repairs, skippedLocked: plan.skippedLocked };
+}
+
+// Writes the research entries the preview names, in one transaction, and nothing else: the recipe library is not touched.
+// Offline players only, like every other recipe write.
+export async function repairRecipeResearch(db, id) {
+  await requireCapability(await supportsCraftingRecipes(db), "Crafting recipes require dune.actors.properties with CraftingRecipesLibraryActorComponent.");
+  await requireCapability(await supportsResearchItems(db), "Research unlocks require dune.actors.properties with TechKnowledgePlayerComponent.");
+  return db.transaction(async (tx) => {
+    const player = await resolvePlayerMutationTarget(tx, id);
+    requireOfflinePlayer(player, "Crafting recipe research repair");
+    const plan = await recipeResearchRepairPlan(tx, player, { forUpdate: true });
+    let items = plan.state.items;
+    for (const repair of plan.repairs) items = markResearchPurchased(items, repair.itemKey).items;
+    if (plan.repairs.length) {
+      await tx.query(`
+        update dune.actors
+        set properties = jsonb_set(properties, '{TechKnowledgePlayerComponent,m_TechKnowledge,m_TechKnowledgeData}', $2::jsonb, true)
+        where id = $1 and properties ? 'TechKnowledgePlayerComponent'`, [player.actorId, JSON.stringify(items)]);
+    }
+    return { ok: true, dryRun: false, player, repairCount: plan.repairs.length, repairs: plan.repairs, skippedLocked: plan.skippedLocked };
   });
 }
 
@@ -8579,17 +8676,24 @@ export async function unlockAllCraftingRecipes(db, id) {
     // The same game lock as the single unlock (see researchLock.js): a recipe whose research entry the game keeps locked is
     // left out and named instead of written. Only a character that has a ManuallyLocked entry can have such a recipe.
     const research = await tx.query(`
-      select properties->'TechKnowledgePlayerComponent'->'m_TechKnowledge'->'m_TechKnowledgeData' as items
+      select properties ? 'TechKnowledgePlayerComponent' as present,
+             properties->'TechKnowledgePlayerComponent'->'m_TechKnowledge'->'m_TechKnowledgeData' as items
       from dune.actors
       where id = $1`, [player.actorId]);
     const researchItems = Array.isArray(research.rows[0]?.items) ? research.rows[0].items : [];
+    const researchState = { present: Boolean(research.rows[0]?.present), items: researchItems };
     const skippedLocked = [];
     const missing = [];
+    // Every catalogued recipe the game does not keep locked also gets its research entry below (#1582), the ones the character
+    // knew before included: an older console wrote the library only.
+    let researchRecipes = catalogIds;
     if (researchItems.some((item) => item?.UnlockedState === "ManuallyLocked")) {
       const lockContext = { items: researchItems, groupMembers: researchGroupMemberMap() };
+      const lockedIds = new Set(catalogIds.filter((recipeId) => findResearchLock(researchKeysForUnlockId(recipeId), lockContext)));
       for (const recipeId of notKnown) {
-        if (findResearchLock(researchKeysForUnlockId(recipeId), lockContext)) skippedLocked.push(recipeId); else missing.push(recipeId);
+        if (lockedIds.has(recipeId)) skippedLocked.push(recipeId); else missing.push(recipeId);
       }
+      researchRecipes = catalogIds.filter((recipeId) => !lockedIds.has(recipeId));
     } else {
       missing.push(...notKnown);
     }
@@ -8607,7 +8711,8 @@ export async function unlockAllCraftingRecipes(db, id) {
         set properties = jsonb_set(properties, '{CraftingRecipesLibraryActorComponent,m_KnownItemRecipes}', $2::jsonb, true)
         where id = $1 and properties ? 'CraftingRecipesLibraryActorComponent'`, [player.actorId, JSON.stringify(nextRecipes)]);
     }
-    return { ok: true, player, total: catalogIds.length, unlocked: missing.length, alreadyUnlocked: catalogIds.length - missing.length - skippedLocked.length, skippedLocked };
+    const researchWritten = await writeRecipeResearchRows(tx, player.actorId, researchRecipes, researchState);
+    return { ok: true, player, total: catalogIds.length, unlocked: missing.length, alreadyUnlocked: catalogIds.length - missing.length - skippedLocked.length, skippedLocked, researchWritten };
   }, { queryTimeoutMs: 60000 });
 }
 
@@ -8909,9 +9014,14 @@ function augmentCompatibilityCatalog() {
     for (const [name, tags] of Object.entries(data.methodItems || {})) {
       if (Array.isArray(tags)) namedItems.set(normalizeAugmentName(name), tags.map(String));
     }
-    augmentCompatibilityCache = { augments: data.augments || {}, namedItems, equipmentSlots: data.equipmentSlots || {} };
+    // Template id -> item tags, for items the display-name table does not cover. The web picker reads the same table.
+    const aliasItems = new Map();
+    for (const [templateId, tags] of Object.entries(data.itemAliases || {})) {
+      if (Array.isArray(tags)) aliasItems.set(normalizeAugmentName(templateId), tags.map(String));
+    }
+    augmentCompatibilityCache = { augments: data.augments || {}, namedItems, aliasItems, equipmentSlots: data.equipmentSlots || {} };
   } catch {
-    augmentCompatibilityCache = { augments: {}, namedItems: new Map(), equipmentSlots: {} };
+    augmentCompatibilityCache = { augments: {}, namedItems: new Map(), aliasItems: new Map(), equipmentSlots: {} };
   }
   return augmentCompatibilityCache;
 }
@@ -11946,7 +12056,7 @@ function equipmentAugmentProfile(templateId) {
   return Object.hasOwn(equipment, templateId) ? equipment[templateId] : undefined;
 }
 
-function augmentItemKindForTemplate(templateId) {
+export function augmentItemKindForTemplate(templateId) {
   const metadata = augmentTemplateMetadata(templateId);
   const category = String(metadata.category || "").toLowerCase();
   const source = String(metadata.source || "").toLowerCase();
@@ -11983,8 +12093,12 @@ function inferredAugmentItemTags(templateId) {
   const equipment = equipmentAugmentProfile(templateId);
   if (equipment) return [equipment.tag];
   const metadata = augmentTemplateMetadata(templateId);
-  const namedTags = augmentCompatibilityCatalog().namedItems.get(normalizeAugmentName(metadata.name));
+  const catalog = augmentCompatibilityCatalog();
+  const namedTags = catalog.namedItems.get(normalizeAugmentName(metadata.name));
   if (namedTags?.length) return namedTags;
+  // Same order as the web picker (augmentEligibility.ts): equipment profile, display name, then the template id alias.
+  const aliasTags = catalog.aliasItems.get(normalizeAugmentName(templateId));
+  if (aliasTags?.length) return aliasTags;
   return [];
 }
 
@@ -12013,6 +12127,35 @@ function validateAugmentsForTemplate(templateId, augmentIds) {
   if (invalid.length > 0) {
     const guidance = equipment ? "Select compatible augment(s) for this item." : `Select augment(s) that match this ${kind}.`;
     throw new Error(`Cannot apply ${invalid.join(", ")} to ${templateId}. ${guidance}`);
+  }
+}
+
+// Checks the augments of every item in a multi-item grant before the first item is written, with the same rules a
+// single grant applies (validateAugmentsForTemplate), so one refused item refuses the whole set instead of leaving
+// the items before it granted. entries: [{ index, templateId, augments }]. The error names the item (1-based) and
+// carries itemIndex (0-based). The item grade (quality) and augment grade the per-item grant would reject are checked
+// here too, for every item, so none of them can fail after the items before it were granted. An entry with augments
+// but no templateId (the catalog could not resolve it) is left to the per-item path.
+export function preflightItemAugments(entries, { targetOnline = false } = {}) {
+  const wholeGrade = (value, low, high, message) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || Math.trunc(n) !== n || n < low || n > high) throw new Error(message);
+  };
+  for (const [position, entry] of (entries || []).entries()) {
+    const index = Number.isInteger(entry?.index) ? entry.index : position;
+    const templateId = String(entry?.templateId || "");
+    try {
+      if (entry?.quality !== undefined && entry.quality !== null) wholeGrade(entry.quality, 0, 5, "Expected item grade 0-5");
+      if (entry?.augmentQuality !== undefined) wholeGrade(entry.augmentQuality, 1, 5, "Expected augment grade 1-5");
+      const augmentIds = validateAugmentIds(entry?.augments);
+      if (augmentIds.length === 0 || !templateId) continue;
+      validateAugmentsForTemplate(templateId, augmentIds);
+      if (targetOnline) throw new Error("Pre-augmented item grants require the player to be offline.");
+    } catch (error) {
+      const refused = new Error(`Item ${index + 1} (${templateId || "unresolved item"}): ${error?.message || "the item was refused."} Nothing was granted.`);
+      refused.itemIndex = index;
+      throw refused;
+    }
   }
 }
 
