@@ -52,6 +52,7 @@ const EXPECTED = [
   ["POST", p("/customizations/grant"), "players:grant"],
   ["POST", p("/crafting-recipes/unlock"), "players:grant"],
   ["POST", p("/crafting-recipes/unlock-all"), "players:grant"],
+  ["POST", p("/crafting-recipes/repair-research"), "players:grant"],
   ["POST", p("/research-items/unlock"), "players:grant"],
   ["POST", p("/research-items/unlock-all"), "players:grant"],
   ["POST", p("/research-items/unlock-group"), "players:grant"],
@@ -120,6 +121,7 @@ test("players: an unclassified mutation fails closed, not to players:read", () =
   // Reads still resolve to reads.
   assert.equal(actionForRoute(p("/ban"), "GET"), "players:read");
   assert.equal(actionForRoute(p("/inventory"), "GET"), "players:read");
+  assert.equal(actionForRoute(p("/crafting-recipes/repair-research"), "GET"), "players:read");
 });
 
 test("players: no tier below admin can reach the catch-all", () => {
@@ -157,9 +159,9 @@ test("players: server.js has no mutation missing from the table", () => {
   assert.deepEqual(missing, [], `player mutations in server.js with no entry in EXPECTED: ${missing.join(", ")}`);
   // Without this the assertion above passes vacuously if the extraction stops
   // matching -- a damaged escape in the split pattern makes it find zero routes
-  // and cover nothing. 43, not 45: /ban carries no method in its dispatch and
+  // and cover nothing. 44, not 46: /ban carries no method in its dispatch and
   // is asserted separately.
-  assert.equal(found.size, 43, "route extraction found an unexpected number of player mutations");
+  assert.equal(found.size, 44, "route extraction found an unexpected number of player mutations");
 });
 
 test("players: the ban route still multiplexes three methods on one path", () => {

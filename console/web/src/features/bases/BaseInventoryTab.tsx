@@ -12,7 +12,7 @@ import {
 import { AugmentDropdown } from "../../components/common/AugmentDropdown";
 import { GamePicture } from "../../components/common/GamePicture";
 import { placeablePicture } from "../../lib/gamePictures";
-import { augmentLimitForItem, filterAugmentsForItem, formatAugmentOptions, itemCanUseAugments } from "../../lib/augmentEligibility";
+import { augmentItemKind, augmentLimitForItem, augmentUnavailableReason, filterAugmentsForItem, formatAugmentOptions, itemCanUseAugments } from "../../lib/augmentEligibility";
 import { adminApi } from "../../api/admin";
 import { GRID_CELL_CAP, layoutSlots } from "../inventory/slotLayout";
 import {
@@ -491,6 +491,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
   const addAugmentOptions = addItemMeta && itemCanUseAugments(addItemMeta)
     ? formatAugmentOptions(filterAugmentsForItem(addItemMeta, augmentCatalog), addAugmentGrade)
     : [];
+  const addAugmentUnavailable = addItemMeta && ["clothing", "weapon"].includes(augmentItemKind(addItemMeta)) ? augmentUnavailableReason(addItemMeta) : "";
   // The same quantity rule every give form uses: a whole number from 1 to 1,000,000, never changed silently.
   const addQuantityNumber = addForm.quantityValue ?? 0;
   const addQuantityValid = addForm.quantityValue !== null;
@@ -689,10 +690,10 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
   // One add at a time (also while its confirmation is open). The form goes back to its defaults only
   // when the add succeeded; after a failure the values stay so they can be fixed or retried.
   function addToContainer(containerName: string) {
-    return addForm.submit(() => runAddToContainer(containerName));
+    return addForm.submit((isCurrent) => runAddToContainer(containerName, isCurrent));
   }
 
-  async function runAddToContainer(containerName: string): Promise<boolean> {
+  async function runAddToContainer(containerName: string, isCurrent: () => boolean): Promise<boolean> {
     if (!addAllowed) {
       const text = addUnavailableReason || "Adding items is unavailable for this container.";
       setAddError(text);
@@ -740,8 +741,11 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
         return false;
       }
       setAddNotice(result.message);
-      setAddOpen(false);
-      resetAddForm();
+      // The dialog closes and starts over only if the item, quantity and grade are still the ones just sent.
+      if (isCurrent()) {
+        setAddOpen(false);
+        resetAddForm();
+      }
       // Same pair the delete refetches: this container's slots, and the tab's
       // totals, group counts and rollup, all of which the add invalidated.
       await Promise.all([loadSlots(contentsFor), load()]);
@@ -857,6 +861,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
   }
 
   function removeQueuedItem(index: number) {
+    giveForm.touch();
     setAddBatch((current) => current.filter((_, i) => i !== index));
   }
 
@@ -938,8 +943,9 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
         // Nothing was written: the queued list and the form keep their values for a retry.
         if (givenCount === 0) return false;
       }
-      setAddBatch([]);
-      giveForm.setItem(null);
+      // The queue and the form start over (the form does it once the request is done, unless the user already went
+      // on to another item): only the items that were sent leave the queue.
+      setAddBatch((current) => current.filter((queued) => !pending.includes(queued)));
       await Promise.all([loadSlots(contentsFor), load()]);
       return true;
     } catch (error) {
@@ -1024,7 +1030,6 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
           : `${filledName} was filled into the container.`);
       // Nothing was written (a refusal, or no room): the form keeps its values.
       if (given === 0) return false;
-      giveForm.setItem(null);
       await Promise.all([loadSlots(contentsFor), load()]);
       return true;
     } catch (error) {
@@ -1540,6 +1545,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
                   onChange={setAddGrade}
                 />
               </label>
+              {addAugmentUnavailable && <span className="bases-inventory-add-field muted">{addAugmentUnavailable}</span>}
               {addAugmentOptions.length > 0 && <>
                 <div className="bases-inventory-add-field bases-inventory-add-augments">
                   <span>Augments</span>

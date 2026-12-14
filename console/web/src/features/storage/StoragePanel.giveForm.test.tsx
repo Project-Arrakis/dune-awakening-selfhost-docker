@@ -65,14 +65,14 @@ function renderPanel() {
 }
 
 describe("Storage give and fill form (issue 1580)", () => {
-  it("choosing another item name puts the quantity back to the default of 100", async () => {
+  it("choosing another item name puts the quantity back to the default of 1", async () => {
     renderPanel();
     await openContainer();
     typeName("Copper Ingot");
     typeQuantity("40");
     expect(quantityInput().value).toBe("40");
     typeName("Sword");
-    expect(quantityInput().value).toBe("100");
+    expect(quantityInput().value).toBe("1");
   });
 
   it("goes back to the defaults after a successful give and keeps the values after a failed one", async () => {
@@ -90,7 +90,7 @@ describe("Storage give and fill form (issue 1580)", () => {
     await waitFor(() => expect(worldDataApi.storageGiveItem).toHaveBeenCalledTimes(2));
     expect(vi.mocked(worldDataApi.storageGiveItem).mock.calls[1][1]).toMatchObject({ itemName: "Copper Ingot", quantity: 40 });
     await waitFor(() => expect(nameInput().value).toBe(""));
-    expect(quantityInput().value).toBe("100");
+    expect(quantityInput().value).toBe("1");
   });
 
   it("keeps the values when the container refused the item and nothing was written", async () => {
@@ -126,7 +126,7 @@ describe("Storage give and fill form (issue 1580)", () => {
     fireEvent.click(fillButton());
     await waitFor(() => expect(worldDataApi.storageFillItem).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(nameInput().value).toBe(""));
-    expect(quantityInput().value).toBe("100");
+    expect(quantityInput().value).toBe("1");
   });
 
   it("still resets the form when the list refresh after a successful give fails", async () => {
@@ -139,7 +139,7 @@ describe("Storage give and fill form (issue 1580)", () => {
     fireEvent.click(giveButton());
     await waitFor(() => expect(onError).toHaveBeenCalledWith("refresh failed"));
     await waitFor(() => expect(nameInput().value).toBe(""));
-    expect(quantityInput().value).toBe("100");
+    expect(quantityInput().value).toBe("1");
   });
 
   it("asks first above the stack size, names the item and the count, and sends nothing until confirmed", async () => {
@@ -230,6 +230,45 @@ describe("Storage give and fill form (issue 1580)", () => {
     fireEvent.click(screen.getByText("Dev-2"));
     await waitFor(() => expect(screen.getByText("Storage 106")).toBeTruthy());
     expect(nameInput().value).toBe("");
-    expect(quantityInput().value).toBe("100");
+    expect(quantityInput().value).toBe("1");
+  });
+
+  it("starts a non-stackable item at quantity 1, not 100", async () => {
+    renderPanel();
+    await openContainer();
+    typeName("Sword");
+    expect(quantityInput().value).toBe("1");
+  });
+
+  it("asks first even when the item table finished loading after the name was typed", async () => {
+    vi.mocked(worldDataApi.storageGiveItem).mockResolvedValue({ supported: true });
+    renderPanel();
+    fireEvent.click(await screen.findByText("Dev-1"));
+    // Typed in the same tick as the click: the item table has not been delivered to the panel yet.
+    typeName("Sword");
+    typeQuantity("2");
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    confirmAction.mockImplementationOnce(async () => false);
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(largeAsks()).toHaveLength(1));
+    expect(largeAsks()[0][0]).toContain("Sword");
+    expect(worldDataApi.storageGiveItem).not.toHaveBeenCalled();
+  });
+
+  it("keeps the next item the user typed while the first request was still running", async () => {
+    const gate = deferred<{ supported: boolean }>();
+    vi.mocked(worldDataApi.storageGiveItem).mockReturnValue(gate.promise);
+    renderPanel();
+    await openContainer();
+    typeName("Copper Ingot");
+    typeQuantity("40");
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(worldDataApi.storageGiveItem).toHaveBeenCalledTimes(1));
+    typeName("Sword");
+    typeQuantity("1");
+    gate.resolve({ supported: true });
+    await waitFor(() => expect(giveButton().disabled).toBe(false));
+    expect(nameInput().value).toBe("Sword");
+    expect(quantityInput().value).toBe("1");
   });
 });
