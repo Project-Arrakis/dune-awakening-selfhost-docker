@@ -12255,7 +12255,8 @@ function normalizeAugmentableBaseStats(templateId, stats = {}, durability = {}) 
   const next = { ...(stats || {}) };
   next.FCustomizationStats = removeLegacyAugmentsFromCustomization(next.FCustomizationStats);
   next.FItemStackAndDurabilityStats = normalizeDurabilityStats(next.FItemStackAndDurabilityStats, durability);
-  if (kind === "weapon" && !Array.isArray(next.FWeaponItemStats)) {
+  // The game's own rows for a weapon-table item that has no durability (a building tool) hold no FWeaponItemStats.
+  if (kind === "weapon" && itemMaxDurability(templateId) > 0 && !Array.isArray(next.FWeaponItemStats)) {
     next.FWeaponItemStats = [[], { CurrentAmmo: 0 }];
   }
   return next;
@@ -12281,8 +12282,14 @@ function durableItemIds() {
   } catch {
     // An unreadable file falls back to the old guess below, never to an error on a give.
   }
+  if (ids.size === 0) console.warn("runtime/data/item-durability.json is missing or empty: new items get their durability from the old name guess.");
   durableItemIdsCache = ids;
   return ids;
+}
+
+// For tests: forget the loaded list so the next call reads it again.
+export function resetItemDurabilityCache() {
+  durableItemIdsCache = undefined;
 }
 
 // The durability a NEW item of this template starts with: 100 when the game's item table
