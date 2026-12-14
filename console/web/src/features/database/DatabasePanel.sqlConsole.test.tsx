@@ -72,7 +72,8 @@ describe("SQL Console Run Query (1581)", () => {
     vi.mocked(databaseApi.export).mockReturnValueOnce(failing.promise as never);
     const { run, exportButton, editor } = await openConsole();
     fireEvent.change(editor, { target: { value: "select 1" } });
-    fireEvent.click(exportButton);
+    act(() => { exportButton.click(); exportButton.click(); });
+    expect(databaseApi.export).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(run).toBeDisabled());
     expect(exportButton).toBeDisabled();
     act(() => { run.click(); exportButton.click(); });
