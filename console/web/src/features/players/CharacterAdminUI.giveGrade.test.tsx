@@ -77,7 +77,7 @@ describe("Give Items grade picker follows the catalog's takesGrade", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add Item" }));
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(2));
     fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]);
-    const resourceGrade = screen.getAllByRole("combobox").filter((el) => (el as HTMLSelectElement).title === "This item takes no grade");
+    const resourceGrade = screen.getAllByRole("combobox").filter((el) => el.getAttribute("data-takes-grade") === "false");
     expect(resourceGrade).toHaveLength(1);
     expect((resourceGrade[0] as HTMLSelectElement).disabled).toBe(true);
     expect((resourceGrade[0] as HTMLSelectElement).value).toBe("0");

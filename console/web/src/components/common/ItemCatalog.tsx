@@ -341,7 +341,7 @@ export function catalogItemTakesNoGrade(item?: { takesGrade?: boolean; takes_gra
 
 export function ItemGradeSelect({ value, onChange, minGrade = 0, disabled = false, emptyWhenDisabled = false, takesGrade = true }: { value: string; onChange: (value: string) => void; minGrade?: number; disabled?: boolean; emptyWhenDisabled?: boolean; takesGrade?: boolean }) {
   if (!takesGrade) {
-    return <select className="package-item-durability-input" value="0" disabled title="This item takes no grade" onChange={() => undefined}><option value="0">0</option></select>;
+    return <select className="package-item-durability-input" value="0" disabled data-takes-grade="false" onChange={() => undefined}><option value="0">0</option></select>;
   }
   const min = Math.max(0, Math.min(5, Math.trunc(Number(minGrade) || 0)));
   const selected = Math.max(min, normalizeItemGrade(value));
