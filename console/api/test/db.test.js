@@ -7953,7 +7953,7 @@ test("give-multiple-items shares the 1,000-row runaway backstop across the whole
   assert.match(String(result.results[2].reason), /per-operation stack-row limit|stack-row/i, "the stop reason must name the cap, not claim the container is full");
 });
 
-test("player give-item persists selected item grade", async () => {
+test("player give-item ignores a grade on an item that takes none (#1636) and writes 0", async () => {
   const calls = [];
   const db = fakeMutationDb(calls, {
     storageRows: [{ id: 7, actor_id: 123, max_item_count: 30, max_item_volume: 0 }],
@@ -7961,10 +7961,11 @@ test("player give-item persists selected item grade", async () => {
     insertedRows: [{ id: 501, template_id: "WaterBottle_1", stack_size: 3, quality_level: 5, position_index: 2, inventory_id: 7 }]
   });
   const result = await giveItemToPlayer(db, 123, { templateId: "WaterBottle_1", quantity: 3, quality: 5 });
-  assert.equal(result.inserted.quality_level, 5);
+  // #1636: WaterBottle_1 takes no grade, so the grade asked for is ignored and 0 is written.
+  assert.equal(result.gradeIgnored, 5);
   const insert = calls.find((call) => call.text.includes("insert into dune.items"));
   assert.ok(insert);
-  assert.deepEqual(insert.values.slice(0, 5), [7, "WaterBottle_1", 3, 5, 0]); // position 0: lowest free in-range slot (L2 audit H-1 fix), no longer max+1
+  assert.deepEqual(insert.values.slice(0, 5), [7, "WaterBottle_1", 3, 0, 0]); // position 0: lowest free in-range slot (L2 audit H-1 fix), no longer max+1
   const stats = JSON.parse(insert.values[5]);
   // WaterBottle_1 is a plain item (neither weapon nor clothing), so
   // FCustomizationStats must NOT be present -- confirmed 2026-07-31 by

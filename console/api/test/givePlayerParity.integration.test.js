@@ -13,8 +13,8 @@ import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgInteg
 // KNOWN DIFFERENCE 1 (today): the Storage give writes volume_override (NULL when the
 // item has no catalog volume), the player give does not write the column at all.
 // (Difference 3, the durability stats, is resolved by #1634: see the durability cases below.)
-// KNOWN DIFFERENCE 2 (today): the default grade is 0 on the Storage give and 1 on the
-// player give; the tests below pass the grade explicitly.
+// KNOWN DIFFERENCE 2 (what #1636 leaves): the default grade of an item that takes a grade is 0 on the
+// Storage give and 1 on the player give; an item that takes none is stored as 0 on both.
 const PLAYER_ACTOR = 123;
 const BACKPACK = 9001;
 
@@ -184,16 +184,18 @@ test("real PostgreSQL: KNOWN DIFFERENCE 1: the Storage give writes volume_overri
   });
 });
 
-test("real PostgreSQL: KNOWN DIFFERENCE 2: the default grade is 1 for a player give and 0 for a Storage give", async (t) => {
+test("real PostgreSQL: KNOWN DIFFERENCE 2 (what is left of it): the default grade of an item that takes one is 1 for a player give and 0 for a Storage give; an item that takes none is 0 on both", async (t) => {
   await withDatabase(t, async (pool) => {
     const db = pgTransactionalDb(pool);
-    await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 5 });
-    const viaPlayer = (await shape(pool)).map((row) => row.quality_level);
+    const stored = async () => (await shape(pool)).map((row) => row.quality_level);
+    await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "AtreLMG1", quantity: 1 });
+    assert.deepEqual(await stored(), ["1"]);
     await empty(pool);
-    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 5 });
-    const viaStorage = (await shape(pool)).map((row) => row.quality_level);
-    assert.deepEqual(viaPlayer, ["1"]);
-    assert.deepEqual(viaStorage, ["0"]);
+    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "AtreLMG1", quantity: 1 });
+    assert.deepEqual(await stored(), ["0"]);
+    await empty(pool);
+    await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 5 });
+    assert.deepEqual(await stored(), ["0"]);
   });
 });
 
@@ -215,11 +217,3 @@ test("real PostgreSQL: a failure right after the first inserted row rolls the pl
   });
 });
 
-test("real PostgreSQL: the player give refuses a grade above 5, the Storage give accepts one (decision 5 in #1615)", async (t) => {
-  await withDatabase(t, async (pool) => {
-    const db = pgTransactionalDb(pool);
-    await assert.rejects(() => giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 1, quality: 6 }), /grade/i);
-    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 1, quality: 6 });
-    assert.deepEqual((await shape(pool)).map((row) => row.quality_level), ["6"]);
-  });
-});
