@@ -12668,8 +12668,8 @@ function notAcceptedEntry(buildingType, templateId, typeName = "") {
 // building type, so no rule applies and the item is accepted.
 // The Storage tab give and fill take a bare actor id. Like the base routes (which prove the container in
 // resolveOwnedStorageContainer) they must prove what the id is before writing: only what the Storage
-// tab itself lists is a target, a Storage-group placeable that is no ghost and has an owner entity, or a
-// vehicle (listStorage). Any other actor with an inventory (a player, a generator, a refinery) is refused.
+// tab itself lists is a target, a Storage-group placeable that is no ghost, has an owner entity and resolves
+// to a base through the claim chain (as the base routes prove it), or a vehicle (listStorage). Any other actor with an inventory (a player, a generator, a refinery) is refused.
 // Fork issue #1638. `ownershipCheck: false` is for tests that point the give at a bare inventory.
 async function requireStorageTabTarget(tx, actorId) {
   if (await tableExists(tx, "placeables")) {
@@ -12677,6 +12677,12 @@ async function requireStorageTabTarget(tx, actorId) {
       select 1 from dune.placeables p
       where p.id = $1 and lower(p.building_type) = any($2::text[])
         and p.is_hologram = false and p.owner_entity_id is not null and p.owner_entity_id <> 0
+        and exists (
+          select 1 from dune.actor_fgl_entities claim_afe
+          join dune.actor_fgl_entities afe on afe.actor_id = claim_afe.actor_id
+          join dune.building_instances bi on bi.owner_entity_id = afe.entity_id
+          join dune.buildings b on b.id = bi.building_id
+          where claim_afe.entity_id = p.owner_entity_id)
       limit 1`, [actorId, storageBuildingTypeKeys()]);
     if (placeable.rows.length > 0) return;
   }
