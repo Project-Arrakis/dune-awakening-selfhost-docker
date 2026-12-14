@@ -190,7 +190,7 @@ for (const [label, templateId, expectedKeys] of [
       await giveItemToPlayer(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
       assert.deepEqual(await keysOf(), [expectedKeys], "player give");
       await empty(pool);
-      await giveItemToStorage(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
+      await giveItemToStorage(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 }, UNCHECKED);
       assert.deepEqual(await keysOf(), [expectedKeys], "Storage give");
     });
   });

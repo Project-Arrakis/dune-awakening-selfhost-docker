@@ -12708,7 +12708,8 @@ async function requireStorageTabTarget(tx, actorId) {
           join dune.building_instances bi on bi.owner_entity_id = afe.entity_id
           join dune.buildings b on b.id = bi.building_id
           where claim_afe.entity_id = p.owner_entity_id)
-      limit 1`, [actorId, storageBuildingTypeKeys()]);
+      limit 1
+      for share of p`, [actorId, storageBuildingTypeKeys()]);
     if (placeable.rows.length > 0) return;
   }
   if (await tableExists(tx, "vehicles")) {
