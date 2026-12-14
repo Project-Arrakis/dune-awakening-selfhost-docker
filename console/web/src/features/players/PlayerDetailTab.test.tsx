@@ -26,3 +26,44 @@ describe('inventory template information',()=>{
   expect(trigger).toHaveAttribute('aria-expanded','false');
  });
 });
+
+// Fork issue #1646: the inventory edit cell follows the same item rule as the give. The API says per row
+// whether the item takes a grade and whether the game's table gives it durability.
+function showRow(item:Record<string,unknown>){
+ return render(<PlayerDetailTab playerId="101" data={{capabilities:{inventory:true}}} rows={[item]} emptyMessage="No items" onReload={vi.fn()} onError={vi.fn()} confirmAction={vi.fn().mockResolvedValue(false)} formatMutationResult={()=>''} variant="standard"/>);
+}
+function gradeSelect(){
+ const label=screen.getByText('Grade',{selector:'label'});
+ return label.querySelector('select') as HTMLSelectElement;
+}
+describe('inventory edit cell follows the give rule',()=>{
+ it('offers only grade 0 for an item that takes no grade',()=>{
+  showRow({...row,takes_grade:false,takes_durability:false});
+  fireEvent.click(screen.getByRole('button',{name:'Edit item'}));
+  const select=gradeSelect();
+  expect([...select.options].map(option=>option.value)).toEqual(['0']);
+ });
+ it('lets an old row already at a grade keep it or clear it to 0, but offers no other grade',()=>{
+  showRow({...row,quality_level:5,takes_grade:false,takes_durability:false});
+  fireEvent.click(screen.getByRole('button',{name:'Edit item'}));
+  const select=gradeSelect();
+  expect([...select.options].map(option=>option.value)).toEqual(['0','5']);
+  expect(select.value).toBe('5');
+ });
+ it('offers grades 0 to 5 for an item that takes a grade',()=>{
+  showRow({...row,item_name:'Sword',template_id:'AtreLMG1',takes_grade:true,takes_durability:true,current_durability:100,max_durability:100});
+  fireEvent.click(screen.getByRole('button',{name:'Edit item'}));
+  expect([...gradeSelect().options].map(option=>option.value)).toEqual(['0','1','2','3','4','5']);
+ });
+ it('disables the current durability field for an item the table gives no durability',()=>{
+  showRow({...row,takes_grade:false,takes_durability:false,current_durability:100,max_durability:100});
+  fireEvent.click(screen.getByRole('button',{name:'Edit item'}));
+  const field=screen.getByText('Current Durability',{selector:'label'}).querySelector('input') as HTMLInputElement;
+  expect(field).toBeDisabled();
+ });
+ it('keeps the old behaviour when the API does not say (older server)',()=>{
+  showRow({...row});
+  fireEvent.click(screen.getByRole('button',{name:'Edit item'}));
+  expect([...gradeSelect().options].map(option=>option.value)).toEqual(['0','1','2','3','4','5']);
+ });
+});
