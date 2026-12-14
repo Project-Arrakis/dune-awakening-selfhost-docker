@@ -12,8 +12,7 @@ import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgInteg
 //
 // KNOWN DIFFERENCE 1 (today): the Storage give writes volume_override (NULL when the
 // item has no catalog volume), the player give does not write the column at all.
-// KNOWN DIFFERENCE 3 (found by the first run of this file): the player give writes the durability
-// stats 100/100 for every item, a resource included; the Storage give writes only DecayedMaxDurability 0.
+// (Difference 3, the durability stats, is resolved by #1634: see the durability cases below.)
 // KNOWN DIFFERENCE 2 (today): the default grade is 0 on the Storage give and 1 on the
 // player give; the tests below pass the grade explicitly.
 const PLAYER_ACTOR = 123;
@@ -84,18 +83,38 @@ for (const { name, request } of CASES) {
   });
 }
 
-test("real PostgreSQL: KNOWN DIFFERENCE 3: the player give stores 100/100 durability stats, the Storage give only DecayedMaxDurability", async (t) => {
-  await withDatabase(t, async (pool) => {
-    const db = pgTransactionalDb(pool);
-    await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 25, quality: 3 });
-    const viaPlayer = (await shape(pool, { withStats: true })).map((row) => JSON.parse(row.stats));
-    await empty(pool);
-    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 25, quality: 3 });
-    const viaStorage = (await shape(pool, { withStats: true })).map((row) => JSON.parse(row.stats));
-    assert.deepEqual(viaPlayer, [{ FItemStackAndDurabilityStats: [[], { MaxDurability: 100, CurrentDurability: 100, DecayedMaxDurability: 100 }] }]);
-    assert.deepEqual(viaStorage, [{ FItemStackAndDurabilityStats: [[], { DecayedMaxDurability: 0 }] }]);
+// Fork issue #1634 (decision 6 of #1615, resolved): both gives take the durability of a new item
+// from the game's item table (StackAndDurability.MaxDurability in DT_BaseItems_*, build 1.6.0.1),
+// which is 100 for an item that has durability and 0 for one that has none. Resources, schematics
+// and the like carry only DecayedMaxDurability 0, like a naturally acquired row.
+const FULL = { CurrentDurability: 100, MaxDurability: 100, DecayedMaxDurability: 100 };
+const NONE = { DecayedMaxDurability: 0 };
+const DURABILITY_CASES = [
+  ["clothing", "Assassin_Light06_Unique_Top", FULL],
+  ["a weapon", "AtreLMG1", FULL],
+  ["a vehicle item", "BuggyBoost_0", FULL],
+  ["misc equipment", "FullStabilizationBelt", FULL],
+  ["a consumable that wears", "ArmorPack_Mentat", FULL],
+  ["a resource", "ScrapMetal", NONE],
+  ["a weapon-table row without durability", "BasicBuildingTool", NONE],
+  ["a consumable without durability", "AntiRadiationPill", NONE],
+  ["a schematic", "Assassin_Light06_Unique_Top_Schematic", NONE]
+];
+
+for (const [label, templateId, expected] of DURABILITY_CASES) {
+  test(`real PostgreSQL: both gives store the game's durability for ${label} (${templateId})`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      const durabilityOf = async () => (await shape(pool, { withStats: true }))
+        .map((row) => JSON.parse(row.stats).FItemStackAndDurabilityStats?.[1]);
+      await giveItemToPlayer(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
+      assert.deepEqual(await durabilityOf(), [expected], "player give");
+      await empty(pool);
+      await giveItemToStorage(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
+      assert.deepEqual(await durabilityOf(), [expected], "Storage give");
+    });
   });
-});
+}
 
 test("real PostgreSQL: KNOWN DIFFERENCE 1: the Storage give writes volume_override, the player give leaves it unset", async (t) => {
   await withDatabase(t, async (pool) => {
