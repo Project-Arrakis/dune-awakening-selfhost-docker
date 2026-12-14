@@ -114,6 +114,7 @@ export function ExcludedListingsTab({ onError }: Props) {
             <div><span>Game</span><strong>{preview.gameState?.ready ? "Ready" : "Not ready"}</strong>{!preview.gameState?.ready && <em>{preview.gameState?.reason}</em>}</div>
             <div><span>Listings</span><strong>{ready.toLocaleString()} ready, {(preview.totals.refused).toLocaleString()} refused</strong></div>
           </div>
+          {preview.exclusionSet?.note ? <p className="action-help-note" role="note">{preview.exclusionSet.note}</p> : null}
           <p className="action-help-note">{preview.fee?.note} The refund is only the current listing&apos;s fee.</p>
 
           {preview.rows.length === 0

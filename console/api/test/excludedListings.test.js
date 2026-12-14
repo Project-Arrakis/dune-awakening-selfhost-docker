@@ -75,7 +75,7 @@ test("the game list status says when the list is unavailable, so the preview can
     const status = excludedListingGameListStatus(root);
     assert.equal(status.state, "unavailable");
     assert.match(status.note, /game list unavailable/i);
-    assert.match(status.note, /Processed Ice and Solaris Coin only/i);
+    assert.match(status.note, /only Processed Ice and Solaris Coin/i);
   }
 });
 

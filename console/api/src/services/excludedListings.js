@@ -17,12 +17,13 @@
 // because purge_time is always the never-purge sentinel.
 
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { buildDuneArgs as realBuildDuneArgs, runDune as realRunDune } from "../runner.js";
 import { tableExists } from "../duneDb.js";
 import { redact } from "../redact.js";
 import { installedWorldBuild } from "./installedGameBuild.js";
+import { listExchangeExcludedTemplateIds, readExchangeExclusionStatus } from "./marketItemOverrides.js";
 import { resolveRuntimeStatus } from "./mapCombatState.js";
 
 export const SWEEP_CONFIRMATION_PHRASE = "CANCEL EXCLUDED LISTINGS";
@@ -47,7 +48,6 @@ export const LEDGER_DIRECTORY = "runtime/generated/market-bot";
 export const FEE_SETTING_KEY = "sell_order_price_percentage_fee";
 export const SWEEP_BACKUP_ORIGIN = "exchange-sweep";
 
-const EXCLUSIONS_FILE = "runtime/data/market-exchange-exclusions.json";
 const MAX_FEE_PARTITIONS = 64;
 
 export const SELLER_MESSAGE = "Each seller finds the item under Collected in the Exchange screen and the fee refund under Take Solari; nothing is delivered to a backpack. Open exchange windows may need to be reopened.";
@@ -65,21 +65,21 @@ export class ExcludedListingsRefusal extends Error {
 // The exclusion set: one function, one list.
 // ---------------------------------------------------------------------------------------------
 
-// The templates whose player listings the sweep may cancel: the Exchange exclusions file the Market Bot
-// uses (the items the game keeps off the Exchange, and its Console additions) plus the currencies above.
-// It is deliberately NOT the Market Bot's wider "unsafe template" list (NPC-only variants and the like):
-// a player may list those. A missing or damaged file leaves the currencies.
+// The templates whose player listings the sweep may cancel: the shared Exchange exclusion set (the items the game keeps
+// off the Exchange, and the Console additions) plus the currencies above, which are also built into that set. It is
+// deliberately NOT the Market Bot's wider "unsafe template" list (NPC-only variants and the like): a player may list
+// those. If the game list is missing or damaged the set shrinks to the two currencies, never to nothing.
 export function excludedListingTemplateIds(repoRoot) {
-  const ids = new Set(EXCLUDED_LISTING_CURRENCY_IDS);
-  try {
-    const data = JSON.parse(readFileSync(resolve(repoRoot, EXCLUSIONS_FILE), "utf8"));
-    const add = (id) => { if (typeof id === "string" && id.trim()) ids.add(id.trim()); };
-    if (Array.isArray(data?.game)) data.game.forEach(add);
-    if (Array.isArray(data?.consoleAdditions)) data.consoleAdditions.forEach((entry) => add(entry?.id));
-  } catch {
-    // No file or a damaged one: the currencies still apply.
-  }
-  return [...ids].sort();
+  return [...new Set([...EXCLUDED_LISTING_CURRENCY_IDS, ...listExchangeExcludedTemplateIds(repoRoot)])].sort();
+}
+
+// Whether the game's list is in force, for the preview.
+export function excludedListingGameListStatus(repoRoot) {
+  const status = readExchangeExclusionStatus(repoRoot);
+  let note = "";
+  if (status.state === "unavailable") note = "Game list unavailable: only Processed Ice and Solaris Coin are selected until the list is back.";
+  else if (status.state === "degraded") note = "The game list file is damaged, so the last good list is in use.";
+  return { state: status.state, gameBuild: status.gameBuild, gameCount: status.gameCount, note };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -375,6 +375,7 @@ export async function previewExcludedListings(ctx, options = {}) {
     reason: "",
     exchangeId,
     templateIds,
+    exclusionSet: excludedListingGameListStatus(config.repoRoot),
     fee: { ...fee, refundEnabled: refund, note: "The fee is not stored by the game: the refund is recomputed from the setting, so it is an estimate. Only the current listing's fee can be refunded; fees of earlier relists are not recorded anywhere." },
     cancelCode: { verified: cancelCode.verified, build: cancelCode.build },
     gameState: { ready: gameState.ready, reason: gameState.reason },

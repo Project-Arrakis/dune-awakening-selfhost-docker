@@ -84,6 +84,19 @@ describe("ExcludedListingsTab", () => {
     expect((screen.getByRole("button", { name: "Cancel Listings" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("shows the note when the game list is unavailable and none when it is in force", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview({
+      exclusionSet: { state: "unavailable", gameBuild: "", gameCount: 0, note: "Game list unavailable: only Processed Ice and Solaris Coin are selected until the list is back." }
+    }));
+    const first = render(<ExcludedListingsTab onError={vi.fn()} />);
+    expect(await screen.findByText(/Game list unavailable/)).toBeTruthy();
+    first.unmount();
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview({ exclusionSet: { state: "ok", gameBuild: "1.6.0.1", gameCount: 661, note: "" } }));
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    expect(await screen.findByText("Listing fee")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(/Game list unavailable/)).toBeNull());
+  });
+
   it("fee unknown: shows Unknown, needs the no-refund tick and previews again with it", async () => {
     vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview({
       fee: { status: "unknown", percent: null, source: "", reason: "The fee setting differs between partition 1 and partition 2.", refundEnabled: true, note: "n" },

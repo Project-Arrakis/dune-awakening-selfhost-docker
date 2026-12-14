@@ -149,6 +149,7 @@ export type ExcludedListingsPreview = {
   reason: string;
   exchangeId?: string;
   templateIds?: string[];
+  exclusionSet?: { state: "ok" | "degraded" | "unavailable"; gameBuild: string; gameCount: number; note: string };
   fee?: { status: "known" | "unknown"; percent: string | null; source: string; reason: string; refundEnabled: boolean; note: string };
   cancelCode?: { verified: boolean; build: number | null };
   gameState?: { ready: boolean; reason: string };

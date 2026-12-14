@@ -18,14 +18,19 @@ A listing is picked only when all of these hold:
 
 The exclusion set (one shared function in the API) is:
 
-- every item the game itself keeps off the Exchange and the Console's own additions
-  (`runtime/data/market-exchange-exclusions.json`, the same file the Market Bot reads),
+- every item the game itself keeps off the Exchange (its list and grant ids) and the Console's own
+  additions, from the shared Exchange exclusion reader (the same list the Market Bot follows),
 - Processed Ice,
-- Solaris Coin (these two are built in, so a missing file cannot open the hole).
+- Solaris Coin (these two are built in, so a missing or damaged list cannot open the hole).
+
+If the game list is missing or damaged, the set shrinks to Processed Ice and Solaris Coin and the
+preview says "Game list unavailable"; if only the file is damaged after a good read, the last good
+list stays in force and the preview says so.
 
 Glacial Ice is **not** in the set: it is a farmed resource.
 
-The Market Bot's wider "unsafe template" list (NPC-only variants and the like) is not used: a player may list those.
+The Market Bot's wider "unsafe template" list (NPC-only variants, story variants and similar) is not used: it is Market Bot
+policy, the game lets a player list those, and cancelling real player listings of them would go beyond the game's own rule.
 
 Anything else is never selected, whatever its price or age.
 
