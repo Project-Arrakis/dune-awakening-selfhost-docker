@@ -7974,8 +7974,9 @@ test("player give-item persists selected item grade", async () => {
   // old, incorrect behavior (an unconditional empty
   // FCustomizationStats: [[], {}] on every item).
   assert.equal(stats.FCustomizationStats, undefined);
-  assert.equal(stats.FItemStackAndDurabilityStats[1].CurrentDurability, 100);
-  assert.equal(stats.FItemStackAndDurabilityStats[1].MaxDurability, 100);
+  // #1634: durability follows the game's item table. WaterBottle_1 is in no table, so it is not
+  // guessed to wear; the old player give wrote 100/100 for every id, a resource included.
+  assert.deepEqual(stats.FItemStackAndDurabilityStats[1], { DecayedMaxDurability: 0 });
 });
 
 test("player give-item bumps standalone augment grade zero to grade one", async () => {
