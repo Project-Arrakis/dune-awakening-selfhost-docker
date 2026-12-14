@@ -2,6 +2,7 @@
   "note": "Fork-only UI phrases (Discord Auth, hosted-bot wizard, TOTP, IAM editor, storage tools, Live Map) that have no reviewed translation yet. They render in English in other languages. The i18n gate (check:i18n) tolerates exactly these; any other missing phrase still fails. Remove entries as reviewed translations land in console/api/data/i18n-translations-db.json.",
   "phrases": [
     "\"Start over\" only resets this screen -- the request already sent may still complete if the server owner confirms it later.",
+    "(capacity unknown)",
     "(if you haven't already)",
     "(saved)",
     ", it can't also be",

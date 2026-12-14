@@ -161,7 +161,7 @@ export function playerCappedActions(docs) {
 // actions (issue #1117). Added on load only when the saved tier neither denies the action
 // nor names it in an Allow (an explicit, exact-name Allow is the operator's choice and wins).
 const SHIPPED_DEFAULT_DENIES = Object.freeze({
-  admin: ["backups:download-system", "backups:import-system", "backups:restore-system"],
+  admin: ["backups:download-system", "backups:import-system", "backups:restore-system", "admin:restart-history:clear"],
 });
 
 function reconcileShippedDenies(store) {
@@ -522,6 +522,7 @@ export const DEFAULT_POLICIES = {
         "server:restart",          // disconnects every player on the server
         "carepackage:clear-history",  // destroys care-package audit evidence
         "admin:history:clear",     // destroys admin-command audit evidence
+        "admin:restart-history:clear", // wipes the restart history with no copy kept (upstream added it under admin:*)
         "carepackage:grant-all",   // server-wide economy injection in one call
         // The write half of POST /api/database/query, without which the two
         // denials above are decorative: database:query is granted just above
