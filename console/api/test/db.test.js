@@ -5826,7 +5826,8 @@ function fakeContainerAddDb(calls, fixtures = {}) {
     if (text.includes("count(*)::int as count")) return { rows: [{ count }] };
     if (text.includes("max(position_index)")) return { rows: [{ position_index: maxPositionIndex + 1 }] };
     if (text.includes("select position_index from dune.items where inventory_id")) return { rows: positionRows };
-    if (text.includes("select template_id, stack_size, volume_override from dune.items")) return { rows: volumeRows };
+    // The add reads the column only when the schema has it; without it the same query selects null::real instead.
+    if (/select template_id, stack_size, (volume_override|null::real as volume_override) from dune\.items/.test(text)) return { rows: volumeRows };
     if (text.includes("FAugmentItemStats")) return { rows: augmentRollRows };
     if (text.includes("FAugmentedItemStats")) return { rows: [] };
     if (text.includes("insert into dune.items")) {
@@ -6219,7 +6220,7 @@ test("container item add reads the volume only after taking the inventory lock",
   });
   await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
   const lockAt = calls.findIndex((call) => call.text.includes("for update of inv"));
-  const volumeAt = calls.findIndex((call) => call.text.includes("select template_id, stack_size, volume_override from dune.items"));
+  const volumeAt = calls.findIndex((call) => /select template_id, stack_size, (volume_override|null::real as volume_override) from dune\.items/.test(call.text));
   assert.ok(lockAt >= 0 && volumeAt > lockAt, "volume read must follow the lock");
 });
 
