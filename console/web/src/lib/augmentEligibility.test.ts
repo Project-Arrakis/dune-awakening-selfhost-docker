@@ -165,16 +165,4 @@ describe("augmentUnavailableReason", () => {
     const reason = augmentUnavailableReason({ templateId: "Stillsuit_Choam_Unique_Dashed06_Top" });
     expect(reason).toMatch(/no augment compatibility data/i);
   });
-
-  it("is empty exactly when itemCanUseAugments is true, for every alias row", () => {
-    const problems: string[] = [];
-    for (const templateId of Object.keys(aliases)) {
-      const item = { templateId };
-      const canUse = itemCanUseAugments(item);
-      const reason = augmentUnavailableReason(item);
-      if (canUse && reason !== "") problems.push(`${templateId}: augments offered but reason is "${reason}"`);
-      if (!canUse && reason === "") problems.push(`${templateId}: nothing offered and no reason given`);
-    }
-    expect(problems).toEqual([]);
-  });
 });

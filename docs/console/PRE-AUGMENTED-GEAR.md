@@ -210,8 +210,18 @@ catalog's `itemAliases` mapping (template ID to item tags) for items the display
 The picker (`augmentEligibility.ts`) reads the same three sources in the same order, and tests walk every
 `itemAliases` row through both. Items without a mapping cannot use augments through the API.
 
-A Give Multiple Items request is checked as a whole before any item is granted: one rejected augment refuses the
-set (HTTP 400, naming the item) and nothing is granted.
+A Give Multiple Items request is checked as a whole before any item is granted. Every refusal that can be known
+before a write refuses the whole set (HTTP 400 `{ ok: false, error, failedIndex, results: [] }`, naming the item,
+nothing granted): an item name that is unknown or ambiguous, an event cosmetic, a Grade 0 physical schematic for an
+offline player, a graded or augmented item with no database actor ID, a bad item grade or augment grade, an augment
+that does not fit the item, and an augmented item for an online player. A refusal that only the write itself finds
+(a full inventory, a database error) can still happen after the items before it were granted: the answer is then
+HTTP 207 with one result per item. The set is not one database transaction. The player's online state is read once
+for the whole request, so a player who logs in during a long set can receive the later database grants while online.
+A client that read a refused set as HTTP 207 with per-item results must now also handle HTTP 400.
+
+Because the API now reads `itemAliases`, the same items also pass Apply Augments on an existing inventory row, and
+they take the melee or ranged slot keystones instead of all six.
 
 Matching: `augmentTagsMatch()` uses `.some()` — ANY matching tag pair is
 sufficient. An augment tagged `Items.Holsters.RangedWeapons` matches an item
