@@ -116,6 +116,26 @@ for (const [label, templateId, expected] of DURABILITY_CASES) {
   });
 }
 
+// Review L3 on #1635: what the game itself stores. A building tool is a weapon-table row whose item table gives it
+// no durability; the game's own rows for it hold FCustomizationStats and the durability record only, no FWeaponItemStats
+// (157 real rows checked on a copy of the live database). A real weapon keeps FWeaponItemStats.
+for (const [label, templateId, expectedKeys] of [
+  ["a building tool (weapon table, no durability)", "BasicBuildingTool", ["FCustomizationStats", "FItemStackAndDurabilityStats"]],
+  ["a weapon", "AtreLMG1", ["FCustomizationStats", "FItemStackAndDurabilityStats", "FWeaponItemStats"]]
+]) {
+  test(`real PostgreSQL: both gives store only the stats the game stores for ${label}`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      const keysOf = async () => (await shape(pool, { withStats: true })).map((row) => Object.keys(JSON.parse(row.stats)).sort());
+      await giveItemToPlayer(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
+      assert.deepEqual(await keysOf(), [expectedKeys], "player give");
+      await empty(pool);
+      await giveItemToStorage(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
+      assert.deepEqual(await keysOf(), [expectedKeys], "Storage give");
+    });
+  });
+}
+
 test("real PostgreSQL: KNOWN DIFFERENCE 1: the Storage give writes volume_override, the player give leaves it unset", async (t) => {
   await withDatabase(t, async (pool) => {
     const db = pgTransactionalDb(pool);
