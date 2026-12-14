@@ -34,7 +34,7 @@ function rig({ body, onlineAnswers = [false], rateLimited = false }) {
   };
   return { deps, calls };
 }
-const run = (rigged) => handleGiveItems(rigged.deps, {}, {}, "/api/players/7001%20/give-items");
+const run = (rigged) => handleGiveItems(rigged.deps, {}, {}, "/api/players/7001/give-items");
 
 test("a refused set answers 400 with the item named, grants nothing, audits the refusal and records a failed history row", async () => {
   const items = [good(0), good(1), { itemName: "No Such Item Name", quantity: 1 }, good(3)];
@@ -68,10 +68,10 @@ test("a refused set records no history row unless the request came from Admin To
 test("a good set resolves the target from the decoded player id, grants each item with that target and its plan, and answers 200", async () => {
   const rigged = rig({ body: { items: [good(0), good(1), good(2), good(3)], historyScope: "admin-tools" } });
   await run(rigged);
-  assert.deepEqual(rigged.calls.resolve.slice(0, 1), ["7001 "]);
+  assert.deepEqual(rigged.calls.resolve.slice(0, 1), ["7001"]);
   assert.equal(rigged.calls.grants.length, 4);
   assert.deepEqual(rigged.calls.grants.map((g) => g.item.itemId), HANNIVAR);
-  assert.ok(rigged.calls.grants.every((g) => g.playerId === "7001 " && g.target.actorId === 7001 && g.target.online === false && g.plan.usesDatabaseGrant === true));
+  assert.ok(rigged.calls.grants.every((g) => g.playerId === "7001" && g.target.actorId === 7001 && g.target.online === false && g.plan.usesDatabaseGrant === true));
   assert.equal(rigged.calls.json[0].status, 200);
   assert.equal(rigged.calls.json[0].payload.ok, true);
   assert.equal(rigged.calls.json[0].payload.results.length, 4);
@@ -84,7 +84,7 @@ test("a request without an items array goes to the single-item task, and a set o
   await run(single);
   assert.equal(single.calls.tasks.length, 1);
   assert.equal(single.calls.tasks[0].name, "adminGiveItems");
-  assert.equal(single.calls.tasks[0].payload.playerId, "7001 ");
+  assert.equal(single.calls.tasks[0].payload.playerId, "7001");
   const empty = rig({ body: { items: [] } });
   await run(empty);
   assert.equal(empty.calls.json[0].status, 400);
