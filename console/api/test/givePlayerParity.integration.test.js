@@ -145,6 +145,15 @@ for (const [path, give] of GIVES) {
     });
   });
 
+  test(`real PostgreSQL: ${path}: an id the shipped catalog does not know keeps its grade (a newer game build is never judged)`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      const result = await give(db, { templateId: "FutureBuildItem_Xyz", quantity: 1, quality: 3 });
+      assert.deepEqual(await gradesStored(pool), [3]);
+      assert.equal(result.gradeIgnored, undefined);
+    });
+  });
+
   test(`real PostgreSQL: ${path}: a grade on a resource is ignored, stored as 0, and the result says so`, async (t) => {
     await withDatabase(t, async (pool) => {
       const db = pgTransactionalDb(pool);

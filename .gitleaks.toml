@@ -32,6 +32,10 @@
   # key name next to a high-entropy value. The file holds game identifiers only, no credentials. Anchored to this one path.
   paths = [
     '''(^|/)console/web/src/features/players/researchRowPictures\.json$''',
+    # Game item ids that have durability (scripts/gen-item-durability.py, from the game's item tables). Ids such as
+    # B1C4_Unique_Rapier1 contain "api", which the generic-api-key rule reads as a key name next to a high-entropy
+    # value. The file holds game identifiers only, no credentials. Anchored to this one path.
+    '''(^|/)runtime/data/item-durability\.json$''',
   ]
 
 # Allowlist change record (2026-10-08, upstream sync #1150): two placeholder entries were dropped from this

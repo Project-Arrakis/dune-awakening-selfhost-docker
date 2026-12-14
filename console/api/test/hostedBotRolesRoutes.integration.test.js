@@ -15,10 +15,8 @@
 // harness from autoInviteRoutes.integration.test.js, since this codebase
 // has no local-password path to a non-owner tier.
 
-import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { createServer as createTcpServer } from "node:net";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,19 +24,12 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { signPayload } from "../src/integrations/discord/handoff.js";
+import { getFreePort, listenOn, test, trackConsole, waitForHealth } from "../test-support/consoleHarness.js";
 
 const apiRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const ADMIN_PASSWORD = "correct-password";
 const CONNECTED_GUILD_ID = "111111111111111111";
 const HANDOFF_SECRET = "e2e-handoff-shared-secret";
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const s = createTcpServer();
-    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
-    s.on("error", reject);
-  });
-}
 
 // Fake mentat-link /api/consoles/:guildId/roles proxy -- a real, local,
 // listening server standing in for the real (live) mentat-link.darkdante.org
@@ -63,7 +54,7 @@ function startFakeMentatLinkRoles(port, { getStatus = 200, getBody = { roles: []
       res.end(JSON.stringify(postBody));
     });
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve({ server, requests: () => requests, hits: () => requests.length })));
+  return listenOn(server, port, { server, requests: () => requests, hits: () => requests.length });
 }
 
 function startConsole(port, tempDir, extraEnv = {}) {
@@ -79,10 +70,7 @@ function startConsole(port, tempDir, extraEnv = {}) {
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
-  let logs = "";
-  child.stdout.on("data", (c) => { logs += c; });
-  child.stderr.on("data", (c) => { logs += c; });
-  return { child, logs: () => logs };
+  return trackConsole(port, child);
 }
 
 // A console instance already connected to a hosted-bot guild, without going
@@ -96,15 +84,6 @@ function startConnectedConsole(port, tempDir, mentatLinkPort, extraEnv = {}) {
     MENTAT_LINK_ROLES_URL_BASE: `http://127.0.0.1:${mentatLinkPort}/api/consoles`,
     ...extraEnv
   });
-}
-
-async function waitForHealth(port, timeoutMs = 20000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return; } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error("console did not become healthy in time");
 }
 
 function cookieFrom(setCookies, name) {
@@ -407,7 +386,7 @@ test("POST .../hosted-bot/roles changing admin-tier role IDs is owner-only -- an
   const mentatLinkPort = await getFreePort();
   const tempDir = mkdtempSync(join(tmpdir(), "hosted-bot-roles-e2e-admin403-"));
 
-  const discordServer = await new Promise((resolve) => {
+  const discordServer = await new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       const url = new URL(req.url, "http://localhost");
       if (url.pathname === "/oauth2/token") {
@@ -433,9 +412,9 @@ test("POST .../hosted-bot/roles changing admin-tier role IDs is owner-only -- an
       res.writeHead(404, { "content-type": "application/json" });
       res.end("{}");
     });
-    server.listen(discordPort, "127.0.0.1", () => resolve(server));
+    listenOn(server, discordPort).then(resolve, reject);
   });
-  const botServer = await new Promise((resolve) => {
+  const botServer = await new Promise((resolve, reject) => {
     const server = createServer((req, res) => {
       if (new URL(req.url, "http://localhost").pathname === "/resolve-console-tier") {
         let body = "";
@@ -451,7 +430,7 @@ test("POST .../hosted-bot/roles changing admin-tier role IDs is owner-only -- an
       res.writeHead(404, { "content-type": "application/json" });
       res.end("{}");
     });
-    server.listen(botPort, "127.0.0.1", () => resolve(server));
+    listenOn(server, botPort).then(resolve, reject);
   });
   const mentatLink = await startFakeMentatLinkRoles(mentatLinkPort);
 

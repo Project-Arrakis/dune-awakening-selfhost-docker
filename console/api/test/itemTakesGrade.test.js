@@ -15,7 +15,13 @@ test("itemTakesGrade: augments, augment-taking gear and schematics take a grade"
 test("itemTakesGrade: resources, consumables and building sets do not", () => {
   assert.equal(itemTakesGrade("ScrapMetal"), false);
   assert.equal(itemTakesGrade("AntiRadiationPill"), false);
-  assert.equal(itemTakesGrade("Nonexistent_Thing"), false);
+});
+
+// Operator-safe default (review of #1637, many self-hosted servers on other game builds): an id the shipped catalog does
+// not know (a newer build, a modded item) is never judged. It keeps the old behaviour: the grade is kept, 0 to 5.
+test("itemTakesGrade: an id the shipped catalog does not know keeps the old behaviour (takes a grade)", () => {
+  assert.equal(itemTakesGrade("Nonexistent_Thing"), true);
+  assert.equal(itemTakesGrade("FutureBuildItem_Xyz"), true);
 });
 
 // Review finding H1 on #1637: the rule comes from the catalog's own data (category, the augment table and its
