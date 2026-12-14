@@ -1320,7 +1320,7 @@ async function handleApi(req, res, path) {
       const session = auth.makeSession();
       setSessionCookie(res, session, config);
       audit(config, loginUrl, "auth.login", { ok: true });
-      return json(res, 200, { authenticated: true, csrfToken: session.csrf });
+      return json(res, 200, { authenticated: true, csrfToken: session.csrf, serverActivity: serverActivityAccess(session) });
     }
     let configured;
     try {
