@@ -38,7 +38,7 @@ export function planPlayerItemGrant(ctx, playerId, item, target) {
   const takesGrade = !resolved.itemId || rankedSchematic || itemTakesGrade(resolved.itemId);
   const effectiveGrade = selectedGrade === undefined ? undefined : (takesGrade ? selectedGrade : 0);
   const gradeIgnored = selectedGrade !== undefined && !takesGrade && selectedGrade > 0 ? selectedGrade : undefined;
-  const usesDatabaseGrant = rankedSchematic || (!schematic && (!target.online || (effectiveGrade !== undefined && effectiveGrade > 0) || itemRequiresDatabaseGrant(resolved) || (item.augments && item.augments.length > 0)));
+  const usesDatabaseGrant = Boolean(rankedSchematic || (!schematic && (!target.online || (effectiveGrade !== undefined && effectiveGrade > 0) || itemRequiresDatabaseGrant(resolved) || (item.augments && item.augments.length > 0))));
   const databaseGrade = hasExplicitGrade ? effectiveGrade : 0;
   const payload = {
     playerId: target.actionId || playerId,
