@@ -112,7 +112,8 @@ describe("SettingsPanel under a custom skin", () => {
     expect(codes.style.order).toBe(cardOrder);
     expect(codes.closest("[data-widget-id]")).toBeNull();
     expect(widget("settings.twoFactor")).toBeNull();
-    expect(scrolled).toEqual([codes]);
+    // The scroll is made by an effect after the codes are in the page, so wait for it.
+    await waitFor(() => expect(scrolled).toEqual([codes]));
   });
 });
 
