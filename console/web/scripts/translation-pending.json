@@ -278,6 +278,7 @@
     "Not attempted",
     "Each seller finds the item under Collected in the Exchange screen and the fee refund under Take Solari; nothing is delivered to a backpack. Open exchange windows may need to be reopened.",
     ". Refunded",
-    ". Ledger:"
+    ". Ledger:",
+    "Excluded"
   ]
 }
