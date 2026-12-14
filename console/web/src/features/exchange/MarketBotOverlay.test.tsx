@@ -709,7 +709,7 @@ describe("MarketBotOverlay", () => {
   it("shows no exclusion line when the list is in force", async () => {
     vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ exchangeExclusions: { state: "ok", usingLastGood: false, problem: "", gameBuild: "9", gameCount: 661 } }));
     renderOverlay();
-    expect(await screen.findByText(/2,910 rows/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("Seed Plan")).toBeInTheDocument();
     expect(screen.queryByText(/Exchange exclusion list is/)).not.toBeInTheDocument();
   });
 
@@ -729,21 +729,21 @@ describe("MarketBotOverlay", () => {
     expect(screen.queryByText("Exclusions changed: reseed to apply")).not.toBeInTheDocument();
     first.unmount();
     renderOverlay();
-    expect(await screen.findByText(/2,910 rows/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("Seed Plan")).toBeInTheDocument();
     expect(screen.queryByText("Exclusions changed: reseed to apply")).not.toBeInTheDocument();
   });
 
   it("shows no reseed notice when a seed schedule is enabled or the bot has no listings", async () => {
     vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ seed: { ...statusFixture().seed, enabled: true, exchangeId: "42" } }));
     const scheduled = renderOverlay();
-    expect(await screen.findByText(/2,910 rows/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("Seed Plan")).toBeInTheDocument();
     expect(screen.queryByText("Exclusions changed: reseed to apply")).not.toBeInTheDocument();
     expect(scheduled.onError).not.toHaveBeenCalled();
     document.body.innerHTML = "";
     vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture());
     vi.mocked(marketBotApi.exchanges).mockResolvedValue({ ...EXCHANGES, rows: EXCHANGES.rows.map((row) => ({ ...row, botOrders: 0 })) });
     renderOverlay();
-    expect(await screen.findByText(/2,910 rows/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("Seed Plan")).toBeInTheDocument();
     expect(screen.queryByText("Exclusions changed: reseed to apply")).not.toBeInTheDocument();
   });
 });
