@@ -77,7 +77,8 @@ describe("VehiclePartAugments", () => {
     expect(playersApi.augmentVehicleModule).toHaveBeenCalledWith("1100", {
       vehicleId: "5001", moduleId: "7001", augments: [AIR, HEAT], augmentQuality: 5, confirmation: "APPLY AUGMENTS"
     });
-    expect(props.confirmAction).toHaveBeenCalledTimes(1);
+    // One confirmation for the edit and a second for the map that is stopped (see the disconnect tests below).
+    expect(props.confirmAction).toHaveBeenCalledTimes(2);
     expect(props.confirmAction.mock.calls[0][1].details).toEqual(expect.arrayContaining([
       expect.objectContaining({ label: "Vehicle", value: "Sihaya" }),
       expect.objectContaining({ label: "Augments", value: "Name of AirHandling1, Name of HeatReduction1" })
@@ -109,6 +110,51 @@ describe("VehiclePartAugments", () => {
     await waitFor(() => expect(playersApi.augmentVehicleModule).toHaveBeenCalledTimes(1));
     expect(vi.mocked(playersApi.augmentVehicleModule).mock.calls[0][1].augments).toEqual([]);
     expect(props.confirmAction.mock.calls[0][0]).toMatch(/Remove every augment/);
+  });
+
+  it("names the map in the first warning and says everyone on it is disconnected", async () => {
+    const props = mount();
+    fireEvent.click(await editButton());
+    await pick("Name of AirHandling1");
+    fireEvent.click(screen.getByRole("button", { name: "Apply 1 Augment(s)" }));
+    await waitFor(() => expect(props.confirmAction).toHaveBeenCalled());
+    const warning = String(props.confirmAction.mock.calls[0][1].warning);
+    expect(warning).toMatch(/HaggaBasin/);
+    expect(warning).toMatch(/disconnect/i);
+  });
+
+  it("asks a second, dangerous confirmation that names the map before it stops it", async () => {
+    const props = mount();
+    fireEvent.click(await editButton());
+    await pick("Name of AirHandling1");
+    fireEvent.click(screen.getByRole("button", { name: "Apply 1 Augment(s)" }));
+    await waitFor(() => expect(playersApi.augmentVehicleModule).toHaveBeenCalledTimes(1));
+    expect(props.confirmAction).toHaveBeenCalledTimes(2);
+    const [message, options] = props.confirmAction.mock.calls[1];
+    expect(message).toMatch(/HaggaBasin/);
+    expect(message).toMatch(/every player/i);
+    expect(options.danger).toBe(true);
+  });
+
+  it("writes nothing when the second confirmation is declined", async () => {
+    const props = mount();
+    props.confirmAction.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    fireEvent.click(await editButton());
+    await pick("Name of AirHandling1");
+    fireEvent.click(screen.getByRole("button", { name: "Apply 1 Augment(s)" }));
+    await waitFor(() => expect(props.confirmAction).toHaveBeenCalledTimes(2));
+    expect(playersApi.augmentVehicleModule).not.toHaveBeenCalled();
+    expect(props.onSaved).not.toHaveBeenCalled();
+  });
+
+  it("asks only once for a vehicle that is not on a map (stored or unloaded), because no map is stopped", async () => {
+    const props = mount({ vehicle: vehicle({ partition_id: null, map: "" }) });
+    fireEvent.click(await editButton());
+    await pick("Name of AirHandling1");
+    fireEvent.click(screen.getByRole("button", { name: "Apply 1 Augment(s)" }));
+    await waitFor(() => expect(playersApi.augmentVehicleModule).toHaveBeenCalledTimes(1));
+    expect(props.confirmAction).toHaveBeenCalledTimes(1);
+    expect(String(props.confirmAction.mock.calls[0][1].warning)).not.toMatch(/disconnect/i);
   });
 
   it("offers no apply while nothing has changed", async () => {
