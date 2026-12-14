@@ -1,0 +1,194 @@
+// Excluded listings sweep (#1651), Tier 1, pure parts: exclusion set, fee maths and fee
+// setting resolution, cancel code table, plan hash, the purge sentinel, RBAC.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  CANCEL_COMPLETION_CODES_BY_WORLD_BUILD,
+  EXCLUDED_LISTING_CURRENCY_IDS,
+  NEVER_PURGE_EXPIRATION,
+  SWEEP_CONFIRMATION_PHRASE,
+  estimateListingFee,
+  excludedListingTemplateIds,
+  excludedListingsInternals,
+  readFeeEntriesFromUsersettings,
+  resolveFeeSetting,
+  shortOwnerHash,
+  verifiedCancelCode
+} from "../src/services/excludedListings.js";
+import { actionForRoute, allKnownActions, evaluate } from "../src/policy.js";
+import { isReadAction, keyAllows } from "../src/apiKeyScopes.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+function repoWith(files) {
+  const root = mkdtempSync(join(tmpdir(), "excluded-set-"));
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+  return root;
+}
+
+test("the exclusion set is the game-excluded items plus Processed Ice and Solaris Coin, and never Glacial Ice", (t) => {
+  const root = repoWith({ "runtime/data/market-seed-exclusions.json": JSON.stringify({ items: { "game-excluded": ["ContractThing", "Other_Patent"], "ice-buyback-loop": ["GlacialIce", "ProcessedIce"], placeholder: ["NpcOnly"] } }) });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const ids = excludedListingTemplateIds(root);
+  assert.deepEqual([...ids].sort(), ["ContractThing", "Other_Patent", "ProcessedIce", "SolarisCoin"]);
+  assert.ok(!ids.includes("GlacialIce"), "Glacial Ice is a farmed resource, players may list it");
+  assert.ok(!ids.includes("NpcOnly"), "only the game-excluded reason and the currencies count");
+  assert.deepEqual([...EXCLUDED_LISTING_CURRENCY_IDS], ["ProcessedIce", "SolarisCoin"]);
+});
+
+test("a missing or damaged exclusions file still leaves the currency ids", (t) => {
+  const missing = mkdtempSync(join(tmpdir(), "excluded-set-"));
+  const damaged = repoWith({ "runtime/data/market-seed-exclusions.json": "{ not json" });
+  t.after(() => { rmSync(missing, { recursive: true, force: true }); rmSync(damaged, { recursive: true, force: true }); });
+  assert.deepEqual([...excludedListingTemplateIds(missing)].sort(), ["ProcessedIce", "SolarisCoin"]);
+  assert.deepEqual([...excludedListingTemplateIds(damaged)].sort(), ["ProcessedIce", "SolarisCoin"]);
+});
+
+test("the real shipped exclusions file yields a set with the currencies and the game-excluded items", () => {
+  const repoRoot = join(here, "..", "..", "..");
+  const ids = excludedListingTemplateIds(repoRoot);
+  assert.ok(ids.includes("ProcessedIce") && ids.includes("SolarisCoin"));
+  assert.ok(!ids.includes("GlacialIce"));
+  assert.ok(ids.length > 300, `expected the game-excluded items, got ${ids.length}`);
+});
+
+test("fee estimate: round(price x initial stack x percent / 100) in exact integer maths", () => {
+  assert.equal(estimateListingFee("50", "100", "2.0"), "100");
+  assert.equal(estimateListingFee("30", "40", "2"), "24");
+  assert.equal(estimateListingFee("5", "2", "2.0"), "0", "0.2 rounds down");
+  assert.equal(estimateListingFee("25", "1", "2.0"), "1", "0.5 rounds up");
+  assert.equal(estimateListingFee("1000", "10", "2.5"), "250");
+  assert.equal(estimateListingFee("100", "1", "0"), "0");
+  assert.equal(estimateListingFee("9007199254740993", "3", "2.0"), "540431955284459", "no float rounding on big prices");
+  for (const bad of ["abc", "", "-1", "101", "NaN", "Infinity", null, undefined, "1e2"]) assert.equal(estimateListingFee("50", "100", bad), null, String(bad));
+  for (const bad of ["abc", "-5", "", null]) assert.equal(estimateListingFee(bad, "100", "2.0"), null);
+});
+
+test("fee setting resolution: one consistent numeric value is known; anything else is unknown with a reason", () => {
+  const one = resolveFeeSetting([{ label: "partition 1 of Survival_1", raw: "2.0" }, { label: "partition 2 of Survival_1", raw: "2.0" }]);
+  assert.deepEqual([one.status, one.percent], ["known", "2.0"]);
+  assert.match(one.source, /Survival_1/);
+  assert.equal(resolveFeeSetting([{ label: "a", raw: "2.0" }, { label: "b", raw: "2" }]).status, "known", "2.0 and 2 are the same number");
+  for (const [entries, pattern] of [
+    [[{ label: "a", raw: "2.0" }, { label: "b", raw: "3.0" }], /differs/i],
+    [[{ label: "a", raw: "abc" }], /number/i],
+    [[{ label: "a", raw: "-1" }], /number|range/i],
+    [[{ label: "a", raw: "150" }], /number|range/i],
+    [[{ label: "a", raw: "" }], /number|empty/i],
+    [[{ label: "a", error: "boom" }], /read/i],
+    [[{ label: "a", raw: "2.0" }, { label: "b", error: "boom" }], /read/i],
+    [[], /no/i]
+  ]) {
+    const result = resolveFeeSetting(entries);
+    assert.equal(result.status, "unknown", JSON.stringify(entries));
+    assert.equal(result.percent, null);
+    assert.match(result.reason, pattern, JSON.stringify(entries));
+  }
+});
+
+test("reading the fee through the Console's own usersettings commands, partition values per partition", async () => {
+  const calls = [];
+  const runDuneImpl = async (_config, args) => {
+    calls.push(args);
+    if (args[1] === "partition-values" && args[3] === "2") return { stdout: "sell_order_price_percentage_fee\t4.0\nother\tx\n" };
+    if (args[1] === "partition-values") return { stdout: "x\ty\nsell_order_price_percentage_fee\t2.0\n" };
+    throw new Error("unexpected " + args.join(" "));
+  };
+  const buildDuneArgs = (operation, payload) => ["usersettings", operation === "userSettingsPartitionValues" ? "partition-values" : "global-values", payload?.map, String(payload?.partitionId ?? "")];
+  const entries = await readFeeEntriesFromUsersettings({}, [{ partition_id: "1", map: "Survival_1" }, { partition_id: "2", map: "DeepDesert_1" }], { runDuneImpl, buildDuneArgs });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(entries.map((entry) => entry.raw), ["2.0", "4.0"]);
+  assert.equal(resolveFeeSetting(entries).status, "unknown", "per-partition values differ");
+  // no partitions known: falls back to the global values
+  const globalOnly = await readFeeEntriesFromUsersettings({}, [], { runDuneImpl: async () => ({ stdout: "sell_order_price_percentage_fee\t2.0\n" }), buildDuneArgs });
+  assert.deepEqual(globalOnly.map((entry) => entry.raw), ["2.0"]);
+  // the command failing or the key being absent is reported, not defaulted
+  const failing = await readFeeEntriesFromUsersettings({}, [{ partition_id: "1", map: "Survival_1" }], { runDuneImpl: async () => { throw new Error("timeout"); }, buildDuneArgs });
+  assert.ok(failing[0].error);
+  const absent = await readFeeEntriesFromUsersettings({}, [{ partition_id: "1", map: "Survival_1" }], { runDuneImpl: async () => ({ stdout: "x\ty\n" }), buildDuneArgs });
+  assert.ok(absent[0].error);
+});
+
+test("the cancel completion code table ships EMPTY: no build is verified until a real in-game cancel fills it", () => {
+  assert.deepEqual({ ...CANCEL_COMPLETION_CODES_BY_WORLD_BUILD }, {});
+  assert.ok(Object.isFrozen(CANCEL_COMPLETION_CODES_BY_WORLD_BUILD));
+  const root = repoWith({ "runtime/generated/image-tags.env": "DUNE_WORLD_IMAGE_TAG=2200000-3-shipping\n" });
+  try {
+    assert.deepEqual(verifiedCancelCode(root), { verified: false, build: 2200000, code: null });
+    assert.deepEqual(verifiedCancelCode(root, { table: { 2200000: 9 } }), { verified: true, build: 2200000, code: 9 });
+    assert.equal(verifiedCancelCode(root, { table: { 2199999: 9 } }).verified, false, "another build's code is never borrowed");
+    assert.equal(verifiedCancelCode(root, { table: { 2200000: "x" } }).verified, false);
+    assert.equal(verifiedCancelCode(root, { table: { 2200000: -1 } }).verified, false);
+    assert.equal(verifiedCancelCode(root, { table: { 2200000: 1.5 } }).verified, false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+  const none = mkdtempSync(join(tmpdir(), "no-build-"));
+  try { assert.equal(verifiedCancelCode(none, { table: { 2200000: 9 } }).verified, false, "unknown installed build"); } finally { rmSync(none, { recursive: true, force: true }); }
+});
+
+test("the purge time is the never-purge sentinel and the source never passes anything else to the cancel", () => {
+  assert.equal(NEVER_PURGE_EXPIRATION, 999999999);
+  const source = readFileSync(join(here, "..", "src", "services", "excludedListings.js"), "utf8");
+  const cancelCalls = source.match(/dune_exchange_cancel_order\([^)]*\)/g) || [];
+  assert.equal(cancelCalls.length, 1, "exactly one place calls the game's cancel function");
+  assert.match(cancelCalls[0], /dune_exchange_cancel_order\(\$1, \$2, \$3\)/);
+  assert.match(source, /\[orderId, String\(NEVER_PURGE_EXPIRATION\), String\(code\)\]/);
+  assert.ok(!/purge_completed/.test(source), "the sweep never calls the game's purge");
+  assert.ok(!/DELETE FROM dune\./i.test(source), "the sweep never deletes game rows itself");
+  assert.equal((source.match(/999999999/g) || []).length, 1, "the sentinel is written once, as the constant");
+});
+
+test("owner and order references are short hashes, stable, and not the id", () => {
+  assert.equal(shortOwnerHash("123456789012345678").length, 6);
+  assert.match(shortOwnerHash("1"), /^[0-9a-f]{6}$/);
+  assert.equal(shortOwnerHash("1"), shortOwnerHash("1"));
+  assert.notEqual(shortOwnerHash("1"), shortOwnerHash("2"));
+});
+
+test("plan hash covers every row, the fee setting and the no-refund flag", () => {
+  const { planHashOf } = excludedListingsInternals;
+  const base = { rows: [{ orderId: "1", ownerId: "9", templateId: "ProcessedIce", itemId: "5", itemPrice: "3", initialStack: "2", remainingStack: "2", expirationTime: "7", exchangeId: "77", status: "ready", reason: "", fee: "0" }], feePercent: "2.0", feeStatus: "known", cancelWithoutFeeRefund: false, exchangeId: "" };
+  const hash = planHashOf(base);
+  assert.match(hash, /^[0-9a-f]{64}$/);
+  assert.equal(planHashOf(structuredClone(base)), hash);
+  for (const change of [
+    (plan) => { plan.rows[0].remainingStack = "1"; },
+    (plan) => { plan.rows[0].itemPrice = "4"; },
+    (plan) => { plan.rows[0].expirationTime = "8"; },
+    (plan) => { plan.rows.push({ ...plan.rows[0], orderId: "2" }); },
+    (plan) => { plan.feePercent = "3.0"; },
+    (plan) => { plan.cancelWithoutFeeRefund = true; },
+    (plan) => { plan.exchangeId = "77"; }
+  ]) {
+    const changed = structuredClone(base);
+    change(changed);
+    assert.notEqual(planHashOf(changed), hash);
+  }
+});
+
+test("RBAC: separate read and write actions, admin tiers only, never a key level, never interactive-free", () => {
+  assert.equal(actionForRoute("/api/exchange/excluded-listings", "GET"), "exchange:sweep-read");
+  assert.equal(actionForRoute("/api/exchange/excluded-listings/apply", "POST"), "exchange:sweep-write");
+  assert.ok(allKnownActions().includes("exchange:sweep-read"));
+  assert.ok(allKnownActions().includes("exchange:sweep-write"));
+  // the write action is not mistaken for a read; the preview, being POST-free, is still classed write (fail closed)
+  assert.equal(isReadAction("exchange:sweep-write"), false);
+  assert.equal(isReadAction("exchange:sweep-read"), false);
+  // an exchange read-only grant, a market-write grant and a whole-namespace API key level do not reach it
+  assert.equal(keyAllows({ scopes: { exchange: "write" } }, "exchange:sweep-write"), false);
+  assert.equal(keyAllows({ scopes: { exchange: "read" } }, "exchange:sweep-read"), false);
+  assert.equal(keyAllows({ scopes: { exchange: ["exchange:market-write"] } }, "exchange:sweep-write"), false);
+  assert.equal(keyAllows({ scopes: { exchange: ["exchange:sweep-write"] } }, "exchange:sweep-write"), false, "interactive only: no API key can run the sweep");
+  assert.equal(evaluate({ tier: "owner" }, "exchange:sweep-write"), true);
+  assert.equal(evaluate({ tier: "admin" }, "exchange:sweep-write"), true);
+  assert.equal(evaluate({ tier: "moderator" }, "exchange:sweep-write"), false);
+  assert.equal(evaluate({ tier: "moderator" }, "exchange:sweep-read"), false);
+  assert.equal(evaluate({ tier: "player" }, "exchange:sweep-read"), false);
+  assert.equal(SWEEP_CONFIRMATION_PHRASE, "CANCEL EXCLUDED LISTINGS");
+});
