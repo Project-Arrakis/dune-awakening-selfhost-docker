@@ -394,7 +394,7 @@ test("real PostgreSQL: a write while the vehicle's map server is connected is re
       await assert.rejects(() => apply(db, [AIR]), /is running, so the part was not changed/);
       assert.deepEqual(await snapshot(pool), before);
     } finally {
-      client.release();
+      client.release(true); // closes the connection, so its application_name does not stay in the pool
     }
     // The same write goes through once no server holds a connection for that map.
     const result = await apply(db, [AIR]);
@@ -415,7 +415,7 @@ test("real PostgreSQL: a vehicle on no partition is written whatever map servers
       const result = await apply(db, [AIR]);
       assert.equal(result.ok, true);
     } finally {
-      client.release();
+      client.release(true); // closes the connection, so its application_name does not stay in the pool
     }
   });
 });
