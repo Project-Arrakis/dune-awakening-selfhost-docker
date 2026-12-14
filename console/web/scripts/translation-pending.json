@@ -224,6 +224,11 @@
     "Applies to this browser only. Choose Default to restore the standard look.",
     "Palettes: Fedaykin Dune Themes and Tabr (MIT).",
     "The standard console look.",
+    "Confirm Large Quantity",
+    "Enter a quantity of at least 1.",
+    "Quantity must be a whole number of at least 1.",
+    "does not stack",
+    "one stack is {count0}",
     "No augment in the catalog matches this item type.",
     "This item type has no augment slots.",
     "No augment compatibility data is known for this item, so no augments are offered."
