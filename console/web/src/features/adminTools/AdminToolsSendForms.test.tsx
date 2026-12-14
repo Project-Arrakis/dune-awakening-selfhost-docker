@@ -1,25 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { adminApi } from "../../api/admin";
 import { playersApi } from "../../api/players";
+import { liveMapApi } from "../../api/liveMap";
+import { mapsApi } from "../../api/maps";
+import { serverApi } from "../../api/server";
 import { AdminToolsPanel } from "./AdminToolsPanel";
 
-vi.mock("../../api/admin", () => ({ adminApi: {
-  broadcast: vi.fn(), mapChat: vi.fn(), saveMessageOfTheDay: vi.fn(), kickAllOnline: vi.fn(),
-  history: vi.fn(async () => ({ stdout: "" })),
-  characterTransferSettings: vi.fn(async () => { throw new Error("not under test"); }),
-  messageOfTheDay: vi.fn(async () => ({ settings: { enabled: false, title: "", message: "", deliveryMode: "login" }, status: {} })),
-  playerAnnouncements: vi.fn(async () => ({ settings: { joinEnabled: false, joinMessage: "", leaveEnabled: false, leaveMessage: "" } }))
-} }));
-vi.mock("../../api/setup", () => ({ setupApi: { task: vi.fn() } }));
-vi.mock("../../api/players", () => ({ playersApi: { listAll: vi.fn(async () => ({ rows: [] })), online: vi.fn(), giveItems: vi.fn() } }));
-vi.mock("../../api/liveMap", () => ({ liveMapApi: { services: vi.fn(async () => ({ rows: [] })) } }));
-vi.mock("../../api/maps", () => ({ mapsApi: { deferredRestartPending: vi.fn(async () => ({ pending: false })) } }));
-vi.mock("../../api/server", () => ({ serverApi: {
-  restartSchedule: vi.fn(async () => ({})),
-  restartQueue: vi.fn(async () => ({ state: { entries: [] }, settings: { defaultCountdownMinutes: 5, broadcastCheckpoints: [] } })),
-  ipChangeRestart: vi.fn(async () => ({})), shutdownProtection: vi.fn(async () => ({}))
-} }));
+// Any API the panel loads on mount fails unless a test sets it; the panel treats that as unavailable.
+function apiStub() {
+  const fns: Record<string, ReturnType<typeof vi.fn>> = {};
+  return new Proxy(fns, { get: (target, key: string) => (target[key] ??= vi.fn(async () => { throw new Error("not stubbed"); })) });
+}
+vi.mock("../../api/admin", () => ({ adminApi: apiStub() }));
+vi.mock("../../api/players", () => ({ playersApi: apiStub() }));
+vi.mock("../../api/liveMap", () => ({ liveMapApi: apiStub() }));
+vi.mock("../../api/maps", () => ({ mapsApi: apiStub() }));
+vi.mock("../../api/server", () => ({ serverApi: apiStub() }));
+vi.mock("../../api/setup", () => ({ setupApi: apiStub() }));
 
 function deferred<T = unknown>() {
   let resolve!: (value: T) => void;
@@ -31,19 +29,31 @@ function deferred<T = unknown>() {
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
+  sessionStorage.clear();
   vi.mocked(adminApi.history).mockResolvedValue({ stdout: "" } as never);
+  vi.mocked(adminApi.messageOfTheDay).mockResolvedValue({ settings: { enabled: false, title: "", message: "", deliveryMode: "login" }, status: {} } as never);
+  vi.mocked(adminApi.playerAnnouncements).mockResolvedValue({ settings: { joinEnabled: false, joinMessage: "", leaveEnabled: false, leaveMessage: "" } } as never);
+  vi.mocked(playersApi.listAll).mockResolvedValue({ rows: [] } as never);
+  vi.mocked(liveMapApi.services).mockResolvedValue({ rows: [] } as never);
+  vi.mocked(mapsApi.deferredRestartPending).mockResolvedValue({ pending: false } as never);
+  vi.mocked(serverApi.restartQueue).mockResolvedValue({ state: { entries: [] }, settings: { defaultCountdownMinutes: 5, broadcastCheckpoints: [] } } as never);
 });
 
+// The Send Now form shows either the broadcast fields or the map chat fields, so the fields are looked up
+// on use and the helper switches between the two with the radio.
 async function openBroadcasts(confirmAction = vi.fn(async () => true)) {
   render(<AdminToolsPanel onError={vi.fn()} confirmAction={confirmAction} />);
   fireEvent.click(await screen.findByRole("button", { name: /Broadcasts/ }));
+  const group = () => document.getElementById("live-tools-broadcasts")!;
   return {
-    title: screen.getByLabelText("Broadcast Title") as HTMLInputElement,
-    body: screen.getByLabelText("Broadcast Body") as HTMLTextAreaElement,
-    duration: screen.getByLabelText("Duration Seconds") as HTMLInputElement,
-    send: screen.getByRole("button", { name: "Send Broadcast" }) as HTMLButtonElement,
-    chat: screen.getByPlaceholderText("Message shown in this map chat") as HTMLTextAreaElement,
-    sendChat: screen.getByRole("button", { name: "Send Message" }) as HTMLButtonElement
+    showChat: () => fireEvent.click(within(group()).getByRole("radio", { name: "Map Chat" })),
+    showBroadcast: () => fireEvent.click(within(group()).getByRole("radio", { name: "Server Broadcast" })),
+    get title() { return screen.getByLabelText("Broadcast Title") as HTMLInputElement; },
+    get body() { return screen.getByLabelText("Broadcast Body") as HTMLTextAreaElement; },
+    get duration() { return screen.getByLabelText("Duration Seconds") as HTMLInputElement; },
+    get send() { return screen.getByRole("button", { name: "Send Broadcast" }) as HTMLButtonElement; },
+    get chat() { return screen.getByPlaceholderText("Message shown in this map chat") as HTMLTextAreaElement; },
+    get sendChat() { return screen.getByRole("button", { name: "Send Message" }) as HTMLButtonElement; }
   };
 }
 
@@ -122,6 +132,7 @@ describe("Admin Tools map chat form (1581)", () => {
     const pending = deferred();
     vi.mocked(adminApi.mapChat).mockReturnValue(pending.promise as never);
     const ui = await openBroadcasts();
+    ui.showChat();
     fireEvent.change(ui.chat, { target: { value: "Storm incoming" } });
     fireEvent.click(ui.sendChat);
     fireEvent.click(ui.sendChat);
@@ -135,6 +146,7 @@ describe("Admin Tools map chat form (1581)", () => {
   it("clears the message after a successful send", async () => {
     vi.mocked(adminApi.mapChat).mockResolvedValue({} as never);
     const ui = await openBroadcasts();
+    ui.showChat();
     fireEvent.change(ui.chat, { target: { value: "Storm incoming" } });
     fireEvent.click(ui.sendChat);
     await screen.findByText(/Map chat message was sent successfully/i);
@@ -145,6 +157,7 @@ describe("Admin Tools map chat form (1581)", () => {
   it("keeps the message when the send fails", async () => {
     vi.mocked(adminApi.mapChat).mockRejectedValue(new Error("Chat relay is down"));
     const ui = await openBroadcasts();
+    ui.showChat();
     fireEvent.change(ui.chat, { target: { value: "Storm incoming" } });
     fireEvent.click(ui.sendChat);
     await screen.findByText(/Chat relay is down/i);
@@ -157,9 +170,11 @@ describe("Admin Tools map chat form (1581)", () => {
     vi.mocked(adminApi.mapChat).mockReturnValue(pending.promise as never);
     vi.mocked(adminApi.broadcast).mockResolvedValue({} as never);
     const ui = await openBroadcasts();
+    ui.showChat();
     fireEvent.change(ui.chat, { target: { value: "Storm incoming" } });
-    fireEvent.change(ui.body, { target: { value: "Restart soon" } });
     fireEvent.click(ui.sendChat);
+    ui.showBroadcast();
+    fireEvent.change(ui.body, { target: { value: "Restart soon" } });
     fireEvent.click(ui.send);
     await waitFor(() => expect(adminApi.broadcast).toHaveBeenCalledTimes(1));
     pending.resolve({});
@@ -182,6 +197,7 @@ describe("Admin Tools one-request-per-action guard (1581)", () => {
     const pending = deferred();
     vi.mocked(adminApi.mapChat).mockReturnValue(pending.promise as never);
     const ui = await openBroadcasts();
+    ui.showChat();
     fireEvent.change(ui.chat, { target: { value: "Storm incoming" } });
     act(() => { ui.sendChat.click(); ui.sendChat.click(); });
     expect(adminApi.mapChat).toHaveBeenCalledTimes(1);
@@ -249,9 +265,10 @@ describe("Admin Tools one-request-per-action guard (1581)", () => {
     vi.mocked(adminApi.saveMessageOfTheDay).mockReturnValue(pending.promise as never);
     await openBroadcasts();
     fireEvent.click(await screen.findByRole("button", { name: /Announcements/ }));
-    fireEvent.change(screen.getByPlaceholderText("Message shown to players"), { target: { value: "Welcome" } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Message of the Day/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Welcome" } });
     fireEvent.click(screen.getByRole("button", { name: "Save MOTD" }));
-    const motdSwitch = screen.getByRole("checkbox", { name: /MOTD/ }) as HTMLInputElement;
+    const motdSwitch = screen.getByRole("checkbox", { name: "Message of the Day" }) as HTMLInputElement;
     await waitFor(() => expect(motdSwitch).toBeDisabled());
     expect(screen.getByRole("button", { name: "Save MOTD" })).toBeDisabled();
     pending.resolve({ settings: { enabled: false, title: "", message: "Welcome", deliveryMode: "login" }, status: {} });
