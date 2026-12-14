@@ -1111,7 +1111,8 @@ function durabilityRecordOf(stats) {
 }
 
 function sameDurabilityRecord(a, b) {
-  return DURABILITY_KEYS.every((key) => (a[key] === undefined) === (b[key] === undefined) && Number(a[key] ?? 0) === Number(b[key] ?? 0));
+  // Unchanged means the same value of the same type: the string "100" is not the number 100.
+  return DURABILITY_KEYS.every((key) => a[key] === b[key]);
 }
 
 // A grade is a whole number 0 to 5 given as a number or a numeric string. Anything else ("", null, true, [5], 2.5) is a
@@ -1139,6 +1140,11 @@ export function assertItemDurabilityEditAllowed({ before, after, templateChanged
   const now = durabilityRecordOf(after.stats);
   if (!templateChanged && sameDurabilityRecord(was, now)) return;
   const label = after.templateId || "This item";
+  const judgedTemplate = itemDurabilityKnownNone(after.templateId) || itemDurabilityJudged(after.templateId);
+  // The four durability values are numbers (or absent): true, "60", [60] and null are client errors on a judged item.
+  if (judgedTemplate && DURABILITY_KEYS.some((key) => now[key] !== undefined && !(typeof now[key] === "number" && Number.isFinite(now[key])))) {
+    throw editRuleError(`${label}: durability values must be numbers.`);
+  }
   if (itemDurabilityKnownNone(after.templateId)) {
     if (DURABILITY_KEYS.some((key) => Number(now[key] ?? 0) !== 0)) {
       throw editRuleError(`${label} has no durability in the game's item table, so its durability cannot be set.`);
@@ -1150,14 +1156,16 @@ export function assertItemDurabilityEditAllowed({ before, after, templateChanged
   // The stored maximum is what the row holds (MaxDurability, or DecayedMaxDurability when that is zero), the same as the
   // inventory route. Only a row that holds none may be given the game's 100.
   const storedMax = (record) => (num(record, "MaxDurability") > 0 ? num(record, "MaxDurability") : num(record, "DecayedMaxDurability"));
-  const cap = storedMax(was) > 0 ? storedMax(was) : 100;
+  // On a template change the caps never come from the old row's stats (a record written under an unjudged id would otherwise
+  // set its own limit): they are those of a row that holds no stored maximum.
+  const cap = !templateChanged && storedMax(was) > 0 ? storedMax(was) : 100;
   const refuse = (what) => { throw editRuleError(`${label}: ${what}`); };
   for (const key of DURABILITY_KEYS) {
     const value = num(now, key);
     if (!Number.isFinite(value) || value < 0) refuse("durability values must be numbers from 0 up.");
   }
   if (num(now, "MaxDurability") > cap) refuse("the maximum durability is set by the game when the item is created and cannot be raised.");
-  const decayedCap = num(was, "DecayedMaxDurability") > 0 ? num(was, "DecayedMaxDurability") : cap;
+  const decayedCap = !templateChanged && num(was, "DecayedMaxDurability") > 0 ? num(was, "DecayedMaxDurability") : cap;
   if (num(now, "DecayedMaxDurability") > decayedCap) refuse("the decayed maximum durability cannot be raised.");
   const nowMax = storedMax(now);
   if (num(now, "CurrentDurability") > nowMax || num(now, "DecayedDurability") > nowMax) {
