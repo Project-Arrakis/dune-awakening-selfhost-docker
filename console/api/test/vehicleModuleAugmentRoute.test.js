@@ -9,7 +9,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const serverSource = readFileSync(join(here, "../src/server.js"), "utf8");
 
 function functionBody(source, name) {
-  const start = source.indexOf(`async function ${name}(`);
+  let start = source.indexOf(`async function ${name}(`);
+  if (start === -1) start = source.indexOf(`function ${name}(`);
   assert.notEqual(start, -1, `${name} must exist`);
   const parameters = source.indexOf("(", start);
   let parentheses = 1;
