@@ -76,6 +76,7 @@ by nature, so it gets its own.
 - [themes.md](console/themes.md) — Current. The per-browser Console Theme picker: what is offered (23 palettes in Console and Dune faction sections, plus 42 House and outfit swatch palettes, filterable), what the swatch palettes derive from, why light themes are hidden, how themes map onto the console's CSS variables, the contrast guard, and how to add a palette.
 - [blueprints.md](console/blueprints.md) — Current. Blueprint import/export developer documentation.
 - [PRE-AUGMENTED-GEAR.md](console/PRE-AUGMENTED-GEAR.md) — Current. API reference for granting gear with augments pre-applied.
+- [data-file-changes.md](console/data-file-changes.md) — Current. Checklist for changing a data file that more than one layer reads: list every reader with a grep, test each reader against the new rows, and the reviewer's question "who else reads this file?", with the augment catalog as the worked example.
 - [generator-fuel-burn-rates.md](console/generator-fuel-burn-rates.md) — Current. Per-generator fuel burn constants and where they live in code.
 - [generator-refill-caps.md](console/generator-refill-caps.md) — Current. Refill-generators endpoint behavior and per-type fuel caps.
 - [base-permissions.md](console/base-permissions.md) — Current. Editing base ownership and sharing: ranks, the config-driven roster cap, and why the change needs no map restart.
