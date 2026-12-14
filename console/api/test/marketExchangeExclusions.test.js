@@ -274,7 +274,11 @@ test("giving Processed Ice and Solari still works: the give catalog lists them a
 test("only Exchange code imports anything from marketItemOverrides.js: give, fill, add, remove, Storage and the admin catalog do not", () => {
   const files = readdirSync(SRC, { recursive: true }).filter((name) => String(name).endsWith(".js")).map((name) => String(name).replaceAll("\\", "/"));
   const importers = files.filter((name) => name !== "services/marketItemOverrides.js" && /from\s+["'][^"']*marketItemOverrides\.js["']/.test(readFileSync(join(SRC, name), "utf8"))).sort();
-  const allowed = ["addonJobs.js", "addonSeedJob.js", "server.js", "services/exchangeMarket.js", "services/marketSeedPlans.js"];
+  // services/excludedListings.js is the exchange-sweep consumer (it asks for the set through the shared reader below).
+  const allowed = ["addonJobs.js", "addonSeedJob.js", "server.js", "services/excludedListings.js", "services/exchangeMarket.js", "services/marketSeedPlans.js"];
+  // The list file is read in one place only; everything else goes through the reader.
+  const readers = files.filter((name) => /market-exchange-exclusions\.json/.test(readFileSync(join(SRC, name), "utf8"))).sort();
+  assert.deepEqual(readers, ["services/marketItemOverrides.js"], "only the rules module reads the list file");
   assert.deepEqual(importers.filter((name) => !allowed.includes(name)), [], "no other module imports the Exchange rules");
   assert.ok(importers.length > 0, "the Exchange modules do import it (the check is looking at the right place)");
   // Every export of the module is an Exchange rule: none may appear in give, catalog or storage modules by name either.
@@ -284,6 +288,26 @@ test("only Exchange code imports anything from marketItemOverrides.js: give, fil
     const text = readFileSync(join(SRC, name), "utf8");
     assert.deepEqual(exportNames.filter((exportName) => new RegExp(`\\b${exportName}\\b`).test(text)), [], name);
   }
+});
+
+test("one shared reader returns the full exclusion set: game list, grant ids and Console additions, with the last-good behaviour", () => {
+  const list = need("listExchangeExcludedTemplateIds");
+  withRepo((repo) => {
+    writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ consoleAdditions: [{ id: "FutureCurrency", reason: "Console addition: x" }], game: [GAME_SAMPLE], gameGrantIds: ["GrantTaggedThing"] }));
+    const ids = list(repo);
+    for (const id of [GAME_SAMPLE, "GrantTaggedThing", "FutureCurrency", "ProcessedIce", "SolarisCoin"]) assert.ok(ids.includes(id), id);
+    assert.equal(ids.includes("GlacialIce"), false);
+    assert.equal(ids.includes("Existing1"), false, "the plan's own unsafe list is not part of the Exchange exclusion set");
+    writeFileSync(join(repo, EXCLUSIONS), "{ truncated");
+    const original = overrides.exchangeExclusionLog.warn;
+    overrides.exchangeExclusionLog.warn = () => {};
+    try {
+      assert.ok(list(repo).includes(GAME_SAMPLE), "a damaged file keeps the last good set");
+    } finally {
+      overrides.exchangeExclusionLog.warn = original;
+    }
+  });
+  assert.deepEqual(list(REAL_ROOT).filter((id) => realFile().game.includes(id)).length, realFile().game.length);
 });
 
 // ---- Review findings: previous-release exports, a damaged list, grant ids, clearing an old override ----
