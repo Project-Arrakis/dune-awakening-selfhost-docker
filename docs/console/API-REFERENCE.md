@@ -72,7 +72,10 @@ An API key refused by its scopes gets `403` with `{"error": "This API key is not
 |--------|-------|-------------|------------|
 | GET | `/api/server/status` | Structured server status and command diagnostics | `raw?` (`0` omits legacy command output), `fresh?` (`1` skips cached snapshots) |
 | GET | `/api/server/performance` | Performance snapshot (CPU, memory, disk) | None |
-| GET | `/api/server/restart-history` | Recent restart rows (newest first, at most 100) and `lastBattlegroupRestart` | None |
+| GET | `/api/server/restart-history` | Restart rows (newest first, paged; up to 5000 retained), `total`, `page`, `pageSize`, `lastBattlegroupRestart` (or `null`) and `canClear` (false for an API key). An unreadable history file reads as empty | `page?` (default 1), `pageSize?` (25, 50 or 100; default 100), `scope?` (`all`, `battlegroup`, `map` or `service`; anything else is 400) |
+| DELETE | `/api/server/restart-history` | Clear the restart history (`admin:restart-history:clear`, session only; rate limited; audited) | `confirmation: "CLEAR RESTART HISTORY"` |
+| GET | `/api/server-activity` | Server Activity data for the Console tab (experimental; `admin:activity:read`, session only: an API key gets 403). `view` = `transfers` (default), `economy`, `sessions`, `receipt` or `cheat-flags`; filters `account`, `before`, `q` (up to 80 characters), `type` and `severity` (cheat flags), `id` and `offset` (receipt, offset 0 to 499). An invalid filter gets 400. `economy` also returns `canConfigure`. A server without the game's cheat-flag table gets `supported: false`. Not cached | See the query parameters |
+| POST | `/api/server-activity/alerts` | Save the wallet-alert threshold shown in Server Activity (`admin:activity:configure`, session only; rate limited; audited as `admin.activity.configure`). 400 unless `threshold` is a whole number from 0 to 1,000,000,000,000 | `threshold` |
 | GET | `/api/server/readiness` | Service readiness check | `fresh?` (`1` skips cached snapshots) |
 | GET | `/api/server/ports` | List service ports | None |
 | GET | `/api/server/services` | List services and status | None |
@@ -90,7 +93,7 @@ An API key refused by its scopes gets `403` with `{"error": "This API key is not
 | POST | `/api/server/config` | Set server config | `title?`, `mode?` ("public" \| "local") |
 | POST | `/api/server/funcom-token` | Save Funcom token | `token` (string) |
 | GET | `/api/server/funcom-token/check` | Check Funcom token validity | `since` (query param) |
-| GET | `/api/server/restart-history` | Recent restarts (newest first, up to 100 rows) plus the last successful Battlegroup restart, or `null` if none | None |
+| GET | `/api/server/restart-history` | Same as above: paged restart rows plus the last successful Battlegroup restart, or `null` if none | `page?` (default 1), `pageSize?` (25, 50 or 100; default 100), `scope?` (`all`, `battlegroup`, `map` or `service`; anything else is 400) |
 | GET | `/api/server/restart-schedule` | Get restart schedule status | None |
 | POST | `/api/server/restart-schedule` | Save restart schedule | `enabled` (boolean; false disables and ignores the rest), `time?` (`HH:MM`, default `05:00`), `notifyMinutes?` (integer 1-1440, default 15) |
 | GET | `/api/server/ip-change-restart` | Get IP change restart status | None |
@@ -1127,6 +1130,7 @@ See [blueprints.md](blueprints.md) for the full import/export design.
 | GET | `/api/maps` | List all maps | `raw?` (`0` omits legacy command output) |
 | GET | `/api/map/overlays` | Return the configured map overlay definitions | None |
 | GET | `/api/map/status` | Get structured status of all maps | `raw?` (`0` omits legacy command output) |
+| GET | `/api/maps/idle` | Per-map idle-unload state (`maps:read`): `defaultSeconds` (autoscaler idle delay, 300 when unset), `overrides` (map name to its own delay, 30 to 3600 seconds, from the map-modes policy), `countdowns` (running idle timers: `map`, `partitionId`, `deadline`, `observedAt`; only fresh observations) and `now`. Reads policy and autoscaler state files only; never starts or stops a map. Not cached | None |
 | GET | `/api/maps/mode` | Get map mode (static/dynamic) | `map?` (query param) |
 | POST | `/api/maps/mode` | Set map mode | `map`, `mode` (`dynamic`\|`always-on`\|`overmap-active`\|`disabled`), `confirmation: "SET MAP MODE"` |
 | POST | `/api/maps/settings` | Save map settings | `map`, `partitionId?`, `mode?` (as `/api/maps/mode`; used when `modeChanged`), `memory?` (e.g. `12G`; used when `memoryChanged`), `modeChanged?`, `memoryChanged?` (at least one must be true, else 400), `confirmation: "SAVE MAP SETTINGS"`. For `PolarCap_1`, sending `memoryChanged` with `partitionId` returns 400 (`Set Memory per World on Polar Sink to update all its worlds.`) |
