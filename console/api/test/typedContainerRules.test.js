@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { resolveBuildingDisplayName } from "../src/duneDb.js";
 import {
   buildTypedContainerRules,
   containerAcceptsItem,
@@ -10,14 +11,16 @@ import {
 const readJson = (relative) => JSON.parse(readFileSync(new URL(relative, import.meta.url), "utf8"));
 const data = readJson("../../../runtime/data/typed-container-rules.json");
 
-// The allowed-item table of issue 1418, as the game's DT_ItemTableContainerItems
-// gives it. This copy is the guard: the data file must match it exactly, so a
-// drift in either one fails here.
-const ISSUE_TABLE = {
+// The allowed-item table as the game's DT_ItemTableContainerItems gives it (the
+// same six rows in game 1.6.0 and both patches). This copy is the guard: the
+// data file must match it exactly, so a drift in either one fails here. Issue
+// 1418 listed the Ore container's 15 ids only and dropped its tag; issue 1616
+// restored the tag.
+const GAME_TABLE = {
   SchematicContainer_Placeable: { ids: [], tags: ["Items.Schematics"] },
   OreContainer_Placeable: {
     ids: ["Stone", "Basalt", "ErythriteCrystal", "T6ResourceB", "T6RefinedResourceB", "Silicone", "CobaltBar", "AluminiumBar", "CopperBar", "IronBar", "SteelBar", "DuraluminumRod", "T6RefinedResourceA", "Deuterium", "ChromiumIngot"],
-    tags: []
+    tags: ["Items.RawResources.Metal"]
   },
   SandContainer_Placeable: { ids: ["SpiceSand", "SpiceResidue", "FlourSand", "MelangeSpice"], tags: [] },
   ComponentsContainer_Placeable: { ids: [], tags: ["Loot.Component", "Items.CraftedResources"] },
@@ -28,8 +31,8 @@ const ISSUE_TABLE = {
   AmmoContainer_Placeable: { ids: ["WeldingMaterial", "SurveyProbe_1"], tags: ["Items.Ammo"] }
 };
 
-test("the data file matches the allowed-item table of issue 1418", () => {
-  assert.deepEqual(data.containers, ISSUE_TABLE);
+test("the data file matches the game's allowed-item table", () => {
+  assert.deepEqual(data.containers, GAME_TABLE);
 });
 
 // Pinned so a regenerated member list that loses or gains items is a visible,
@@ -40,8 +43,16 @@ const TAG_MEMBER_COUNTS = {
   "Loot.Component": 55,
   "Items.CraftedResources": 77,
   "Items.Consumables.Health": 4,
-  "Items.Ammo": 6
+  "Items.Ammo": 6,
+  "Items.RawResources.Metal": 14
 };
+
+// The items the game's tag Items.RawResources.Metal covers: the Mineral Vault
+// takes these in addition to its 15 listed ids.
+const METAL_TAG_MEMBERS = [
+  "AzuriteOre", "BauxiteOre", "ChromiumMass", "ChromiumScraps", "DolomiteRock", "JasmiumCrystal", "MagnetiteOre",
+  "ScrapAluminum", "ScrapDuraluminum", "ScrapIron", "ScrapMetal", "ScrapPlastanium", "ScrapSteel", "T6ResourceA"
+];
 
 test("every tag of every container is resolved, with a pinned member count", () => {
   const listedTags = [...new Set(Object.values(data.containers).flatMap((entry) => entry.tags))].sort();
@@ -78,13 +89,24 @@ test("every listed item id is a catalog item, except the one the catalog does no
   assert.deepEqual(missing, ["B1C4_Unique_Consumable"]);
 });
 
-test("the Mineral Vault accepts its fifteen items and refuses everything else", () => {
-  for (const id of ISSUE_TABLE.OreContainer_Placeable.ids) assert.equal(containerAcceptsItem("OreContainer_Placeable", id).accepted, true, id);
-  for (const id of ["SpiceSand", "MelangeSpice", "ScrapMetal", "WaterBottle_1"]) assert.equal(containerAcceptsItem("OreContainer_Placeable", id).accepted, false, id);
+test("the Mineral Vault accepts its fifteen ids and the fourteen metal-tag items, and refuses everything else", () => {
+  for (const id of GAME_TABLE.OreContainer_Placeable.ids) assert.equal(containerAcceptsItem("OreContainer_Placeable", id).accepted, true, id);
+  for (const id of METAL_TAG_MEMBERS) {
+    const verdict = containerAcceptsItem("OreContainer_Placeable", id);
+    assert.equal(verdict.accepted, true, id);
+    assert.equal(verdict.failOpen, undefined, `${id} is a real tag match, not a fail-open`);
+  }
+  for (const id of ["SpiceSand", "MelangeSpice", "WaterBottle_1", "SpiceResidue"]) assert.equal(containerAcceptsItem("OreContainer_Placeable", id).accepted, false, id);
+});
+
+test("the metal tag lists exactly the fourteen game members, all catalog resources", () => {
+  assert.deepEqual([...data.tagMembers["Items.RawResources.Metal"]].sort(), [...METAL_TAG_MEMBERS].sort());
+  const catalog = new Map(readJson("../../../runtime/data/admin-items.json").map((item) => [item.id, item]));
+  for (const id of METAL_TAG_MEMBERS) assert.equal(catalog.get(id)?.category, "resources", id);
 });
 
 test("the Sand Silo accepts its four items and refuses everything else", () => {
-  for (const id of ISSUE_TABLE.SandContainer_Placeable.ids) assert.equal(containerAcceptsItem("SandContainer_Placeable", id).accepted, true, id);
+  for (const id of GAME_TABLE.SandContainer_Placeable.ids) assert.equal(containerAcceptsItem("SandContainer_Placeable", id).accepted, true, id);
   for (const id of ["Stone", "CopperBar", "WaterBottle_1"]) assert.equal(containerAcceptsItem("SandContainer_Placeable", id).accepted, false, id);
 });
 
@@ -118,15 +140,13 @@ test("the tagged containers accept their tag members and listed ids as real matc
   }
 });
 
-test("an id outside the catalog fails open on a tagged container, but not on Ore or Sand", () => {
-  for (const type of ["SchematicContainer_Placeable", "ComponentsContainer_Placeable", "MedicalContainer_Placeable", "AmmoContainer_Placeable"]) {
+test("an id outside the catalog fails open on a tagged container, but not on Sand", () => {
+  for (const type of ["SchematicContainer_Placeable", "OreContainer_Placeable", "ComponentsContainer_Placeable", "MedicalContainer_Placeable", "AmmoContainer_Placeable"]) {
     const verdict = containerAcceptsItem(type, "NotInTheCatalog", undefined, { unknownItem: true });
     assert.equal(verdict.accepted, true, type);
     assert.equal(verdict.failOpen, true, type);
   }
-  for (const type of ["OreContainer_Placeable", "SandContainer_Placeable"]) {
-    assert.equal(containerAcceptsItem(type, "NotInTheCatalog", undefined, { unknownItem: true }).accepted, false, type);
-  }
+  assert.equal(containerAcceptsItem("SandContainer_Placeable", "NotInTheCatalog", undefined, { unknownItem: true }).accepted, false);
 });
 
 test("a tag without members is unresolved and fails open", () => {
@@ -154,4 +174,25 @@ test("a tag with its members listed is resolved and then refuses a non-member", 
 
 test("an unreadable rules file leaves every container open", () => {
   assert.equal(containerAcceptsItem("OreContainer_Placeable", "SpiceSand", buildTypedContainerRules(null)).accepted, true);
+});
+
+// The in-game names of the six containers, from the game's placeable display
+// names (m_DisplayName on each *Container_Placeable row; the matching patent
+// items carry the same names). The Console names a container in its refusal
+// message, so the label table and the rules file must agree on all six.
+const IN_GAME_NAMES = {
+  SchematicContainer_Placeable: "Schematic Archive",
+  OreContainer_Placeable: "Mineral Vault",
+  SandContainer_Placeable: "Sand Silo",
+  ComponentsContainer_Placeable: "Salvage Locker",
+  MedicalContainer_Placeable: "Medical Storage Bin",
+  AmmoContainer_Placeable: "Ammunition Chest"
+};
+
+test("each of the six rules carries the container's in-game name, with or without the C4 spelling", () => {
+  assert.deepEqual(Object.keys(data.containers).sort(), Object.keys(IN_GAME_NAMES).sort());
+  for (const [type, name] of Object.entries(IN_GAME_NAMES)) {
+    assert.equal(resolveBuildingDisplayName(type), name, type);
+    assert.equal(resolveBuildingDisplayName(`C4${type}`), name, `C4${type}`);
+  }
 });

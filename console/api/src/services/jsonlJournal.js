@@ -2,19 +2,18 @@
 // (restart-history.jsonl, map-instance-history.jsonl). The scripts append from
 // outside this process, so following the file is the one mechanism that sees
 // every entry.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 
 // strict (the default) lets a failed read throw. With strict: false an
 // unreadable file reads as empty, for pages that must not turn a root-owned
-// history file into a 500.
+// history file into a 500. A missing file is always empty.
 export function readJournalRows(file, normalize, { strict = true } = {}) {
-  if (!existsSync(file)) return [];
+  if (!file) return [];
   let text;
-  try {
-    text = readFileSync(file, "utf8");
-  } catch (error) {
-    if (strict) throw error;
-    return [];
+  try { text = readFileSync(file, "utf8"); }
+  catch (error) {
+    if (error.code === "ENOENT" || !strict) return [];
+    throw error;
   }
   return text.split(/\r?\n/).filter(Boolean).flatMap((line) => {
     try { return [normalize(JSON.parse(line))]; } catch { return []; }
@@ -24,7 +23,7 @@ export function readJournalRows(file, normalize, { strict = true } = {}) {
 // Incremental reader for consumers that follow a journal (webhooks). The cursor
 // holds the last row's key ("<id>|<ISO time>") plus the file's size and mtime:
 // an unchanged file is not re-read, and the scripts' in-place trim (the newest
-// 500 rows are rewritten) is handled by locating the last key rather than a byte
+// 5000 rows are rewritten) is handled by locating the last key rather than a byte
 // offset. A first call returns no rows, so a new consumer never replays history.
 export function readJournalRowsSince(file, cursor = {}, { normalize, keyOf, timeOf, maxRows = 20 }) {
   let size = 0;
