@@ -44,10 +44,11 @@ function getFreePort() {
   });
 }
 
-// The ports from getFreePort() are free when picked, not when used: the test files run side by side
-// and a port can be taken before this test's console or fake binds it (#1631). Starting on a taken
-// port is reported with code PORT_TAKEN (see waitForHealth and listenOn), and the whole test is run
-// again with new ports, so a collision costs a retry instead of a failed test.
+// getFreePort() closes each port again before the next one is picked, so a test can be handed the
+// same port twice (the Console's and a fake server's) -- about 1 set of three in 2500 on Linux
+// (#1631). Starting on a taken port is reported with code PORT_TAKEN (see waitForHealth and
+// listenOn), and the whole test is run again with new ports, so a clash costs a retry instead of
+// a failed test.
 async function retryWhenPortTaken(body, attempts = 4) {
   for (let attempt = 1; ; attempt += 1) {
     try { return await body(); } catch (error) {
@@ -855,12 +856,12 @@ test("hosted-bot/register retries exactly once against mentat-backend on a 503, 
   }
 });
 
-// The flake behind #1631: a port is free when getFreePort() picks it and taken by the time the
-// console binds it, because the test files run side by side and each starts a console of its own.
-// The console that loses the race exits with EADDRINUSE, but the other test's console answers
-// /api/health on that port, so the health wait passed on the wrong server and the test then talked
-// to it. (Both CI failures lasted about 14 ms: the first health probe had already "passed".)
-test("a console whose port another process already holds is reported as taken, never mistaken for healthy", async () => {
+// The flake behind #1631: getFreePort() can hand the Console's port to a fake server as well. The
+// fake binds first (the Console takes far longer to boot), the Console exits with EADDRINUSE, and
+// the fake answers /api/health with 200 like every other path, so the health wait passed on the
+// wrong server and the test then talked to it. (Both CI failures lasted about 14 ms: the first
+// health probe had already "passed".)
+test("a console whose port another server already holds is reported as taken, never mistaken for healthy", async () => {
   const port = await getFreePort();
   const squatter = createServer((req, res) => {
     res.writeHead(200, { "content-type": "application/json" });
