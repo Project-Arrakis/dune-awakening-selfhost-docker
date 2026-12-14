@@ -192,6 +192,7 @@
 | `server.checkIpChangeRestartNow` | destructive | unaudited |
 | `server.cleanupDockerBuildCache` | destructive | unaudited |
 | `server.cleanupDockerImages` | destructive | unaudited |
+| `server.clearRestartHistory` | destructive | unaudited |
 | `server.fixNetworkBinding` | settings | unaudited |
 | `server.reloadConsole` | other | unaudited |
 | `server.removeShutdownProtection` | destructive | unaudited |
