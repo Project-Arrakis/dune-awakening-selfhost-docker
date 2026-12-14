@@ -379,3 +379,39 @@ test("real PostgreSQL: a junk grade is HTTP 400 on both routes, even next to an 
     assert.equal((await row(pool, sword)).grade, 2);
   });
 });
+
+// ---- Round-2 review of #1654 (V3: failing real-database tests first) ----
+// Template laundering: a template change never takes its caps from the old row's stats.
+test("real PostgreSQL: re-typing a row through an unjudged id cannot launder a raised durability back onto a judged item (round 2, 1)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "AtreLMG1", { stats: FULL });
+    // Step 1: the new id is unknown to the catalog, so its stats are not judged (as before).
+    await updateTableRow(db, "dune", "items", rowIdOf(id), { template_id: "FutureBuildItem_Xyz", stats: record({ MaxDurability: 9999, DecayedMaxDurability: 9999, CurrentDurability: 9999 }) });
+    // Step 2: going back to a judged id must not accept the 9999 record just because it is what the row holds.
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { template_id: "AtreLMG1" }), refusal(/durability/i));
+    assert.equal((await row(pool, id)).template, "FutureBuildItem_Xyz", "nothing written");
+    // The same step with a legitimate record works, and a crafted maximum is not carried across a template change either.
+    await updateTableRow(db, "dune", "items", rowIdOf(id), { template_id: "AtreLMG1", stats: FULL_OBJ });
+    assert.equal((await row(pool, id)).template, "AtreLMG1");
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { template_id: "FutureBuildItem_Xyz" }).then(() => updateTableRow(db, "dune", "items", rowIdOf(id), { template_id: "AtreLMG1", stats: record({ MaxDurability: 150, DecayedMaxDurability: 150, CurrentDurability: 150 }) })), refusal(/durability/i));
+  });
+});
+
+// The four durability values must be numbers.
+test("real PostgreSQL: durability values in stats must be numbers, and a string is not an unchanged number (round 2, 2)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const sword = await addItem(pool, "AtreLMG1", { stats: FULL });
+    const resource = await addItem(pool, "ScrapMetal");
+    for (const bad of [true, "60", "100", [60], null, {}]) {
+      await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(sword), { stats: record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: bad }) }), refusal(/number/i), "durable item: " + JSON.stringify(bad));
+    }
+    for (const bad of [true, "0", [0]]) {
+      await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(resource), { stats: record({ DecayedMaxDurability: 0, CurrentDurability: bad }) }), refusal(/number|durability/i), "no-durability item: " + JSON.stringify(bad));
+    }
+    assert.equal(currentDurability(await row(pool, sword)), 100, "nothing written");
+    await updateTableRow(db, "dune", "items", rowIdOf(sword), { stats: record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: 60 }) });
+    assert.equal(currentDurability(await row(pool, sword)), 60);
+  });
+});
