@@ -373,13 +373,17 @@ export async function tablePreview(db, schema, table, limit = 50, offset = 0, fi
 }
 
 export async function updateTableRow(db, schema, table, rowId, values = {}) {
+  // The caller may already hold a transaction (the inventory edit does): then it calls applyTableRowUpdate directly.
+  if (schema === "dune" && table === "items" && typeof db.transaction === "function") {
+    return db.transaction((tx) => applyTableRowUpdate(tx, schema, table, rowId, values));
+  }
+  return applyTableRowUpdate(db, schema, table, rowId, values);
+}
+
+async function applyTableRowUpdate(db, schema, table, rowId, values = {}) {
   assertIdentifier(schema, "schema");
   assertIdentifier(table, "table");
-  // An item edit reads the row under FOR UPDATE and writes it in the same transaction (#1646), so the rule is judged on the
-  // row that is then written. A transaction handle has no transaction() of its own, so this wraps exactly once.
-  if (schema === "dune" && table === "items" && typeof db.transaction === "function") {
-    return db.transaction((tx) => updateTableRow(tx, schema, table, rowId, values));
-  }
+  // An item edit reads the row under FOR UPDATE and writes it in the same transaction (#1646), so the rule is judged on the row that is then written.
   const safe = quoteQualified(schema, table);
   const rowRef = await rowReference(db, schema, table, rowId);
   const columns = await tableColumns(db, schema, table);
@@ -12021,7 +12025,7 @@ export async function updateInventoryItem(db, playerId, itemId, values) {
     delete nextValues.max_durability;
 
     const rowId = JSON.stringify({ pk: { id: safeItemId } });
-    return updateTableRow(tx, "dune", "items", rowId, nextValues);
+    return applyTableRowUpdate(tx, "dune", "items", rowId, nextValues);
   });
 }
 
