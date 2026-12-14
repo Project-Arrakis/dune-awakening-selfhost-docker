@@ -248,6 +248,17 @@ for (const [name, run, message] of refusals) {
   });
 }
 
+test("real PostgreSQL: a template that has augment slots but is not a vehicle PSU is refused by the PSU rule itself, even when asked to remove", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    await pool.query("update dune.vehicle_modules set template_id = $1 where id = 4", ["HoltzmanShieldActiveDrain_Unique_01"]);
+    const before = await snapshot(pool);
+    for (const augments of [[], [AIR]]) {
+      await assert.rejects(() => augmentVehicleModule(db, OWNER.pawn, { vehicleId: 200, moduleId: 4, augments }), /Only a vehicle power supply unit/);
+    }
+    assert.deepEqual(await snapshot(pool), before);
+  });
+});
+
 test("real PostgreSQL: refuses while the owner is online, or another character on the same account is", async (t) => {
   await withDatabase(t, async (db, pool) => {
     const before = await snapshot(pool);
