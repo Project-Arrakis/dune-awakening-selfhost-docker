@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import inventoryDoc from "../../../../docs/console/mutating-actions.md?raw";
+import inventoryDoc from "./mutatingActions.inventory.md?raw";
 
 // Issue #1581, step 1 and step 4: every client function that writes (POST, PUT, PATCH, DELETE) is listed in
-// docs/console/mutating-actions.md with the class of action it is, so a new write cannot be added without someone
+// mutatingActions.inventory.md (see docs/console/mutating-actions.md) with the class of action it is, so a new write cannot be added without someone
 // deciding what it must do after success, after failure and when the target changes. The scan is a line scan of
 // console/web/src/api/*.ts: a function is the nearest property or function name above a line that calls post, put, patch,
 // del or sets a mutating method.
