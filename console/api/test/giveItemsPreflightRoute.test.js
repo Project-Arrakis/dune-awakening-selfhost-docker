@@ -27,6 +27,15 @@ test("give-items checks every item's augments before it grants the first item", 
   assert.ok(preflight < firstGrant, "the preflight must run before the first grantPlayerItem call");
 });
 
+test("give-items hands the preflight each item's grades as well as its augments, for items without augments too", () => {
+  const body = routeBody("giveItemsRoute");
+  const start = body.indexOf("duneDb.preflightItemAugments(");
+  const before = body.slice(0, start);
+  assert.match(before, /augmentQuality:\s*item\.augmentQuality/);
+  assert.match(before, /quality:\s*item\.quality \?\? item\.grade/);
+  assert.doesNotMatch(before, /if \(!Array\.isArray\(item\?\.augments\) \|\| item\.augments\.length === 0\) continue;/, "items without augments must still reach the preflight");
+});
+
 test("give-items answers a refused set with 400, an error naming the item, and no per-item results", () => {
   const body = routeBody("giveItemsRoute");
   const start = body.indexOf("duneDb.preflightItemAugments(");

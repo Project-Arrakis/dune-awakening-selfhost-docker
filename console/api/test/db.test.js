@@ -8184,6 +8184,40 @@ test("preflightItemAugments refuses augmented items for an online player and ign
   ));
 });
 
+// Copilot review on 1584: a malformed augment id, an out-of-range item grade or an out-of-range augment grade on a
+// later item must also refuse the whole set and name the item, not leave the earlier items granted.
+test("preflightItemAugments names the item when an augment id is malformed", () => {
+  assert.equal(typeof duneDbNamespace.preflightItemAugments, "function");
+  assert.throws(
+    () => duneDbNamespace.preflightItemAugments([
+      { index: 0, templateId: ALIAS_ONLY_CLOTHING[0], augments: [FUR_FILLED_LAYER] },
+      { index: 1, templateId: ALIAS_ONLY_CLOTHING[1], augments: ["invalid augment id"] }
+    ]),
+    (error) => /Item 2 \(ExplorationSuit_Choam_06_Unique_Gloves\)/.test(error.message) && error.itemIndex === 1
+  );
+});
+
+test("preflightItemAugments refuses an out-of-range augment grade or item grade before any item is granted", () => {
+  assert.equal(typeof duneDbNamespace.preflightItemAugments, "function");
+  const valid = { index: 0, templateId: ALIAS_ONLY_CLOTHING[0], augments: [FUR_FILLED_LAYER], augmentQuality: 5, quality: 5 };
+  assert.doesNotThrow(() => duneDbNamespace.preflightItemAugments([valid, { ...valid, index: 1 }]));
+  for (const [patch, message] of [
+    [{ augmentQuality: 0 }, /Expected augment grade 1-5/],
+    [{ augmentQuality: 6 }, /Expected augment grade 1-5/],
+    [{ augmentQuality: 2.5 }, /Expected augment grade 1-5/],
+    [{ quality: 6 }, /Expected item grade 0-5/],
+    [{ quality: -1 }, /Expected item grade 0-5/]
+  ]) {
+    assert.throws(
+      () => duneDbNamespace.preflightItemAugments([valid, { ...valid, index: 1, ...patch }]),
+      (error) => /Item 2 /.test(error.message) && message.test(error.message) && error.itemIndex === 1,
+      JSON.stringify(patch)
+    );
+  }
+  // An item without augments is still checked for its grades, because the per-item grant would reject it later.
+  assert.throws(() => duneDbNamespace.preflightItemAugments([valid, { index: 1, templateId: "SpiceSand", quality: 9 }]), /Item 2 .*Expected item grade 0-5/);
+});
+
 test("player give-item with grade zero augments requires offline", async () => {
   const calls = [];
   const db = fakeMutationDb(calls, {
