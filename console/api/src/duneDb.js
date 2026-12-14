@@ -12666,6 +12666,27 @@ function notAcceptedEntry(buildingType, templateId, typeName = "") {
 // The standalone Storage tab addresses a container by its actor id. A placeable
 // shares its actor's id; a vehicle, or a schema without the column, has no
 // building type, so no rule applies and the item is accepted.
+// The Storage tab give and fill take a bare actor id. Like the base routes (which prove the container in
+// resolveOwnedStorageContainer) they must prove what the id is before writing: only what the Storage
+// tab itself lists is a target, a Storage-group placeable that is no ghost and has an owner entity, or a
+// vehicle (listStorage). Any other actor with an inventory (a player, a generator, a refinery) is refused.
+// Fork issue #1638. `ownershipCheck: false` is for tests that point the give at a bare inventory.
+async function requireStorageTabTarget(tx, actorId) {
+  if (await tableExists(tx, "placeables")) {
+    const placeable = await tx.query(`
+      select 1 from dune.placeables p
+      where p.id = $1 and lower(p.building_type) = any($2::text[])
+        and p.is_hologram = false and p.owner_entity_id is not null and p.owner_entity_id <> 0
+      limit 1`, [actorId, storageBuildingTypeKeys()]);
+    if (placeable.rows.length > 0) return;
+  }
+  if (await tableExists(tx, "vehicles")) {
+    const vehicle = await tx.query("select 1 from dune.vehicles where id = $1 limit 1", [actorId]);
+    if (vehicle.rows.length > 0) return;
+  }
+  throw new Error("That id is not a Storage container or vehicle the Storage tab lists, so nothing was written.");
+}
+
 async function storageBuildingType(tx, actorId) {
   if (!(await columnsFor(tx, "placeables")).has("building_type")) return null;
   const row = await tx.query("select building_type from dune.placeables where id = $1", [actorId]);
@@ -12875,7 +12896,7 @@ function volumeOverrideForInsert(itemVolumeNum) {
   return itemVolumeNum > 0 ? itemVolumeNum : null;
 }
 
-export async function giveItemToStorage(db, storageId, { itemName = "", itemId = "", templateId = "", quantity = 1, quality = 0, itemVolume = 0, augments = [], augmentQuality = 1 }) {
+export async function giveItemToStorage(db, storageId, { itemName = "", itemId = "", templateId = "", quantity = 1, quality = 0, itemVolume = 0, augments = [], augmentQuality = 1 }, { ownershipCheck = true } = {}) {
   await requireCapability(await supportsStorageGiveItem(db), "Storage give-item requires compatible dune.inventories and dune.items insert columns including volume_override.");
   const target = intParam(storageId, "storage id", 1);
   const resolvedTemplate = validateTemplateId(templateId || itemId || itemName);
@@ -12897,6 +12918,7 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
   const itemVolumeNum = Number(itemVolume) || 0;
   return db.transaction(async (tx) => {
     const itemColumns = await columnsFor(tx, "items");
+    if (ownershipCheck) await requireStorageTabTarget(tx, target);
     const storage = await tx.query(`
       select id, actor_id, coalesce(max_item_count, 0)::int as max_item_count, coalesce(max_item_volume, 0)::real as max_item_volume
       from dune.inventories
@@ -13106,7 +13128,7 @@ export async function giveItemToBaseContainer(db, baseId, placeableId, { itemNam
   });
 }
 
-export async function fillItemToStorage(db, repoRoot, storageId, { itemName = "", itemId = "", templateId = "", quantity = 1, quality = 0, itemVolume = 0, augments = [], augmentQuality = 1 }) {
+export async function fillItemToStorage(db, repoRoot, storageId, { itemName = "", itemId = "", templateId = "", quantity = 1, quality = 0, itemVolume = 0, augments = [], augmentQuality = 1 }, { ownershipCheck = true } = {}) {
   await requireCapability(await supportsStorageFillItem(db), "Storage fill-item requires compatible dune.inventories and dune.items insert columns including volume_override.");
   const target = intParam(storageId, "storage id", 1);
   const resolvedTemplate = validateTemplateId(templateId || itemId || itemName);
@@ -13132,6 +13154,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
     // attached. dune.inventories.vehicle_module_id and
     // dune.vehicle_module_inventories exist in the schema but were
     // empty in that real case; do not join through them here.
+    if (ownershipCheck) await requireStorageTabTarget(tx, target);
     const storage = await tx.query(`
       select id, actor_id, coalesce(max_item_count, 0)::int as max_item_count, coalesce(max_item_volume, 0)::real as max_item_volume
       from dune.inventories
