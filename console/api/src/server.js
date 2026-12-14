@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { isDirectCustomizationUnlock } from "./adminCatalog.js";
+import { planPlayerItemGrant, runGiveItemsSet } from "./giveItemsSet.js";
 import { loadRefiningRecipes } from "./refiningRecipes.js";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
@@ -32,7 +32,7 @@ import { createDb, hasExecutableStatement, isReadOnlySql, quoteIdentifier } from
 import * as duneDb from "./duneDb.js";
 import { audit, installAuditShutdownHooks, recordAdminHistory } from "./audit.js";
 import { redact } from "./redact.js";
-import { buildingUnlockStatus, buildingUnlockStatusOf, customizationGrantGroups, customizationGrantStatus, customizationsListAnswer, isBuildingUnlockItem, isCustomizationGrantItem, itemIsRankedSchematic, itemIsSchematic, itemRequiresDatabaseGrant, listBuildingUnlockItems, planBulkBuildingUnlockGrant, listCatalogItems, listCustomizationGrantItems, planCustomizationGrant, resolveCatalogItem, resolveFillableCatalogItem, resolveItemVolume } from "./adminCatalog.js";
+import { buildingUnlockStatus, buildingUnlockStatusOf, customizationGrantGroups, customizationGrantStatus, customizationsListAnswer, isBuildingUnlockItem, isCustomizationGrantItem, itemRequiresDatabaseGrant, listBuildingUnlockItems, planBulkBuildingUnlockGrant, listCatalogItems, listCustomizationGrantItems, planCustomizationGrant, resolveCatalogItem, resolveFillableCatalogItem, resolveItemVolume } from "./adminCatalog.js";
 import { buildBroadcastCommand, buildShutdownBroadcastCommand, publishCarePackageWhisper, publishServerCommand } from "./rmq.js";
 import { clearCarePackageHistory, enableCarePackage, ensureCarePackageServerPersona, grantEligibleCarePackages, grantCarePackage, retryCarePackageGrant, runCarePackageAutoScan, maintainCarePackageHistory, saveCarePackageConfig, carePackageCapabilities, carePackageConfig, carePackageEligiblePlayers, carePackageHistory } from "./carePackage.js";
 import { readJsonBody, readMultipartForm, readRawBody, streamRequestToFile } from "./httpSafety.js";
@@ -8567,51 +8567,27 @@ async function giveItemsRoute(req, res, path) {
   if (body.items.length < 1 || body.items.length > 25) return json(res, 400, { error: "Give Multiple Items requires 1-25 items" });
   if (!applyMutationRateLimit(req, res, "players.give-items")) return;
 
-  const results = [];
   const target = await resolvePlayerGrantTarget(playerId);
-  // The loop below grants one item at a time, so check every item's augments first: one refused augment refuses the
-  // whole set rather than leaving the items before it granted (and the item itself without its augments, #1578).
-  // An item the catalog cannot resolve is left to the per-item path, which reports it as before.
-  try {
-    const entries = [];
-    for (const [index, item] of body.items.entries()) {
-      let templateId = "";
-      if (Array.isArray(item?.augments) && item.augments.length > 0) {
-        try {
-          templateId = (item.itemId ? resolveCatalogItem(config.repoRoot, { itemId: item.itemId }) : resolveCatalogItem(config.repoRoot, item)).itemId || "";
-        } catch {
-          templateId = "";
-        }
-      }
-      entries.push({ index, templateId, augments: item?.augments, quality: item?.quality ?? item?.grade, augmentQuality: item?.augmentQuality });
+  // Every refusal that can be known before a write is checked for the whole set first (giveItemsSet.js): one refused
+  // item refuses the set and nothing is granted. Only a refusal the write itself finds (a full inventory, a database
+  // error) can still leave the items before it granted, and then the answer is 207 with one result per item (#1578).
+  const outcome = await runGiveItemsSet({ ctx: grantContext(), playerId, items: body.items, target, grant: grantPlayerItem, redact });
+  if (outcome.refused) {
+    audit(config, req, "players.give-items", { playerId, count: body.items.length, ok: false, error: outcome.body.error });
+    if (body.historyScope === "admin-tools") {
+      const friendly = body.historyFriendly || "Grant Items";
+      recordAdminHistory(config, { command: "web-hydrate-all", target: "all", friendly, path: "players.give-items", result: "failed", message: `${friendly} for ${playerId} was refused before anything was granted` });
     }
-    duneDb.preflightItemAugments(entries, { targetOnline: !config.mockMode && target.online });
-  } catch (error) {
-    const message = redact(error?.message || "Unexpected error.");
-    audit(config, req, "players.give-items", { playerId, count: body.items.length, ok: false, error: message });
-    return json(res, 400, { ok: false, error: message, failedIndex: error?.itemIndex ?? null, results: [] });
+    return json(res, outcome.status, outcome.body);
   }
-  for (const [index, item] of body.items.entries()) {
-    try {
-      results.push({ index, ...(await grantPlayerItem(playerId, item, target)) });
-    } catch (error) {
-      results.push({ index, ok: false, item, error: redact(error?.message || "Unexpected error.") });
-    }
-  }
-  const ok = results.every((result) => result.ok);
-  // A clamped grant (per-item stack limit x free-slot budget, issue #430)
-  // must reach the operator: the Players UI shows this route's top-level
-  // message when present, and would otherwise report unconditional success
-  // for a partial delivery (L2 audit, Architect hat H-1).
-  const clampMessages = results
-    .map((entry) => (entry?.result?.clamped && entry?.result?.message ? String(entry.result.message) : null))
-    .filter(Boolean);
-  audit(config, req, "players.give-items", { playerId, count: body.items.length, ok, results });
+  audit(config, req, "players.give-items", { playerId, count: body.items.length, ok: outcome.ok, results: outcome.results });
   if (body.historyScope === "admin-tools") {
     const friendly = body.historyFriendly || "Grant Items";
-    recordAdminHistory(config, { command: "web-hydrate-all", target: "all", friendly, path: "players.give-items", result: ok ? "published" : "failed", message: `${friendly} for ${playerId}` });
+    recordAdminHistory(config, { command: "web-hydrate-all", target: "all", friendly, path: "players.give-items", result: outcome.ok ? "published" : "failed", message: `${friendly} for ${playerId}` });
   }
-  return json(res, ok ? 200 : 207, { ok, results, message: clampMessages.length > 0 ? clampMessages.join(" ") : undefined });
+  // A clamped grant (per-item stack limit x free-slot budget, issue #430) must reach the operator: the Players UI shows
+  // this route's top-level message when present, and would otherwise report unconditional success for a partial delivery.
+  return json(res, outcome.status, outcome.body);
 }
 
 async function giveSingleItemRoute(req, res, path, operation) {
@@ -8890,36 +8866,14 @@ async function customizationGrantRoute(req, res, path) {
   }
 }
 
-async function grantPlayerItem(playerId, item, target) {
-  const resolved = item.itemId ? resolveCatalogItem(config.repoRoot, { itemId: item.itemId }) : resolveCatalogItem(config.repoRoot, item);
-  if (isDirectCustomizationUnlock(resolved)) throw new Error("Event cosmetics must be unlocked from Customizations while the player is offline.");
-  const operation = resolved.itemId ? "adminGiveItemId" : "adminGiveItem";
-  const hasExplicitGrade = item.quality !== undefined || item.grade !== undefined;
-  const selectedGrade = hasExplicitGrade ? validateGrantGrade(item.quality ?? item.grade) : undefined;
-  const selectedAugmentGrade = item.augmentQuality === undefined ? 1 : validateAugmentGrantGrade(item.augmentQuality);
-  const schematic = itemIsSchematic(resolved);
-  const rankedSchematic = itemIsRankedSchematic(resolved, selectedGrade);
-  const usesDatabaseGrant = rankedSchematic || (!schematic && (!target.online || (selectedGrade !== undefined && selectedGrade > 0) || itemRequiresDatabaseGrant(resolved) || (item.augments && item.augments.length > 0)));
-  const databaseGrade = hasExplicitGrade ? selectedGrade : 0;
-  const payload = {
-    playerId: target.actionId || playerId,
-    itemId: resolved.itemId,
-    itemName: item.itemName,
-    quantity: item.quantity ?? 1,
-    quality: hasExplicitGrade ? selectedGrade : undefined,
-    durability: 1,
-    augments: item.augments || [],
-    augmentQuality: selectedAugmentGrade
-  };
+function grantContext() {
+  return { repoRoot: config.repoRoot, mockMode: config.mockMode };
+}
+
+async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGrant(grantContext(), playerId, item, target)) {
+  const { resolved, operation, rankedSchematic, usesDatabaseGrant, databaseGrade, payload } = plan;
   const liveAugmentRefreshWarning = "Augments were written to the database. If the player was online, the weapon may need a relog before the augment slots appear in-game.";
-  if (schematic && !rankedSchematic && !config.mockMode && !target.online) {
-    throw new Error("Grade 0 physical schematic grants require the player to be online so delivery can be verified by the game server. Grades 1-5 use the database grant path.");
-  }
   if (usesDatabaseGrant) {
-    if (!config.mockMode && !target.actorId) throw new Error("A database actor ID is required to grant graded items, schematics, and augments");
-    if (!config.mockMode && payload.augments.length > 0 && target.online) {
-      throw new Error("Pre-augmented item grants require the player to be offline. Grade 0 items with no augments can be granted while the player is online. Item Grades 1-5 or Augment Grades 1-5 require the player to be offline.");
-    }
     const result = config.mockMode
       ? { ok: true, inserted: { template_id: resolved.itemId || payload.itemName, stack_size: payload.quantity, quality_level: databaseGrade } }
       : await duneDb.giveItemToPlayer(db, target.actorId, {
@@ -8976,17 +8930,6 @@ async function augmentNewestPlayerItemWithRetry(actorId, templateId, options) {
   throw lastError;
 }
 
-function validateGrantGrade(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || Math.trunc(n) !== n || n < 0 || n > 5) throw new Error("Expected item grade 0-5");
-  return n;
-}
-
-function validateAugmentGrantGrade(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || Math.trunc(n) !== n || n < 1 || n > 5) throw new Error("Expected augment grade 1-5");
-  return n;
-}
 
 async function broadcastRoute(req, res) {
   const body = await readJson(req);

@@ -4,9 +4,9 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// server.js is an entrypoint, so this reads its source (same technique as vehicleRouteStatus.test.js).
-// Issue 1578: Give Multiple Items grants one item at a time, so an augment the grant check rejects on a later item
-// used to leave the earlier items already granted (a half set). The whole request must be checked first.
+// server.js is an entrypoint, so this only checks the wiring (same technique as vehicleRouteStatus.test.js). What the
+// set does on a refusal is tested by running it with a spy in giveItemsSet.test.js: that is where "nothing was
+// granted" is proved. Issue 1578.
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const serverSource = readFileSync(resolve(repoRoot, "console/api/src/server.js"), "utf8");
 
@@ -18,38 +18,19 @@ function routeBody(name) {
   return serverSource.slice(start, end);
 }
 
-test("give-items checks every item's augments before it grants the first item", () => {
+test("give-items hands the whole set to runGiveItemsSet with the real grant, and answers what it returns", () => {
   const body = routeBody("giveItemsRoute");
-  const preflight = body.indexOf("duneDb.preflightItemAugments(");
-  const firstGrant = body.indexOf("grantPlayerItem(");
-  assert.notEqual(preflight, -1, "giveItemsRoute must call duneDb.preflightItemAugments");
-  assert.notEqual(firstGrant, -1);
-  assert.ok(preflight < firstGrant, "the preflight must run before the first grantPlayerItem call");
+  assert.match(body, /runGiveItemsSet\(\{[^}]*items: body\.items[^}]*grant: grantPlayerItem/);
+  assert.match(body, /json\(res, outcome\.status, outcome\.body\)/);
+  assert.doesNotMatch(body, /grantPlayerItem\(playerId, item/, "the route must not grant items itself");
 });
 
-test("give-items hands the preflight each item's grades as well as its augments, for items without augments too", () => {
-  const body = routeBody("giveItemsRoute");
-  const start = body.indexOf("duneDb.preflightItemAugments(");
-  const before = body.slice(0, start);
-  assert.match(before, /augmentQuality:\s*item\??\.augmentQuality/);
-  assert.match(before, /quality:\s*item\??\.quality \?\? item\??\.grade/);
-  assert.doesNotMatch(before, /if \(!Array\.isArray\(item\?\.augments\) \|\| item\.augments\.length === 0\) continue;/, "items without augments must still reach the preflight");
+test("the single-item grant plans through the same function as the set", () => {
+  assert.match(serverSource, /async function grantPlayerItem\(playerId, item, target, plan = planPlayerItemGrant\(grantContext\(\), playerId, item, target\)\)/);
 });
 
-test("give-items answers a refused set with 400, an error naming the item, and no per-item results", () => {
+test("a refused set is recorded in the admin history for the Admin Tools page, as a failed row", () => {
   const body = routeBody("giveItemsRoute");
-  const start = body.indexOf("duneDb.preflightItemAugments(");
-  const refusal = body.slice(start, body.indexOf("grantPlayerItem(", start));
-  assert.match(refusal, /catch\s*\(error\)/);
-  assert.match(refusal, /json\(res, 400,/);
-  assert.match(refusal, /failedIndex/);
-  assert.match(refusal, /results:\s*\[\]/);
-  assert.match(refusal, /return/);
-});
-
-test("give-items skips the preflight check for an item the catalog cannot resolve, leaving that to the per-item path", () => {
-  const body = routeBody("giveItemsRoute");
-  const start = body.indexOf("duneDb.preflightItemAugments(");
-  const before = body.slice(0, start);
-  assert.match(before, /resolveCatalogItem\(/);
+  const refusal = body.slice(body.indexOf("if (outcome.refused)"), body.indexOf("audit(config, req, \"players.give-items\", { playerId, count: body.items.length, ok: outcome.ok"));
+  assert.match(refusal, /recordAdminHistory\([^)]*result: "failed"/);
 });
