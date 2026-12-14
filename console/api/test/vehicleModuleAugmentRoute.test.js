@@ -105,7 +105,7 @@ test("the map state is looked at again inside the lock, not carried over from be
 test("the post-backup inspection is checked for map support and resolution before deciding to stop or write", () => {
   const body = functionBody(serverSource, "applyVehicleModuleAugments");
   const backup = body.indexOf('buildDuneArgs("backupCreate")');
-  const checkAfterBackup = body.indexOf("requireVerifiableVehicleTarget(live", backup);
+  const checkAfterBackup = body.indexOf("requireVerifiableVehicleTarget(liveInspection", backup);
   const stop = body.indexOf("vehicleRepairRestartCommands(live).stop");
   assert.ok(checkAfterBackup > backup && stop > checkAfterBackup, "the live inspection must pass the same safety check as the first one");
   assert.ok(body.indexOf("requireVerifiableVehicleTarget(preflight") >= 0 && body.indexOf("requireVerifiableVehicleTarget(preflight") < backup);

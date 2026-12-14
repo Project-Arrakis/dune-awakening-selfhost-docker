@@ -427,8 +427,10 @@ test("real PostgreSQL: each part lists its id, whether it can carry augments and
 // must still drop the owning account id like the normal path does.
 test("real PostgreSQL: when the installed augments cannot be read, no part is editable and no account id leaks (1592)", async (t) => {
   await withDatabase(t, async (db, pool) => {
-    await pool.query("alter table dune.vehicle_modules alter column stats type text using stats::text");
-    const result = await listed(db, { status: "all" });
+    // Only the installed-augment read fails; the rest of the list still works.
+    const failingRead = Object.create(db);
+    failingRead.query = (text, params) => (/FAugmentedItemStats/.test(String(text?.text ?? text)) ? Promise.reject(new Error("forced read failure")) : db.query(text, params));
+    const result = await listed(failingRead, { status: "all" });
     assert.ok(result.rows.length > 0);
     for (const row of result.rows) {
       assert.equal("ownerAccountId" in row, false, `row ${row.id} leaks ownerAccountId`);

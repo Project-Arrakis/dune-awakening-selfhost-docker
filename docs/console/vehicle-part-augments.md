@@ -14,6 +14,8 @@ Augments that stay on the part keep the roll and grade they already have, so add
 
 No character's progression is written: the edit is made on the vehicle, so the Crafting keystones that open vehicle augment slots are not unlocked for anyone. A database from before the Blood and Ice update, which has no such keystones, is refused with nothing written.
 
+The refusal applies to every edit, including removing all augments, and is checked before the backup is taken or a map is stopped. Every entry of the list must be an augment template id; an entry that is empty or not text is refused rather than read as a request to remove everything. Edits to vehicles on the same map, and vehicle decay repairs, take turns, and the map state is read again once an edit has its turn and the backup is done.
+
 ## Rules
 
 | Rule | Why |

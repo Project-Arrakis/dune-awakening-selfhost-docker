@@ -10659,7 +10659,11 @@ async function attachVehicleModuleAugments(db, rows) {
     } catch {
       // Showing "no augments" for parts whose augments could not be read would
       // invite an edit that overwrites them, so nothing is editable instead.
-      for (const row of rows) for (const module of row.modules) { module.augmentable = false; module.augmentSlots = 0; }
+      for (const row of rows) {
+        for (const module of row.modules) { module.augmentable = false; module.augmentSlots = 0; }
+        delete row.ownerAccountId;
+        row.ownerPlayerId = null;
+      }
       return;
     }
     for (const entry of found.rows) {
@@ -12064,23 +12068,28 @@ function augmentRollScore(rowTemplateId, sourceTemplateId, rollPayload) {
   return (sourceTemplateId && rowTemplateId === sourceTemplateId ? 100 : 0) + (hasSpecificRoll ? 10 : 0);
 }
 
+// Read-only: the game update that adds the augment slots for shields, power packs and vehicle PSUs must be present in
+// the database. Run before any write, including a remove-all, and in the vehicle preflight.
+async function requireAugmentSlotUpdate(db, sourceTemplateId) {
+  const equipment = equipmentAugmentProfile(sourceTemplateId);
+  if (!equipment) return;
+  const expected = equipment.kind === "vehiclePsu"
+    ? ["Crafting_CraftingKeystone_VehicleAugmentSlots9", "Crafting_CraftingKeystone_VehicleAugmentSlots81"]
+    : ["Crafting_CraftingKeystone_UtilityAugmentSlots11"];
+  const available = (await tableExists(db, "specialization_keystones_map"))
+    ? (await db.query(
+      "select name from dune.specialization_keystones_map where id = any($1::smallint[])",
+      [augmentSlotKeystoneIdsForTemplate(sourceTemplateId)]
+    )).rows : [];
+  if (!expected.every((name) => available.some((row) => row.name === name))) {
+    throw new Error("This item requires the Blood and Ice game update before its augments can be applied.");
+  }
+}
+
 async function loadAugmentRollPayloads(tx, augmentIds = [], qualityOverride = null, { sourceTemplateId = "", excludeItemId = 0 } = {}) {
   const uniqueIds = [...new Set(augmentIds)];
   if (uniqueIds.length === 0) return new Map();
-  const equipment = equipmentAugmentProfile(sourceTemplateId);
-  if (equipment) {
-    const expected = equipment.kind === "vehiclePsu"
-      ? ["Crafting_CraftingKeystone_VehicleAugmentSlots9", "Crafting_CraftingKeystone_VehicleAugmentSlots81"]
-      : ["Crafting_CraftingKeystone_UtilityAugmentSlots11"];
-    const available = (await tableExists(tx, "specialization_keystones_map"))
-      ? (await tx.query(
-        "select name from dune.specialization_keystones_map where id = any($1::smallint[])",
-        [augmentSlotKeystoneIdsForTemplate(sourceTemplateId)]
-      )).rows : [];
-    if (!expected.every((name) => available.some((row) => row.name === name))) {
-      throw new Error("This item requires the Blood and Ice game update before its augments can be applied.");
-    }
-  }
+  await requireAugmentSlotUpdate(tx, sourceTemplateId);
   const overrideQuality = qualityOverride === null || qualityOverride === undefined ? null : normalizeAugmentQuality(qualityOverride);
   const scoredPayloads = new Map();
   const rows = await tx.query(`
@@ -12422,6 +12431,11 @@ function vehicleModuleAugmentInput({ vehicleId, moduleId, augments, augmentQuali
   // An empty list removes every augment, so a body with no list at all must
   // not be read as one.
   if (!Array.isArray(augments)) throw new Error("augments must be a list of augment template ids (an empty list removes them all)");
+  // An entry that is not a template id is refused, never dropped: [null] would otherwise read as the empty list and
+  // remove every installed augment.
+  if (augments.some((entry) => typeof entry !== "string" || entry.trim() === "")) {
+    throw new Error("Each augment must be an augment template id. Send an empty list to remove them all.");
+  }
   return {
     vehicleId: intParam(vehicleId, "vehicle id", 1),
     moduleId: intParam(moduleId, "vehicle part id", 1),
@@ -12440,6 +12454,7 @@ export async function inspectVehicleModuleAugment(db, playerId, options = {}) {
   requireOfflinePlayer(player, "Apply vehicle augments");
   const row = await loadVehicleModuleForAugment(db, player, vehicleId, moduleId);
   requireVehicleModuleAugmentable(row.template_id, augmentIds);
+  await requireAugmentSlotUpdate(db, row.template_id);
   const hasWorldPartitions = await tableExists(db, "world_partition");
   const actorColumns = await columnsFor(db, "actors");
   const placement = await db.query(`
@@ -12485,6 +12500,7 @@ export async function augmentVehicleModule(db, playerId, options = {}) {
     const row = await loadVehicleModuleForAugment(tx, player, vehicleId, moduleId, { lock: true });
     const templateId = row.template_id;
     requireVehicleModuleAugmentable(templateId, augmentIds);
+    await requireAugmentSlotUpdate(tx, templateId);
     const existing = row.stats && typeof row.stats === "object" && !Array.isArray(row.stats) ? row.stats : {};
     const installed = installedVehicleModuleAugments(existing);
     if (!row.stats || typeof row.stats !== "object" || Array.isArray(row.stats)) {

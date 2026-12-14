@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { isDirectCustomizationUnlock } from "./adminCatalog.js";
+import { createKeyedLock } from "./keyedLock.js";
 import { loadRefiningRecipes } from "./refiningRecipes.js";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
@@ -6713,8 +6714,18 @@ async function restartVehicleRepairTargets(targets) {
 async function playerVehicleDecayRepairRoute(req, res, path) {
   const playerId = decodeURIComponent(path.split("/")[3]);
   return directDbMutation(req, res, "players.repair-vehicle-decay", "REPAIR VEHICLE DECAY", async (body) => {
+    const firstLook = await duneDb.inspectVehicleDecayRepair(db, playerId, body);
+    if (!firstLook.eligible) return duneDb.repairVehicleDecay(db, playerId, body);
+    // Takes turns with every other edit that stops and restarts one of the same maps (see vehicleMapLock).
+    const lockKeys = [...new Set(firstLook.targets.filter((target) => target.partitionId > 0).map(vehicleMapLockKey).filter(Boolean))];
+    return vehicleMapLock.run(lockKeys, async () => {
+    // Looked at again once the lock is held, so a map another edit stopped or started while this one waited is seen as it is now.
     const inspection = await duneDb.inspectVehicleDecayRepair(db, playerId, body);
     if (!inspection.eligible) return duneDb.repairVehicleDecay(db, playerId, body);
+    const heldKeys = new Set(lockKeys);
+    if (inspection.targets.some((target) => target.partitionId > 0 && !heldKeys.has(vehicleMapLockKey(target)))) {
+      throw new Error("The vehicle moved to another map while the repair was waiting. Try again.");
+    }
     if (!inspection.restartSupported) {
       throw new Error("Vehicle repair cannot safely verify the affected map servers on this database version.");
     }
@@ -6759,6 +6770,7 @@ async function playerVehicleDecayRepairRoute(req, res, path) {
           ? `Vehicle durability was repaired and ${stoppedTargets.length} affected map server${stoppedTargets.length === 1 ? " was" : "s were"} restarted.`
           : "Vehicle durability was repaired. All affected maps were already stopped."
     };
+    });
   }, { playerId });
 }
 
@@ -6767,6 +6779,8 @@ async function playerVehicleDecayRepairRoute(req, res, path) {
 // request is fully checked first, a backup is taken, the connected map is
 // stopped, the part is written, and only maps stopped here are started again.
 const vehicleModuleAugmentsInFlight = new Set();
+// Shared by every route that stops and restarts a managed map to edit a vehicle (part augments, decay repair).
+const vehicleMapLock = createKeyedLock();
 
 async function playerVehicleModuleAugmentRoute(req, res, path) {
   const playerId = decodeURIComponent(path.split("/")[3]);
@@ -6785,26 +6799,41 @@ async function playerVehicleModuleAugmentRoute(req, res, path) {
   }, { playerId });
 }
 
-async function applyVehicleModuleAugments(playerId, body) {
-    // Checked once before the backup so a refusal costs nothing, and again right
-    // after it: the backup can take minutes, and the map the vehicle sits on may
-    // have started in that time.
-    const preflight = await duneDb.inspectVehicleModuleAugment(db, playerId, body);
-    const target = preflight.target;
-    const inspection = preflight;
-    // A vehicle with no partition is stored or unloaded and safe to update. One
-    // on a partition is only safe once the console can tell whether that map
-    // server is running.
-    if (target.partitionId > 0) {
-      if (!inspection.restartSupported) {
-        throw new Error("Vehicle augments cannot safely verify the affected map server on this database version.");
-      }
-      if (!target.partitionMap) {
-        throw new Error(`Vehicle augments cannot safely resolve ${vehicleRepairTargetLabel(target)} to a managed map server.`);
-      }
+// The map a vehicle sits on, as the key the edits that stop and restart it take turns on. A vehicle with no partition
+// is stored or unloaded: no map is involved and nothing needs to wait.
+function vehicleMapLockKey(target) {
+  return target.partitionId > 0 ? String(target.partitionMap || `partition:${target.partitionId}`) : "";
+}
+
+// A vehicle on a partition is only safe to edit once the console can tell whether that map server is running and
+// which managed map it is.
+function requireVerifiableVehicleTarget(inspection) {
+  const target = inspection.target;
+  if (target.partitionId > 0) {
+    if (!inspection.restartSupported) {
+      throw new Error("Vehicle augments cannot safely verify the affected map server on this database version.");
     }
+    if (!target.partitionMap) {
+      throw new Error(`Vehicle augments cannot safely resolve ${vehicleRepairTargetLabel(target)} to a managed map server.`);
+    }
+  }
+}
+
+async function applyVehicleModuleAugments(playerId, body) {
+    // Checked once before anything else so a refusal costs nothing.
+    const preflight = await duneDb.inspectVehicleModuleAugment(db, playerId, body);
+    requireVerifiableVehicleTarget(preflight);
+    const mapKey = vehicleMapLockKey(preflight.target);
+    // Edits (and vehicle decay repairs) that stop and restart the same map take turns: otherwise one could restart
+    // the map while another, which saw it stopped, is still writing, and the game would load stale part stats.
+    return vehicleMapLock.run(mapKey ? [mapKey] : [], async () => {
     await runDune(config, buildDuneArgs("backupCreate"), { env: { DB_BACKUP_ORIGIN: "restore-safety" } });
-    const live = (await duneDb.inspectVehicleModuleAugment(db, playerId, body)).target;
+    // Read again once the lock is held and the backup is done: both can take minutes, the map may have started or
+    // stopped, and the vehicle may have moved. The same safety check applies to what is read now.
+    const liveInspection = await duneDb.inspectVehicleModuleAugment(db, playerId, body);
+    requireVerifiableVehicleTarget(liveInspection);
+    const live = liveInspection.target;
+    if (vehicleMapLockKey(live) !== mapKey) throw new Error("The vehicle moved to another map while the edit was waiting. Try again.");
 
     const stoppedTargets = [];
     let operationError = null;
@@ -6838,6 +6867,7 @@ async function applyVehicleModuleAugments(playerId, body) {
           ? `Vehicle part augments were saved and the affected map server was restarted.`
           : "Vehicle part augments were saved. The vehicle's map was not running."
     };
+    });
 }
 
 async function playerCharacterRecoveryRoute(req, res, path) {
