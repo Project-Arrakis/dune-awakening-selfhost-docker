@@ -14282,6 +14282,8 @@ function baseDeleteAlreadyGone(message) {
 //     a failed safety backup is not about any one base, and deleting others
 //     without it would defeat the point just the same. Every entry stays
 //     queued and is retried, backup included, on the next tick.
+const BASE_DELETE_RESERVATION_MAX_MS = 15 * 60 * 1000;
+
 export async function flushBaseDeletes(db, repoRoot, { now = Date.now, onBeforeApply, ignoreRetryBackoff = false, trustedDownPartitionIds } = {}) {
   const pending = listQueuedBaseDeletes(repoRoot);
   if (!pending.length) return { flushed: [], pending: 0 };
@@ -14300,6 +14302,17 @@ export async function flushBaseDeletes(db, repoRoot, { now = Date.now, onBeforeA
       const message = `Queued for longer than the ${Math.round(pendingBaseDeleteMaxAgeMs() / 3600000)}h limit without being applied.`;
       outcomes.set(entry.baseId, { queuedAt: entry.queuedAt, keep: false });
       flushed.push({ baseId: entry.baseId, map: entry.map, partitionId: entry.partitionId, ok: false, expired: true, dropped: true, error: message });
+      continue;
+    }
+    // A delete request reserves its base with an entry that has no map and no partition while it prepares (exports the base,
+    // writes the base backup file, takes the safety backup). Partition 0 counts as write-safe, so without this check the tick
+    // would delete the base underneath that request, before its backup file exists. A reservation that was never replaced or
+    // removed (the process died mid-request) is dropped after BASE_DELETE_RESERVATION_MAX_MS so it cannot block the base forever.
+    if (!entry.map && !(entry.partitionId > 0)) {
+      if (Number.isFinite(queuedMs) && timestamp - queuedMs >= BASE_DELETE_RESERVATION_MAX_MS) {
+        outcomes.set(entry.baseId, { queuedAt: entry.queuedAt, keep: false });
+        flushed.push({ baseId: entry.baseId, map: entry.map, partitionId: entry.partitionId, ok: false, expired: true, dropped: true, error: "A delete request reserved this base and never finished; the reservation was removed and the base was not deleted." });
+      }
       continue;
     }
     if (!(await entryWriteSafe(db, observed, entry, now, trustedDownPartitionIds))) continue;

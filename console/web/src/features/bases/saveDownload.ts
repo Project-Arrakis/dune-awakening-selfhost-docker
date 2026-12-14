@@ -9,5 +9,6 @@ export async function saveDownload(response: Response, fallbackName: string) {
   anchor.href = url;
   anchor.download = filename;
   anchor.click();
-  URL.revokeObjectURL(url);
+  // Not revoked at once: some browsers start the save after the click returns.
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }

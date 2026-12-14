@@ -49,7 +49,7 @@ database routine of its own. See [DATABASE.md](../architecture/DATABASE.md) §9.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `DELETE` | `/api/bases/:baseId` | Delete the base. Body: `{ confirmation: "DELETE BASE" }`. |
+| `DELETE` | `/api/bases/:baseId` | Delete the base. Body: `{ confirmation: "DELETE BASE", jsonBackup?: "none" \| "client" \| "server" }`. See [Base backup file](#base-backup-file). |
 | `DELETE` | `/api/bases/:baseId/queued-delete` | Cancel a pending queued delete. No confirmation phrase — cancelling is reversible. |
 | `GET` | `/api/bases/pending-deletes` | Pending queue, grouped by `(map, partitionId)` the same way `/api/bases/pending-refills` is. |
 
@@ -196,6 +196,55 @@ battlegroup restart), **one backup covers the entire batch** rather than one
 per base — a full database backup is not cheap, and there is no additional
 safety benefit to repeating it for bases about to be deleted moments apart in
 the same write-safe window.
+
+## Base backup file
+
+The safety backup above is a whole-database backup. A delete can also keep
+**the one base** as a base backup JSON, the same file the Bases panel's
+*Download Base → Base Backup* produces (`GET /api/bases/:baseId/export-backup`),
+which Base Backups can import for any player. The Delete Base dialog always makes a copy
+first and never offers to skip it: by default the browser downloads the file (the same one the
+Download Base Backup button gives) and only then asks for the delete; the other choice has the
+Console write it on the server. The request carries the choice as `jsonBackup`; `"none"` exists
+for direct API callers, who get `"server"` when they send nothing:
+
+| `jsonBackup` | What happens |
+|---|---|
+| `"server"` (default when omitted) | The Console exports the live base and writes it to `runtime/backups/bases/` (or the folder in `CONSOLE_BASE_BACKUP_DIR`, relative to the repo root or absolute — an absolute path outside the repo must be mounted into the console container) **before** anything is queued or deleted. The file is read back and must parse as JSON. If the export or the write fails, nothing is deleted or queued and the error is returned. A direct API call that says nothing gets this. |
+| `"client"` | The browser downloads the file first, then asks for the delete. If the download fails, the delete is never requested. The server only records the choice. |
+| `"none"` | No JSON file. Only the database safety backup. An explicit opt-out for API callers; the dialog never sends it. |
+
+Files are written as the Console's user with mode `0600`; the Console hands `runtime/backups/bases` back to the host user at start-up, like `runtime/backups/system`, so a folder it created while running as root becomes readable after the next restart. Server files are named `<UTC time>_base-<id>_<owner>_<base>.json`, mode `0600`,
+never overwritten, and the write is audited as `base-backups.export` with the
+file name, size and SHA-256. The response's `result.jsonBackup` repeats them.
+For a delete that is queued because the map is live, the file is written at
+request time and shows the base as it was then; the safety backup still runs
+when the queue flushes. A base the export cannot describe (for example one with
+no owner) cannot be deleted with `"client"` or `"server"`; choose `"none"` or
+fix the base first.
+
+Things worth knowing:
+
+- **`"client"` is the browser's word, not the server's.** The Console cannot see
+  whether the browser actually saved the file (the person may cancel a Save As
+  prompt or the browser may block it), so a direct API caller who sends
+  `"client"` gets the same result as `"none"`. The audit entry records the mode
+  that was sent. The Delete Base dialog only moves on after the download call
+  has finished; use `"server"` when the Console must hold the copy.
+- **The file is made safe before the delete.** It is written under a temporary
+  name, flushed to disk, read back and parsed, and only then given its final name
+  (it never replaces an existing file), so a full disk or a crash never leaves a
+  truncated file that looks like a backup. If the export or the write fails, the
+  base is not deleted and nothing is queued.
+- **A request reserves the base while it prepares.** From the moment the request
+  starts until the delete is applied or queued, the base is held in the pending
+  queue with no map or partition. The background flush ignores such entries, and
+  removes one nobody finished after 15 minutes, so the delete cannot be applied
+  underneath a request that has not finished its backup.
+- **A file can outlive a failed delete.** If the file was written and a later
+  step (the database backup or the delete itself) fails, the error names the
+  file; the base is still there.
+
 
 ## Transaction atomicity
 
