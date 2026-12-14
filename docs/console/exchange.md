@@ -414,6 +414,10 @@ saves, run-now, and log clear require `exchange:market-write`. Neither is grante
 that receive `exchange:read`, so by default only the admin tier (`exchange:*`) sees
 the Market Bot button at all. All mutations are rate-limited and audited.
 
+## Excluded listings
+
+The **Excluded** tab previews and, with a typed confirmation, cancels player listings of items the Exchange should never carry. It is described in [excluded-listings.md](excluded-listings.md).
+
 ## Scope
 
 The board itself is strictly read-only over game data — it only *classifies and
