@@ -158,8 +158,16 @@ function parseExchangeExclusions(text) {
   if (!Array.isArray(additions) || additions.some((entry) => !isPlainObject(entry) || typeof entry.id !== "string" || !entry.id.trim())) {
     throw new Error(`${EXCHANGE_EXCLUSIONS_LABEL} has no valid "consoleAdditions" list`);
   }
+  const game = idList(data.game, "game");
+  // An empty or shrunk list is damage, not "the game excludes less": a generator run that lost its input, or a file cut
+  // short at a clean boundary, must not quietly let every game-excluded item back onto the Exchange.
+  if (!game.length) throw new Error(`${EXCHANGE_EXCLUSIONS_LABEL} has no game ids (an empty list is not trusted)`);
+  const recorded = data.provenance?.gameCount;
+  if (Number.isInteger(recorded) && recorded !== game.length) {
+    throw new Error(`${EXCHANGE_EXCLUSIONS_LABEL} lists ${game.length} game ids but its provenance records ${recorded}`);
+  }
   return {
-    game: idList(data.game, "game"),
+    game,
     gameGrantIds: idList(data.gameGrantIds, "gameGrantIds", { optional: true }),
     console: additions.map((entry) => entry.id.trim()),
     build: typeof data.provenance?.gameBuild === "string" ? data.provenance.gameBuild : ""

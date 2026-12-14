@@ -51,6 +51,10 @@
     "legacy-unverified": {
       "decision": "unverified",
       "text": "Absent from the plan since it was generated, not tagged by the game, and no reason was recorded. Whether the exchange lists it has not been checked in game. Recorded here so the gap is visible and a new item cannot join it silently."
+    },
+    "no-price-source": {
+      "decision": "candidate",
+      "text": "Allowed on the Exchange by the game (it does not tag the item) and no longer on the bot's own unsafe list (issue 1655), but there is no price source for it in the game data (no vendor price; the item is not sold by any vendor), and the plan prices rows from the game's vendor prices, so no price was invented. Add a row, priced by the plan's rule, once a source exists. The plan is regenerated, not hand-edited."
     }
   },
   "items": {
@@ -701,6 +705,30 @@
       "BuggyWaterStorage_1_Schematic",
       "OrnithopterLightWaterStorage_1_Schematic",
       "OrnithopterMediumWaterStorage_1_Schematic"
+    ],
+    "no-price-source": [
+      "BuggyBoost_7",
+      "BuggyChassis_7",
+      "BuggyEngine_7",
+      "BuggyHullBackExtra_7",
+      "BuggyHullBack_7",
+      "BuggyHullFront_7",
+      "BuggyInventory_7",
+      "BuggyLocomotion_7",
+      "BuggyMining_Polarcap_6",
+      "ChoamStaticCompactorSchematic",
+      "Combat_Heavy_B1C4_Unique_Top1",
+      "Combat_Light_B1C4_Unique_Helmet1",
+      "Combat_Light_B1C4_Unique_Top1",
+      "Corpse",
+      "Mouse_Corpse",
+      "SandbikeBoost_7",
+      "SandbikeChassis_7",
+      "SandbikeEngine_7",
+      "SandbikeHull_7",
+      "SandbikeInventory_7",
+      "SandbikeLocomotion_7",
+      "SandbikeScanner_7"
     ]
   }
 }

@@ -24,6 +24,23 @@ import { invalidSeedPlanCsvMessage } from "./seedPlanCsvGuard";
 // reference price. Schedules run inside the console API process (no page needs
 // to stay open); every write is preceded by a database backup.
 
+// The one-time notice after the Exchange exclusions changed (issue 1655): a browser remembers that it was dismissed or acted on.
+const RESEED_NOTICE_KEY = "market-bot-exclusions-reseed-notice-dismissed";
+
+function reseedNoticeDismissed() {
+  try {
+    return window.localStorage.getItem(RESEED_NOTICE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function exclusionListLine(state: "ok" | "degraded" | "unavailable", problem: string) {
+  if (state === "degraded") return `Exchange exclusion list is damaged: the last good list is in use. ${problem}`.trim();
+  if (state === "unavailable") return `Exchange exclusion list is unavailable: only Processed Ice and Solari are kept off the Exchange. ${problem}`.trim();
+  return "";
+}
+
 type MarketBotOverlayProps = {
   onClose: () => void;
   onError: (text: string) => void;
@@ -286,6 +303,7 @@ export function MarketBotOverlay({ onClose, onError, confirmAction }: MarketBotO
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
+  const [reseedNoticeHidden, setReseedNoticeHidden] = useState(reseedNoticeDismissed);
   const [probeResult, setProbeResult] = useState<MarketProbeResult | null>(null);
   const [logBatches, setLogBatches] = useState<MarketBuybackLogBatch[]>([]);
 
@@ -551,6 +569,15 @@ export function MarketBotOverlay({ onClose, onError, confirmAction }: MarketBotO
     });
   }
 
+  function dismissReseedNotice() {
+    try {
+      window.localStorage.setItem(RESEED_NOTICE_KEY, "1");
+    } catch {
+      // A browser that cannot store it shows the notice again next time.
+    }
+    setReseedNoticeHidden(true);
+  }
+
   async function runSeedNow() {
     const confirmed = await confirmAction(
       `Reseed the NPC sell market now with the saved schedule settings? The console ${safetyBackups ? "takes a database backup, clears" : "clears (safety backups are off, so no backup is taken)"} the bot's own listings on that exchange, then seeds fresh from the active seed plan. Player listings are never touched.`,
@@ -559,6 +586,7 @@ export function MarketBotOverlay({ onClose, onError, confirmAction }: MarketBotO
     if (!confirmed) return;
     await run("run-seed", async () => {
       const result = await marketBotApi.runSeed();
+      dismissReseedNotice();
       return `Reseed finished: ${result.listingCount ?? "0"} listings on exchange ${result.exchangeId ?? "?"}.${skippedSuffix(result)}`;
     });
   }
@@ -691,6 +719,19 @@ export function MarketBotOverlay({ onClose, onError, confirmAction }: MarketBotO
         {!loading && supported && !planReady && planCatalog.length > 0 && <p className="muted">The active seed plan could not be read. Choose another plan or upload a CSV.</p>}
         {showBot && status && (
           <div className="market-bot-shell">
+            {status.exchangeExclusions && status.exchangeExclusions.state !== "ok" && (
+              <p className="market-bot-notice" role="status">{exclusionListLine(status.exchangeExclusions.state, status.exchangeExclusions.problem)}</p>
+            )}
+            {!reseedNoticeHidden && !status.seed.enabled && exchanges.some((exchange) => exchange.botOrders > 0) && (
+              <div className="market-bot-notice" role="status">
+                <strong>Exclusions changed: reseed to apply</strong>
+                <p>The Market Bot now lists exactly what the game allows on the Exchange. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself.</p>
+                <div className="confirm-modal-actions market-bot-actions">
+                  <button onClick={() => setActiveTab("reseed")}>Open Reseed</button>
+                  <button onClick={dismissReseedNotice}>Dismiss</button>
+                </div>
+              </div>
+            )}
             <div className="market-bot-context">
               <div className="market-bot-plan-manager">
                 <SectionTitle title="Seed Plans" id="market-bot-plans-help" help="Named seed plans are CSV-backed lists the Market Bot can stock. The bundled catalog stays read-only. Set one plan as active to use it for reseeds and buyback price caps. Download CSV exports the selected plan with your Items edits (prices, listings, on/off switches, added items) applied; Upload CSV imports a UTF-8 CSV of names and numbers only (no extra columns, SQL, JSON, or formulas). Save as New Plan stores the selected plan with your Items edits under the name you enter." />
