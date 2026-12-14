@@ -738,7 +738,7 @@ Both routes take the same optional filters: `dungeonId` (exact asset id, e.g. `D
 | POST | `/api/bases/{baseId}/auto-refill` | Enable/disable auto-refill for a base | `baseId`, `enabled` |
 | GET | `/api/bases/auto-refill/settings` | Get the threshold and scan interval for both auto-refill subsystems, with the source (`console`/`env`/`default`), reset value, and range of each | None |
 | POST | `/api/bases/auto-refill/settings` | Save auto-refill thresholds/intervals. A number sets, `null` resets to the env/default layer, an omitted key is unchanged. Rate limited; requires `bases:write-config`, not `bases:mutate` | At least one of `thresholdPercent?`, `windtrapThresholdPercent?`, `waterThresholdPercent?` (1-99), `intervalHours?`, `waterIntervalHours?` (1-168). Whole numbers; `null` resets to the env/default layer, an omitted key is unchanged |
-| GET | `/api/bases/{baseId}/water` | Get a base's water storage containers (count, volume, fill %; blood volume/fill for Blood Purifiers) | `baseId` |
+| GET | `/api/bases/{baseId}/water` | Get a base's water storage containers (count, volume, fill %; blood volume/fill for Blood Purifiers). Built placeables only (unbuilt holograms are left out). A water holder the console has no capacity for comes back with `capacityKnown: false` and `capacity` 0 (volume only, no fill %) | `baseId` |
 | POST | `/api/bases/{baseId}/refill-water` | Refill all base water storage (queued instead if the map isn't safely writable right now). Water only -- blood is never touched | `baseId` |
 | GET | `/api/bases/pending-water-refills` | List queued water refills, grouped by restart target | None |
 | DELETE | `/api/bases/{baseId}/queued-water-refill` | Cancel a base's queued water refill | `baseId` |
