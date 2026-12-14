@@ -46,8 +46,8 @@ test("the vehicle part augment route checks first, takes a backup, stops a live 
   const restart = body.indexOf("restartVehicleRepairTargets", write);
   assert.ok(pending >= 0 && inspect > pending && backup > inspect && stop > backup && write > stop && restart > write,
     `order was pending ${pending}, inspect ${inspect}, backup ${backup}, stop ${stop}, write ${write}, restart ${restart}`);
-  assert.match(body, /target\.connected/);
-  assert.match(body, /stoppedTargets\.push\(target\)/);
+  assert.match(body, /live\.connected/);
+  assert.match(body, /stoppedTargets\.push\(live\)/);
   assert.match(body, /if \(operationError\)/);
   assert.match(body, /DB_BACKUP_ORIGIN: "restore-safety"/);
 });

@@ -222,6 +222,8 @@
     "Loading Themes",
     "Applies to this browser only. Choose Default to restore the standard look.",
     "Palettes: Fedaykin Dune Themes and Tabr (MIT).",
-    "The standard console look."
+    "The standard console look.",
+    "Remove All Augments",
+    "The owner must be offline. A full backup is taken first, and the vehicle's map is stopped and started again if it is running."
   ]
 }
