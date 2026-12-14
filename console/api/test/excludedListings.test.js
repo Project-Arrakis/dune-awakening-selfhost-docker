@@ -36,18 +36,23 @@ function repoWith(files) {
 }
 
 test("the exclusion set is the game-excluded items plus Processed Ice and Solaris Coin, and never Glacial Ice", (t) => {
-  const root = repoWith({ "runtime/data/market-seed-exclusions.json": JSON.stringify({ items: { "game-excluded": ["ContractThing", "Other_Patent"], "ice-buyback-loop": ["GlacialIce", "ProcessedIce"], placeholder: ["NpcOnly"] } }) });
+  // The same file the Market Bot reads (runtime/data/market-exchange-exclusions.json): the game list plus the Console additions.
+  const root = repoWith({
+    "runtime/data/market-exchange-exclusions.json": JSON.stringify({ game: ["ContractThing", "Other_Patent"], consoleAdditions: [{ id: "ProcessedIce", reason: "currency" }, { id: "ExtraCurrency", reason: "test" }] }),
+    // The older seed-plan exclusions (NPC-only variants, ice loop ids) are NOT listing exclusions.
+    "runtime/data/market-seed-exclusions.json": JSON.stringify({ items: { "game-excluded": ["OldSeedListOnly"], "ice-buyback-loop": ["GlacialIce", "ProcessedIce"], placeholder: ["NpcOnly"] } })
+  });
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const ids = excludedListingTemplateIds(root);
-  assert.deepEqual([...ids].sort(), ["ContractThing", "Other_Patent", "ProcessedIce", "SolarisCoin"]);
+  assert.deepEqual([...ids].sort(), ["ContractThing", "ExtraCurrency", "Other_Patent", "ProcessedIce", "SolarisCoin"]);
   assert.ok(!ids.includes("GlacialIce"), "Glacial Ice is a farmed resource, players may list it");
-  assert.ok(!ids.includes("NpcOnly"), "only the game-excluded reason and the currencies count");
+  assert.ok(!ids.includes("NpcOnly") && !ids.includes("OldSeedListOnly"), "only the Exchange exclusions file and the currencies count");
   assert.deepEqual([...EXCLUDED_LISTING_CURRENCY_IDS], ["ProcessedIce", "SolarisCoin"]);
 });
 
 test("a missing or damaged exclusions file still leaves the currency ids", (t) => {
   const missing = mkdtempSync(join(tmpdir(), "excluded-set-"));
-  const damaged = repoWith({ "runtime/data/market-seed-exclusions.json": "{ not json" });
+  const damaged = repoWith({ "runtime/data/market-exchange-exclusions.json": "{ not json" });
   t.after(() => { rmSync(missing, { recursive: true, force: true }); rmSync(damaged, { recursive: true, force: true }); });
   assert.deepEqual([...excludedListingTemplateIds(missing)].sort(), ["ProcessedIce", "SolarisCoin"]);
   assert.deepEqual([...excludedListingTemplateIds(damaged)].sort(), ["ProcessedIce", "SolarisCoin"]);
@@ -58,7 +63,11 @@ test("the real shipped exclusions file yields a set with the currencies and the 
   const ids = excludedListingTemplateIds(repoRoot);
   assert.ok(ids.includes("ProcessedIce") && ids.includes("SolarisCoin"));
   assert.ok(!ids.includes("GlacialIce"));
-  assert.ok(ids.length > 300, `expected the game-excluded items, got ${ids.length}`);
+  assert.ok(ids.length > 600, `expected the game-excluded items, got ${ids.length}`);
+  const shipped = JSON.parse(readFileSync(join(repoRoot, "runtime/data/market-exchange-exclusions.json"), "utf8"));
+  for (const id of shipped.game) assert.ok(ids.includes(id), `${id} is on the shipped game list`);
+  for (const entry of shipped.consoleAdditions) assert.ok(ids.includes(entry.id), `${entry.id} is a shipped Console addition`);
+  assert.ok(EXCLUDED_LISTING_CURRENCY_IDS.every((id) => ids.includes(id)));
 });
 
 test("fee estimate: round(price x initial stack x percent / 100) in exact integer maths", () => {

@@ -94,7 +94,7 @@ function tempRepo() {
   const root = mkdtempSync(join(tmpdir(), "excluded-listings-"));
   mkdirSync(join(root, "runtime/data"), { recursive: true });
   mkdirSync(join(root, "runtime/generated"), { recursive: true });
-  writeFileSync(join(root, "runtime/data/market-seed-exclusions.json"), JSON.stringify({ items: { "game-excluded": ["ContractThing"] } }));
+  writeFileSync(join(root, "runtime/data/market-exchange-exclusions.json"), JSON.stringify({ game: ["ContractThing"], consoleAdditions: [{ id: "ProcessedIce", reason: "test" }] }));
   writeFileSync(join(root, "runtime/generated/image-tags.env"), `DUNE_WORLD_IMAGE_TAG=${TEST_BUILD}-1-shipping\n`);
   return root;
 }
