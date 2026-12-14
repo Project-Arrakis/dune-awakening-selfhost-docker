@@ -66,6 +66,9 @@ export function redactSharedWith(result) {
   if (Array.isArray(result.rows)) {
     out.rows = result.rows.map((row) => {
       const next = { ...row, shared_with: [] };
+      // The part editor's owner character id may belong to another account (a reassigned rank-1 holder sees the vehicle).
+      if ("ownerPlayerId" in next) next.ownerPlayerId = null;
+      delete next.ownerAccountId;
       for (const key of ["owner", "owner_name"]) if (key in next) next[key] = "You";
       return next;
     });
