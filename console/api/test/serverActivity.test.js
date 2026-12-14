@@ -218,6 +218,28 @@ test("wallet-scoped Exchange history requires an interactive Server Activity ses
   assert.match((await invalid.json()).error, /Invalid Exchange transaction interval/);
 });
 
+test("the password-login reply carries the Server Activity flag, so the tab shows without a page reload", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "activity-login-flag-"));
+  const password = "Fixture-Activity-Login-Password";
+  mkdirSync(join(root, "runtime/secrets"), { recursive: true });
+  const { ready, stop } = startTestConsole({
+    DUNE_DOCKER_DIR: root, ADMIN_MOCK_MODE: "1", ADMIN_AUTH_DISABLED: "0", ADMIN_PASSWORD: password,
+    ADMIN_ALLOWED_IPS: "", DUNE_CONFIGURED_ADMIN_ALLOWED_IPS: ""
+  });
+  t.after(async () => { await stop(); rmSync(root, { recursive: true, force: true }); });
+  const base = await ready;
+  const login = await fetch(`${base}/api/auth/login`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password })
+  });
+  assert.equal(login.status, 200);
+  const body = await login.json();
+  assert.equal(body.authenticated, true);
+  assert.equal(body.serverActivity, true, "an owner login must report Server Activity access");
+  const cookie = login.headers.get("set-cookie").split(";", 1)[0];
+  const state = await fetch(`${base}/api/auth/state`, { headers: { cookie } }).then((r) => r.json());
+  assert.equal(state.serverActivity, body.serverActivity, "the login reply and the session state agree");
+});
+
 test("Server Activity cheat flags validate their filters", () => {
   assert.deepEqual(cheatFlagFilters(null, null), { type: "", minSeverity: "" });
   assert.deepEqual(cheatFlagFilters("player_died", "review"), { type: "player_died", minSeverity: "review" });

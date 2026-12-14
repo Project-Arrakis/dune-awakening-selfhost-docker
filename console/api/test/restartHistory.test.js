@@ -137,6 +137,17 @@ test("restart-history.jsonl is handed back by the root-ownership repair (issue #
   assert.match(repair, /resolve\(repoRoot, "runtime\/generated\/restart-history\.jsonl"\)/);
 });
 
+// The scripts the Console runs take flock on a lock file next to the state file (restart-history.sh,
+// map-modes.sh, autoscaler.sh). A root-run Console creates those lock files root-owned, and the host
+// user's "dune maps set" then fails on the redirect with permission denied (merge of upstream 050dcea1).
+test("the lock files that sit next to repaired state files are handed back by the root-ownership repair (issue #1132)", () => {
+  const source = readFileSync(new URL("../src/config.js", import.meta.url), "utf8");
+  const repair = source.slice(source.indexOf("function repairRootOwnedHostState"));
+  for (const file of ["restart-history.jsonl.lock", "map-runtime-modes.json.lock", "autoscaler-idle.tsv.lock"]) {
+    assert.ok(repair.includes(`resolve(repoRoot, "runtime/generated/${file}")`), `${file} is in the repair list`);
+  }
+});
+
 test("rotating an oversized history keeps the newest rows rather than emptying the file", () => {
   const file = join(mkdtempSync(join(tmpdir(), "restart-history-")), "history.jsonl");
   const row = (id) => ({ id, startedAt: "2026-01-01T00:00:00Z", finishedAt: "2026-01-01T00:01:00Z", scope: "map", target: "x".repeat(150), source: "Console", reason: "r".repeat(150), result: "Succeeded", durationSeconds: 1 });
