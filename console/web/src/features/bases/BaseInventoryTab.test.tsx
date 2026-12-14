@@ -2827,6 +2827,41 @@ describe("BaseInventoryTab", () => {
       expect(addGrade().value).toBe("0");
     });
 
+    // #1640: the catalog says which items take a grade. A resource gets a disabled picker showing 0 and the add
+    // sends 0; gear keeps its picker. A catalog row without the flag (an older API) keeps the picker as it was.
+    it("Add: the grade picker is disabled at 0 for an item that takes no grade, and the add sends 0", async () => {
+      const graded = STACKED_CATALOG.map((item) => item.id === "ScrapMetal" ? { ...item, takesGrade: false } : item.id === "UniqueSword_05" ? { ...item, takesGrade: true } : item);
+      mockInventory();
+      mockCatalog(graded);
+      vi.mocked(basesApi.addContainerItem).mockResolvedValue({ supported: true, result: { ok: true, message: "ScrapMetal x5 was added.", capacity: { usedSlots: 4, maxSlots: 45 } } } as never);
+      renderTab();
+      await loaded();
+      await openVaultContents();
+      await openAddPanel();
+      await pickCatalogItem("UniqueSword_05");
+      expect(addGrade().disabled).toBe(false);
+      fireEvent.change(addGrade(), { target: { value: "4" } });
+      expect(addGrade().value).toBe("4");
+      await pickCatalogItem("ScrapMetal");
+      expect(addGrade().disabled).toBe(true);
+      expect(addGrade().value).toBe("0");
+      fireEvent.change(addQuantity(), { target: { value: "5" } });
+      fireEvent.click(addSubmit());
+      await waitFor(() => expect(basesApi.addContainerItem).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(basesApi.addContainerItem).mock.calls[0][2]).toMatchObject({ itemId: "ScrapMetal", quantity: 5, quality: 0 });
+    });
+
+    it("Add: a catalog row without takesGrade (an older API) keeps the grade picker enabled", async () => {
+      mockInventory();
+      mockCatalog(STACKED_CATALOG);
+      renderTab();
+      await loaded();
+      await openVaultContents();
+      await openAddPanel();
+      await pickCatalogItem("ScrapMetal");
+      expect(addGrade().disabled).toBe(false);
+    });
+
     it("Add: the form starts over after a successful add, and keeps its values after a failed one", async () => {
       mockInventory();
       mockCatalog(STACKED_CATALOG);
