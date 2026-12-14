@@ -7,10 +7,12 @@ import { CHEST, GENERATOR, ORPHAN_PLACEABLE, REFINERY, withBaseContainerDatabase
 
 // Fork issue #1638 (decision 5 of #1615): the Storage-tab give and fill take a bare actor id. Like the
 // base routes they must prove what the id is before they write: only what the Storage tab itself lists
-// is a target, a Storage-group placeable that is no ghost and has an owner, or a vehicle.
+// is a target: a Storage-group placeable that is no ghost, has an owner entity and resolves to a base through
+// the claim chain (the same proof the base routes use), or a vehicle. On the live-copy database every one of the
+// 1143 Storage placeables the tab lists resolves, so the claim chain refuses nothing real.
 // Real PostgreSQL, the shared base-container fixture: CHEST is a storage chest at a base, GENERATOR and
 // REFINERY are other kinds of placeable at the same base, ORPHAN_PLACEABLE is a storage chest whose owner
-// entity is tied to no building (the tab still lists it). A player's backpack is an inventory of an actor
+// entity is tied to no base. A player's backpack is an inventory of an actor
 // that is no placeable and no vehicle.
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const PLAYER_ACTOR = 9100;
@@ -48,7 +50,6 @@ const GIVE = { templateId: "ScrapMetal", quantity: 5 };
 
 for (const [label, actor] of [
   ["a storage chest at a base", CHEST],
-  ["a storage chest the tab lists although its entity is tied to no building", ORPHAN_PLACEABLE],
   ["a vehicle (the tab lists vehicles too)", VEHICLE_ACTOR]
 ]) {
   test(`real PostgreSQL: the Storage give and fill still work on ${label}`, async (t) => {
@@ -66,6 +67,7 @@ for (const [label, actor] of [
   ["a generator at the base (not a Storage container)", GENERATOR],
   ["a refinery at the base (Refining, not Storage)", REFINERY],
   ["a storage chest with no owner entity (the tab does not list it)", OWNERLESS_CHEST],
+  ["a storage chest whose owner entity is tied to no base through the claim chain", ORPHAN_PLACEABLE],
   ["a player's backpack (an actor that is no placeable)", PLAYER_ACTOR]
 ]) {
   test(`real PostgreSQL: the Storage give refuses ${label} and writes nothing`, async (t) => {
