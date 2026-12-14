@@ -77,6 +77,9 @@ export function VehiclePartAugments({ vehicle, module, confirmAction, onError, o
   const nameOf = (id: string) => catalog.find((entry) => entry.id === id)?.name || readableAugment(id);
   const unchanged = selected.length === installed.length && selected.every((id) => installed.includes(id));
   const vehicleLabel = String(vehicle.name || `vehicle ${vehicle.id}`);
+  // A vehicle on a map is edited by stopping that map. The Console has no reliable count of the players on a map, so
+  // it always says so and asks again; a stored or unloaded vehicle is on no map and nothing is stopped.
+  const mapName = Number(vehicle.partition_id) > 0 ? String(vehicle.map || `partition ${vehicle.partition_id}`) : "";
 
   function openEditor() {
     setSelected(installed);
@@ -93,7 +96,9 @@ export function VehiclePartAugments({ vehicle, module, confirmAction, onError, o
       {
         title: "Apply Augments",
         confirmLabel: "Apply",
-        warning: "The owner must be offline. A full backup is taken first, and the vehicle's map is stopped and started again if it is running.",
+        warning: mapName
+          ? `The owner must be offline. A full backup is taken first. If ${mapName} is running it is stopped and started again, which disconnects every player on ${mapName} until it is back.`
+          : "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.",
         details: [
           { label: "Vehicle", value: vehicleLabel, tone: "accent" },
           { label: "Template", value: module.templateId, tone: "accent" },
@@ -105,6 +110,22 @@ export function VehiclePartAugments({ vehicle, module, confirmAction, onError, o
     if (!confirmed) {
       setApplying(false);
       return;
+    }
+    if (mapName) {
+      const stopConfirmed = await confirmAction(
+        `Stop ${mapName} and disconnect every player on it?`,
+        {
+          title: "Disconnect Players",
+          confirmLabel: `Stop ${mapName} and apply`,
+          danger: true,
+          warning: `Everyone playing on ${mapName} is kicked while it restarts, which can take several minutes. The Console cannot tell you how many players are on it.`,
+          details: [{ label: "Map", value: mapName, tone: "danger" }]
+        }
+      );
+      if (!stopConfirmed) {
+        setApplying(false);
+        return;
+      }
     }
     setMessage("");
     try {
