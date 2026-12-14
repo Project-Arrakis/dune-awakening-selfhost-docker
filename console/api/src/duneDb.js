@@ -3179,6 +3179,9 @@ function mapInventoryItemRows(rows) {
       item_name: metadata?.name || "",
       category: metadata?.category || "",
       source: metadata?.source || "",
+      // Same item rule as the give and the edit (#1646): the edit cell offers only what the API would accept.
+      takes_grade: itemTakesGrade(row.template_id),
+      takes_durability: itemMaxDurability(row.template_id) > 0,
       augments: extractAugmentIdsFromStats(stats)
     };
   });

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { updateInventoryItem, updateTableRow } from "../src/duneDb.js";
+import { playerInventory, updateInventoryItem, updateTableRow } from "../src/duneDb.js";
 import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
 
 // Fork issue #1646 (part of #1615): edit follows the give rule. A give stores a grade only where an item
@@ -123,5 +123,16 @@ test("real PostgreSQL: the inventory edit lets a durable item's current durabili
     assert.equal(currentDurability(await row(pool, id)), 60);
     await assert.rejects(() => updateInventoryItem(db, PLAYER_ACTOR, id, { current_durability: 150 }), /durability/i);
     assert.equal(currentDurability(await row(pool, id)), 60);
+  });
+});
+
+test("real PostgreSQL: the player inventory rows say whether an item takes a grade and a durability (the edit cell reads it)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await addItem(pool, "ScrapMetal");
+    await addItem(pool, "AtreLMG1", { stats: FULL });
+    const { rows } = await playerInventory(db, PLAYER_ACTOR);
+    const by = Object.fromEntries(rows.map((r) => [r.template_id, [r.takes_grade, r.takes_durability]]));
+    assert.deepEqual(by, { ScrapMetal: [false, false], AtreLMG1: [true, true] });
   });
 });
