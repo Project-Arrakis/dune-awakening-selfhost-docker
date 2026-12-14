@@ -5796,7 +5796,11 @@ function fakeContainerAddDb(calls, fixtures = {}) {
     augmentRollRows = [],
     insertedRows = null,
     itemColumns = ["id", "inventory_id", "stack_size", "position_index", "template_id", "stats", "quality_level"],
-    tables = null
+    tables = null,
+    // Issue 1369: every occupied position (the lowest-free-slot read) and the
+    // rows the volume total is summed from.
+    positionRows = [],
+    volumeRows = []
   } = fixtures;
   const run = async (text, values = []) => {
     calls.push({ text, values });
@@ -5822,6 +5826,9 @@ function fakeContainerAddDb(calls, fixtures = {}) {
     if (text.includes("requested_claims")) return { rows: containerRows };
     if (text.includes("count(*)::int as count")) return { rows: [{ count }] };
     if (text.includes("max(position_index)")) return { rows: [{ position_index: maxPositionIndex + 1 }] };
+    if (text.includes("select position_index from dune.items where inventory_id")) return { rows: positionRows };
+    // The add reads the column only when the schema has it; without it the same query selects null::real instead.
+    if (/select template_id, stack_size, (volume_override|null::real as volume_override) from dune\.items/.test(text)) return { rows: volumeRows };
     if (text.includes("FAugmentItemStats")) return { rows: augmentRollRows };
     if (text.includes("FAugmentedItemStats")) return { rows: [] };
     if (text.includes("insert into dune.items")) {
@@ -6052,6 +6059,170 @@ test("container item add starts an empty container at slot zero", async () => {
   const db = fakeContainerAddDb(calls, { containerRows: [CONTAINER_ADD_ROW], count: 0, maxPositionIndex: -1 });
   await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
   assert.equal(insertCalls(calls)[0].values[4], 0);
+});
+
+// Issue 1369: max(position_index)+1 can land past the last slot when the top
+// slot is taken while the container is not full (Storage Give claims the
+// highest free slots). The row must stay inside the grid.
+test("container item add falls back to the lowest free slot when max+1 would leave the grid", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [CONTAINER_ADD_ROW], count: 4, maxPositionIndex: 44,
+    positionRows: [{ position_index: 0 }, { position_index: 1 }, { position_index: 2 }, { position_index: 44 }]
+  });
+  const result = await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
+  assert.equal(insertCalls(calls)[0].values[4], 3);
+  assert.equal(result.added.positionIndex, 3);
+});
+
+test("container item add keeps max+1 while it is inside the grid", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, { containerRows: [CONTAINER_ADD_ROW], count: 8, maxPositionIndex: 43 });
+  await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
+  assert.equal(insertCalls(calls)[0].values[4], 44);
+  assert.equal(calls.some((call) => call.text.includes("select position_index from dune.items")), false,
+    "the occupied-slot read is only needed when max+1 leaves the grid");
+});
+
+test("container item add never picks an occupied slot, even for duplicate or out-of-range rows", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [CONTAINER_ADD_ROW], count: 6, maxPositionIndex: 90,
+    positionRows: [0, 0, 1, 2, 45, 90].map((position_index) => ({ position_index }))
+  });
+  await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
+  assert.equal(insertCalls(calls)[0].values[4], 3);
+});
+
+test("container item add never writes a negative slot when every existing index is below -1", async () => {
+  const calls = [];
+  // max(position_index) = -3 gives -3 + 1 = -2, which is outside the grid.
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [CONTAINER_ADD_ROW], count: 2, maxPositionIndex: -3,
+    positionRows: [{ position_index: -3 }, { position_index: -5 }]
+  });
+  await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
+  assert.equal(insertCalls(calls)[0].values[4], 0);
+});
+
+test("container item add refuses rather than write outside the grid when no in-range slot is free", async () => {
+  const calls = [];
+  // count says there is room (44 of 45) but every in-range slot is taken: the
+  // indexes are inconsistent, so nothing is written.
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [CONTAINER_ADD_ROW], count: 44, maxPositionIndex: 44,
+    positionRows: Array.from({ length: 45 }, (_, position_index) => ({ position_index }))
+  });
+  await assert.rejects(
+    () => addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 }),
+    /Could not determine a safe item slot/
+  );
+  assert.equal(insertCalls(calls).length, 0);
+});
+
+test("container item add keeps max+1 for an uncapped container", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [{ ...CONTAINER_ADD_ROW, max_item_count: 0 }], count: 3, maxPositionIndex: 200
+  });
+  await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
+  assert.equal(insertCalls(calls)[0].values[4], 201);
+});
+
+// Issue 1369: the add had no volume limit at all.
+test("container item add clamps the quantity to the container's remaining volume", async () => {
+  const calls = [];
+  // ScrapMetal is 0.15 each: 40 resident = 6.0 of 9, so 3.0 left = 20 units.
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [{ ...CONTAINER_ADD_ROW, max_item_volume: 9 }], count: 1, maxPositionIndex: 0,
+    volumeRows: [{ template_id: "ScrapMetal", stack_size: 40, volume_override: null }]
+  });
+  const result = await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 100 });
+  assert.equal(insertCalls(calls)[0].values[2], 20);
+  assert.equal(result.clamped, true);
+  assert.equal(result.clampReason, "volume");
+  assert.equal(result.requested, 100);
+  assert.match(result.message, /remaining volume/);
+});
+
+test("container item add refuses when not even one unit fits the remaining volume", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [{ ...CONTAINER_ADD_ROW, max_item_volume: 7.05 }], count: 1, maxPositionIndex: 0,
+    volumeRows: [{ template_id: "ScrapMetal", stack_size: 47, volume_override: null }]
+  });
+  await assert.rejects(
+    () => addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 }),
+    /full by volume/
+  );
+  assert.equal(insertCalls(calls).length, 0);
+});
+
+test("container item add counts an explicit per-unit volume_override times the stack", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [{ ...CONTAINER_ADD_ROW, max_item_volume: 10 }], count: 1, maxPositionIndex: 0,
+    volumeRows: [{ template_id: "ScrapMetal", stack_size: 8, volume_override: 1 }]
+  });
+  const result = await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 50 });
+  assert.equal(result.added.quantity, 13);
+});
+
+test("container item add takes the volume limit from the route's itemVolume when one is given", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [{ ...CONTAINER_ADD_ROW, max_item_volume: 10 }], count: 0, maxPositionIndex: -1
+  });
+  // 2.5 per unit overrides the catalog's 0.15: 4 fit in 10.
+  const result = await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 9, itemVolume: 2.5 });
+  assert.equal(result.added.quantity, 4);
+  assert.equal(result.clampReason, "volume");
+});
+
+test("container item add applies no volume limit when the container has none or the item has no volume", async () => {
+  for (const [row, itemId] of [
+    [{ ...CONTAINER_ADD_ROW, max_item_volume: 0 }, "ScrapMetal"],
+    [{ ...CONTAINER_ADD_ROW }, "ScrapMetal"],
+    [{ ...CONTAINER_ADD_ROW, max_item_volume: 1 }, "TotallyUncataloguedTestItem"]
+  ]) {
+    const calls = [];
+    const db = fakeContainerAddDb(calls, { containerRows: [row], count: 1, maxPositionIndex: 0 });
+    const result = await addBaseContainerItem(db, 16836, 42, { itemId, quantity: 400 });
+    assert.equal(result.added.quantity, 400);
+    assert.equal(result.clamped, false);
+  }
+});
+
+test("container item add refuses to guess the volume of a container holding an unknown-volume item", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [{ ...CONTAINER_ADD_ROW, max_item_volume: 100 }], count: 1, maxPositionIndex: 0,
+    volumeRows: [{ template_id: "TotallyUncataloguedTestItem", stack_size: 3, volume_override: null }]
+  });
+  await assert.rejects(
+    () => addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 }),
+    /volume cannot be calculated safely/
+  );
+  assert.equal(insertCalls(calls).length, 0);
+});
+
+test("container item add reports a stack-limit clamp as such", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, { containerRows: [CONTAINER_ADD_ROW], count: 0, maxPositionIndex: -1 });
+  const result = await addBaseContainerItem(db, 16836, 42, { itemId: "MelangeSpice", quantity: 1200 });
+  assert.equal(result.clamped, true);
+  assert.equal(result.clampReason, "stack-limit");
+});
+
+test("container item add reads the volume only after taking the inventory lock", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [{ ...CONTAINER_ADD_ROW, max_item_volume: 10 }], count: 0, maxPositionIndex: -1
+  });
+  await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
+  const lockAt = calls.findIndex((call) => call.text.includes("for update of inv"));
+  const volumeAt = calls.findIndex((call) => /select template_id, stack_size, (volume_override|null::real as volume_override) from dune\.items/.test(call.text));
+  assert.ok(lockAt >= 0 && volumeAt > lockAt, "volume read must follow the lock");
 });
 
 test("container item add never merges into an existing stack of the same template", async () => {
