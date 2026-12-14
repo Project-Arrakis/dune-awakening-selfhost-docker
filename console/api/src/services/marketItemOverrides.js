@@ -120,17 +120,50 @@ function resolveSeedPlanFile(repoRoot) {
   return existsSync(addonFallback) ? addonFallback : null;
 }
 
-// The upstream generator's own blocklist (NPC-only weapon variants,
-// story-unique items, etc.) — used here as a hard block, not a warning.
-export function readUnsafeTemplateIds(repoRoot) {
-  const path = resolveSeedPlanFile(repoRoot);
-  if (!path) return [];
+// Items the Exchange must never carry: Processed Ice is a currency, and a vendor price for it or for Glacial Ice
+// would let buyback pay for a free refining loop. Built in, so a missing or damaged data file cannot open the hole;
+// the same ids are recorded under the "ice-buyback-loop" reason in runtime/data/market-seed-exclusions.json and a
+// test fails if the two lists differ.
+export const HARD_DENIED_MARKET_TEMPLATE_IDS = Object.freeze(["GlacialIce", "ProcessedIce"]);
+const EXCLUSIONS_FILE = "runtime/data/market-seed-exclusions.json";
+const HARD_DENY_REASON = "ice-buyback-loop";
+const exclusionsFileCache = new Map();
+
+// The built-in ids plus whatever the exclusions file lists under the ice reason right now.
+function hardDeniedTemplateIds(repoRoot) {
+  const ids = new Set(HARD_DENIED_MARKET_TEMPLATE_IDS);
   try {
-    readSeedPlanCached(path);
-    return [...(seedPlanFileCache.get(path)?.unsafeIds || [])];
+    const path = resolve(repoRoot, EXCLUSIONS_FILE);
+    const stat = statSync(path, { bigint: true });
+    const stamp = `${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`;
+    let fromFile = exclusionsFileCache.get(path);
+    if (!fromFile || fromFile.stamp !== stamp) {
+      const list = JSON.parse(readFileSync(path, "utf8"))?.items?.[HARD_DENY_REASON];
+      fromFile = { stamp, ids: Array.isArray(list) ? list.map(String).filter(Boolean) : [] };
+      if (exclusionsFileCache.size > 16) exclusionsFileCache.clear();
+      exclusionsFileCache.set(path, fromFile);
+    }
+    for (const id of fromFile.ids) ids.add(id);
   } catch {
-    return [];
+    // No file or a damaged one: the built-in ids still apply.
   }
+  return ids;
+}
+
+// The upstream generator's own blocklist (NPC-only weapon variants,
+// story-unique items, etc.) plus the hard-denied ids — used here as a hard block, not a warning.
+export function readUnsafeTemplateIds(repoRoot) {
+  const ids = hardDeniedTemplateIds(repoRoot);
+  const path = resolveSeedPlanFile(repoRoot);
+  if (path) {
+    try {
+      readSeedPlanCached(path);
+      for (const id of seedPlanFileCache.get(path)?.unsafeIds || []) ids.add(id);
+    } catch {
+      // An unreadable plan leaves only the hard-denied ids.
+    }
+  }
+  return [...ids];
 }
 
 // templateId -> content pack id, from the shipped plan. Keyed by template so a
@@ -302,6 +335,7 @@ export function saveMarketItemOverrides(repoRoot, payload = {}) {
     throw new Error("Bot item overrides payload must be a JSON object.");
   }
   const unsafeSet = new Set(readUnsafeTemplateIds(repoRoot));
+  const hardDenied = hardDeniedTemplateIds(repoRoot);
   const baseTemplateIds = new Set(readBaseMarketTemplateIds(repoRoot));
   const previous = readMarketItemOverrides(repoRoot);
   const nextOverrides = {};
@@ -313,6 +347,7 @@ export function saveMarketItemOverrides(repoRoot, payload = {}) {
   }
   for (const [rawId, byQuality] of Object.entries(payload.overrides || {})) {
     const templateId = validateTemplateId(rawId);
+    if (hardDenied.has(templateId)) throw new Error(`${templateId} is a currency item that the Exchange never sells, so it cannot be edited.`);
     if (unsafeSet.has(templateId)) throw new Error(`${templateId} is flagged unsafe and cannot be edited.`);
     if (!isPlainObject(byQuality)) throw new Error(`Item override for ${templateId} must be an object keyed by quality level.`);
     for (const [rawQuality, rawRow] of Object.entries(byQuality)) {
@@ -335,6 +370,7 @@ export function saveMarketItemOverrides(repoRoot, payload = {}) {
 
   for (const [rawId, rawRow] of Object.entries(payload.newItems || {})) {
     const templateId = validateTemplateId(rawId);
+    if (hardDenied.has(templateId)) throw new Error(`${templateId} is a currency item that the Exchange never sells, so it cannot be added.`);
     if (unsafeSet.has(templateId)) throw new Error(`${templateId} is flagged unsafe and cannot be added.`);
     if (baseTemplateIds.has(templateId)) throw new Error(`${templateId} is already in the base catalog; edit it there instead of adding it as new.`);
     const catalogEntry = findCatalogEntry(repoRoot, templateId);
@@ -371,7 +407,7 @@ function newItemStatsJson(durCur, durMax) {
 // enabled:false plan row, or unsafe id) is dropped entirely, matching what the old commodityStacks-only
 // override could never do for anything outside its ~30-item allowlist.
 export function mergeMarketSeedPlanWithOverrides(plan, overrides, unsafeIds = []) {
-  const unsafeSet = new Set(unsafeIds);
+  const unsafeSet = new Set([...unsafeIds, ...HARD_DENIED_MARKET_TEMPLATE_IDS]);
   const overrideMap = overrides?.overrides || {};
   const newItems = overrides?.newItems || {};
   const planKeys = planRowKeys(plan);
@@ -406,7 +442,7 @@ export function mergeMarketSeedPlanWithOverrides(plan, overrides, unsafeIds = []
 // price per template+grade). Listings overrides don't apply here; only price
 // and enabled/disable matter for a buyback cap.
 export function mergeBuybackSeedPlanWithOverrides(plan, overrides, unsafeIds = []) {
-  const unsafeSet = new Set(unsafeIds);
+  const unsafeSet = new Set([...unsafeIds, ...HARD_DENIED_MARKET_TEMPLATE_IDS]);
   const overrideMap = overrides?.overrides || {};
   const newItems = overrides?.newItems || {};
   const planKeys = planRowKeys(plan);

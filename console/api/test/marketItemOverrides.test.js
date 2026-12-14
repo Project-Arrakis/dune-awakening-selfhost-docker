@@ -108,11 +108,12 @@ test("readMarketItemOverrides returns empty defaults when no file exists", () =>
   });
 });
 
-test("readUnsafeTemplateIds returns [] when no plan file exists, and the plan's list when present", () => {
+test("readUnsafeTemplateIds returns only the always-denied ice ids when no plan file exists, and adds the plan's list when present", () => {
+  const ICE = ["GlacialIce", "ProcessedIce"];
   withRepo((repo) => {
-    assert.deepEqual(readUnsafeTemplateIds(repo), []);
+    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ICE);
     seedPlanFile(repo, { unsafeTemplateIds: ["BadItem1"] });
-    assert.deepEqual(readUnsafeTemplateIds(repo), ["BadItem1"]);
+    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ["BadItem1", ...ICE]);
   });
 });
 
