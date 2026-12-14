@@ -186,3 +186,5 @@ The jobs that cover this work, all required by the `release-gate` job in
 
 Canary link that answers 503: [temporary 503](https://httpbin.org/status/503)
 
+
+Canary broken link: [missing file](./no-such-canary-file.md)
