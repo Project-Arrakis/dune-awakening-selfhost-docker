@@ -8528,17 +8528,23 @@ export async function unlockCraftingRecipe(db, id, { recipeId }) {
       for update`, [player.actorId]);
     if (!current.rows.length) throw new UnsupportedCapabilityError(`CraftingRecipesLibraryActorComponent not found for player ${player.actorId}.`);
     const recipes = Array.isArray(current.rows[0]?.recipes) ? current.rows[0].recipes : [];
-    if (recipes.some((recipe) => recipe?.BaseRecipeId?.Name === safeRecipeId)) {
-      return { ok: true, player, recipeId: safeRecipeId, alreadyUnlocked: true };
-    }
-    // Giving the recipe gives what the research entry gives, so the game's lock on that entry holds here too. The player's row
-    // is already locked by the select above; this reads the research list of the same row.
+    // The player's row is already locked by the select above; this reads the research list of the same row.
     const research = await tx.query(`
-      select properties->'TechKnowledgePlayerComponent'->'m_TechKnowledge'->'m_TechKnowledgeData' as items
+      select properties ? 'TechKnowledgePlayerComponent' as present,
+             properties->'TechKnowledgePlayerComponent'->'m_TechKnowledge'->'m_TechKnowledgeData' as items
       from dune.actors
       where id = $1
       for update`, [player.actorId]);
-    refuseGameLockedResearch(researchKeysForUnlockId(safeRecipeId), Array.isArray(research.rows[0]?.items) ? research.rows[0].items : []);
+    const researchState = { present: Boolean(research.rows[0]?.present), items: Array.isArray(research.rows[0]?.items) ? research.rows[0].items : [] };
+    if (recipes.some((recipe) => recipe?.BaseRecipeId?.Name === safeRecipeId)) {
+      // Learned before (possibly by an older console that wrote the library only): give it the research entry the game keeps for
+      // it, unless the game keeps that entry locked.
+      const lock = findResearchLock(researchKeysForUnlockId(safeRecipeId), { items: researchState.items, groupMembers: researchGroupMemberMap() });
+      const written = lock ? 0 : await writeRecipeResearchRows(tx, player.actorId, [safeRecipeId], researchState);
+      return { ok: true, player, recipeId: safeRecipeId, alreadyUnlocked: true, researchWritten: written > 0 };
+    }
+    // Giving the recipe gives what the research entry gives, so the game's lock on that entry holds here too.
+    refuseGameLockedResearch(researchKeysForUnlockId(safeRecipeId), researchState.items);
     const nextRecipes = [...recipes, {
       m_Source: "SchematicPickup",
       m_bIsNew: true,
@@ -8551,7 +8557,98 @@ export async function unlockCraftingRecipe(db, id, { recipeId }) {
       update dune.actors
       set properties = jsonb_set(properties, '{CraftingRecipesLibraryActorComponent,m_KnownItemRecipes}', $2::jsonb, true)
       where id = $1 and properties ? 'CraftingRecipesLibraryActorComponent'`, [player.actorId, JSON.stringify(nextRecipes)]);
-    return { ok: true, player, recipeId: safeRecipeId, alreadyUnlocked: false };
+    const written = await writeRecipeResearchRows(tx, player.actorId, [safeRecipeId], researchState);
+    return { ok: true, player, recipeId: safeRecipeId, alreadyUnlocked: false, researchWritten: written > 0 };
+  });
+}
+
+// #1582: the game keeps a research entry (ItemKey RCP_<recipe>, UnlockedState "Purchased") beside every learned recipe that has a
+// node in the tech tree. A recipe that is only in the recipe library shows as unknown in the game, and its schematic offers no
+// Research Schematic. A recipe has a node when some character in the game database holds that key (the same test the research
+// unlock uses to accept a key); patents, building sets and other recipes without a node get the library entry only.
+//
+// Marks the research entry of every recipe in `recipeIds` that has a node as Purchased, in one write to the character's row, which
+// the caller has locked and read (`state`: whether the character has the TechKnowledge component, and its list). Creates no
+// component: a character without one gets nothing (the library entry stands, as before). The caller has already left out the
+// recipes the game keeps locked. Returns how many entries were written or changed.
+async function writeRecipeResearchRows(tx, actorId, recipeIds, state) {
+  if (!state.present || !recipeIds.length) return 0;
+  const nodeKeys = await scanKnownResearchKeys(tx, recipeIds.map((recipeId) => `RCP_${recipeId}`));
+  let items = state.items;
+  let written = 0;
+  for (const key of nodeKeys) {
+    const marked = markResearchPurchased(items, key);
+    if (!marked.changed) continue;
+    items = marked.items;
+    written += 1;
+  }
+  if (!written) return 0;
+  await tx.query(`
+    update dune.actors
+    set properties = jsonb_set(properties, '{TechKnowledgePlayerComponent,m_TechKnowledge,m_TechKnowledgeData}', $2::jsonb, true)
+    where id = $1 and properties ? 'TechKnowledgePlayerComponent'`, [actorId, JSON.stringify(items)]);
+  return written;
+}
+
+// Reads one character's recipe library and research list (locking the row when `forUpdate`) and works out which learned recipes
+// that have a tech tree node lack a purchased research entry. A recipe whose entry the game keeps locked is named in
+// `skippedLocked` and never written. `repairs` lists { recipeId, itemKey, state } with state "missing" or the stored state.
+async function recipeResearchRepairPlan(db, player, { forUpdate = false } = {}) {
+  const row = await db.query(`
+    select properties->'CraftingRecipesLibraryActorComponent'->'m_KnownItemRecipes' as recipes,
+           properties ? 'TechKnowledgePlayerComponent' as present,
+           properties->'TechKnowledgePlayerComponent'->'m_TechKnowledge'->'m_TechKnowledgeData' as items
+    from dune.actors
+    where id = $1 ${forUpdate ? "for update" : ""}`, [player.actorId]);
+  const recipes = Array.isArray(row.rows[0]?.recipes) ? row.rows[0].recipes : [];
+  const state = { present: Boolean(row.rows[0]?.present), items: Array.isArray(row.rows[0]?.items) ? row.rows[0].items : [] };
+  const plan = { state, repairs: [], skippedLocked: [] };
+  if (!state.present) return plan;
+  const known = [...new Set(recipes.map((recipe) => recipe?.BaseRecipeId?.Name).filter((name) => typeof name === "string" && name))];
+  const nodeKeys = known.length ? await scanKnownResearchKeys(db, known.map((recipeId) => `RCP_${recipeId}`)) : new Set();
+  const own = new Map(state.items.filter((item) => item?.ItemKey).map((item) => [item.ItemKey, item]));
+  const lockContext = { items: state.items, groupMembers: researchGroupMemberMap() };
+  for (const recipeId of known) {
+    const itemKey = `RCP_${recipeId}`;
+    if (!nodeKeys.has(itemKey)) continue;
+    const stored = own.get(itemKey);
+    if (stored?.UnlockedState === "Purchased" && stored.bIsNewEntry === false) continue;
+    if (findResearchLock(researchKeysForUnlockId(recipeId), lockContext)) {
+      plan.skippedLocked.push(recipeId);
+      continue;
+    }
+    plan.repairs.push({ recipeId, itemKey, state: stored ? String(stored.UnlockedState || "Unknown") : "missing" });
+  }
+  return plan;
+}
+
+// Read only: the learned recipes whose research entry is missing or not purchased (#1582), as the repair would write them.
+export async function inspectRecipeResearchRepairs(db, id) {
+  await requireCapability(await supportsCraftingRecipes(db), "Crafting recipes require dune.actors.properties with CraftingRecipesLibraryActorComponent.");
+  await requireCapability(await supportsResearchItems(db), "Research unlocks require dune.actors.properties with TechKnowledgePlayerComponent.");
+  const player = await resolvePlayerMutationTarget(db, id);
+  const plan = await recipeResearchRepairPlan(db, player);
+  return { ok: true, dryRun: true, player, repairCount: plan.repairs.length, repairs: plan.repairs, skippedLocked: plan.skippedLocked };
+}
+
+// Writes the research entries the preview names, in one transaction, and nothing else: the recipe library is not touched.
+// Offline players only, like every other recipe write.
+export async function repairRecipeResearch(db, id) {
+  await requireCapability(await supportsCraftingRecipes(db), "Crafting recipes require dune.actors.properties with CraftingRecipesLibraryActorComponent.");
+  await requireCapability(await supportsResearchItems(db), "Research unlocks require dune.actors.properties with TechKnowledgePlayerComponent.");
+  return db.transaction(async (tx) => {
+    const player = await resolvePlayerMutationTarget(tx, id);
+    requireOfflinePlayer(player, "Crafting recipe research repair");
+    const plan = await recipeResearchRepairPlan(tx, player, { forUpdate: true });
+    let items = plan.state.items;
+    for (const repair of plan.repairs) items = markResearchPurchased(items, repair.itemKey).items;
+    if (plan.repairs.length) {
+      await tx.query(`
+        update dune.actors
+        set properties = jsonb_set(properties, '{TechKnowledgePlayerComponent,m_TechKnowledge,m_TechKnowledgeData}', $2::jsonb, true)
+        where id = $1 and properties ? 'TechKnowledgePlayerComponent'`, [player.actorId, JSON.stringify(items)]);
+    }
+    return { ok: true, dryRun: false, player, repairCount: plan.repairs.length, repairs: plan.repairs, skippedLocked: plan.skippedLocked };
   });
 }
 
@@ -8579,17 +8676,24 @@ export async function unlockAllCraftingRecipes(db, id) {
     // The same game lock as the single unlock (see researchLock.js): a recipe whose research entry the game keeps locked is
     // left out and named instead of written. Only a character that has a ManuallyLocked entry can have such a recipe.
     const research = await tx.query(`
-      select properties->'TechKnowledgePlayerComponent'->'m_TechKnowledge'->'m_TechKnowledgeData' as items
+      select properties ? 'TechKnowledgePlayerComponent' as present,
+             properties->'TechKnowledgePlayerComponent'->'m_TechKnowledge'->'m_TechKnowledgeData' as items
       from dune.actors
       where id = $1`, [player.actorId]);
     const researchItems = Array.isArray(research.rows[0]?.items) ? research.rows[0].items : [];
+    const researchState = { present: Boolean(research.rows[0]?.present), items: researchItems };
     const skippedLocked = [];
     const missing = [];
+    // Every catalogued recipe the game does not keep locked also gets its research entry below (#1582), the ones the character
+    // knew before included: an older console wrote the library only.
+    let researchRecipes = catalogIds;
     if (researchItems.some((item) => item?.UnlockedState === "ManuallyLocked")) {
       const lockContext = { items: researchItems, groupMembers: researchGroupMemberMap() };
+      const lockedIds = new Set(catalogIds.filter((recipeId) => findResearchLock(researchKeysForUnlockId(recipeId), lockContext)));
       for (const recipeId of notKnown) {
-        if (findResearchLock(researchKeysForUnlockId(recipeId), lockContext)) skippedLocked.push(recipeId); else missing.push(recipeId);
+        if (lockedIds.has(recipeId)) skippedLocked.push(recipeId); else missing.push(recipeId);
       }
+      researchRecipes = catalogIds.filter((recipeId) => !lockedIds.has(recipeId));
     } else {
       missing.push(...notKnown);
     }
@@ -8607,7 +8711,8 @@ export async function unlockAllCraftingRecipes(db, id) {
         set properties = jsonb_set(properties, '{CraftingRecipesLibraryActorComponent,m_KnownItemRecipes}', $2::jsonb, true)
         where id = $1 and properties ? 'CraftingRecipesLibraryActorComponent'`, [player.actorId, JSON.stringify(nextRecipes)]);
     }
-    return { ok: true, player, total: catalogIds.length, unlocked: missing.length, alreadyUnlocked: catalogIds.length - missing.length - skippedLocked.length, skippedLocked };
+    const researchWritten = await writeRecipeResearchRows(tx, player.actorId, researchRecipes, researchState);
+    return { ok: true, player, total: catalogIds.length, unlocked: missing.length, alreadyUnlocked: catalogIds.length - missing.length - skippedLocked.length, skippedLocked, researchWritten };
   }, { queryTimeoutMs: 60000 });
 }
 
@@ -8909,9 +9014,14 @@ function augmentCompatibilityCatalog() {
     for (const [name, tags] of Object.entries(data.methodItems || {})) {
       if (Array.isArray(tags)) namedItems.set(normalizeAugmentName(name), tags.map(String));
     }
-    augmentCompatibilityCache = { augments: data.augments || {}, namedItems, equipmentSlots: data.equipmentSlots || {} };
+    // Template id -> item tags, for items the display-name table does not cover. The web picker reads the same table.
+    const aliasItems = new Map();
+    for (const [templateId, tags] of Object.entries(data.itemAliases || {})) {
+      if (Array.isArray(tags)) aliasItems.set(normalizeAugmentName(templateId), tags.map(String));
+    }
+    augmentCompatibilityCache = { augments: data.augments || {}, namedItems, aliasItems, equipmentSlots: data.equipmentSlots || {} };
   } catch {
-    augmentCompatibilityCache = { augments: {}, namedItems: new Map(), equipmentSlots: {} };
+    augmentCompatibilityCache = { augments: {}, namedItems: new Map(), aliasItems: new Map(), equipmentSlots: {} };
   }
   return augmentCompatibilityCache;
 }
@@ -11880,7 +11990,7 @@ function equipmentAugmentProfile(templateId) {
   return Object.hasOwn(equipment, templateId) ? equipment[templateId] : undefined;
 }
 
-function augmentItemKindForTemplate(templateId) {
+export function augmentItemKindForTemplate(templateId) {
   const metadata = augmentTemplateMetadata(templateId);
   const category = String(metadata.category || "").toLowerCase();
   const source = String(metadata.source || "").toLowerCase();
@@ -11917,8 +12027,12 @@ function inferredAugmentItemTags(templateId) {
   const equipment = equipmentAugmentProfile(templateId);
   if (equipment) return [equipment.tag];
   const metadata = augmentTemplateMetadata(templateId);
-  const namedTags = augmentCompatibilityCatalog().namedItems.get(normalizeAugmentName(metadata.name));
+  const catalog = augmentCompatibilityCatalog();
+  const namedTags = catalog.namedItems.get(normalizeAugmentName(metadata.name));
   if (namedTags?.length) return namedTags;
+  // Same order as the web picker (augmentEligibility.ts): equipment profile, display name, then the template id alias.
+  const aliasTags = catalog.aliasItems.get(normalizeAugmentName(templateId));
+  if (aliasTags?.length) return aliasTags;
   return [];
 }
 
@@ -11947,6 +12061,35 @@ function validateAugmentsForTemplate(templateId, augmentIds) {
   if (invalid.length > 0) {
     const guidance = equipment ? "Select compatible augment(s) for this item." : `Select augment(s) that match this ${kind}.`;
     throw new Error(`Cannot apply ${invalid.join(", ")} to ${templateId}. ${guidance}`);
+  }
+}
+
+// Checks the augments of every item in a multi-item grant before the first item is written, with the same rules a
+// single grant applies (validateAugmentsForTemplate), so one refused item refuses the whole set instead of leaving
+// the items before it granted. entries: [{ index, templateId, augments }]. The error names the item (1-based) and
+// carries itemIndex (0-based). The item grade (quality) and augment grade the per-item grant would reject are checked
+// here too, for every item, so none of them can fail after the items before it were granted. An entry with augments
+// but no templateId (the catalog could not resolve it) is left to the per-item path.
+export function preflightItemAugments(entries, { targetOnline = false } = {}) {
+  const wholeGrade = (value, low, high, message) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || Math.trunc(n) !== n || n < low || n > high) throw new Error(message);
+  };
+  for (const [position, entry] of (entries || []).entries()) {
+    const index = Number.isInteger(entry?.index) ? entry.index : position;
+    const templateId = String(entry?.templateId || "");
+    try {
+      if (entry?.quality !== undefined && entry.quality !== null) wholeGrade(entry.quality, 0, 5, "Expected item grade 0-5");
+      if (entry?.augmentQuality !== undefined) wholeGrade(entry.augmentQuality, 1, 5, "Expected augment grade 1-5");
+      const augmentIds = validateAugmentIds(entry?.augments);
+      if (augmentIds.length === 0 || !templateId) continue;
+      validateAugmentsForTemplate(templateId, augmentIds);
+      if (targetOnline) throw new Error("Pre-augmented item grants require the player to be offline.");
+    } catch (error) {
+      const refused = new Error(`Item ${index + 1} (${templateId || "unresolved item"}): ${error?.message || "the item was refused."} Nothing was granted.`);
+      refused.itemIndex = index;
+      throw refused;
+    }
   }
 }
 
@@ -12626,9 +12769,10 @@ export function resolvedItemUnitVolume(templateId, volumeOverride) {
   return null;
 }
 
-export async function inventoryVolumeState(tx, inventoryId) {
+export async function inventoryVolumeState(tx, inventoryId, { hasVolumeOverride = true } = {}) {
+  // A schema without items.volume_override has no per-row override to read: every row then uses the catalog volume.
   const result = await tx.query(
-    "select template_id, stack_size, volume_override from dune.items where inventory_id = $1",
+    `select template_id, stack_size, ${hasVolumeOverride ? "volume_override" : "null::real as volume_override"} from dune.items where inventory_id = $1`,
     [inventoryId]
   );
   let currentVolume = 0;
@@ -15784,9 +15928,12 @@ export async function deleteBaseContainerItem(db, baseId, placeableId, itemId, {
 //
 // The parameter surface is giveItemToStorage's verbatim so resolveCatalogItem's
 // output drops straight in. What it does NOT take is a slot: placement is
-// always max(position_index)+1, and there is no merging into a matching stack,
-// so one add is always exactly one new row in one new slot. Both are contracts
-// the UI states out loud -- see the placement note in the add panel.
+// always max(position_index)+1 -- or, when that would be past the last slot of
+// a slot-capped container, the lowest free in-range slot (issue #1369) -- and
+// there is no merging into a matching stack, so one add is always exactly one
+// new row in one new slot. Both are contracts the UI states out loud -- see the
+// placement note in the add panel. The quantity is also bounded by the
+// container's remaining volume (issue #1369), like Give.
 //
 // No `set local search_path` here, unlike its sibling above. That line exists
 // there because the shipped dune.delete_item/dune.delete_inventory_item carry
@@ -15795,7 +15942,7 @@ export async function deleteBaseContainerItem(db, baseId, placeableId, itemId, {
 // would be cargo-culted noise. Its absence is meaningful.
 export async function addBaseContainerItem(db, baseId, placeableId, {
   itemName = "", itemId = "", templateId = "",
-  quantity = 1, quality = 0, augments = [], augmentQuality = 1
+  quantity = 1, quality = 0, augments = [], augmentQuality = 1, itemVolume
 } = {}) {
   await requireCapability(
     await supportsBaseContainerItemAdd(db),
@@ -15813,6 +15960,10 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
   const maxStack = maxStackSizeForTemplate(resolvedTemplate);
   const stackSize = maxStack > 0 ? Math.min(requestedQuantity, maxStack) : requestedQuantity;
   const stackClamped = stackSize < requestedQuantity;
+  // Per-unit volume (issue #1369), the same convention Give and Fill use: the
+  // route's catalogued value, else the catalog here; 0 means "no catalogued
+  // volume", which skips the volume check exactly as it does for Give.
+  const itemVolumeNum = Number(itemVolume ?? resolvedItemUnitVolume(resolvedTemplate, null)) || 0;
   // 0-5, not giveItemToStorage's 0-1000000. That range is an outlier -- every
   // other path and the entire UI treat grade as 0-5 -- and widening it here
   // would let the console write a grade the game has no meaning for.
@@ -15823,6 +15974,11 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
   const [groups, buildingTypes, typeNames] = baseInventoryTypeParams();
 
   return db.transaction(async (tx) => {
+    // Older schemas have no max_item_volume; there is then no volume limit to
+    // enforce, the same as a container whose limit is 0.
+    const maxVolumeSelect = (await columnsFor(tx, "inventories")).has("max_item_volume")
+      ? "coalesce(inv.max_item_volume, 0)::real as max_item_volume"
+      : "0::real as max_item_volume";
     // Ownership is re-proved from the base id, never trusted from the
     // placeable id the caller sent. The inventory_types join is what keeps
     // this off generator fuel and windtrap filter inventories, which the Power tab
@@ -15860,7 +16016,8 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
       )
       select c.placeable_id::text as placeable_id, c.inventory_id,
              c.group_key, c.type_name, c.building_type,
-             coalesce(inv.max_item_count, 0)::int as max_item_count
+             coalesce(inv.max_item_count, 0)::int as max_item_count,
+             ${maxVolumeSelect}
       from containers c
       join dune.inventories inv on inv.id = c.inventory_id
       order by c.inventory_id
@@ -15911,6 +16068,29 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
       throw new Error(`This container is full: ${currentCount} of ${maxItemCount} slots are used. Delete an item to make room.`);
     }
 
+    // Volume (issue #1369), the same rule Give applies: a quantity that does
+    // not fit the remaining volume is cut to what does, and a container with
+    // no room for even one unit refuses the add. volume_override is per unit,
+    // so each resident row counts volume * stack_size, and a resident item of
+    // unknown volume refuses the add rather than being guessed at. A
+    // max_item_volume of 0, or an item with no catalogued volume, means no
+    // volume check. Read after the inventory lock above, like the slot below.
+    const maxVolume = Number(containerRow.max_item_volume) || 0;
+    let placedQuantity = stackSize;
+    let volumeClamped = false;
+    if (maxVolume > 0 && itemVolumeNum > 0) {
+      const volume = await inventoryVolumeState(tx, inventoryId, { hasVolumeOverride: (await columnsFor(tx, "items")).has("volume_override") });
+      requireCompleteInventoryVolume(volume);
+      const maxFit = quantityThatFitsByVolume(maxVolume, volume.currentVolume, itemVolumeNum);
+      if (placedQuantity > maxFit) {
+        if (maxFit < 1) {
+          throw new Error(`Storage is full by volume (${volume.currentVolume.toFixed(1)}/${maxVolume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
+        }
+        placedQuantity = maxFit;
+        volumeClamped = true;
+      }
+    }
+
     // Safe against a concurrent add despite there being no unique constraint
     // on (inventory_id, position_index): db.transaction issues a bare `begin`,
     // so this runs at READ COMMITTED, where the FOR UPDATE above makes a second
@@ -15925,7 +16105,17 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
     // index to the overflow list, which still renders with a working delete.
     // Degraded display, never a lost or unreachable row.
     const position = await tx.query("select coalesce(max(position_index), -1)::int + 1 as position_index from dune.items where inventory_id = $1", [inventoryId]);
-    const positionIndex = Number(position.rows[0]?.position_index || 0);
+    let positionIndex = Number(position.rows[0]?.position_index || 0);
+    // Issue #1369: max+1 is past the last slot whenever the top slot is taken
+    // while the container is not full (Storage Give claims the highest free
+    // slots). A slot-capped container never gets a row outside its grid: the
+    // lowest free in-range slot is used instead. The count check above
+    // guarantees one exists, because count < max_item_count rows cannot occupy
+    // every in-range slot; the claimer throws rather than write outside if the
+    // indexes are inconsistent anyway. An uncapped container keeps max+1.
+    if (maxItemCount > 0 && (positionIndex < 0 || positionIndex >= maxItemCount)) {
+      positionIndex = (await createStackPositionClaimer(tx, inventoryId, maxItemCount, "low"))();
+    }
 
     // No explicit durability, deliberately. buildItemStats already gives
     // clothing and weapons a 100/100 fallback, while ore, spice and salvage get
@@ -15944,7 +16134,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
     const itemColumns = await columnsFor(tx, "items");
     const insert = itemInsertShape(
       ["inventory_id", "template_id", "stack_size", "quality_level", "position_index", "stats"],
-      [inventoryId, resolvedTemplate, stackSize, qualityLevel, positionIndex, JSON.stringify(stats)],
+      [inventoryId, resolvedTemplate, placedQuantity, qualityLevel, positionIndex, JSON.stringify(stats)],
       itemColumns
     );
     const inserted = await tx.query(`
@@ -15975,8 +16165,9 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
       },
       capacity: { usedSlots: currentCount + 1, maxSlots: maxItemCount },
       requested: requestedQuantity,
-      clamped: stackClamped,
-      message: `${label} x${stackSize} was added to ${containerRow.type_name} in slot #${positionIndex}.${stackClamped ? ` The requested ${requestedQuantity} exceeded this item's ${maxStack}-per-stack limit, so one full stack was placed.` : ""}`
+      clamped: stackClamped || volumeClamped,
+      clampReason: volumeClamped ? "volume" : stackClamped ? "stack-limit" : null,
+      message: `${label} x${placedQuantity} was added to ${containerRow.type_name} in slot #${positionIndex}.${volumeClamped ? ` The requested ${requestedQuantity} did not fit the container's remaining volume, so ${placedQuantity} was placed.` : stackClamped ? ` The requested ${requestedQuantity} exceeded this item's ${maxStack}-per-stack limit, so one full stack was placed.` : ""}`
     };
   });
 }
