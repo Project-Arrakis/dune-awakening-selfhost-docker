@@ -101,7 +101,7 @@
 | `discordHostedBotApi.saveRoles` | settings | unaudited |
 | `discordHostedBotApi.startAutoInvite` | one-off | unaudited |
 | `encryptedApi.setEnabled` | settings | unaudited |
-| `exchange.apply` | destructive | unaudited |
+| `exchange.apply` | destructive | follows the rule |
 | `exchange.saveConfig` | settings | unaudited |
 | `guilds.addMember` | one-off | unaudited |
 | `guilds.demote` | destructive | unaudited |

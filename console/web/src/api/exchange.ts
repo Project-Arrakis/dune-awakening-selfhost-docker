@@ -132,8 +132,7 @@ export const exchangeApi = {
 };
 
 export type ExcludedListingRow = {
-  orderRef: string;
-  ownerRef: string;
+  orderNumber: string;
   templateId: string;
   exchangeId: string;
   unitsListed: string;
@@ -161,13 +160,14 @@ export type ExcludedListingsPreview = {
   planHash: string;
 };
 
-export type ExcludedListingOutcome = ExcludedListingRow & { outcome: "done" | "skipped" | "failed" | "not-attempted"; fee?: string };
+export type ExcludedListingOutcome = ExcludedListingRow & { outcome: "done" | "skipped" | "failed" | "unknown" | "not-attempted"; fee?: string };
 
 export type ExcludedListingsResult = {
   status: "done" | "partial" | "aborted" | "nothing";
   done: number;
   skipped: number;
   failed: number;
+  unknown?: number;
   notAttempted: number;
   refused: number;
   creditedSolari: string;

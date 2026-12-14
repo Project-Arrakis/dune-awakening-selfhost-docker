@@ -18,6 +18,7 @@ const OUTCOME_LABEL: Record<ExcludedListingOutcome["outcome"], string> = {
   done: "Cancelled",
   skipped: "Skipped, nothing written",
   failed: "Failed, rolled back",
+  unknown: "Unknown, check this order",
   "not-attempted": "Not attempted"
 };
 
@@ -55,6 +56,7 @@ export function ExcludedListingsTab({ onError }: Props) {
   if (preview) {
     if (!preview.supported) blockers.push(preview.reason || "Unsupported by this game database.");
     else {
+      if (loading) blockers.push("The list is being refreshed: wait for it before cancelling.");
       if (ready === 0) blockers.push("Nothing is ready to cancel.");
       if (!preview.cancelCode?.verified) blockers.push("The cancel code is not verified for this game build, so the sweep cannot run yet.");
       if (!preview.gameState?.ready) blockers.push(preview.gameState?.reason || "The game is not ready.");
@@ -122,12 +124,12 @@ export function ExcludedListingsTab({ onError }: Props) {
             : (
               <div className="table-wrap exchange-table-wrap">
                 <table className="data-table excluded-listings-table">
-                  <thead><tr><th>Item</th><th>Seller</th><th>Exchange</th><th className="exchange-num">Units listed</th><th className="exchange-num">Units left</th><th className="exchange-num">Price per unit</th><th className="exchange-num">Est. fee</th><th>Status</th></tr></thead>
+                  <thead><tr><th>Item</th><th>Order</th><th>Exchange</th><th className="exchange-num">Units listed</th><th className="exchange-num">Units left</th><th className="exchange-num">Price per unit</th><th className="exchange-num">Est. fee</th><th>Status</th></tr></thead>
                   <tbody>
                     {preview.rows.map((row) => (
-                      <tr key={row.orderRef} className={row.status === "refused" ? "excluded-listings-refused" : undefined}>
+                      <tr key={row.orderNumber} className={row.status === "refused" ? "excluded-listings-refused" : undefined}>
                         <td className="excluded-listings-name">{row.templateId}</td>
-                        <td><code>{row.ownerRef}</code></td>
+                        <td><code>{row.orderNumber}</code></td>
                         <td>{row.exchangeId}</td>
                         <td className="exchange-num">{whole(row.unitsListed)}</td>
                         <td className="exchange-num">{whole(row.unitsRemaining)}</td>
@@ -155,7 +157,7 @@ export function ExcludedListingsTab({ onError }: Props) {
                 <input value={typedCount} inputMode="numeric" onChange={(event) => setTypedCount(event.target.value.replace(/\D/g, "").slice(0, 6))} autoComplete="off" aria-label="Listing count" disabled={applying} />
               </label>
             )}
-            <button className="danger" onClick={() => void apply()} disabled={blockers.length > 0 || applying}>{applying ? "Cancelling Listings" : "Cancel Listings"}</button>
+            <button className="danger" onClick={() => void apply()} disabled={blockers.length > 0 || applying || loading}>{applying ? "Cancelling Listings" : "Cancel Listings"}</button>
             {blockers.length > 0 && ready > 0 && <ul className="excluded-listings-blockers" aria-label="Why the button is off">{blockers.map((text) => <li key={text}>{text}</li>)}</ul>}
           </div>
         </>
@@ -164,17 +166,17 @@ export function ExcludedListingsTab({ onError }: Props) {
       {result && (
         <div className="excluded-listings-result" role="status" aria-label="Sweep Result">
           <h3>Result</h3>
-          <p><strong>{result.done.toLocaleString()}</strong> cancelled, <strong>{result.skipped.toLocaleString()}</strong> skipped, <strong>{result.failed.toLocaleString()}</strong> failed{result.notAttempted ? `, ${result.notAttempted.toLocaleString()} not attempted` : ""}. Refunded {whole(result.creditedSolari)} Solari.</p>
+          <p><strong>{result.done.toLocaleString()}</strong> cancelled, <strong>{result.skipped.toLocaleString()}</strong> skipped, <strong>{result.failed.toLocaleString()}</strong> failed{result.unknown ? `, ${result.unknown.toLocaleString()} unknown (check them)` : ""}{result.notAttempted ? `, ${result.notAttempted.toLocaleString()} not attempted` : ""}. Refunded {whole(result.creditedSolari)} Solari.</p>
           <p>Backup: {result.backup.taken ? (result.backup.name || "taken") : "none needed"}. Ledger: <code>{result.ledgerFile || "none"}</code></p>
           {result.rows.length > 0 && (
             <div className="table-wrap exchange-table-wrap">
               <table className="data-table excluded-listings-table">
-                <thead><tr><th>Item</th><th>Seller</th><th className="exchange-num">Units</th><th>Outcome</th></tr></thead>
+                <thead><tr><th>Item</th><th>Order</th><th className="exchange-num">Units</th><th>Outcome</th></tr></thead>
                 <tbody>
                   {result.rows.map((row) => (
-                    <tr key={row.orderRef}>
+                    <tr key={row.orderNumber}>
                       <td className="excluded-listings-name">{row.templateId}</td>
-                      <td><code>{row.ownerRef}</code></td>
+                      <td><code>{row.orderNumber}</code></td>
                       <td className="exchange-num">{whole(row.unitsListed)}</td>
                       <td>{OUTCOME_LABEL[row.outcome]}{row.reason ? `: ${row.reason}` : ""}</td>
                     </tr>

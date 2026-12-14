@@ -17,6 +17,9 @@ type ExchangePanelProps = {
   // game-DB writes (seed/buyback runs) inside MarketBotOverlay.
   confirmAction: (message: string, options?: { title?: string; confirmLabel?: string; warning?: string; danger?: boolean; details?: { label: string; value: string; tone?: "accent" | "success" | "danger" }[] }) => Promise<boolean>;
   formatMutationResult: (result: unknown) => string;
+  // Whether the signed-in account may read the excluded-listings sweep (exchange:sweep-read). The tab is hidden
+  // without it; the API enforces it either way.
+  canSweepExcludedListings?: boolean;
 };
 
 const EXCHANGE_AUTO_REFRESH_MS = 5 * 60_000; // 5 minutes — the market changes slowly
@@ -59,7 +62,7 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function ExchangePanel({ onError, confirmAction }: ExchangePanelProps) {
+export function ExchangePanel({ onError, confirmAction, canSweepExcludedListings = false }: ExchangePanelProps) {
   const [q, setQ] = useState(() => exchangeCache?.q ?? "");
   const [submittedQ, setSubmittedQ] = useState(() => exchangeCache?.q ?? "");
   const [page, setPage] = useState(() => exchangeCache?.page ?? 0);
@@ -266,7 +269,7 @@ export function ExchangePanel({ onError, confirmAction }: ExchangePanelProps) {
         <button type="button" role="tab" aria-selected={activeTab === "exchange"} className={`bases-expanded-tab${activeTab === "exchange" ? " active" : ""}`} onClick={() => void changeActiveTab("exchange")}>Exchange</button>
         <button type="button" role="tab" aria-selected={activeTab === "bot-items"} className={`bases-expanded-tab${activeTab === "bot-items" ? " active" : ""}`} onClick={() => void changeActiveTab("bot-items")}>Bot Items</button>
         <button type="button" role="tab" aria-selected={activeTab === "transactions"} className={`bases-expanded-tab${activeTab === "transactions" ? " active" : ""}`} onClick={() => void changeActiveTab("transactions")}>Transactions</button>
-        {marketBotAvailable && <button type="button" role="tab" aria-selected={activeTab === "excluded"} className={`bases-expanded-tab${activeTab === "excluded" ? " active" : ""}`} onClick={() => void changeActiveTab("excluded")}>Excluded</button>}
+        {canSweepExcludedListings && <button type="button" role="tab" aria-selected={activeTab === "excluded"} className={`bases-expanded-tab${activeTab === "excluded" ? " active" : ""}`} onClick={() => void changeActiveTab("excluded")}>Excluded</button>}
       </div>
       {activeTab === "exchange" && <>
         {supported

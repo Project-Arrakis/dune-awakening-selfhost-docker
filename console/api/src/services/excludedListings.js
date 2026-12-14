@@ -3,11 +3,15 @@
 // Solaris Coin). The game lets a player list them anyway; this cancels those listings through the
 // game's own cancel function and refunds the listing fee.
 //
-// What it does, per order, in ONE transaction: lock the order row (FOR UPDATE SKIP LOCKED), check
-// it again, call the game's own cancel function with the never-purge time and the verified cancel
-// code, credit the fee to the seller's exchange wallet and append a ledger record before the commit. The item is never
-// moved: after the cancel it sits in the exchange inventory and the seller collects it in the
-// Exchange screen ("Collected"); the fee refund is under "Take Solari".
+// What it does, per order, in ONE transaction: lock the WHOLE listing (the order, its sell order and its
+// item row, FOR UPDATE SKIP LOCKED, so a listing something else holds is left alone), check it again,
+// write and flush the ledger line, call the game's own cancel function with the never-purge time and
+// the verified cancel code, check the game's result against what was seen before (exactly one
+// fulfilled row, item stack unchanged), credit the fee to the seller's exchange wallet and append the
+// result before the commit. How the game itself locks an order while a buyer completes it is NOT
+// verified: the Console does not rely on it. The item is never moved: after the cancel it sits in the
+// exchange inventory and the seller collects it in the Exchange screen ("Collected"); the fee refund
+// is under "Take Solari".
 //
 // Console policy, not game behaviour (see docs/console/excluded-listings.md): the exclusion set,
 // the order cap, the partition-ready rule, the mandatory backup, the ledger.
@@ -17,7 +21,7 @@
 // because purge_time is always the never-purge sentinel.
 
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { buildDuneArgs as realBuildDuneArgs, runDune as realRunDune } from "../runner.js";
 import { tableExists } from "../duneDb.js";
@@ -49,6 +53,14 @@ export const FEE_SETTING_KEY = "sell_order_price_percentage_fee";
 export const SWEEP_BACKUP_ORIGIN = "exchange-sweep";
 
 const MAX_FEE_PARTITIONS = 64;
+// All the settings reads of one preview together may take this long; what is not read in time is reported as unreadable, so the fee is unknown.
+const FEE_READ_BUDGET_MS = 30000;
+const FEE_READ_ONE_MS = 8000;
+// Waiting limits of one order's transaction: a lock held by the game or a slow statement skips that order instead of blocking the run.
+const DEFAULT_LOCK_TIMEOUT_MS = 5000;
+const DEFAULT_STATEMENT_TIMEOUT_MS = 30000;
+// Database-wide guard (a transaction-level advisory lock): a second sweep, from another Console process or a command, is refused.
+const RUN_GUARD_KEY = "1651102401";
 
 export const SELLER_MESSAGE = "Each seller finds the item under Collected in the Exchange screen and the fee refund under Take Solari; nothing is delivered to a backpack. Open exchange windows may need to be reopened.";
 
@@ -143,7 +155,7 @@ function parseSettingValue(stdout) {
 // ones behind /api/maps/usergame). The partition values already carry Global -> Map -> Partition
 // precedence, so each partition's value is its effective one; the exchange's own partition is not
 // recorded anywhere, so every partition is read and they must agree.
-export async function readFeeEntriesFromUsersettings(config, partitionRows, { runDuneImpl = realRunDune, buildDuneArgs = realBuildDuneArgs } = {}) {
+export async function readFeeEntriesFromUsersettings(config, partitionRows, { runDuneImpl = realRunDune, buildDuneArgs = realBuildDuneArgs, now = () => Date.now(), budgetMs = FEE_READ_BUDGET_MS } = {}) {
   const partitions = Array.isArray(partitionRows) ? partitionRows : [];
   const targets = partitions.length === 0
     ? [{ label: "global values", args: () => buildDuneArgs("userSettingsGlobalValues", {}) }]
@@ -152,9 +164,15 @@ export async function readFeeEntriesFromUsersettings(config, partitionRows, { ru
       args: () => buildDuneArgs("userSettingsPartitionValues", { map: row.map, partitionId: String(row.partition_id) })
     }));
   const entries = [];
+  const startedAt = now();
   for (const target of targets) {
+    const left = budgetMs - (now() - startedAt);
+    if (left <= 0) {
+      entries.push({ label: target.label, error: "the settings read ran out of its time budget" });
+      continue;
+    }
     try {
-      const result = await runDuneImpl(config, target.args(), { timeoutMs: 8000 });
+      const result = await runDuneImpl(config, target.args(), { timeoutMs: Math.min(FEE_READ_ONE_MS, left) });
       const raw = parseSettingValue(result?.stdout);
       entries.push(raw === null ? { label: target.label, error: "the setting is not in the settings output" } : { label: target.label, raw });
     } catch (error) {
@@ -178,17 +196,24 @@ export function verifiedCancelCode(repoRoot, { table = CANCEL_COMPLETION_CODES_B
 
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
-// Six characters of a hash: enough to tell sellers apart on screen, never the id.
-export function shortOwnerHash(ownerId) {
-  return sha256(`owner:${ownerId}`).slice(0, 6);
+// Who ran the sweep, for the ledger: the user's id, name and tier. NEVER the session id (half of a live
+// login credential), the CSRF token or anything else of the session. With the sign-in switched off the
+// session has no user, and the record says so.
+export function ledgerActorFrom(session) {
+  if (!session || typeof session !== "object") return { type: "unknown", userId: "", username: "", tier: "" };
+  const userId = session.userId ? String(session.userId) : "";
+  const username = session.username ? String(session.username) : "";
+  const tier = typeof session.tier === "string" ? session.tier : "";
+  return { type: userId || username ? "session" : "console-owner", userId, username, tier };
 }
 
-function shortOrderRef(orderId) {
-  return sha256(`order:${orderId}`).slice(0, 8);
+function ledgerActorRecord(actor) {
+  const text = (value) => (typeof value === "string" ? value : value === undefined || value === null ? "" : String(value));
+  return { type: text(actor?.type) || "unknown", userId: text(actor?.userId), username: text(actor?.username), tier: text(actor?.tier) };
 }
 
 function planHashOf(plan) {
-  const rows = (plan.rows || []).map((row) => [row.orderId, row.ownerId, row.templateId, row.itemId, row.itemPrice, row.initialStack, row.remainingStack, row.expirationTime, row.exchangeId, row.status, row.reason, row.fee]);
+  const rows = (plan.rows || []).map((row) => [row.orderId, row.ownerId, row.templateId, row.itemId, row.itemPrice, row.initialStack, row.remainingStack, row.expirationTime, row.exchangeId, row.revision, row.status, row.reason, row.fee]);
   return sha256(JSON.stringify({ v: 1, exchangeId: plan.exchangeId || "", feeStatus: plan.feeStatus, feePercent: plan.feePercent, cancelWithoutFeeRefund: plan.cancelWithoutFeeRefund === true, rows }));
 }
 
@@ -196,7 +221,7 @@ function planHashOf(plan) {
 // Ledger: JSON lines, mode 600, next to the market-bot files. Raw ids live only here.
 // ---------------------------------------------------------------------------------------------
 
-export function createFileLedger(config, now = () => Date.now()) {
+export function createFileLedger(config, now = () => Date.now(), { fsyncImpl = fsyncSync } = {}) {
   const directory = resolve(config.repoRoot, LEDGER_DIRECTORY);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const stamp = new Date(now()).toISOString().replace(/[:.]/g, "-");
@@ -208,6 +233,8 @@ export function createFileLedger(config, now = () => Date.now()) {
     file: relative(config.repoRoot, path).split("\\").join("/"),
     append(entry) {
       writeSync(fd, `${JSON.stringify({ at: new Date(now()).toISOString(), ...entry })}\n`);
+      // On disk before the caller goes on: a line that only sits in the operating system's cache is no record.
+      fsyncImpl(fd);
     },
     close() {
       try { closeSync(fd); } catch { /* already closed */ }
@@ -258,7 +285,7 @@ export function judgeGameState(partitionRows) {
 const SELECT_LISTINGS = `
   select o.id::text as order_id, o.exchange_id::text as exchange_id, o.owner_id::text as owner_id, o.template_id,
          o.item_id::text as item_id, o.item_price::text as item_price, o.expiration_time::text as expiration_time,
-         s.initial_stack_size::text as initial_stack, i.stack_size::text as remaining_stack,
+         s.initial_stack_size::text as initial_stack, i.stack_size::text as remaining_stack, (to_jsonb(o) ->> 'revision') as revision,
          (i.id is not null) as has_item, (u.owner_id is not null) as has_wallet,
          exists (select 1 from dune.dune_exchange_accesspoints a where a.exchange_id = o.exchange_id) as exchange_known
   from dune.dune_exchange_orders o
@@ -283,7 +310,8 @@ function judgeRow(row, { feePercent, refund }) {
   const base = {
     orderId: row.order_id, ownerId: row.owner_id, templateId: row.template_id, itemId: text(row.item_id), exchangeId: text(row.exchange_id),
     itemPrice: text(row.item_price), initialStack: text(row.initial_stack), remainingStack: row.remaining_stack === null || row.remaining_stack === undefined ? "" : String(row.remaining_stack),
-    expirationTime: text(row.expiration_time)
+    expirationTime: text(row.expiration_time),
+    revision: text(row.revision)
   };
   const fee = feePercent === null ? null : estimateListingFee(base.itemPrice, base.initialStack, feePercent);
   base.fee = fee === null ? "" : fee;
@@ -298,10 +326,12 @@ function judgeRow(row, { feePercent, refund }) {
   return { ...base, status: "ready", reason: "" };
 }
 
-function publicRow(row, ownerRefOf = shortOwnerHash) {
+// What the screen and the HTTP answer carry about a listing. No seller identifier of any kind: a short hash of a
+// small whole-number id can be reversed by trying every number, so it would only look anonymous. The raw ids live
+// in the ledger file (mode 600) and nowhere else.
+function publicRow(row) {
   return {
-    orderRef: shortOrderRef(row.orderId),
-    ownerRef: ownerRefOf(row.ownerId),
+    orderNumber: row.orderId,
     templateId: row.templateId,
     exchangeId: row.exchangeId,
     unitsListed: row.initialStack,
@@ -327,6 +357,9 @@ function withDefaults(deps = {}) {
     now: () => Date.now(),
     faultInjection: async () => {},
     openLedger: createFileLedger,
+    lockTimeoutMs: DEFAULT_LOCK_TIMEOUT_MS,
+    statementTimeoutMs: DEFAULT_STATEMENT_TIMEOUT_MS,
+    feeBudgetMs: FEE_READ_BUDGET_MS,
     scheduler: null,
     ...deps
   };
@@ -334,7 +367,7 @@ function withDefaults(deps = {}) {
 
 async function loadFeeEntries(ctx, deps, partitionRows) {
   if (deps.readFeeEntries) return deps.readFeeEntries(partitionRows);
-  return readFeeEntriesFromUsersettings(ctx.config, partitionRows, { runDuneImpl: deps.runDuneImpl, buildDuneArgs: deps.buildDuneArgs });
+  return readFeeEntriesFromUsersettings(ctx.config, partitionRows, { runDuneImpl: deps.runDuneImpl, buildDuneArgs: deps.buildDuneArgs, now: deps.now, budgetMs: deps.feeBudgetMs });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -403,7 +436,15 @@ export async function previewExcludedListings(ctx, options = {}) {
 
 // Every column of a row as exact text (a 64-bit id must never go through a JSON number).
 const textRow = (alias) => `(select jsonb_object_agg(e.key, e.value #>> '{}') from jsonb_each(to_jsonb(${alias})) e)`;
-const LOCK_ORDER = `select o.id::text as id from dune.dune_exchange_orders o where o.id = $1::bigint for update of o skip locked`;
+// The WHOLE listing: the order, its sell order and its item row. A row something else holds (the game while a buyer
+// completes the order, the seller, another job) makes the join return nothing, and the order is left alone.
+const LOCK_LISTING = `
+  select o.id::text as id
+  from dune.dune_exchange_orders o
+  join dune.dune_exchange_sell_orders s on s.order_id = o.id
+  join dune.items i on i.id = o.item_id
+  where o.id = $1::bigint
+  for update of o, s, i skip locked`;
 const ORDER_SNAPSHOT = `
   select ${textRow("o")} as "order", ${textRow("s")} as sell_order, ${textRow("i")} as item,
          exists (select 1 from dune.dune_exchange_fulfilled_orders f where f.order_id = o.id) as fulfilled
@@ -424,69 +465,92 @@ function snapshotDiffers(snapshot, row, templateIds) {
   if (String(order.exchange_id) !== row.exchangeId) return "the exchange differs";
   if (order.expiration_time === null || String(order.expiration_time) !== row.expirationTime) return "the expiry differs";
   if (String(sell.initial_stack_size) !== row.initialStack || String(item.stack_size) !== row.remainingStack) return "the stack differs (partly sold)";
+  // The game's own change counter on the order, when the game has one.
+  if (row.revision && order.revision !== undefined && order.revision !== null && String(order.revision) !== row.revision) return "the order revision changed";
   return "";
 }
 
+const isWaitTimeout = (error) => /lock timeout|statement timeout/i.test(String(error?.message || ""));
+
 // One order, one transaction. Returns { outcome: "done" | "skipped", reason, ... } or throws (the
-// transaction is rolled back and the caller reports "failed").
+// transaction is rolled back and the caller reports "failed"; an error with commitUnknown set came
+// when the commit itself was under way and is reported as "unknown", never as "failed").
 async function sweepOneOrder(ctx, row, { code, refund, templateIds, ledger }) {
   const deps = withDefaults(ctx.deps);
   const orderId = String(row.orderId);
   if (!/^[0-9]+$/.test(orderId)) return { outcome: "skipped", reason: "The order id is not valid." };
   await deps.faultInjection("beforeLock", { orderId });
-  return ctx.db.transaction(async (tx) => {
-    const locked = await tx.query(LOCK_ORDER, [orderId]);
-    if (locked.rows.length === 0) return { outcome: "skipped", reason: "The order is locked by the game (a buyer or the seller), or gone. Run the sweep again." };
-    const snapshot = (await tx.query(ORDER_SNAPSHOT, [orderId])).rows[0] || {};
-    const changed = snapshotDiffers(snapshot, row, templateIds);
-    if (changed) return { outcome: "skipped", reason: `The listing changed since the preview: ${changed}.` };
+  let reachedCommit = false;
+  try {
+    return await ctx.db.transaction(async (tx) => {
+      // Nothing here waits for long: a lock the game or someone else holds, or a slow statement, ends this order's
+      // transaction (rolled back whole) instead of holding the run, the job lock and the order lock for ever.
+      await tx.query("select set_config('lock_timeout', $1, true), set_config('statement_timeout', $2, true)", [`${Math.max(1, Math.trunc(Number(deps.lockTimeoutMs) || DEFAULT_LOCK_TIMEOUT_MS))}ms`, `${Math.max(1, Math.trunc(Number(deps.statementTimeoutMs) || DEFAULT_STATEMENT_TIMEOUT_MS))}ms`]);
+      const locked = await tx.query(LOCK_LISTING, [orderId]);
+      const snapshot = (await tx.query(ORDER_SNAPSHOT, [orderId])).rows[0] || {};
+      const changed = snapshotDiffers(snapshot, row, templateIds);
+      if (changed) return { outcome: "skipped", reason: `The listing changed since the preview: ${changed}.` };
+      if (locked.rows.length === 0) return { outcome: "skipped", reason: "The listing is busy: the order, its sell order or its item is locked by the game, the seller or another job. It was left alone; run the sweep again." };
 
-    const fee = refund && row.fee && row.fee !== "0" ? row.fee : "0";
-    let balanceBefore = "";
-    if (fee !== "0") {
-      const wallet = await tx.query(`select solari_balance::text as balance from dune.dune_exchange_users where owner_id = $1::bigint for update`, [row.ownerId]);
-      if (wallet.rows.length === 0) return { outcome: "skipped", reason: "The seller has no exchange wallet, so the fee cannot be refunded." };
-      balanceBefore = wallet.rows[0].balance;
-    }
+      const fee = refund && row.fee && row.fee !== "0" ? row.fee : "0";
+      let balanceBefore = "";
+      if (fee !== "0") {
+        const wallet = await tx.query(`select solari_balance::text as balance from dune.dune_exchange_users where owner_id = $1::bigint for update`, [row.ownerId]);
+        if (wallet.rows.length === 0) return { outcome: "skipped", reason: "The seller has no exchange wallet, so the fee cannot be refunded." };
+        balanceBefore = wallet.rows[0].balance;
+      }
 
-    // The game's own cancel: it keeps the item for the seller because the purge time is the sentinel.
-    await tx.query(`select dune.dune_exchange_cancel_order($1, $2, $3)`, [orderId, String(NEVER_PURGE_EXPIRATION), String(code)]);
-    await deps.faultInjection("afterCancel", { orderId });
+      // The ledger line goes in, and is flushed to disk, BEFORE the game's cancel runs: if it cannot be written, nothing is changed.
+      try {
+        ledger.append({
+          kind: "order", phase: "prepared", orderId, ownerId: row.ownerId, exchangeId: row.exchangeId, templateId: row.templateId, itemId: row.itemId,
+          fee, refund, balanceBefore, completionType: code, purgeTime: NEVER_PURGE_EXPIRATION,
+          before: { order: snapshot.order, sellOrder: snapshot.sell_order, item: snapshot.item }
+        });
+      } catch (error) {
+        throw new Error(`The ledger could not be written (${String(error?.message || "write failed")}): nothing was changed for this order.`);
+      }
+      await deps.faultInjection("beforeCancel", { orderId });
 
-    const after = (await tx.query(`
-      select ${textRow("o")} as "order", ${textRow("f")} as fulfilled,
-             exists (select 1 from dune.dune_exchange_sell_orders s where s.order_id = o.id) as sell_row_left,
-             exists (select 1 from dune.items i where i.id = o.item_id) as item_kept
-      from dune.dune_exchange_orders o
-      left join dune.dune_exchange_fulfilled_orders f on f.order_id = o.id
-      where o.id = $1::bigint`, [orderId])).rows[0];
-    if (!after?.order || !after.fulfilled || after.sell_row_left || !after.item_kept ||
-        after.order.expiration_time !== String(NEVER_PURGE_EXPIRATION) || after.fulfilled.completion_type !== String(code)) {
-      throw new Error("The game's cancel did not leave the order completed with the item kept: rolled back.");
-    }
+      // The game's own cancel: it keeps the item for the seller because the purge time is the sentinel.
+      await tx.query(`select dune.dune_exchange_cancel_order($1, $2, $3)`, [orderId, String(NEVER_PURGE_EXPIRATION), String(code)]);
+      await deps.faultInjection("afterCancel", { orderId });
 
-    let balanceAfter = balanceBefore;
-    if (fee !== "0") {
-      const credited = await tx.query(`update dune.dune_exchange_users set solari_balance = solari_balance + $2::bigint where owner_id = $1::bigint returning solari_balance::text as balance`, [row.ownerId, fee]);
-      if (credited.rowCount !== 1) throw new Error("The fee refund did not update exactly one wallet: rolled back.");
-      balanceAfter = credited.rows[0].balance;
-    }
-    await deps.faultInjection("afterCredit", { orderId });
+      // What the game did must be exactly what the Console saw before and expects: anything else rolls the order back.
+      const afterOrder = (await tx.query(`select ${textRow("o")} as "order" from dune.dune_exchange_orders o where o.id = $1::bigint`, [orderId])).rows[0];
+      const fulfilledRows = (await tx.query(`select ${textRow("f")} as fulfilled from dune.dune_exchange_fulfilled_orders f where f.order_id = $1::bigint`, [orderId])).rows;
+      const afterItem = (await tx.query(`select ${textRow("i")} as item from dune.items i where i.id = $1::bigint`, [snapshot.item.id])).rows[0];
+      const sellRowsLeft = (await tx.query(`select count(*)::int as n from dune.dune_exchange_sell_orders s where s.order_id = $1::bigint`, [orderId])).rows[0].n;
+      if (!afterOrder?.order || afterOrder.order.expiration_time !== String(NEVER_PURGE_EXPIRATION)) throw new Error("The game's cancel did not set the never-purge time on the order: rolled back.");
+      if (fulfilledRows.length !== 1) throw new Error(`The game's cancel left ${fulfilledRows.length} completed rows for the order, expected exactly one: rolled back.`);
+      if (fulfilledRows[0].fulfilled.completion_type !== String(code)) throw new Error("The game's cancel recorded another completion code than the verified one: rolled back.");
+      if (sellRowsLeft !== 0) throw new Error("The game's cancel left the sell order row in place: rolled back.");
+      if (!afterItem?.item) throw new Error("The game's cancel removed the item: rolled back.");
+      if (afterItem.item.stack_size !== snapshot.item.stack_size || afterItem.item.template_id !== snapshot.item.template_id) throw new Error("The game's cancel changed the item stack or template: rolled back.");
 
-    // The ledger line goes in before the commit: if it cannot be written, nothing is committed.
-    try {
-      ledger.append({
-        kind: "order", phase: "prepared", orderId, ownerId: row.ownerId, exchangeId: row.exchangeId, templateId: row.templateId, itemId: row.itemId,
-        fee, refund, balanceBefore, balanceAfter, completionType: code, purgeTime: NEVER_PURGE_EXPIRATION,
-        before: { order: snapshot.order, sellOrder: snapshot.sell_order, item: snapshot.item },
-        after: { order: after.order, fulfilled: after.fulfilled }
-      });
-    } catch (error) {
-      throw new Error(`The ledger could not be written (${String(error?.message || "write failed")}): rolled back.`);
-    }
-    await deps.faultInjection("beforeCommit", { orderId });
-    return { outcome: "done", reason: "", fee, balanceBefore, balanceAfter };
-  });
+      let balanceAfter = balanceBefore;
+      if (fee !== "0") {
+        const credited = await tx.query(`update dune.dune_exchange_users set solari_balance = solari_balance + $2::bigint where owner_id = $1::bigint returning solari_balance::text as balance`, [row.ownerId, fee]);
+        if (credited.rowCount !== 1) throw new Error("The fee refund did not update exactly one wallet: rolled back.");
+        balanceAfter = credited.rows[0].balance;
+      }
+      await deps.faultInjection("afterCredit", { orderId });
+
+      try {
+        ledger.append({ kind: "order", phase: "applied", orderId, balanceAfter, after: { order: afterOrder.order, fulfilled: fulfilledRows[0].fulfilled } });
+      } catch (error) {
+        throw new Error(`The ledger could not be written (${String(error?.message || "write failed")}): rolled back.`);
+      }
+      await deps.faultInjection("beforeCommit", { orderId });
+      reachedCommit = true;
+      return { outcome: "done", reason: "", fee, balanceBefore, balanceAfter };
+    });
+  } catch (error) {
+    // From the commit on, an error does not say whether the commit happened (a dropped connection can hide a success).
+    if (reachedCommit) throw Object.assign(new Error(`The commit ended with an error (${redact(String(error?.message || "error")).slice(0, 160)}); it may or may not have happened`), { commitUnknown: true });
+    if (isWaitTimeout(error)) return { outcome: "skipped", reason: "Timed out waiting for the database (a lock held by the game or another job, or a slow statement). Nothing was written for this order." };
+    throw error;
+  }
 }
 
 function backupNameFrom(stdout) {
@@ -509,13 +573,32 @@ export async function applyExcludedListings(ctx, body = {}, { actor } = {}) {
   if (!cancelCode.verified) {
     throw new ExcludedListingsRefusal("cancel-code-unverified", "Refused: cancel code not verified for this game build, so the sweep cannot run yet. The preview still works.", 409);
   }
-  const run = () => applyLocked(ctx, deps, body, cancelCode.code, actor);
+  if (typeof ctx.db?.transaction !== "function") throw new ExcludedListingsRefusal("unsupported", "The sweep needs database transaction support.", 409);
+  // Two guards: this process's one job lock (the Market Bot's seed, buyback and unseed share it) and a database-wide
+  // advisory lock, so a second Console process or a command-line run is refused as well.
+  const run = () => withRunGuard(ctx.db, () => applyLocked(ctx, deps, body, cancelCode.code, actor));
   return deps.scheduler?.runExclusive ? deps.scheduler.runExclusive("excluded-listings-sweep", run) : run();
 }
 
+// Holds a transaction-level advisory lock for the whole run. The run's own transactions use other connections, so
+// they do not collide with it; a second sweep anywhere in the same database does, and is refused before it reads
+// or writes anything. The lock goes with the transaction, so a crashed Console cannot leave it behind.
+async function withRunGuard(db, work) {
+  let value;
+  let captured = null;
+  const outcome = await db.transaction(async (tx) => {
+    const got = await tx.query("select pg_try_advisory_xact_lock($1::bigint) as ok", [RUN_GUARD_KEY]);
+    if (got.rows[0]?.ok !== true) return "busy";
+    try { value = await work(); } catch (error) { captured = error; }
+    return "ran";
+  });
+  if (outcome === "busy") throw new ExcludedListingsRefusal("sweep-running", "Another excluded-listings sweep is already running (another Console process or a command-line run). Wait until it has finished.", 409);
+  if (captured) throw captured;
+  return value;
+}
+
 async function applyLocked(ctx, deps, body, code, actor) {
-  const { config, db } = ctx;
-  if (typeof db?.transaction !== "function") throw new ExcludedListingsRefusal("unsupported", "The sweep needs database transaction support.", 409);
+  const { config } = ctx;
   const cancelWithoutFeeRefund = body.cancelWithoutFeeRefund === true;
   const plan = await previewExcludedListings(ctx, { exchangeId: body.exchangeId, cancelWithoutFeeRefund });
   if (!plan.supported) throw new ExcludedListingsRefusal("unsupported", plan.reason, 409);
@@ -528,10 +611,10 @@ async function applyLocked(ctx, deps, body, code, actor) {
   }
   const readyRows = plan.internal.rows.filter((row) => row.status === "ready");
   if (readyRows.length === 0) {
-    return { status: "nothing", done: 0, skipped: 0, failed: 0, notAttempted: 0, creditedSolari: "0", backup: { taken: false, name: "" }, ledgerFile: "", planHash: plan.planHash, rows: [], refused: plan.totals.refused, message: SELLER_MESSAGE };
+    return { status: "nothing", done: 0, skipped: 0, failed: 0, unknown: 0, notAttempted: 0, creditedSolari: "0", backup: { taken: false, name: "" }, ledgerFile: "", planHash: plan.planHash, rows: [], refused: plan.totals.refused, message: SELLER_MESSAGE };
   }
   if (readyRows.length > deps.hardMaxOrders) {
-    throw new ExcludedListingsRefusal("too-many", `${readyRows.length} listings is more than one run handles (${deps.hardMaxOrders}). Narrow it to one exchange or run it in parts.`, 409);
+    throw new ExcludedListingsRefusal("too-many", `${readyRows.length} listings is more than one run handles (${deps.hardMaxOrders}). Nothing was changed, and this screen cannot split a run: ask a maintainer to raise the ceiling.`, 409);
   }
   if (readyRows.length > deps.maxOrders && String(body.typedCount ?? "").trim() !== String(readyRows.length)) {
     throw new ExcludedListingsRefusal("count-not-typed", `This would cancel ${readyRows.length} listings, more than ${deps.maxOrders}. Type the number ${readyRows.length} to confirm.`, 409);
@@ -547,7 +630,7 @@ async function applyLocked(ctx, deps, body, code, actor) {
   const closeLedger = () => { try { ledger.close?.(); } catch { /* best effort */ } };
   const startedAt = new Date(deps.now()).toISOString();
   try {
-    ledger.append({ kind: "run-start", planHash: plan.planHash, startedAt, actor: actor?.id ? String(actor.id) : "", orders: readyRows.length, feePercent: plan.fee.percent, feeStatus: plan.fee.status, feeSource: plan.fee.source, cancelWithoutFeeRefund, completionType: code, purgeTime: NEVER_PURGE_EXPIRATION, exchangeId: plan.exchangeId });
+    ledger.append({ kind: "run-start", planHash: plan.planHash, startedAt, actor: ledgerActorRecord(actor), orders: readyRows.length, feePercent: plan.fee.percent, feeStatus: plan.fee.status, feeSource: plan.fee.source, cancelWithoutFeeRefund, completionType: code, purgeTime: NEVER_PURGE_EXPIRATION, exchangeId: plan.exchangeId });
   } catch (error) {
     closeLedger();
     throw new ExcludedListingsRefusal("ledger-unavailable", `The ledger file could not be written (${redact(String(error?.message || "error")).slice(0, 120)}), so nothing was changed.`, 409);
@@ -576,28 +659,38 @@ async function applyLocked(ctx, deps, body, code, actor) {
     try {
       const outcome = await sweepOneOrder(ctx, row, { code, refund, templateIds: plan.templateIds, ledger });
       if (outcome.outcome === "done") {
-        try { ledger.append({ kind: "order", phase: "committed", orderId: row.orderId }); } catch { /* the DB is committed; the prepared line already says what was done */ }
+        try { ledger.append({ kind: "order", phase: "committed", orderId: row.orderId }); } catch { /* the DB is committed; the prepared and applied lines already say what was done */ }
         credited += BigInt(outcome.fee || "0");
+      } else {
+        // Nothing was written to the game for this order, whatever an earlier ledger line of it says.
+        try { ledger.append({ kind: "order", phase: "skipped", orderId: row.orderId, reason: outcome.reason }); } catch { /* best effort */ }
       }
       results.push({ ...publicRow(row), outcome: outcome.outcome, reason: outcome.reason, fee: outcome.fee ?? "0" });
     } catch (error) {
       stopped = true;
       const reason = redact(String(error?.message || "failed")).slice(0, 300);
-      results.push({ ...publicRow(row), outcome: "failed", reason });
-      try { ledger.append({ kind: "order", phase: "failed", orderId: row.orderId, reason }); } catch { /* best effort */ }
+      if (error?.commitUnknown) {
+        const unknownReason = `${reason}. Check this order in the game (the Collected tab) and in the ledger before running again: a "prepared" line with no "committed" line means look at the fulfilled orders table.`;
+        results.push({ ...publicRow(row), outcome: "unknown", reason: unknownReason });
+        try { ledger.append({ kind: "order", phase: "unknown", orderId: row.orderId, reason }); } catch { /* best effort */ }
+      } else {
+        results.push({ ...publicRow(row), outcome: "failed", reason });
+        try { ledger.append({ kind: "order", phase: "failed", orderId: row.orderId, reason }); } catch { /* best effort */ }
+      }
     }
   }
   const count = (name) => results.filter((result) => result.outcome === name).length;
   const done = count("done");
   const skipped = count("skipped");
   const failed = count("failed");
+  const unknown = count("unknown");
   const notAttempted = count("not-attempted");
-  const status = failed > 0 || notAttempted > 0 ? "aborted" : skipped > 0 ? "partial" : "done";
-  try { ledger.append({ kind: "run-end", status, done, skipped, failed, notAttempted, creditedSolari: credited.toString() }); } catch { /* best effort */ }
+  const status = failed > 0 || unknown > 0 || notAttempted > 0 ? "aborted" : skipped > 0 ? "partial" : "done";
+  try { ledger.append({ kind: "run-end", status, done, skipped, failed, unknown, notAttempted, creditedSolari: credited.toString() }); } catch { /* best effort */ }
   const ledgerFile = ledger.file || "";
   closeLedger();
   return {
-    status, done, skipped, failed, notAttempted,
+    status, done, skipped, failed, unknown, notAttempted,
     creditedSolari: credited.toString(),
     backup: { taken: true, name: backupName },
     ledgerFile,

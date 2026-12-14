@@ -1,12 +1,21 @@
 # Excluded listings (Exchange)
 
-The **Excluded** tab in the Exchange panel (shown when the Market Bot is available) finds
-player listings of items the Exchange should never carry, shows exactly what a clean-up
-would do, and cancels them on request. Nothing happens until an owner or admin previews the
-list, types the confirmation phrase and presses the button.
+The **Excluded** tab in the Exchange panel (shown to accounts that hold the sweep-read action:
+owners and admins) finds player listings of items the Exchange should never carry, shows exactly
+what a clean-up would do, and cancels them on request. Nothing happens until an owner or admin
+previews the list, types the confirmation phrase and presses the button.
 
 The tab is a manual tool. It does not run on a schedule and it does not change what players
 can list.
+
+> **Gate: this tool has not been run against the game's real functions.** The cancel code table
+> ships empty, so apply is refused on every game build. Before any cancel code is added, the
+> cancel and a concurrent buy by a second player must be exercised with the game's REAL functions
+> on a test server with an operator in the game (a request to the test-server coordinator, answered
+> before it starts), and the result read back from the game. Until then everything below that says
+> what the game does with a cancel is the Console's expectation, checked by the Console after every
+> cancel, not a verified fact. The tests of this repository use a stand-in for the game's cancel
+> function; they prove the Console's own checks, not the game.
 
 ## What counts as an excluded listing
 
@@ -37,13 +46,21 @@ Anything else is never selected, whatever its price or age.
 ## Preview (dry run)
 
 `GET /api/exchange/excluded-listings` writes nothing. For every selected order it shows the
-seller as a 6-character hash (never a name or id), the item, units listed and remaining, the
-per-unit price, the estimated listing fee, and either **ready** or **refused** with the reason.
-It also shows totals, the fee percentage in force and where it was read from, and the plan hash
-that apply must repeat.
+order number, the item, units listed and remaining, the per-unit price, the estimated listing
+fee, and either **ready** or **refused** with the reason. It shows no seller identifier of any
+kind: not a name, not an id, not a hash of the id (a hash of a small whole number can be
+reversed by trying every number). The seller ids are in the ledger file only. The preview also
+shows totals, the fee percentage in force and where it was read from, and the plan hash that
+apply must repeat.
 
 An order is **refused** (listed, never touched) when it is partly sold, its item row is
 missing, it has no expiry, its exchange is unknown, or the seller has no exchange wallet.
+
+Expired but still open listings are not treated specially. The order's expiry time is in the
+game's own clock, which the Console cannot read, so it cannot tell an expired listing from a
+live one. Such a listing is cancelled and refunded like any other, and the game's own expiry job
+may be working on it at the same moment: that is the case the listing lock and the result checks
+below are for (see "What is and is not guaranteed").
 
 ### The fee refund
 
@@ -51,8 +68,9 @@ The refund is the listing fee of the **current listing** only. The percentage is
 `sell_order_price_percentage_fee` server setting (default 2.0), read through the same
 settings commands the Console already uses (Global, then Map, then Partition). The amount is
 an **estimate**: price × units listed × percentage ÷ 100, rounded. If the setting cannot be
-read, partitions disagree, or the value is not a number, the preview says **fee unknown** and
-apply is refused unless **Cancel without fee refund** is ticked.
+read, partitions disagree, the value is not a number, more than 64 partitions exist or the
+read does not finish within 30 seconds in all, the preview says **fee unknown** and apply is
+refused unless **Cancel without fee refund** is ticked.
 
 ## Apply
 
@@ -62,24 +80,51 @@ apply is refused unless **Cancel without fee refund** is ticked.
 - the list changed since the preview (preview again);
 - the Console is in mock mode;
 - the game build has no verified cancel code (see below);
-- a seed, buyback or unseed job is running (they share one lock with this tool);
-- the exchange partitions are not ready (any stopped or starting, or none running);
+- a seed, buyback or unseed job is running in this Console (they share one lock with this tool),
+  or another sweep is running anywhere against the same database (a database-wide advisory lock,
+  so a second Console process or a command-line run is refused too);
+- a partition is **blocked** or **starting** (alive but not ready), or no partition is running and
+  ready. Partitions that are offline or not assigned to a server do not block the sweep: nothing
+  is running there to compete with it;
 - the fee is unknown and the no-refund box is not ticked;
 - the number of orders is above the cap (default 50) and the count was not typed again;
-  above the hard cap (1000) apply is always refused.
+  above the hard cap (1000) apply is always refused (this screen cannot split a run).
 
 Then, in this order:
 
-1. **Backup.** A database backup is taken first. There is no switch to skip it. If it fails,
-   nothing is changed.
-2. **One transaction per order.** The order row is locked (`FOR UPDATE SKIP LOCKED`, so an
-   order a buyer is completing is skipped, not waited on), checked again, then cancelled with
-   the game's own `dune_exchange_cancel_order` function. The purge time passed is always
-   `999999999`, the Console's never-purge value, so the game never deletes the order or the
-   item. The fee is credited to the seller's exchange wallet, a ledger line is written, and
-   the transaction commits. If any step fails, that order rolls back.
-3. The run stops on the first failure. Orders after it are reported as not attempted. Running
+1. **Ledger file.** The ledger file is created first (mode 600, in a mode 700 folder). If it cannot be
+   created, nothing is changed. The ledger is also written when the backup fails (the run is recorded as refused).
+2. **Backup.** A database backup is taken. There is no switch to skip it. If it fails, nothing is changed.
+3. **One transaction per order.** Each transaction waits at most 5 seconds for any lock and
+   30 seconds for any statement; an order that times out is rolled back whole and skipped. The whole
+   listing is locked (the order, its sell order and its item row, `FOR UPDATE SKIP LOCKED`); if any of
+   the three is held by something else the order is skipped as busy. The listing is checked again
+   against the preview (including the order's revision number, when the game has one). The
+   "prepared" ledger line (with the before state) is written and flushed to disk. Then the game's
+   own `dune_exchange_cancel_order` function is called with the never-purge time `999999999`, so the game
+   never deletes the order or the item. The Console then checks the game's result: the order has
+   the never-purge time, there is **exactly one** completed row with the verified code, no sell
+   order row is left, and the item still exists with the same stack and template. Any other result
+   rolls the order back. The fee is credited to the seller's exchange wallet, the "applied" ledger line is
+   written, and the transaction commits; the "committed" line follows.
+4. The run stops on the first failure. Orders after it are reported as not attempted. Running
    it again is safe: finished orders are no longer selected.
+
+If the connection ends while the commit is under way, the Console cannot know whether the order
+was cancelled. That order is reported and recorded as **unknown** (never as failed), the run stops,
+and the operator must check the order in the game and in the fulfilled-orders table before running again.
+
+### What is and is not guaranteed
+
+- The Console locks the whole listing itself and checks the result of every cancel. It does **not**
+  rely on how the game locks an order while a buyer completes it: that is not verified. The
+  Console does not claim that an order a buyer is completing is always skipped; it claims that
+  the rows it can lock are locked, that anything unexpected rolls that order back, and that every
+  order commits or rolls back whole.
+- The run lock is one per Console process (shared with the Market Bot's seed, buyback and unseed)
+  plus the database-wide guard above. The guard is held by one idle transaction for the whole run
+  and is released when it ends or the connection drops; a database that kills idle transactions
+  sooner would also end the guard.
 
 ### The cancel code
 
@@ -87,7 +132,7 @@ The game's cancel function takes a completion code that is a compiled game value
 name table in the database. The Console keeps a table from **game world image build** to the
 **verified** code. The table starts empty. While the installed build has no entry, apply is
 refused with "cancel code not verified for this game build"; preview keeps working. An entry
-is added only after the code is read from a real in-game cancel on that build.
+is added only after the code is read from a real in-game cancel on that build (see the gate above).
 
 ## What a seller sees
 
@@ -95,28 +140,36 @@ Each seller finds the item under **Collected** in the Exchange screen and the fe
 **Take Solari**. Nothing is delivered to a backpack. Open exchange windows may need to be
 reopened. The result panel repeats this.
 
-## The way back: backup and ledger
+## The way back: backup, ledger and what undoing means
 
 - The backup is a normal Console database backup, tagged with the origin `exchange-sweep`.
-  Its name is shown in the result.
-- The ledger is a JSON-lines file under `runtime/generated/market-bot/` (mode 600). It holds
-  the raw order and seller ids, the amounts and the outcome per order, with a "prepared" line
-  written inside each transaction and a "committed" line after it. Raw ids appear only here;
-  the UI and the API answers show hashed prefixes.
-- There is **no "Restore from ledger" action** in the Console. Undoing a sweep is a manual
-  operation from the backup and the ledger.
+  Its name is shown in the result. **Restoring it rolls back the whole game database to the moment
+  of the backup**, not only the sweep: everything every player did since is lost.
+- The ledger is a JSON-lines file under `runtime/generated/market-bot/` (mode 600). It holds the raw
+  order and seller ids, the amounts and the outcome per order, and who ran the sweep (user id, name
+  and tier; never the login session id). Per order: "prepared" (before state, written and flushed
+  before the cancel), "applied" (the result, written before the commit), then "committed",
+  or "skipped", "failed" or "unknown". Raw ids appear only here.
+- **"prepared" without "committed"** means the order may or may not have been cancelled: look at the
+  fulfilled-orders table (and the Collected tab in the game) before doing anything.
+- There is **no "Restore from ledger" action**. Rebuilding a listing from its ledger lines is not
+  safe once the seller has collected the item: it would create the item a second time. Undoing a
+  single order is a manual operation that starts with checking what the seller has already done.
 
 ## Console policy versus game behaviour
 
-Game behaviour (not controlled here): the cancel function, where the cancelled item goes, the
-fee setting and its default, how the game rounds a fee.
+Game behaviour (not controlled here, and not verified until the gate above is passed): the cancel
+function, where the cancelled item goes, how the game locks an order, the fee setting and its
+default, how the game rounds a fee.
 
 Console policy (this feature): the exclusion set, the order cap and count re-type, the
-partition-ready rule, the mandatory backup, the shared job lock, the ledger, the refusal rules
-and the estimate label.
+partition-ready rule, the mandatory backup, the job locks, the lock and statement time limits,
+the result checks, the ledger, the refusal rules and the estimate label.
 
 ## Access
 
 Both routes need the owner or admin tier (`exchange:sweep-read`, `exchange:sweep-write`). They
 are interactive-only: no API key can be granted them, at any level. Apply is audited and
-rate-limited.
+rate-limited. The default admin policy grants `exchange:*`, so admins hold both actions; a custom
+tier policy that allows `exchange:*` (or `*`) gets them as well when it upgrades, because
+policies match by pattern. Remove them from such a tier with an explicit deny.

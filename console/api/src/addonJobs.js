@@ -960,6 +960,9 @@ export function createAddonJobScheduler(config, options = {}) {
       } catch (error) {
         log.error(`Buyback sweep log cleanup failed: ${redact(error?.message || "Unexpected error.")}`);
       }
+      // The cleanup awaited: a manual run or the excluded-listings sweep may have taken the lock meanwhile, and a job
+      // started now would release it again in its finally block while the other work still runs.
+      if (running) return;
     }
     if (startedAt < nextAllowedAttemptAt) return;
 
