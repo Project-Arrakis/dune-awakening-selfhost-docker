@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Write runtime/data/item-durability.json from the game's item tables.
+
+Every row of DT_BaseItems_*.json has StackAndDurability.MaxDurability. In the
+shipped game it is only ever 100 (the item has durability), 0 (none) or -1 (an
+augment). The Console gives a new item durability 100/100/100 when its row says
+100, and only DecayedMaxDurability 0 otherwise.
+
+usage: gen-item-durability.py --tables <folder with the DT_BaseItems_*.json dump> --build 1.6.0.1
+"""
+import argparse, glob, json, os, sys
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--tables", required=True)
+ap.add_argument("--build", required=True)
+ap.add_argument("--out", default=os.path.join(os.path.dirname(__file__), "..", "runtime", "data", "item-durability.json"))
+a = ap.parse_args()
+
+durable, seen, odd = set(), 0, []
+for path in sorted(glob.glob(os.path.join(a.tables, "*DT_BaseItems_*.json"))):
+    data = json.load(open(path, encoding="utf-8"))
+    rows = next(e["Rows"] for e in data if isinstance(e, dict) and "Rows" in e) if isinstance(data, list) else data["Rows"]
+    for item_id, row in rows.items():
+        seen += 1
+        value = (row.get("StackAndDurability") or {}).get("MaxDurability")
+        if value == 100:
+            durable.add(item_id)
+        elif value not in (0, -1):
+            odd.append((item_id, value))
+if odd:
+    sys.exit("MaxDurability other than 100, 0 or -1, the rule needs a second look: %r" % odd[:10])
+out = {
+    "build": a.build,
+    "rule": "A new item is stored with CurrentDurability, MaxDurability and DecayedMaxDurability 100 when its id is listed; any other item only with DecayedMaxDurability 0.",
+    "source": "StackAndDurability.MaxDurability of every DT_BaseItems_* row",
+    "itemsSeen": seen,
+    "durable": sorted(durable),
+}
+with open(a.out, "w", encoding="utf-8", newline="\n") as fh:
+    json.dump(out, fh, indent=0)
+    fh.write("\n")
+print("rows %d, with durability %d -> %s" % (seen, len(durable), a.out))

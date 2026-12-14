@@ -12268,7 +12268,37 @@ function removeLegacyAugmentsFromCustomization(customizationStats) {
   return [cleanedFirst, existingCustomization[1] || {}];
 }
 
+let durableItemIdsCache;
+function durableItemIds() {
+  if (durableItemIdsCache) return durableItemIdsCache;
+  const ids = new Set();
+  try {
+    const path = [
+      resolve(process.cwd(), "runtime/data/item-durability.json"),
+      resolve(process.cwd(), "../../runtime/data/item-durability.json")
+    ].find((candidate) => existsSync(candidate));
+    if (path) for (const id of JSON.parse(readFileSync(path, "utf8")).durable || []) ids.add(String(id));
+  } catch {
+    // An unreadable file falls back to the old guess below, never to an error on a give.
+  }
+  durableItemIdsCache = ids;
+  return ids;
+}
+
+// The durability a NEW item of this template starts with: 100 when the game's item table
+// (StackAndDurability.MaxDurability, listed in runtime/data/item-durability.json) says the
+// item has durability, 0 when it says it has none (resources, schematics, ...). An id the
+// catalog does not know keeps the old guess: weapons and clothing by name have it, nothing else.
+export function itemMaxDurability(templateId) {
+  const id = String(templateId || "");
+  const durable = durableItemIds();
+  if (durable.size > 0 && (durable.has(id) || adminItemMetadata().has(id))) return durable.has(id) ? 100 : 0;
+  const kind = augmentItemKindForTemplate(id);
+  return kind === "clothing" || kind === "weapon" ? 100 : 0;
+}
+
 function buildItemStats({ templateId = "", augments = [], durability = {}, rollPayloads = new Map() } = {}) {
+  if (durability.max === undefined && itemMaxDurability(templateId) > 0) durability = { current: 100, max: 100 };
   const durabilityObj = durability.max !== undefined
     ? { CurrentDurability: Number(durability.current ?? durability.max), MaxDurability: Number(durability.max), DecayedMaxDurability: Number(durability.max) }
     : {};
@@ -12290,6 +12320,9 @@ function buildItemStats({ templateId = "", augments = [], durability = {}, rollP
     ? { FCustomizationStats: [[], {}], FItemStackAndDurabilityStats: [[], durabilityObj] }
     : { FItemStackAndDurabilityStats: [[], durabilityObj] };
   const stats = normalizeAugmentableBaseStats(templateId, baseStats, durability);
+  // The table row says this item has no durability: store the shape a real such row has, even
+  // for a weapon or clothing piece (normalizeAugmentableBaseStats fills in 100 for those).
+  if (durability.max === undefined) stats.FItemStackAndDurabilityStats = [[], { DecayedMaxDurability: 0.0 }];
   // Plain resources (not weapon/clothing -- those are already handled
   // above via normalizeAugmentableBaseStats -> normalizeDurabilityStats,
   // which fills in Current/Max/DecayedMaxDurability from the fallback)
@@ -16602,7 +16635,7 @@ export async function giveItemToPlayer(db, playerId, { itemName = "", itemId = "
       { sourceTemplateId: resolvedTemplate }
     );
     const slotUnlocks = await ensureAugmentSlotKeystones(tx, player, resolvedTemplate, augmentIds);
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, durability: { current: 100, max: 100 }, rollPayloads });
+    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
     const insertedRows = [];
     for (const rowStackSize of plan.stacks) {
       const insert = itemInsertShape(
