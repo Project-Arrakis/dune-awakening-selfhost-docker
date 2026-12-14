@@ -166,6 +166,24 @@ test("a hand-edited overrides file and plan holding Processed Ice and a game-tag
   });
 });
 
+test("an operator who already saved Processed Ice, Solari or a game-tagged item keeps a working Market Bot: nothing throws, other edits still save, the file is left as it was", () => {
+  withRepo((repo) => {
+    const saved = { overrides: { ProcessedIce: { 0: { price: 50 } }, SolarisCoin: { 0: { price: 1 } } }, newItems: { [GAME_SAMPLE]: addedItem("Game Tagged"), GoodWeapon: addedItem("Good Weapon") } };
+    writeOverridesFile(repo, saved);
+    assert.deepEqual(readMarketItemOverrides(repo), saved, "an existing file reads back unchanged");
+    // A later, unrelated save still works and does not rewrite or reject the old entries.
+    const after = saveMarketItemOverrides(repo, { newItems: { GlacialIce: { price: 30, listings: 1 } } });
+    assert.ok(after.newItems.GlacialIce && after.newItems.GoodWeapon);
+    assert.ok(after.overrides.ProcessedIce && after.newItems[GAME_SAMPLE], "old entries are not silently deleted from the file");
+    // The seed and buyback plans leave them out without an error.
+    const excluded = readExcludedTemplateIds({ repoRoot: repo });
+    const plan = { sourceMultiplier: 1, rows: [planRow("Existing1"), planRow("ProcessedIce"), planRow("SolarisCoin")] };
+    for (const merge of [mergeMarketSeedPlanWithOverrides, mergeBuybackSeedPlanWithOverrides]) {
+      assert.deepEqual(merge(plan, readMarketItemOverrides(repo), excluded).rows.map((r) => r.templateId).sort(), ["Existing1", "GlacialIce", "GoodWeapon"], merge.name);
+    }
+  });
+});
+
 // ---- The real files: they agree, and the shipped plan no longer reaches the Exchange with an excluded item ----
 
 const realFile = () => JSON.parse(readFileSync(join(REAL_ROOT, EXCLUSIONS), "utf8"));
