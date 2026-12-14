@@ -115,6 +115,9 @@ export type WaterContainerEntry = {
   bloodStored?: number;
   bloodCapacity?: number;
   bloodPercent?: number;
+  // Present and false only for a water holder the console has no capacity for (capacity and percent are 0
+  // then and mean "unknown", not "empty"). Absent for every known type.
+  capacityKnown?: boolean;
 };
 
 export type BaseWater = {

@@ -18,24 +18,13 @@
 // and serves this route fine with no reachable Postgres at all.
 
 import test from "node:test";
+import { startTestConsole } from "../test-support/consoleHttp.js";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { createTarArchive } from "../src/services/backups.js";
-
-import { createServer as createTcpServer } from "node:net";
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const s = createTcpServer();
-    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
-    s.on("error", reject);
-  });
-}
 
 // Mirrors system_backup_encryption_available()'s own preflight in db.sh: an
 // AEAD archive needs gpg 2.3+, and test-api.sh deliberately mirrors CI's
@@ -51,9 +40,6 @@ function aeadCapableGpgAvailable() {
 }
 const SKIP_REASON = aeadCapableGpgAvailable() ? false : "this environment's gpg cannot do authenticated (AEAD/OCB) encryption -- needs GnuPG 2.3+";
 
-const API_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const PORT = await getFreePort();
-const BASE = `http://127.0.0.1:${PORT}`;
 
 function makeRepoRoot() {
   const repoRoot = mkdtempSync(join(tmpdir(), "dune-system-import-http-"));
@@ -64,52 +50,13 @@ function makeRepoRoot() {
 }
 
 function startServer(repoRoot) {
-  const child = spawn(process.execPath, ["src/server.js"], {
-    cwd: API_ROOT,
-    env: {
-      ...process.env,
-      DUNE_DOCKER_DIR: repoRoot,
-      ADMIN_AUTH_DISABLED: "1",
-      ADMIN_BIND_HOST: "127.0.0.1",
-      ADMIN_BIND_PORT: String(PORT),
-      ADMIN_STATIC_DIR: join(repoRoot, "console/web/dist")
-    },
-    stdio: ["ignore", "pipe", "pipe"]
+  return startTestConsole({
+    DUNE_DOCKER_DIR: repoRoot,
+    ADMIN_AUTH_DISABLED: "1",
+    ADMIN_STATIC_DIR: join(repoRoot, "console/web/dist")
   });
-  let output = "";
-  child.stdout.on("data", (chunk) => { output += chunk.toString(); });
-  child.stderr.on("data", (chunk) => { output += chunk.toString(); });
-  const ready = new Promise((resolveReady, rejectReady) => {
-    const timeout = setTimeout(() => rejectReady(new Error(`API did not start listening.\n${output}`)), 20000);
-    const poll = setInterval(async () => {
-      try {
-        const response = await fetch(`${BASE}/api/health`);
-        if (response.ok) {
-          clearTimeout(timeout);
-          clearInterval(poll);
-          resolveReady();
-        }
-      } catch {
-        // Not listening yet.
-      }
-    }, 150);
-    child.on("exit", (code) => {
-      clearTimeout(timeout);
-      clearInterval(poll);
-      rejectReady(new Error(`API exited with code ${code} before listening.\n${output}`));
-    });
-  });
-  return { child, ready, getOutput: () => output };
 }
 
-async function stopServer(child) {
-  // An API that already exited (e.g. it failed to start) never emits "exit"
-  // again: waiting for it would leave the test pending and the file cancelled,
-  // hiding the startup error `ready` rejected with.
-  if (!child || child.killed || child.exitCode !== null || child.signalCode !== null) return;
-  child.kill("SIGTERM");
-  await new Promise((resolveExit) => child.once("exit", resolveExit));
-}
 
 // A real, small AEAD-encrypted archive -- the format check inspects the
 // leading OpenPGP packet, so a fake/garbage file would be legitimately
@@ -129,14 +76,14 @@ function makeRealArchive(dir, passphrase) {
 test("POST /api/backups/system/import stores a real upload instead of throwing", { timeout: 30000, skip: SKIP_REASON }, async () => {
   const repoRoot = makeRepoRoot();
   const workDir = mkdtempSync(join(tmpdir(), "dune-system-import-fixture-"));
-  const { child, ready, getOutput } = startServer(repoRoot);
+  const { ready, stop, getOutput } = startServer(repoRoot);
   try {
-    await ready;
+    const base = await ready;
 
     const archivePath = makeRealArchive(workDir, "test-passphrase-1234");
     const body = readFileSync(archivePath);
     const response = await fetch(
-      `${BASE}/api/backups/system/import?filename=${encodeURIComponent("dune-system-20260830-120000-4711-9931.tar.gz.enc")}`,
+      `${base}/api/backups/system/import?filename=${encodeURIComponent("dune-system-20260830-120000-4711-9931.tar.gz.enc")}`,
       { method: "POST", headers: { "content-type": "application/octet-stream" }, body }
     );
     const text = await response.text();
@@ -155,7 +102,7 @@ test("POST /api/backups/system/import stores a real upload instead of throwing",
     assert.ok(existsSync(join(repoRoot, "runtime/backups/system", parsed.backup)), "the uploaded archive was not stored on disk");
     assert.ok(existsSync(join(repoRoot, "runtime/backups/system", `${parsed.backup}.yaml`)), "no sidecar was written for the upload");
   } finally {
-    await stopServer(child);
+    await stop();
     rmSync(repoRoot, { recursive: true, force: true });
     rmSync(workDir, { recursive: true, force: true });
   }
@@ -163,11 +110,11 @@ test("POST /api/backups/system/import stores a real upload instead of throwing",
 
 test("POST /api/backups/system/import refuses a non-archive without a ReferenceError", { timeout: 30000, skip: SKIP_REASON }, async () => {
   const repoRoot = makeRepoRoot();
-  const { child, ready, getOutput } = startServer(repoRoot);
+  const { ready, stop, getOutput } = startServer(repoRoot);
   try {
-    await ready;
+    const base = await ready;
     const response = await fetch(
-      `${BASE}/api/backups/system/import?filename=${encodeURIComponent("notes.zip")}`,
+      `${base}/api/backups/system/import?filename=${encodeURIComponent("notes.zip")}`,
       { method: "POST", headers: { "content-type": "application/octet-stream" }, body: Buffer.from("PKnot-an-archive") }
     );
     const text = await response.text();
@@ -175,7 +122,7 @@ test("POST /api/backups/system/import refuses a non-archive without a ReferenceE
     assert.equal(response.status, 400);
     assert.match(text, /OpenPGP/i);
   } finally {
-    await stopServer(child);
+    await stop();
     rmSync(repoRoot, { recursive: true, force: true });
   }
 });
@@ -183,9 +130,9 @@ test("POST /api/backups/system/import refuses a non-archive without a ReferenceE
 test("POST /api/backups/system/import accepts only the matching, bounded sidecar", { timeout: 30000, skip: SKIP_REASON }, async () => {
   const repoRoot = makeRepoRoot();
   const workDir = mkdtempSync(join(tmpdir(), "dune-system-import-bundle-"));
-  const { child, ready } = startServer(repoRoot);
+  const { ready, stop } = startServer(repoRoot);
   try {
-    await ready;
+    const base = await ready;
     const archiveName = "dune-system-20260830-120000-4711-9931.tar.gz.enc";
     const archive = readFileSync(makeRealArchive(workDir, "test-passphrase-1234"));
     const body = createTarArchive([
@@ -194,7 +141,7 @@ test("POST /api/backups/system/import accepts only the matching, bounded sidecar
       { name: `${archiveName}.yaml`, content: Buffer.alloc(1024 * 1024 + 1, 65) }
     ]);
     const response = await fetch(
-      `${BASE}/api/backups/system/import?filename=${encodeURIComponent("bundle.tar")}`,
+      `${base}/api/backups/system/import?filename=${encodeURIComponent("bundle.tar")}`,
       { method: "POST", headers: { "content-type": "application/x-tar" }, body }
     );
     const text = await response.text();
@@ -202,7 +149,7 @@ test("POST /api/backups/system/import accepts only the matching, bounded sidecar
     assert.match(text, /metadata is too large/i);
     assert.equal(existsSync(join(repoRoot, "runtime/backups/system", archiveName)), false);
   } finally {
-    await stopServer(child);
+    await stop();
     rmSync(repoRoot, { recursive: true, force: true });
     rmSync(workDir, { recursive: true, force: true });
   }
