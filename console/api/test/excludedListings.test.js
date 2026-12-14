@@ -12,6 +12,7 @@ import {
   NEVER_PURGE_EXPIRATION,
   SWEEP_CONFIRMATION_PHRASE,
   estimateListingFee,
+  excludedListingGameListStatus,
   excludedListingTemplateIds,
   excludedListingsInternals,
   readFeeEntriesFromUsersettings,
@@ -21,6 +22,7 @@ import {
 } from "../src/services/excludedListings.js";
 import { actionForRoute } from "../src/actions.js";
 import { allKnownActions, evaluate } from "../src/policy.js";
+import { readUnsafeTemplateIds } from "../src/services/marketItemOverrides.js";
 import { isReadAction } from "../src/apiKeyScopes.js";
 import { keyAllows } from "../src/apiKeys.js";
 
@@ -36,18 +38,45 @@ function repoWith(files) {
 }
 
 test("the exclusion set is the game-excluded items plus Processed Ice and Solaris Coin, and never Glacial Ice", (t) => {
-  // The same file the Market Bot reads (runtime/data/market-exchange-exclusions.json): the game list plus the Console additions.
+  // The shared Exchange exclusion reader: the game list, its grant ids and the Console additions.
   const root = repoWith({
-    "runtime/data/market-exchange-exclusions.json": JSON.stringify({ game: ["ContractThing", "Other_Patent"], consoleAdditions: [{ id: "ProcessedIce", reason: "currency" }, { id: "ExtraCurrency", reason: "test" }] }),
+    "runtime/data/market-exchange-exclusions.json": JSON.stringify({ game: ["ContractThing", "Other_Patent"], gameGrantIds: ["GrantTagged"], consoleAdditions: [{ id: "ProcessedIce", reason: "currency" }, { id: "ExtraCurrency", reason: "test" }] }),
     // The older seed-plan exclusions (NPC-only variants, ice loop ids) are NOT listing exclusions.
     "runtime/data/market-seed-exclusions.json": JSON.stringify({ items: { "game-excluded": ["OldSeedListOnly"], "ice-buyback-loop": ["GlacialIce", "ProcessedIce"], placeholder: ["NpcOnly"] } })
   });
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const ids = excludedListingTemplateIds(root);
-  assert.deepEqual([...ids].sort(), ["ContractThing", "ExtraCurrency", "Other_Patent", "ProcessedIce", "SolarisCoin"]);
+  assert.deepEqual([...ids].sort(), ["ContractThing", "ExtraCurrency", "GrantTagged", "Other_Patent", "ProcessedIce", "SolarisCoin"]);
   assert.ok(!ids.includes("GlacialIce"), "Glacial Ice is a farmed resource, players may list it");
   assert.ok(!ids.includes("NpcOnly") && !ids.includes("OldSeedListOnly"), "only the Exchange exclusions file and the currencies count");
   assert.deepEqual([...EXCLUDED_LISTING_CURRENCY_IDS], ["ProcessedIce", "SolarisCoin"]);
+});
+
+test("an id that is only in the Market Bot's unsafe list is not swept; a game-tagged id and the two currencies are", (t) => {
+  const root = repoWith({
+    "runtime/data/market-exchange-exclusions.json": JSON.stringify({ game: ["GameTagged"], consoleAdditions: [] }),
+    "runtime/data/market-seed-plan.json": JSON.stringify({ unsafe_template_ids: ["BotOnlyVariant"], rows: [] })
+  });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.ok(readUnsafeTemplateIds(root).includes("BotOnlyVariant"), "the bot's own list does hold it (the check looks at the right place)");
+  const ids = excludedListingTemplateIds(root);
+  assert.ok(!ids.includes("BotOnlyVariant"), "a player may list it, so the sweep never cancels it");
+  for (const id of ["GameTagged", "ProcessedIce", "SolarisCoin"]) assert.ok(ids.includes(id), id);
+});
+
+test("the game list status says when the list is unavailable, so the preview can say so", (t) => {
+  const good = repoWith({ "runtime/data/market-exchange-exclusions.json": JSON.stringify({ game: ["GameTagged"], consoleAdditions: [], provenance: { gameBuild: "9.9.9.9" } }) });
+  const missing = mkdtempSync(join(tmpdir(), "excluded-set-"));
+  const damaged = repoWith({ "runtime/data/market-exchange-exclusions.json": "{ not json" });
+  t.after(() => { for (const root of [good, missing, damaged]) rmSync(root, { recursive: true, force: true }); });
+  assert.equal(excludedListingGameListStatus(good).state, "ok");
+  assert.equal(excludedListingGameListStatus(good).note, "");
+  for (const root of [missing, damaged]) {
+    const status = excludedListingGameListStatus(root);
+    assert.equal(status.state, "unavailable");
+    assert.match(status.note, /game list unavailable/i);
+    assert.match(status.note, /Processed Ice and Solaris Coin only/i);
+  }
 });
 
 test("a missing or damaged exclusions file still leaves the currency ids", (t) => {

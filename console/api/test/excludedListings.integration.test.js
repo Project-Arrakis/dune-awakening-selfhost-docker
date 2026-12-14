@@ -162,11 +162,25 @@ test("preview selects only player listings of excluded items, shows hashed owner
     assert.equal(plan.fee.status, "known");
     assert.equal(plan.fee.percent, "2.0");
     assert.match(plan.fee.source, /Survival_1/);
+    assert.equal(plan.exclusionSet.state, "ok");
+    assert.equal(plan.exclusionSet.note, "");
     const text = JSON.stringify(plan);
     assert.doesNotMatch(text, /owner_?id/i, "the preview carries no raw owner id field");
     assert.equal(plan.cancelCode.verified, true);
     assert.equal(plan.gameState.ready, true);
     assert.match(plan.planHash, /^[0-9a-f]{64}$/);
+  });
+});
+
+test("preview says the game list is unavailable and still selects the two currencies when the list file is gone", async (t) => {
+  await withSweepDb(t, async ({ pool, ctx, root }) => {
+    rmSync(join(root, "runtime/data/market-exchange-exclusions.json"));
+    const before = await snapshot(pool);
+    const plan = await previewExcludedListings(ctx, {});
+    assert.deepEqual(await snapshot(pool), before);
+    assert.equal(plan.exclusionSet.state, "unavailable");
+    assert.match(plan.exclusionSet.note, /game list unavailable/i);
+    assert.deepEqual([...new Set(plan.rows.map((row) => row.templateId))].sort(), ["ProcessedIce", "SolarisCoin"]);
   });
 });
 
