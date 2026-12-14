@@ -12,7 +12,7 @@ import {
 import { AugmentDropdown } from "../../components/common/AugmentDropdown";
 import { GamePicture } from "../../components/common/GamePicture";
 import { placeablePicture } from "../../lib/gamePictures";
-import { augmentLimitForItem, filterAugmentsForItem, formatAugmentOptions, itemCanUseAugments } from "../../lib/augmentEligibility";
+import { augmentItemKind, augmentLimitForItem, augmentUnavailableReason, filterAugmentsForItem, formatAugmentOptions, itemCanUseAugments } from "../../lib/augmentEligibility";
 import { adminApi } from "../../api/admin";
 import { GRID_CELL_CAP, layoutSlots } from "../inventory/slotLayout";
 import {
@@ -491,6 +491,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
   const addAugmentOptions = addItemMeta && itemCanUseAugments(addItemMeta)
     ? formatAugmentOptions(filterAugmentsForItem(addItemMeta, augmentCatalog), addAugmentGrade)
     : [];
+  const addAugmentUnavailable = addItemMeta && ["clothing", "weapon"].includes(augmentItemKind(addItemMeta)) ? augmentUnavailableReason(addItemMeta) : "";
   // The same quantity rule every give form uses: a whole number from 1 to 1,000,000, never changed silently.
   const addQuantityNumber = addForm.quantityValue ?? 0;
   const addQuantityValid = addForm.quantityValue !== null;
@@ -1544,6 +1545,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
                   onChange={setAddGrade}
                 />
               </label>
+              {addAugmentUnavailable && <span className="bases-inventory-add-field muted">{addAugmentUnavailable}</span>}
               {addAugmentOptions.length > 0 && <>
                 <div className="bases-inventory-add-field bases-inventory-add-augments">
                   <span>Augments</span>
