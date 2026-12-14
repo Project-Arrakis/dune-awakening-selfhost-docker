@@ -15,7 +15,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { writeJsonAtomic } from "../jsonStore.js";
 import { applyExchangeCategoryToSeedRow } from "./exchangeCategoryMask.js";
-import { getOverrideRow, readMarketItemOverrides, readUnsafeTemplateIds, HARD_DENIED_MARKET_TEMPLATE_IDS } from "./marketItemOverrides.js";
+import { getOverrideRow, readMarketItemOverrides, readUnsafeTemplateIds, CONSOLE_EXCHANGE_ADDITION_IDS } from "./marketItemOverrides.js";
 
 export const BUNDLED_SEED_PLAN_ID = "bundled";
 export const MAX_CUSTOM_SEED_PLANS = 25;
@@ -536,7 +536,7 @@ export function csvToPlanRows(csvText, shippedPlan = { rows: [] }, unsafeIds = [
     if (!bundledByTemplate.has(templateId)) bundledByTemplate.set(templateId, []);
     bundledByTemplate.get(templateId).push(row);
   }
-  const unsafeSet = new Set([...(unsafeIds || []).map(String), ...HARD_DENIED_MARKET_TEMPLATE_IDS]);
+  const unsafeSet = new Set([...(unsafeIds || []).map(String), ...CONSOLE_EXCHANGE_ADDITION_IDS]);
   const out = [];
   const seen = new Set();
   const unsafeHits = [];

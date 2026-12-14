@@ -120,47 +120,63 @@ function resolveSeedPlanFile(repoRoot) {
   return existsSync(addonFallback) ? addonFallback : null;
 }
 
-// Items the Exchange must never carry: Processed Ice is a currency, and a vendor price for it or for Glacial Ice
-// would let buyback pay for a free refining loop. Built in, so a missing or damaged data file cannot open the hole;
-// the same ids are recorded under the "ice-buyback-loop" reason in runtime/data/market-seed-exclusions.json and a
-// test fails if the two lists differ.
-export const HARD_DENIED_MARKET_TEMPLATE_IDS = Object.freeze(["GlacialIce", "ProcessedIce"]);
-const EXCLUSIONS_FILE = "runtime/data/market-seed-exclusions.json";
-const HARD_DENY_REASON = "ice-buyback-loop";
-const exclusionsFileCache = new Map();
+// Items the Exchange must never carry. One source for every Exchange path (Market Bot seed and buyback, new items, the
+// market item picker, CSV plans, the bot item rows): what the GAME keeps off the Exchange (items tagged
+// Items.ExcludeFromExchange or Items.HideFromExchange), as a generated id list, plus the Console's own additions.
+// Give, fill and add are not Exchange paths and never read this.
+//
+// The Console additions are built in, so a missing or damaged data file cannot open the hole: Processed Ice is a
+// currency, and Solari is the main currency (the game already tags it; it is listed here too so the rule does not
+// depend on the game data). A test fails if this list and the file's consoleAdditions differ. Glacial Ice is a farmed
+// resource, not a currency, and is not excluded here (the shipped bot plan still leaves it out on its own).
+export const CONSOLE_EXCHANGE_ADDITION_IDS = Object.freeze(["ProcessedIce", "SolarisCoin"]);
+const EXCHANGE_EXCLUSIONS_FILE = "runtime/data/market-exchange-exclusions.json";
+const exchangeExclusionsCache = new Map();
 
-// The built-in ids plus whatever the exclusions file lists under the ice reason right now.
-function hardDeniedTemplateIds(repoRoot) {
-  const ids = new Set(HARD_DENIED_MARKET_TEMPLATE_IDS);
+// id -> "console" | "game": the built-in additions, plus the generated file's game list and consoleAdditions.
+function exchangeExclusionSources(repoRoot) {
+  const sources = new Map(CONSOLE_EXCHANGE_ADDITION_IDS.map((id) => [id, "console"]));
   try {
-    const path = resolve(repoRoot, EXCLUSIONS_FILE);
+    const path = resolve(repoRoot, EXCHANGE_EXCLUSIONS_FILE);
     const stat = statSync(path, { bigint: true });
     const stamp = `${stat.ino}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.size}`;
-    let fromFile = exclusionsFileCache.get(path);
+    let fromFile = exchangeExclusionsCache.get(path);
     if (!fromFile || fromFile.stamp !== stamp) {
-      const list = JSON.parse(readFileSync(path, "utf8"))?.items?.[HARD_DENY_REASON];
-      fromFile = { stamp, ids: Array.isArray(list) ? list.map(String).filter(Boolean) : [] };
-      if (exclusionsFileCache.size > 16) exclusionsFileCache.clear();
-      exclusionsFileCache.set(path, fromFile);
+      const data = JSON.parse(readFileSync(path, "utf8"));
+      const ids = (list) => (Array.isArray(list) ? list.map(String).filter(Boolean) : []);
+      fromFile = {
+        stamp,
+        game: ids(data?.game),
+        console: ids((Array.isArray(data?.consoleAdditions) ? data.consoleAdditions : []).map((entry) => entry?.id))
+      };
+      if (exchangeExclusionsCache.size > 16) exchangeExclusionsCache.clear();
+      exchangeExclusionsCache.set(path, fromFile);
     }
-    for (const id of fromFile.ids) ids.add(id);
+    for (const id of fromFile.game) if (!sources.has(id)) sources.set(id, "game");
+    for (const id of fromFile.console) sources.set(id, "console");
   } catch {
-    // No file or a damaged one: the built-in ids still apply.
+    // No file or a damaged one: the built-in additions still apply.
   }
-  return ids;
+  return sources;
 }
 
-// The upstream generator's own blocklist (NPC-only weapon variants,
-// story-unique items, etc.) plus the hard-denied ids — used here as a hard block, not a warning.
+function exchangeExclusionMessage(templateId, source, verb) {
+  return source === "game"
+    ? `${templateId} is an item the game keeps off the Exchange, so it cannot be ${verb}.`
+    : `${templateId} is a currency item that the Exchange never sells, so it cannot be ${verb}.`;
+}
+
+// The upstream generator's own blocklist (NPC-only weapon variants, story-unique items, etc.) plus everything the
+// Exchange never carries (above) — used here as a hard block, not a warning.
 export function readUnsafeTemplateIds(repoRoot) {
-  const ids = hardDeniedTemplateIds(repoRoot);
+  const ids = new Set(exchangeExclusionSources(repoRoot).keys());
   const path = resolveSeedPlanFile(repoRoot);
   if (path) {
     try {
       readSeedPlanCached(path);
       for (const id of seedPlanFileCache.get(path)?.unsafeIds || []) ids.add(id);
     } catch {
-      // An unreadable plan leaves only the hard-denied ids.
+      // An unreadable plan leaves only the Exchange exclusions.
     }
   }
   return [...ids];
@@ -335,7 +351,7 @@ export function saveMarketItemOverrides(repoRoot, payload = {}) {
     throw new Error("Bot item overrides payload must be a JSON object.");
   }
   const unsafeSet = new Set(readUnsafeTemplateIds(repoRoot));
-  const hardDenied = hardDeniedTemplateIds(repoRoot);
+  const exclusionSources = exchangeExclusionSources(repoRoot);
   const baseTemplateIds = new Set(readBaseMarketTemplateIds(repoRoot));
   const previous = readMarketItemOverrides(repoRoot);
   const nextOverrides = {};
@@ -347,7 +363,7 @@ export function saveMarketItemOverrides(repoRoot, payload = {}) {
   }
   for (const [rawId, byQuality] of Object.entries(payload.overrides || {})) {
     const templateId = validateTemplateId(rawId);
-    if (hardDenied.has(templateId)) throw new Error(`${templateId} is a currency item that the Exchange never sells, so it cannot be edited.`);
+    if (exclusionSources.has(templateId)) throw new Error(exchangeExclusionMessage(templateId, exclusionSources.get(templateId), "edited"));
     if (unsafeSet.has(templateId)) throw new Error(`${templateId} is flagged unsafe and cannot be edited.`);
     if (!isPlainObject(byQuality)) throw new Error(`Item override for ${templateId} must be an object keyed by quality level.`);
     for (const [rawQuality, rawRow] of Object.entries(byQuality)) {
@@ -370,7 +386,7 @@ export function saveMarketItemOverrides(repoRoot, payload = {}) {
 
   for (const [rawId, rawRow] of Object.entries(payload.newItems || {})) {
     const templateId = validateTemplateId(rawId);
-    if (hardDenied.has(templateId)) throw new Error(`${templateId} is a currency item that the Exchange never sells, so it cannot be added.`);
+    if (exclusionSources.has(templateId)) throw new Error(exchangeExclusionMessage(templateId, exclusionSources.get(templateId), "added"));
     if (unsafeSet.has(templateId)) throw new Error(`${templateId} is flagged unsafe and cannot be added.`);
     if (baseTemplateIds.has(templateId)) throw new Error(`${templateId} is already in the base catalog; edit it there instead of adding it as new.`);
     const catalogEntry = findCatalogEntry(repoRoot, templateId);
@@ -407,7 +423,7 @@ function newItemStatsJson(durCur, durMax) {
 // enabled:false plan row, or unsafe id) is dropped entirely, matching what the old commodityStacks-only
 // override could never do for anything outside its ~30-item allowlist.
 export function mergeMarketSeedPlanWithOverrides(plan, overrides, unsafeIds = []) {
-  const unsafeSet = new Set([...unsafeIds, ...HARD_DENIED_MARKET_TEMPLATE_IDS]);
+  const unsafeSet = new Set([...unsafeIds, ...CONSOLE_EXCHANGE_ADDITION_IDS]);
   const overrideMap = overrides?.overrides || {};
   const newItems = overrides?.newItems || {};
   const planKeys = planRowKeys(plan);
@@ -442,7 +458,7 @@ export function mergeMarketSeedPlanWithOverrides(plan, overrides, unsafeIds = []
 // price per template+grade). Listings overrides don't apply here; only price
 // and enabled/disable matter for a buyback cap.
 export function mergeBuybackSeedPlanWithOverrides(plan, overrides, unsafeIds = []) {
-  const unsafeSet = new Set([...unsafeIds, ...HARD_DENIED_MARKET_TEMPLATE_IDS]);
+  const unsafeSet = new Set([...unsafeIds, ...CONSOLE_EXCHANGE_ADDITION_IDS]);
   const overrideMap = overrides?.overrides || {};
   const newItems = overrides?.newItems || {};
   const planKeys = planRowKeys(plan);

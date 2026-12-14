@@ -90,7 +90,7 @@ test('cached market lists cannot be changed by callers and follow plan updates',
     seedPlanFile(repo, { unsafeTemplateIds: ['BadItem1'] });
     readUnsafeTemplateIds(repo).splice(0);
     readBaseMarketTemplateIds(repo).push('Injected');
-    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ['BadItem1', 'GlacialIce', 'ProcessedIce']);
+    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ['BadItem1', 'ProcessedIce', 'SolarisCoin']);
     assert.deepEqual(readBaseMarketTemplateIds(repo), ['Existing1']);
     const path = join(repo, 'runtime/data/market-seed-plan.json');
     const before = statSync(path);
@@ -98,7 +98,7 @@ test('cached market lists cannot be changed by callers and follow plan updates',
     writeFileSync(`${path}.new`, next);
     utimesSync(`${path}.new`, before.atime, before.mtime);
     renameSync(`${path}.new`, path);
-    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ['BadItem2', 'GlacialIce', 'ProcessedIce']);
+    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ['BadItem2', 'ProcessedIce', 'SolarisCoin']);
   });
 });
 
@@ -108,12 +108,12 @@ test("readMarketItemOverrides returns empty defaults when no file exists", () =>
   });
 });
 
-test("readUnsafeTemplateIds returns only the always-denied ice ids when no plan file exists, and adds the plan's list when present", () => {
-  const ICE = ["GlacialIce", "ProcessedIce"];
+test("readUnsafeTemplateIds returns only the Console's always-excluded currency ids when no plan file exists, and adds the plan's list when present", () => {
+  const ALWAYS = ["ProcessedIce", "SolarisCoin"];
   withRepo((repo) => {
-    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ICE);
+    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ALWAYS);
     seedPlanFile(repo, { unsafeTemplateIds: ["BadItem1"] });
-    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ["BadItem1", ...ICE]);
+    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ["BadItem1", ...ALWAYS]);
   });
 });
 
