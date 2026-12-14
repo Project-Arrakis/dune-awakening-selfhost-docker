@@ -3152,6 +3152,7 @@ function mapInventoryItemRows(rows) {
       item_name: metadata?.name || "",
       category: metadata?.category || "",
       source: metadata?.source || "",
+      takes_grade: itemTakesGrade(row.template_id),
       augments: extractAugmentIdsFromStats(stats)
     };
   });
@@ -11886,12 +11887,27 @@ export async function updateInventoryItem(db, playerId, itemId, values) {
   return db.transaction(async (tx) => {
     const player = await resolvePlayerMutationTarget(tx, playerId);
     const owned = await tx.query(`
-      select i.id, i.stats
+      select i.id, i.stats, i.template_id, i.quality_level
       from dune.items i
       join dune.inventories inv on inv.id = i.inventory_id
       where i.id = $1 and inv.actor_id = $2
       for update`, [safeItemId, player.actorId]);
     if (!owned.rows[0]) throw new Error("Inventory item was not found in the selected player's directly-owned inventory");
+    const templateId = owned.rows[0].template_id;
+    // A grade means something only on augments, items with augment slots and schematics, and a durability
+    // only where the game's item table gives the item one (#1640). A value the row already holds may stay,
+    // so an old row (for example a resource that once got grade 5) can still be saved or cleared to 0.
+    if (templateId && Object.prototype.hasOwnProperty.call(nextValues, "quality_level") && nextValues.quality_level !== null && nextValues.quality_level !== "") {
+      if (Number(nextValues.quality_level) !== Number(owned.rows[0].quality_level)) {
+        const requested = intParam(nextValues.quality_level, "grade", 0, 5);
+        if (requested !== 0 && !itemTakesGrade(templateId)) {
+          throw new Error(`${templateId} takes no grade: only augments, items with augment slots and schematics do.`);
+        }
+      }
+    }
+    if (templateId && Object.prototype.hasOwnProperty.call(nextValues, "current_durability") && nextValues.current_durability !== null && nextValues.current_durability !== "" && itemMaxDurability(templateId) === 0) {
+      throw new Error(`${templateId} has no durability in the game's item table.`);
+    }
 
     const hasCurrent = Object.prototype.hasOwnProperty.call(nextValues, "current_durability") && nextValues.current_durability !== null && nextValues.current_durability !== "";
     if (hasCurrent) {
@@ -11937,6 +11953,12 @@ export function itemTakesGrade(templateId) {
   if (equipmentAugmentProfile(templateId)) return true;
   const kind = augmentItemKindForTemplate(templateId);
   return kind === "clothing" || kind === "weapon" || kind === "schematic";
+}
+
+// Catalog rows for the web item pickers, each saying whether the item takes a grade (the same rule as
+// every give path, so the web holds no copy of it). Fork issue #1640.
+export function withTakesGrade(rows) {
+  return rows.map((row) => ({ ...row, takesGrade: itemTakesGrade(row.id || row.itemId) }));
 }
 
 // One grade rule for every give path: 0 to 5 (what the game uses), kept only where
