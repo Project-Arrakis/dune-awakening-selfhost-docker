@@ -22,7 +22,7 @@ function withDatabase(t, run) {
     await pool.query(`
       create schema dune;
       create table dune.actors(id bigint primary key, class text, owner_account_id bigint, properties jsonb);
-      create table dune.player_state(id bigint, player_pawn_id bigint, account_id bigint, player_controller_id bigint, online_status text);
+      create table dune.player_state(id bigint, player_pawn_id bigint, account_id bigint, player_controller_id bigint, online_status text, character_name text);
       create table dune.inventories (id bigint primary key, actor_id bigint not null, inventory_type integer not null default 0, max_item_count integer not null, max_item_volume real not null default 0);
       create table dune.items (
         id bigint generated always as identity primary key,
@@ -32,7 +32,7 @@ function withDatabase(t, run) {
         stats jsonb not null, volume_override real
       );
       insert into dune.actors values (${PLAYER_ACTOR}, 'PlayerCharacter', 44, '{}'::jsonb);
-      insert into dune.player_state values (5, ${PLAYER_ACTOR}, 44, 55, 'Offline');
+      insert into dune.player_state values (5, ${PLAYER_ACTOR}, 44, 55, 'Offline', 'Tester');
       insert into dune.inventories (id, actor_id, inventory_type, max_item_count) values (${BACKPACK}, ${PLAYER_ACTOR}, 0, 40);
     `);
     return run(pool);

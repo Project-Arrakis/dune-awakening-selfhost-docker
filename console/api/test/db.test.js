@@ -6907,7 +6907,7 @@ test("inventory update rejects attempts to change the stored maximum durability"
 test("inventory update rejects current_durability greater than max_durability", async () => {
   const calls = [];
   const db = fakeMutationDb(calls, {
-    itemRows: [{ id: 99, template_id: "WaterBottle_1", stack_size: 1, quality_level: 0, position_index: 0, inventory_id: 7, actor_id: 123, stats: { FItemStackAndDurabilityStats: [[], { CurrentDurability: 50, DecayedMaxDurability: 80 }] } }]
+    itemRows: [{ id: 99, template_id: "AtreLMG1", stack_size: 1, quality_level: 0, position_index: 0, inventory_id: 7, actor_id: 123, stats: { FItemStackAndDurabilityStats: [[], { CurrentDurability: 50, DecayedMaxDurability: 80 }] } }]
   });
   await assert.rejects(() => updateInventoryItem(db, 123, 99, { current_durability: "95" }), /Invalid current durability/);
   assert.equal(calls.some((call) => String(call.text).startsWith("update dune.items")), false);
