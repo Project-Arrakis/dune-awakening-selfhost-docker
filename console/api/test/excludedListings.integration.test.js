@@ -586,7 +586,7 @@ test("the prepared ledger line is written, and flushed to disk, BEFORE the game'
       ledger.append({ kind: "x" });
       ledger.append({ kind: "y" });
       ledger.close();
-      assert.equal(flushed.length, 2);
+      assert.equal(flushed.length, (process.platform === "win32" ? 2 : 3), "the folder entry once, then every line");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
