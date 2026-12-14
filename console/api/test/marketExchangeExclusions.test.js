@@ -340,7 +340,7 @@ test("a damaged, half-written or wrong-shape exclusions file keeps the last good
 test("the market bot status reports the state of the exclusion list", async () => {
   const { marketBotStatus } = await import("../src/services/exchangeMarket.js");
   const db = { query: async () => ({ rows: [{ exists: true, to_regclass: "x" }] }) };
-  withRepo((repo) => {
+  return withRepo((repo) => {
     // Only the field is checked here; the db stub just has to let the status build.
     return marketBotStatus({ repoRoot: repo }, db).then((status) => {
       assert.equal(status.exchangeExclusions?.state, "ok");
