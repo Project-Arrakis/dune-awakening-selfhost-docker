@@ -138,7 +138,7 @@ test("a stop that fails with the map still running after every read does not sta
 
 test("a stop that fails when the map state cannot be read sends no start and tells the operator to check Server Control", async () => {
   const { deps, log } = rig({ fail: { stop: true }, isDownThrows: true });
-  await assert.rejects(() => runVehiclePartEdit(deps), (error) => /stop timed out/.test(error.message) && /Survival_1/.test(error.message) && /state could not be read/i.test(error.message) && /Server Control/.test(error.message));
+  await assert.rejects(() => runVehiclePartEdit(deps), (error) => /stop timed out/.test(error.message) && /Survival_1/.test(error.message) && /could not be read/i.test(error.message) && /Server Control/.test(error.message));
   assert.ok(!log.includes("start"), "a start is never sent to a map whose state is unknown");
   assert.ok(!log.includes("write"));
 });

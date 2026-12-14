@@ -391,7 +391,7 @@ test("real PostgreSQL: a write while the vehicle's map server is connected is re
     const client = await pool.connect();
     try {
       await client.query("set application_name = 'DuneSandbox - fixture-server'");
-      await assert.rejects(() => apply(db, [AIR]), /map is running|connected/i);
+      await assert.rejects(() => apply(db, [AIR]), /is running, so the part was not changed/);
       assert.deepEqual(await snapshot(pool), before);
     } finally {
       client.release();
