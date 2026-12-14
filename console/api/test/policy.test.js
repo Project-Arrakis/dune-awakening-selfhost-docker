@@ -410,6 +410,7 @@ test("destructive and audit-destroying actions are owner-only by default", () =>
     "carepackage:grant-all",      // server-wide economy injection in one call
     "carepackage:clear-history",  // destroys care-package audit evidence
     "admin:history:clear",        // destroys admin-command audit evidence
+    "admin:restart-history:clear", // destroys the restart history, no copy kept
   ]) {
     assert.equal(evaluate({ tier: "owner" }, action), true, `owner keeps ${action}`);
     assert.equal(evaluate({ tier: "admin" }, action), false, `admin is denied ${action}`);
@@ -583,24 +584,38 @@ function loadSaved(adminStatements) {
 }
 
 const SYSTEM_BACKUP = ["backups:download-system", "backups:import-system", "backups:restore-system"];
+// Every Deny the shipped defaults add to a saved admin policy that predates it (policy.js SHIPPED_DEFAULT_DENIES.admin).
+const RESTART_HISTORY_CLEAR = "admin:restart-history:clear";
+const SHIPPED_ADMIN_DENIES = [...SYSTEM_BACKUP, RESTART_HISTORY_CLEAR]; // the order SHIPPED_DEFAULT_DENIES adds them in
 
 test("a saved policy that predates the system-backup actions still denies them to admin", () => {
   try {
     const result = loadSaved([{ Effect: "Allow", Action: ["backups:*", "players:*"] }]);
     assert.equal(result.source, "file");
-    assert.equal(result.addedDefaultDenies.length, 3);
+    assert.equal(result.addedDefaultDenies.length, SHIPPED_ADMIN_DENIES.length);
     for (const action of SYSTEM_BACKUP) assert.equal(evaluate({ tier: "admin" }, action), false, action);
     assert.equal(evaluate({ tier: "admin" }, "backups:create"), true, "ordinary backup work is not withdrawn");
     assert.equal(evaluate({ tier: "owner" }, "backups:restore-system"), true);
   } finally { loadPolicies(null); }
 });
 
+test("a saved policy that predates admin:restart-history:clear gains the deny on load; the owner keeps the action", () => {
+  try {
+    // An upgraded install: the saved admin allow is a wildcard, as the shipped default is.
+    const result = loadSaved([{ Effect: "Allow", Action: ["admin:*", "players:*"] }]);
+    assert.ok(result.addedDefaultDenies.some((d) => d.tier === "admin" && d.action === RESTART_HISTORY_CLEAR), "the deny is added on load");
+    assert.equal(evaluate({ tier: "admin" }, RESTART_HISTORY_CLEAR), false, "admin cannot clear the restart history");
+    assert.equal(evaluate({ tier: "admin" }, "admin:activity:read"), true, "the rest of admin:* is not withdrawn");
+    assert.equal(evaluate({ tier: "owner" }, RESTART_HISTORY_CLEAR), true);
+  } finally { loadPolicies(null); }
+});
+
 test("a saved Deny already present is not duplicated, and an exact-name Allow is the operator's choice", () => {
   try {
-    const denied = loadSaved([{ Effect: "Allow", Action: ["backups:*"] }, { Effect: "Deny", Action: SYSTEM_BACKUP }]);
+    const denied = loadSaved([{ Effect: "Allow", Action: ["backups:*"] }, { Effect: "Deny", Action: SHIPPED_ADMIN_DENIES }]);
     assert.deepEqual(denied.addedDefaultDenies, []);
     const allowed = loadSaved([{ Effect: "Allow", Action: ["backups:*", "backups:download-system"] }]);
-    assert.deepEqual(allowed.addedDefaultDenies.map((d) => d.action).sort(), ["backups:import-system", "backups:restore-system"]);
+    assert.deepEqual(allowed.addedDefaultDenies.map((d) => d.action).sort(), [RESTART_HISTORY_CLEAR, "backups:import-system", "backups:restore-system"]);
     assert.equal(evaluate({ tier: "admin" }, "backups:download-system"), true, "explicit allow kept");
     assert.equal(evaluate({ tier: "admin" }, "backups:import-system"), false);
   } finally { loadPolicies(null); }
@@ -612,17 +627,17 @@ test("the Settings page is told which Denies were added at load, and which exact
   try {
     loadSaved([{ Effect: "Allow", Action: ["backups:*"] }]);
     assert.deepEqual(getPolicyNotices(), {
-      addedDefaultDenies: SYSTEM_BACKUP.map((action) => ({ tier: "admin", action })),
+      addedDefaultDenies: SHIPPED_ADMIN_DENIES.map((action) => ({ tier: "admin", action })),
       keptExactAllows: []
     });
 
     const result = loadSaved([{ Effect: "Allow", Action: ["backups:*", "backups:download-system"] }]);
     assert.deepEqual(result.keptExactAllows, [{ tier: "admin", action: "backups:download-system" }]);
     assert.deepEqual(getPolicyNotices().keptExactAllows, [{ tier: "admin", action: "backups:download-system" }]);
-    assert.deepEqual(getPolicyNotices().addedDefaultDenies.map((d) => d.action).sort(), ["backups:import-system", "backups:restore-system"]);
+    assert.deepEqual(getPolicyNotices().addedDefaultDenies.map((d) => d.action).sort(), [RESTART_HISTORY_CLEAR, "backups:import-system", "backups:restore-system"]);
 
     // A Deny that is already there is neither "added" nor a kept Allow, even next to an exact Allow.
-    loadSaved([{ Effect: "Allow", Action: ["backups:download-system"] }, { Effect: "Deny", Action: SYSTEM_BACKUP }]);
+    loadSaved([{ Effect: "Allow", Action: ["backups:download-system"] }, { Effect: "Deny", Action: SHIPPED_ADMIN_DENIES }]);
     assert.deepEqual(getPolicyNotices(), { addedDefaultDenies: [], keptExactAllows: [] });
   } finally { loadPolicies(null); }
 });
@@ -633,7 +648,7 @@ test("notices are empty for defaults, and a save replaces them with what is now 
     assert.deepEqual(getPolicyNotices(), { addedDefaultDenies: [], keptExactAllows: [] });
 
     loadSaved([{ Effect: "Allow", Action: ["backups:*"] }]);
-    assert.equal(getPolicyNotices().addedDefaultDenies.length, 3);
+    assert.equal(getPolicyNotices().addedDefaultDenies.length, SHIPPED_ADMIN_DENIES.length);
 
     // Saving what the Settings page showed (the reconciled policy) clears "added".
     const saved = setPolicies(getAllPoliciesForTest(), null);
@@ -653,7 +668,7 @@ test("getPolicyNotices hands out copies, so a caller cannot rewrite what the nex
     loadSaved([{ Effect: "Allow", Action: ["backups:*"] }]);
     getPolicyNotices().addedDefaultDenies.length = 0;
     getPolicyNotices().addedDefaultDenies.push({ tier: "x", action: "y" });
-    assert.equal(getPolicyNotices().addedDefaultDenies.length, 3);
+    assert.equal(getPolicyNotices().addedDefaultDenies.length, SHIPPED_ADMIN_DENIES.length);
   } finally { loadPolicies(null); }
 });
 
@@ -673,7 +688,7 @@ test("removing the exact Allow that kept a shipped Deny away restores the Deny a
       admin: { version: 1, tier: "admin", statements: [{ Effect: "Allow", Action: ["backups:*"] }] }
     }, root);
     assert.equal(result.ok, true);
-    assert.deepEqual(result.addedDefaultDenies.map((d) => d.action).sort(), SYSTEM_BACKUP);
+    assert.deepEqual(result.addedDefaultDenies.map((d) => d.action).sort(), [...SHIPPED_ADMIN_DENIES].sort());
     for (const action of SYSTEM_BACKUP) assert.equal(evaluate({ tier: "admin" }, action), false, `${action} must be denied right after the save`);
     assert.equal(evaluate({ tier: "admin" }, "backups:create"), true, "ordinary backup work is not withdrawn");
     assert.deepEqual(getPolicyNotices(), { addedDefaultDenies: [], keptExactAllows: [] }, "no stale warning");
@@ -697,7 +712,7 @@ test("a save that removes the shipped Deny without naming the action has it put 
       admin: { version: 1, tier: "admin", statements: [{ Effect: "Allow", Action: ["backups:*", "players:*"] }] }
     }, root);
     assert.equal(result.ok, true);
-    assert.equal(result.addedDefaultDenies.length, 3);
+    assert.equal(result.addedDefaultDenies.length, SHIPPED_ADMIN_DENIES.length);
     assert.equal(evaluate({ tier: "admin" }, "backups:restore-system"), false);
     assert.equal(evaluate({ tier: "admin" }, "players:read"), true);
   } finally { loadPolicies(null); }
