@@ -6,25 +6,16 @@
 // integration.test.js already closes for the sibling /api/settings/
 // discord-bot/* routes, for these 2 new ones specifically.
 
-import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer as createTcpServer } from "node:net";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getFreePort, test, trackConsole, waitForHealth } from "../test-support/consoleHarness.js";
 
 const apiRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const ADMIN_PASSWORD = "correct-password";
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const s = createTcpServer();
-    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
-    s.on("error", reject);
-  });
-}
 
 function startConsole(port, tempDir) {
   const child = spawn(process.execPath, ["server.js"], {
@@ -38,16 +29,7 @@ function startConsole(port, tempDir) {
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
-  return { child };
-}
-
-async function waitForHealth(port, timeoutMs = 20000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return; } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error("console did not become healthy in time");
+  return trackConsole(port, child);
 }
 
 function cookieFrom(res, name = "asc_session") {
