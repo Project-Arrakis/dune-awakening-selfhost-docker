@@ -119,3 +119,17 @@ partial refill worth surfacing to the operator.
 
 See [generator-fuel-burn-rates.md](generator-fuel-burn-rates.md) for how these
 same generator types map to their normal per-unit fuel burn rates.
+
+## What the Water tab lists (issues #1607, #1608)
+
+The Water tab (`GET /api/bases/{baseId}/water`) and the water refill read **built** placeables only: a hologram
+(an unbuilt piece, `is_hologram` true) adds no capacity, is not a refill target and is not written to.
+
+Capacities come from the game's `m_WaterCapacity` placeable field: Water Cistern 5,000, Medium Water Cistern 25,000,
+Large Water Cistern 100,000, Water Tower 750,000, Ice Refinery 5,000, Windtrap and Large Windtrap 500, the two Blood
+Purifiers 1,000 water (plus their blood buffer). The Ice Refinery is listed but not refilled (its water component has not
+been seen on a live server; both `IceRefinery_Placeable` and `C4IceRefinery_Placeable` are matched).
+
+Any other built placeable that carries a water component is listed as "capacity unknown": what it holds, no capacity and
+no fill bar, and it never counts toward a known type's capacity and is never refilled. This is how the insulated cisterns
+(not live in the game, so not counted) would show if a row ever exists. Stilltents are ignored on purpose.
