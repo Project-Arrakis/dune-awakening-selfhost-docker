@@ -39,7 +39,7 @@ test("real PostgreSQL: giving an uncatalogued item stores volume_override as SQL
     `);
 
     const db = pgTransactionalDb(pool);
-    const result = await giveItemToStorage(db, 5001, { templateId: "SomeUncatalogedWeapon", quantity: 1 });
+    const result = await giveItemToStorage(db, 5001, { templateId: "SomeUncatalogedWeapon", quantity: 1 }, { ownershipCheck: false });
     assert.equal(result.ok, true);
 
     const stored = await pool.query("select volume_override from dune.items where inventory_id = 701");
@@ -77,7 +77,7 @@ test("real PostgreSQL: giving an item WITH a declared volume stores that per-uni
     `);
 
     const db = pgTransactionalDb(pool);
-    const result = await giveItemToStorage(db, 5001, { templateId: "AzuriteOre", quantity: 20, itemVolume: 0.2 });
+    const result = await giveItemToStorage(db, 5001, { templateId: "AzuriteOre", quantity: 20, itemVolume: 0.2 }, { ownershipCheck: false });
     assert.equal(result.ok, true);
 
     const stored = await pool.query("select volume_override from dune.items where inventory_id = 701");
