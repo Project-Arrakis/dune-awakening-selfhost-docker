@@ -19,12 +19,13 @@ function preview(overrides: Partial<ExcludedListingsPreview> = {}): ExcludedList
     jobRunning: false,
     limits: { maxOrders: 50, hardMaxOrders: 1000 },
     rows: [
-      { orderNumber: "11", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: "100", status: "ready", reason: "" },
-      { orderNumber: "12", templateId: "SolarisCoin", exchangeId: "77", unitsListed: "10", unitsRemaining: "4", pricePerUnit: "1000", estimatedFee: "200", status: "refused", reason: "Partly sold: the seller keeps what is left; the operator decides." }
+      { orderNumber: "11", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: "100", status: "ready", readyWithoutRefund: true, reason: "" },
+      { orderNumber: "12", templateId: "SolarisCoin", exchangeId: "77", unitsListed: "10", unitsRemaining: "4", pricePerUnit: "1000", estimatedFee: "200", status: "refused", readyWithoutRefund: false, reason: "Partly sold: the seller keeps what is left; the operator decides." }
     ],
     totals: { ready: 1, refused: 1, unitsListed: "100", unitsRemaining: "100", estimatedFee: "100" },
     confirmationPhrase: PHRASE,
     planHash: "f".repeat(64),
+    planHashes: { refund: "f".repeat(64), withoutRefund: "e".repeat(64) },
     ...overrides
   };
 }
@@ -128,10 +129,10 @@ describe("ExcludedListingsTab", () => {
     await waitFor(() => expect(screen.queryByText(/Game list unavailable/)).toBeNull());
   });
 
-  it("fee unknown: shows Unknown, needs the no-refund tick and previews again with it", async () => {
+  it("fee unknown: shows Unknown, needs the no-refund tick, and the tick needs no new request: the other mode's plan hash is sent", async () => {
     vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview({
       fee: { status: "unknown", percent: null, source: "", reason: "The fee setting differs between partition 1 and partition 2.", refundEnabled: true, note: "n" },
-      rows: [{ orderNumber: "11", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: null, status: "ready", reason: "" }]
+      rows: [{ orderNumber: "11", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: null, status: "ready", readyWithoutRefund: true, reason: "" }]
     }));
     render(<ExcludedListingsTab onError={vi.fn()} />);
     expect(await screen.findByText("The fee setting differs between partition 1 and partition 2.")).toBeTruthy();
@@ -139,8 +140,44 @@ describe("ExcludedListingsTab", () => {
     expect((screen.getByRole("button", { name: "Cancel Listings" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByLabelText("Why the button is off").textContent).toContain("fee is unknown");
     fireEvent.click(screen.getByLabelText("Cancel without fee refund"));
-    await waitFor(() => expect(excludedListingsApi.preview).toHaveBeenLastCalledWith({ cancelWithoutFeeRefund: true }));
     await waitFor(() => expect((screen.getByRole("button", { name: "Cancel Listings" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(excludedListingsApi.preview).toHaveBeenCalledTimes(1);
+    vi.mocked(excludedListingsApi.apply).mockResolvedValue(done);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Listings" }));
+    await waitFor(() => expect(excludedListingsApi.apply).toHaveBeenCalledWith({ confirmation: PHRASE, planHash: "e".repeat(64), cancelWithoutFeeRefund: true }));
+  });
+
+  it("a listing refused only because the seller has no wallet is ready without a refund, computed on the screen, and the refund total is dropped", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview({
+      rows: [
+        { orderNumber: "11", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: "100", status: "ready", readyWithoutRefund: true, reason: "" },
+        { orderNumber: "19", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "6", unitsRemaining: "6", pricePerUnit: "10", estimatedFee: "1", status: "refused", readyWithoutRefund: true, reason: "The seller has no exchange wallet, so the fee cannot be refunded." }
+      ],
+      totals: { ready: 1, refused: 1, unitsListed: "100", unitsRemaining: "100", estimatedFee: "100" }
+    }));
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    expect(await screen.findByText("1 ready, 1 refused")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Cancel without fee refund"));
+    expect(await screen.findByText("2 ready, 0 refused")).toBeTruthy();
+    expect(screen.getByText("No refund")).toBeTruthy();
+    expect(excludedListingsApi.preview).toHaveBeenCalledTimes(1);
+  });
+
+  it("says in plain words that the item waits in the exchange inventory and that the refund is an estimate", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview());
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    expect(await screen.findByText(/waits in the exchange inventory until the seller collects it/)).toBeTruthy();
+    expect(screen.queryByText(/stays with the seller/)).toBeNull();
+    expect(screen.getByText(/refund is an estimate/i)).toBeTruthy();
+  });
+
+  it("shows the warnings of a run (a guard lost during it) next to the result", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview());
+    vi.mocked(excludedListingsApi.apply).mockResolvedValue({ ...done, warnings: ["The run guard was lost during the run; a second sweep could have started."] });
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText("Confirmation phrase"), { target: { value: PHRASE } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Listings" }));
+    expect(await screen.findByText(/a second sweep could have started/)).toBeTruthy();
   });
 
   it("above the cap the count must be typed too and is sent", async () => {

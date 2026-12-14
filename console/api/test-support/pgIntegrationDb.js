@@ -37,8 +37,13 @@ export function pgConnectionConfig(database = "dune") {
 export function pgTransactionalDb(pool) {
   return {
     query: (text, values = []) => pool.query(text, values),
-    async transaction(fn) {
+    // A connection that dies while it is checked out (a terminated backend, a dropped network) raises an 'error'
+    // event the pool no longer listens to; with no listener the test process would crash. Like the production
+    // db.js, a caller that cares passes options.onClientError; the rest is swallowed here.
+    async transaction(fn, options = {}) {
       const client = await pool.connect();
+      const onClientError = typeof options?.onClientError === "function" ? options.onClientError : () => {};
+      client.on("error", onClientError);
       try {
         await client.query("begin");
         const result = await fn({ query: (text, values = []) => client.query(text, values) });
@@ -48,6 +53,7 @@ export function pgTransactionalDb(pool) {
         await client.query("rollback").catch(() => {});
         throw transactionError(error);
       } finally {
+        client.removeListener("error", onClientError);
         client.release();
       }
     }

@@ -125,3 +125,12 @@ test("the apply route is rate limited like every other admin change", async (t) 
     assert.equal(statuses[0], 400);
   });
 });
+
+test("F8: the preview is rate limited too (each one reads the fee settings of every partition), separately from apply", async (t) => {
+  await withConsole(t, async ({ call, cookie }) => {
+    const statuses = [];
+    for (let n = 0; n < 30; n += 1) statuses.push((await call("GET", "/api/exchange/excluded-listings", { cookie })).status);
+    assert.equal(statuses[0], 200);
+    assert.ok(statuses.includes(429), `a 429 appears: ${statuses.join(",")}`);
+  });
+});

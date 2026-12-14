@@ -140,6 +140,8 @@ export type ExcludedListingRow = {
   pricePerUnit: string;
   estimatedFee: string | null;
   status: "ready" | "refused";
+  // Ready when no fee is refunded (a seller without a wallet blocks only the refund). Absent from an older server.
+  readyWithoutRefund?: boolean;
   reason: string;
 };
 
@@ -158,6 +160,8 @@ export type ExcludedListingsPreview = {
   totals: { ready: number; refused: number; unitsListed: string; unitsRemaining: string; estimatedFee: string };
   confirmationPhrase?: string;
   planHash: string;
+  // The plan hash of each mode, so the refund tick needs no new request.
+  planHashes?: { refund: string; withoutRefund: string };
 };
 
 export type ExcludedListingOutcome = ExcludedListingRow & { outcome: "done" | "skipped" | "failed" | "unknown" | "not-attempted"; fee?: string };
@@ -176,6 +180,7 @@ export type ExcludedListingsResult = {
   planHash: string;
   rows: ExcludedListingOutcome[];
   message: string;
+  warnings?: string[];
 };
 
 export const excludedListingsApi = {
