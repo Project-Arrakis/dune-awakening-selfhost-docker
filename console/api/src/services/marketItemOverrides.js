@@ -189,11 +189,20 @@ function loadExchangeExclusions(repoRoot) {
   if (stamp === "missing") {
     entry.problem = `${EXCHANGE_EXCLUSIONS_LABEL} is missing`;
   } else {
+    let text = null;
     try {
-      entry.good = parseExchangeExclusions(readFileSync(path, "utf8"));
-      entry.problem = "";
-    } catch (error) {
-      entry.problem = String(error?.message || error);
+      text = readFileSync(path, "utf8");
+    } catch {
+      entry.problem = `${EXCHANGE_EXCLUSIONS_LABEL} could not be read`;
+    }
+    if (text !== null) {
+      try {
+        entry.good = parseExchangeExclusions(text);
+        entry.problem = "";
+      } catch (error) {
+        // Only this module's own shape messages reach here (they name the file, never a path).
+        entry.problem = error instanceof Error ? error.message : `${EXCHANGE_EXCLUSIONS_LABEL} is damaged`;
+      }
     }
   }
   if (entry.problem !== entry.reported) {
