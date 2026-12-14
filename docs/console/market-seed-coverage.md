@@ -47,6 +47,15 @@ Also recorded, from the same investigation: Glacial Ice and Processed Ice stay o
 (`ice-buyback-loop`: their vendor prices would let buyback pay for a free refining loop); the placeholder-named
 and NPC items are `placeholder`; every other item the game tags as not exchangeable is `game-excluded`.
 
+## Items the Console never lets in (issue 1649)
+
+Processed Ice is a currency, and Glacial Ice is held back with it. They are listed under `ice-buyback-loop` here and
+are also built into the Console as an always-unsafe set (`HARD_DENIED_MARKET_TEMPLATE_IDS` in
+`console/api/src/services/marketItemOverrides.js`), so the item editor refuses them, the picker hides them, a CSV
+plan with one is rejected, and the seed and buyback plans drop them even from a hand-edited file. The built-in set is
+the safety net; the ids listed under `ice-buyback-loop` in this file are also honoured at run time, and a test fails
+if the two lists differ. To deny another item the same way, add it to both.
+
 ## What this does not do
 
 * It does not decide that an `unverified` item is tradeable. Only a check in game does.

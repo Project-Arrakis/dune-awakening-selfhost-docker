@@ -90,7 +90,7 @@ test('cached market lists cannot be changed by callers and follow plan updates',
     seedPlanFile(repo, { unsafeTemplateIds: ['BadItem1'] });
     readUnsafeTemplateIds(repo).splice(0);
     readBaseMarketTemplateIds(repo).push('Injected');
-    assert.deepEqual(readUnsafeTemplateIds(repo), ['BadItem1']);
+    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ['BadItem1', 'GlacialIce', 'ProcessedIce']);
     assert.deepEqual(readBaseMarketTemplateIds(repo), ['Existing1']);
     const path = join(repo, 'runtime/data/market-seed-plan.json');
     const before = statSync(path);
@@ -98,7 +98,7 @@ test('cached market lists cannot be changed by callers and follow plan updates',
     writeFileSync(`${path}.new`, next);
     utimesSync(`${path}.new`, before.atime, before.mtime);
     renameSync(`${path}.new`, path);
-    assert.deepEqual(readUnsafeTemplateIds(repo), ['BadItem2']);
+    assert.deepEqual(readUnsafeTemplateIds(repo).sort(), ['BadItem2', 'GlacialIce', 'ProcessedIce']);
   });
 });
 
