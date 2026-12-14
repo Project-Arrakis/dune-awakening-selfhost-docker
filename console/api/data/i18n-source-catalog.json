@@ -5747,7 +5747,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 143,
+        "line": 164,
         "nearby": [
           "Augments:",
           "None",
@@ -9391,10 +9391,10 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 95,
+        "line": 98,
         "nearby": [
           "Apply Augments",
-          "The owner must be offline. A full backup is taken first, and the vehicle's map is stopped and started again if it is running.",
+          "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.",
           "Vehicle"
         ]
       }
@@ -9411,7 +9411,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 150,
+        "line": 171,
         "nearby": [
           "Aug. Grade",
           "Applying...",
@@ -9461,10 +9461,10 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 94,
+        "line": 97,
         "nearby": [
           "Apply",
-          "The owner must be offline. A full backup is taken first, and the vehicle's map is stopped and started again if it is running."
+          "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped."
         ]
       }
     ],
@@ -9746,7 +9746,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 150,
+        "line": 171,
         "nearby": [
           "+A",
           "Aug. Grade",
@@ -10118,17 +10118,17 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 100,
+        "line": 105,
         "nearby": [
           "Vehicle",
           "Template",
           "Augments",
-          "Augments:"
+          "Disconnect Players"
         ]
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 146,
+        "line": 167,
         "nearby": [
           "None",
           "+A",
@@ -10250,12 +10250,12 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 101,
+        "line": 106,
         "nearby": [
           "Template",
           "Aug. Grade",
-          "Augments:",
-          "None"
+          "Disconnect Players",
+          "Map"
         ]
       }
     ],
@@ -10282,10 +10282,10 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 134,
+        "line": 155,
         "nearby": [
-          "Aug. Grade",
-          "Augments",
+          "Disconnect Players",
+          "Map",
           "None",
           "+A"
         ]
@@ -22133,6 +22133,18 @@
           "Spice Fields",
           "Discard And Switch",
           "battlegroup"
+        ]
+      }
+    ],
+    "Disconnect Players": [
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 118,
+        "nearby": [
+          "Aug. Grade",
+          "Augments",
+          "Map",
+          "Augments:"
         ]
       }
     ],
@@ -35415,6 +35427,16 @@
           "Guild",
           "Identity"
         ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 122,
+        "nearby": [
+          "Augments",
+          "Disconnect Players",
+          "Augments:",
+          "None"
+        ]
       }
     ],
     "Map / Guild": [
@@ -39674,9 +39696,9 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 134,
+        "line": 155,
         "nearby": [
-          "Augments",
+          "Map",
           "Augments:",
           "+A",
           "Aug. Grade"
@@ -48184,7 +48206,7 @@
     "Remove All Augments": [
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 150,
+        "line": 171,
         "nearby": [
           "Applying...",
           "Apply {count0} Augment(s)",
@@ -60355,9 +60377,9 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 99,
+        "line": 104,
         "nearby": [
-          "The owner must be offline. A full backup is taken first, and the vehicle's map is stopped and started again if it is running.",
+          "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.",
           "Vehicle",
           "Aug. Grade",
           "Augments"
@@ -61420,10 +61442,10 @@
         ]
       }
     ],
-    "The owner must be offline. A full backup is taken first, and the vehicle's map is stopped and started again if it is running.": [
+    "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.": [
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 96,
+        "line": 101,
         "nearby": [
           "Apply Augments",
           "Apply",
@@ -65971,10 +65993,10 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 98,
+        "line": 103,
         "nearby": [
           "Apply",
-          "The owner must be offline. A full backup is taken first, and the vehicle's map is stopped and started again if it is running.",
+          "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.",
           "Template",
           "Aug. Grade"
         ]
