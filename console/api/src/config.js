@@ -438,6 +438,10 @@ function repairRootOwnedHostState(repoRoot) {
     resolve(repoRoot, "runtime/generated/ip-change-restart.env"),
     resolve(repoRoot, "runtime/generated/landsraad-milestones.json"),
     resolve(repoRoot, "runtime/generated/map-runtime-modes.json"),
+    // flock files the runtime scripts open next to a state file: a root-run console that
+    // creates one root-owned makes the host user's "dune maps set" fail on the redirect.
+    resolve(repoRoot, "runtime/generated/map-runtime-modes.json.lock"),
+    resolve(repoRoot, "runtime/generated/autoscaler-idle.tsv.lock"),
     resolve(repoRoot, "runtime/generated/memory-balancer.json"),
     resolve(repoRoot, "runtime/generated/message-of-the-day.json"),
     resolve(repoRoot, "runtime/generated/message-of-the-day-state.json"),
@@ -450,6 +454,7 @@ function repairRootOwnedHostState(repoRoot) {
     resolve(repoRoot, "runtime/generated/restart-queue.json"),
     resolve(repoRoot, "runtime/generated/restart-queue-state.json"),
     resolve(repoRoot, "runtime/generated/restart-history.jsonl"),
+    resolve(repoRoot, "runtime/generated/restart-history.jsonl.lock"),
     resolve(repoRoot, "runtime/generated/restart-schedule.env"),
     resolve(repoRoot, "runtime/generated/shutdown-protection.env"),
     resolve(repoRoot, "runtime/generated/sessions.json"),
