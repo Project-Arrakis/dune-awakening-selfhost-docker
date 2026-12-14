@@ -6,12 +6,16 @@ import { pgTransactionalDb } from "../test-support/pgIntegrationDb.js";
 import { CHEST, GENERATOR, ORPHAN_PLACEABLE, REFINERY, withBaseContainerDatabase } from "../test-support/baseContainerFixture.js";
 
 // Fork issue #1638 (decision 5 of #1615): the Storage-tab give and fill take a bare actor id. Like the
-// base routes they must prove the id is a Storage container that belongs to a base before they write.
+// base routes they must prove what the id is before they write: only what the Storage tab itself lists
+// is a target, a Storage-group placeable that is no ghost and has an owner, or a vehicle.
 // Real PostgreSQL, the shared base-container fixture: CHEST is a storage chest at a base, GENERATOR and
-// REFINERY are other kinds of placeable at the same base, ORPHAN_PLACEABLE is a storage chest that belongs
-// to no base. A player's backpack is an inventory of an actor that is no placeable at all.
+// REFINERY are other kinds of placeable at the same base, ORPHAN_PLACEABLE is a storage chest whose owner
+// entity is tied to no building (the tab still lists it). A player's backpack is an inventory of an actor
+// that is no placeable and no vehicle.
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const PLAYER_ACTOR = 9100;
+const VEHICLE_ACTOR = 9200;
+const OWNERLESS_CHEST = 9300;
 
 function withDatabase(t, run) {
   return withBaseContainerDatabase(t, {
@@ -24,6 +28,15 @@ function withDatabase(t, run) {
       insert into dune.actors (id, map, partition_id) values (${PLAYER_ACTOR}, 'HaggaBasin', 3);
       insert into dune.inventories (id, actor_id, max_item_count) values (${PLAYER_ACTOR} * 10, ${PLAYER_ACTOR}, 40);
     `);
+    await pool.query(`
+      create table dune.vehicles (id bigint primary key references dune.actors(id) on delete cascade);
+      insert into dune.actors (id, map, partition_id) values (${VEHICLE_ACTOR}, 'HaggaBasin', 3);
+      insert into dune.vehicles (id) values (${VEHICLE_ACTOR});
+      insert into dune.inventories (id, actor_id, max_item_count) values (${VEHICLE_ACTOR} * 10, ${VEHICLE_ACTOR}, 20);
+      insert into dune.actors (id, map, partition_id) values (${OWNERLESS_CHEST}, 'HaggaBasin', 3);
+      insert into dune.placeables (id, owner_entity_id, building_type) values (${OWNERLESS_CHEST}, null, 'storagecontainer_placeable');
+      insert into dune.inventories (id, actor_id, max_item_count) values (${OWNERLESS_CHEST} * 10, ${OWNERLESS_CHEST}, 20);
+    `);
     return run(pool);
   });
 }
@@ -33,19 +46,26 @@ const countIn = async (pool, actor) => Number((await pool.query(
 
 const GIVE = { templateId: "ScrapMetal", quantity: 5 };
 
-test("real PostgreSQL: the Storage give still works on a storage chest at a base", async (t) => {
-  await withDatabase(t, async (pool) => {
-    const before = await countIn(pool, CHEST);
-    const result = await giveItemToStorage(pgTransactionalDb(pool), CHEST, GIVE);
-    assert.equal(result.given, 5);
-    assert.ok((await countIn(pool, CHEST)) > before);
+for (const [label, actor] of [
+  ["a storage chest at a base", CHEST],
+  ["a storage chest the tab lists although its entity is tied to no building", ORPHAN_PLACEABLE],
+  ["a vehicle (the tab lists vehicles too)", VEHICLE_ACTOR]
+]) {
+  test(`real PostgreSQL: the Storage give and fill still work on ${label}`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      const before = await countIn(pool, actor);
+      assert.equal((await giveItemToStorage(db, actor, GIVE)).given, 5);
+      assert.equal((await fillItemToStorage(db, REPO_ROOT, actor, GIVE)).given, 5);
+      assert.equal(await countIn(pool, actor), before + 2);
+    });
   });
-});
+}
 
 for (const [label, actor] of [
   ["a generator at the base (not a Storage container)", GENERATOR],
   ["a refinery at the base (Refining, not Storage)", REFINERY],
-  ["a storage chest that belongs to no base", ORPHAN_PLACEABLE],
+  ["a storage chest with no owner entity (the tab does not list it)", OWNERLESS_CHEST],
   ["a player's backpack (an actor that is no placeable)", PLAYER_ACTOR]
 ]) {
   test(`real PostgreSQL: the Storage give refuses ${label} and writes nothing`, async (t) => {
