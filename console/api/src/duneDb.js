@@ -1089,7 +1089,9 @@ export function assertItemGradeEditAllowed({ templateId, currentGrade, nextGrade
   const next = Number(nextGrade);
   if (Number.isFinite(next) && next === Number(currentGrade)) return;
   const grade = intParam(nextGrade, "grade", 0, 5);
-  if (grade !== 0 && !itemTakesGrade(templateId)) {
+  // Only an id the shipped catalog knows is judged. An id it does not know (a newer game build, a modded item) keeps the
+  // old behaviour on edit: the 0 to 5 range is all that applies, so an operator on another build is never locked out.
+  if (grade !== 0 && adminItemMetadata().has(String(templateId || "")) && !itemTakesGrade(templateId)) {
     throw new Error(`${templateId || "This item"} takes no grade, so it cannot be set to grade ${grade}. Leave the grade at 0.`);
   }
 }
@@ -11938,7 +11940,7 @@ export async function updateInventoryItem(db, playerId, itemId, values) {
       const storedCurrent = Number.isFinite(Number(durability.CurrentDurability)) ? Number(durability.CurrentDurability) : storedMax;
       const requestedCurrent = Number(nextValues.current_durability);
       // Same item rule as the give: an item the game's table gives no durability takes none. An unchanged old value stays.
-      if (!(Number.isFinite(requestedCurrent) && requestedCurrent === storedCurrent) && itemMaxDurability(owned.rows[0].template_id) === 0) {
+      if (!(Number.isFinite(requestedCurrent) && requestedCurrent === storedCurrent) && itemDurabilityKnownNone(owned.rows[0].template_id)) {
         throw new Error(`${owned.rows[0].template_id || "This item"} has no durability in the game's item table, so its durability cannot be set.`);
       }
       const nextCurrent = numberParam(nextValues.current_durability, "current durability", 0, storedMax);
@@ -12367,6 +12369,14 @@ function durableItemIds() {
   if (ids.size === 0) console.warn("runtime/data/item-durability.json is missing or empty: new items get their durability from the old name guess.");
   durableItemIdsCache = ids;
   return ids;
+}
+
+// True only when the shipped list and catalog both know the item and the game's table gives it no durability.
+// An id they do not know (a newer game build) is never judged, and with no list at all nothing is.
+export function itemDurabilityKnownNone(templateId) {
+  const id = String(templateId || "");
+  const durable = durableItemIds();
+  return durable.size > 0 && adminItemMetadata().has(id) && !durable.has(id);
 }
 
 // For tests: forget the loaded list so the next call reads it again.
