@@ -5759,7 +5759,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 164,
+        "line": 171,
         "nearby": [
           "Augments:",
           "None",
@@ -9403,7 +9403,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 98,
+        "line": 100,
         "nearby": [
           "Apply Augments",
           "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.",
@@ -9423,7 +9423,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 171,
+        "line": 178,
         "nearby": [
           "Aug. Grade",
           "Applying...",
@@ -9473,7 +9473,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 97,
+        "line": 99,
         "nearby": [
           "Apply",
           "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped."
@@ -9758,7 +9758,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 171,
+        "line": 178,
         "nearby": [
           "+A",
           "Aug. Grade",
@@ -10130,7 +10130,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 105,
+        "line": 107,
         "nearby": [
           "Vehicle",
           "Template",
@@ -10140,7 +10140,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 167,
+        "line": 174,
         "nearby": [
           "None",
           "+A",
@@ -10262,7 +10262,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 106,
+        "line": 108,
         "nearby": [
           "Template",
           "Aug. Grade",
@@ -10294,7 +10294,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 155,
+        "line": 162,
         "nearby": [
           "Disconnect Players",
           "Map",
@@ -22151,7 +22151,7 @@
     "Disconnect Players": [
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 118,
+        "line": 136,
         "nearby": [
           "Aug. Grade",
           "Augments",
@@ -35442,7 +35442,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 122,
+        "line": 140,
         "nearby": [
           "Augments",
           "Disconnect Players",
@@ -39708,7 +39708,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 155,
+        "line": 162,
         "nearby": [
           "Map",
           "Augments:",
@@ -48218,7 +48218,7 @@
     "Remove All Augments": [
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 171,
+        "line": 178,
         "nearby": [
           "Applying...",
           "Apply {count0} Augment(s)",
@@ -60389,7 +60389,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 104,
+        "line": 106,
         "nearby": [
           "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.",
           "Vehicle",
@@ -61457,7 +61457,7 @@
     "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.": [
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 101,
+        "line": 103,
         "nearby": [
           "Apply Augments",
           "Apply",
@@ -66005,7 +66005,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
-        "line": 103,
+        "line": 105,
         "nearby": [
           "Apply",
           "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.",
