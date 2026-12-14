@@ -6,6 +6,7 @@ import {
   augmentLimitForItem,
   augmentMinQuality,
   augmentOptionEffects,
+  augmentUnavailableReason,
   filterAugmentsForItem,
   itemCanUseAugments
 } from "./augmentEligibility";
@@ -136,6 +137,43 @@ describe("item alias coverage", () => {
       }
       if (JSON.stringify(offered) !== JSON.stringify(expected)) problems.push(`${templateId}: offered ${offered.length}, expected ${expected.length}`);
       if (itemCanUseAugments(item) !== (expected.length > 0)) problems.push(`${templateId}: itemCanUseAugments disagrees with its tags`);
+    }
+    expect(problems).toEqual([]);
+  });
+});
+
+// Issue 1578: when the picker offers nothing it must say why, so an operator is not left guessing whether the item is
+// unsupported, a schematic, or simply missing compatibility data.
+describe("augmentUnavailableReason", () => {
+  const aliases = (catalog as unknown as { itemAliases: Record<string, string[]> }).itemAliases;
+
+  it("is empty for the four alias-only Hannivar pieces, which the picker does offer augments for", () => {
+    for (const piece of ["Mask", "Gloves", "Boots", "Top"]) {
+      expect(augmentUnavailableReason({ templateId: `ExplorationSuit_Choam_06_Unique_${piece}` }), piece).toBe("");
+    }
+  });
+
+  it("says a schematic cannot be augmented", () => {
+    expect(augmentUnavailableReason({ templateId: "B1C4_Unique_Dirk2_Schematic", category: "schematics" })).toBe("Schematics cannot be augmented.");
+  });
+
+  it("says an item with no augment slots is not augmentable", () => {
+    expect(augmentUnavailableReason({ templateId: "SpiceSand", category: "resources" })).toBe("This item type has no augment slots.");
+  });
+
+  it("says when a wearable or weapon has no augment compatibility data", () => {
+    const reason = augmentUnavailableReason({ templateId: "Stillsuit_Choam_Unique_Dashed06_Top" });
+    expect(reason).toMatch(/no augment compatibility data/i);
+  });
+
+  it("is empty exactly when itemCanUseAugments is true, for every alias row", () => {
+    const problems: string[] = [];
+    for (const templateId of Object.keys(aliases)) {
+      const item = { templateId };
+      const canUse = itemCanUseAugments(item);
+      const reason = augmentUnavailableReason(item);
+      if (canUse && reason !== "") problems.push(`${templateId}: augments offered but reason is "${reason}"`);
+      if (!canUse && reason === "") problems.push(`${templateId}: nothing offered and no reason given`);
     }
     expect(problems).toEqual([]);
   });
