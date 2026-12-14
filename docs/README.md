@@ -70,6 +70,7 @@ by nature, so it gets its own.
 
 ## Console (`console/api`, `console/web`)
 
+- [mutating-actions.md](console/mutating-actions.md) — Current. Every Console client function that writes, its class and the rule for each class (reset after success, keep after failure, reset when the target changes); a test fails when a new write is not listed (#1581).
 - [API-REFERENCE.md](console/API-REFERENCE.md) — Current. Full HTTP API reference for every console endpoint.
 - [rbac-roles-and-architecture.md](console/rbac-roles-and-architecture.md) — Current. The four role tiers, how a person gets one, the generated per-action permission matrix (owner/admin/moderator/player) and the console-to-bot architecture; lists where the bot and console defaults disagree.
 - [api-keys.md](console/api-keys.md) — Current. Named, revocable API keys for external callers: scopes that default to no access, given per namespace as Read/Read+write or as an explicit list of actions, the `settings`/`database`/`setup` namespaces no key can ever reach and the write-denied `updates` and `addons`, hash-only storage with a one-time reveal, and per-key expiry, disable and rate limits.
