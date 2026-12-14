@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import catalog from "../../../../runtime/data/augment-compatibility.json";
+import aliasKinds from "./alias-item-kinds.fixture.json";
 import {
   augmentEffectSummary,
   augmentItemKind,
   augmentLimitForItem,
   augmentMinQuality,
   augmentOptionEffects,
+  augmentUnavailableReason,
   filterAugmentsForItem,
   itemCanUseAugments
 } from "./augmentEligibility";
@@ -107,5 +110,70 @@ describe("Blood and Ice unique gear coverage", () => {
     for (const templateId of ["B1C4_Unique_Scattergun1", "B1C4_Unique_Shotgun1"]) {
       expect(filterAugmentsForItem({ templateId, category: "weapons" }, all).map((a) => a.id), templateId).toContain("T6_Augment_Ch5_Scattergun1");
     }
+  });
+});
+
+// Issue 1578: the API grant check reads the same itemAliases table (console/api/test/augmentAliasParity.test.js walks
+// it too). Every alias row must give the picker exactly the augments whose tags match, so a row one layer cannot
+// resolve fails in that layer's test.
+describe("item alias coverage", () => {
+  const augmentCatalog = catalog as unknown as { augments: Record<string, { name: string; tags?: string[] }>; itemAliases: Record<string, string[]> };
+  const everyAugment = Object.entries(augmentCatalog.augments).map(([id, entry]) => ({ id, name: entry.name }));
+  const matches = (itemTags: string[], augmentTags: string[]) => augmentTags.some((tag) => itemTags.some((itemTag) => itemTag === tag || itemTag.startsWith(`${tag}.`)));
+
+  it("walks a populated alias table", () => {
+    expect(Object.keys(augmentCatalog.itemAliases).length).toBeGreaterThan(100);
+  });
+
+  it("offers every alias item exactly the augments that match its tags", () => {
+    const problems: string[] = [];
+    for (const [templateId, itemTags] of Object.entries(augmentCatalog.itemAliases)) {
+      const expected = itemTags.length === 0 ? [] : everyAugment.filter((a) => matches(itemTags, augmentCatalog.augments[a.id].tags || [])).map((a) => a.id);
+      const item = { templateId };
+      const offered = filterAugmentsForItem(item, everyAugment).map((a) => a.id);
+      const kind = augmentItemKind(item);
+      if (kind === "schematic") {
+        if (offered.length > 0) problems.push(`${templateId} is a schematic but is offered augments`);
+        continue;
+      }
+      if (JSON.stringify(offered) !== JSON.stringify(expected)) problems.push(`${templateId}: offered ${offered.length}, expected ${expected.length}`);
+      if (itemCanUseAugments(item) !== (expected.length > 0)) problems.push(`${templateId}: itemCanUseAugments disagrees with its tags`);
+    }
+    expect(problems).toEqual([]);
+  });
+});
+
+// Issue 1578: when the picker offers nothing it must say why, so an operator is not left guessing whether the item is
+// unsupported, a schematic, or simply missing compatibility data.
+describe("augmentUnavailableReason", () => {
+  const aliases = (catalog as unknown as { itemAliases: Record<string, string[]> }).itemAliases;
+
+  it("is empty for the four alias-only Hannivar pieces, which the picker does offer augments for", () => {
+    for (const piece of ["Mask", "Gloves", "Boots", "Top"]) {
+      expect(augmentUnavailableReason({ templateId: `ExplorationSuit_Choam_06_Unique_${piece}` }), piece).toBe("");
+    }
+  });
+
+  it("says a schematic cannot be augmented", () => {
+    expect(augmentUnavailableReason({ templateId: "B1C4_Unique_Dirk2_Schematic", category: "schematics" })).toBe("Schematics cannot be augmented.");
+  });
+
+  it("says an item with no augment slots is not augmentable", () => {
+    expect(augmentUnavailableReason({ templateId: "SpiceSand", category: "resources" })).toBe("This item type has no augment slots.");
+  });
+
+  it("says when a wearable or weapon has no augment compatibility data", () => {
+    const reason = augmentUnavailableReason({ templateId: "Stillsuit_Choam_Unique_Dashed06_Top" });
+    expect(reason).toMatch(/no augment compatibility data/i);
+  });
+});
+
+// Independent review L1 (1578): the same fixture the API test holds its item kinds to.
+describe("item kind parity with the API", () => {
+  it("classifies every alias row as the shared fixture does", () => {
+    const wrong = Object.entries(aliasKinds as Record<string, string>)
+      .filter(([templateId, kind]) => augmentItemKind({ templateId }) !== kind)
+      .map(([templateId, kind]) => `${templateId}: fixture ${kind}, web ${augmentItemKind({ templateId })}`);
+    expect(wrong).toEqual([]);
   });
 });

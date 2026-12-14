@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { isDirectCustomizationUnlock } from "./adminCatalog.js";
+import { handleGiveItems, planPlayerItemGrant } from "./giveItemsSet.js";
 import { loadRefiningRecipes } from "./refiningRecipes.js";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
@@ -32,7 +32,7 @@ import { createDb, hasExecutableStatement, isReadOnlySql, quoteIdentifier } from
 import * as duneDb from "./duneDb.js";
 import { audit, installAuditShutdownHooks, recordAdminHistory } from "./audit.js";
 import { redact } from "./redact.js";
-import { buildingUnlockStatus, buildingUnlockStatusOf, customizationGrantGroups, customizationGrantStatus, customizationsListAnswer, isBuildingUnlockItem, isCustomizationGrantItem, itemIsRankedSchematic, itemIsSchematic, itemRequiresDatabaseGrant, listBuildingUnlockItems, planBulkBuildingUnlockGrant, listCatalogItems, listCustomizationGrantItems, planCustomizationGrant, resolveCatalogItem, resolveFillableCatalogItem, resolveItemVolume } from "./adminCatalog.js";
+import { buildingUnlockStatus, buildingUnlockStatusOf, customizationGrantGroups, customizationGrantStatus, customizationsListAnswer, isBuildingUnlockItem, isCustomizationGrantItem, itemRequiresDatabaseGrant, listBuildingUnlockItems, planBulkBuildingUnlockGrant, listCatalogItems, listCustomizationGrantItems, planCustomizationGrant, resolveCatalogItem, resolveFillableCatalogItem, resolveItemVolume } from "./adminCatalog.js";
 import { buildBroadcastCommand, buildShutdownBroadcastCommand, publishCarePackageWhisper, publishServerCommand } from "./rmq.js";
 import { clearCarePackageHistory, enableCarePackage, ensureCarePackageServerPersona, grantEligibleCarePackages, grantCarePackage, retryCarePackageGrant, runCarePackageAutoScan, maintainCarePackageHistory, saveCarePackageConfig, carePackageCapabilities, carePackageConfig, carePackageEligiblePlayers, carePackageHistory } from "./carePackage.js";
 import { readJsonBody, readMultipartForm, readRawBody, streamRequestToFile } from "./httpSafety.js";
@@ -2300,6 +2300,7 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/players\/[^/]+\/research-items\/unlock$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.research-items.unlock", "UNLOCK RESEARCH ITEM", (playerId, body) => duneDb.unlockResearchItem(db, playerId, body));
   if (path.match(/^\/api\/players\/[^/]+\/research-items\/unlock-all$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.research-items.unlock-all", "UNLOCK ALL RESEARCH", (playerId) => bulkPlayerUnlock(playerId, "Research unlocks", duneDb.unlockAllResearchItems, "research"));
   if (path.match(/^\/api\/players\/[^/]+\/crafting-recipes\/unlock-all$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.crafting-recipes.unlock-all", "UNLOCK ALL CRAFTING RECIPES", (playerId) => bulkPlayerUnlock(playerId, "Crafting recipe unlocks", duneDb.unlockAllCraftingRecipes, "crafting"));
+  if (path.match(/^\/api\/players\/[^/]+\/crafting-recipes\/repair-research$/) && req.method === "POST") return recipeResearchRepairRoute(req, res, path);
   if (path.match(/^\/api\/players\/[^/]+\/research-items\/unlock-group$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.research-items.unlock-group", "UNLOCK RESEARCH GROUP", (playerId, body) => duneDb.unlockResearchGroup(db, playerId, body));
   if (path.match(/^\/api\/players\/[^/]+\/journey\/complete$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.journey.complete", "COMPLETE JOURNEY NODE", (playerId, body) => editPlayerJourney(playerId, body, duneDb.completeJourneyNode));
   if (path.match(/^\/api\/players\/[^/]+\/journey\/reset$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.journey.reset", "RESET JOURNEY NODE", (playerId, body) => editPlayerJourney(playerId, body, duneDb.resetJourneyNode));
@@ -2318,6 +2319,7 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/players\/[^/]+\/augment-item$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.augment-item", "APPLY AUGMENTS", (playerId, body) => duneDb.augmentInventoryItem(db, playerId, body.itemId, { augments: body.augments, augmentQuality: body.augmentQuality }));
   if (path.match(/^\/api\/players\/[^/]+\/inventory\/[^/]+$/) && req.method === "DELETE") return inventoryDeleteRoute(req, res, path);
   if (path.match(/^\/api\/players\/[^/]+\/inventory\/[^/]+$/) && req.method === "PATCH") return inventoryUpdateRoute(req, res, path);
+  if (path.match(/^\/api\/players\/[^/]+\/crafting-recipes\/repair-research$/) && req.method === "GET") return dbPlayerRoute(res, path, duneDb.inspectRecipeResearchRepairs);
   if (path.match(/^\/api\/players\/[^/]+\/crafting-recipes$/)) return dbPlayerRoute(res, path, duneDb.playerCraftingRecipes);
   if (path.match(/^\/api\/players\/[^/]+\/research-items$/)) return dbPlayerRoute(res, path, duneDb.playerResearchItems);
   if (path.match(/^\/api\/players\/[^/]+\/building-unlocks$/) && req.method === "GET") return buildingUnlocksRoute(res, path);
@@ -6780,6 +6782,21 @@ async function bulkPlayerUnlock(playerId, actionName, unlockAll, kind) {
   return { ...result, backupCreated: true };
 }
 
+// #1582: recipes learned through an older console exist in the recipe library only. The preview (GET, read only) lists them; this
+// writes their research entries. A character with nothing to repair costs no backup. The offline check runs before the backup
+// is spent and again inside the write.
+async function recipeResearchRepairRoute(req, res, path) {
+  const playerId = decodeURIComponent(path.split("/")[3]);
+  return directDbMutation(req, res, "players.crafting-recipes.repair-research", "REPAIR RECIPE RESEARCH", async () => {
+    await duneDb.preflightBulkUnlock(db, playerId, "crafting", "Crafting recipe research repair");
+    const diagnosis = await duneDb.inspectRecipeResearchRepairs(db, playerId);
+    if (!diagnosis.repairCount) return { ...diagnosis, dryRun: false };
+    await runDune(config, buildDuneArgs("backupCreate"), { env: { DB_BACKUP_ORIGIN: "restore-safety" } });
+    const result = await duneDb.repairRecipeResearch(db, playerId);
+    return { ...result, backupCreated: true };
+  }, { playerId });
+}
+
 async function playerLandsraadQuestRepairRoute(req, res, path) {
   const playerId = decodeURIComponent(path.split("/")[3]);
   return directDbMutation(req, res, "players.repair-landsraad-quests", "REPAIR LANDSRAAD QUESTS", async () => {
@@ -8681,39 +8698,18 @@ async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
 }
 
 async function giveItemsRoute(req, res, path) {
-  const body = await readJson(req);
-  const playerId = decodeURIComponent(path.split("/")[3]);
-  if (!Array.isArray(body.items)) {
-    if (!applyMutationRateLimit(req, res, "players.give-items")) return;
-    await resolvePlayerGrantTarget(playerId);
-    return task(req, res, "admin", "adminGiveItems", { ...body, playerId });
-  }
-  if (body.items.length < 1 || body.items.length > 25) return json(res, 400, { error: "Give Multiple Items requires 1-25 items" });
-  if (!applyMutationRateLimit(req, res, "players.give-items")) return;
-
-  const results = [];
-  const target = await resolvePlayerGrantTarget(playerId);
-  for (const [index, item] of body.items.entries()) {
-    try {
-      results.push({ index, ...(await grantPlayerItem(playerId, item, target)) });
-    } catch (error) {
-      results.push({ index, ok: false, item, error: redact(error?.message || "Unexpected error.") });
-    }
-  }
-  const ok = results.every((result) => result.ok);
-  // A clamped grant (per-item stack limit x free-slot budget, issue #430)
-  // must reach the operator: the Players UI shows this route's top-level
-  // message when present, and would otherwise report unconditional success
-  // for a partial delivery (L2 audit, Architect hat H-1).
-  const clampMessages = results
-    .map((entry) => (entry?.result?.clamped && entry?.result?.message ? String(entry.result.message) : null))
-    .filter(Boolean);
-  audit(config, req, "players.give-items", { playerId, count: body.items.length, ok, results });
-  if (body.historyScope === "admin-tools") {
-    const friendly = body.historyFriendly || "Grant Items";
-    recordAdminHistory(config, { command: "web-hydrate-all", target: "all", friendly, path: "players.give-items", result: ok ? "published" : "failed", message: `${friendly} for ${playerId}` });
-  }
-  return json(res, ok ? 200 : 207, { ok, results, message: clampMessages.length > 0 ? clampMessages.join(" ") : undefined });
+  return handleGiveItems({
+    readJson,
+    applyMutationRateLimit,
+    resolvePlayerGrantTarget,
+    task,
+    json,
+    audit: (name, data) => audit(config, req, name, data),
+    recordAdminHistory: (entry) => recordAdminHistory(config, entry),
+    redact,
+    grantContext: grantContext(),
+    grant: grantPlayerItem
+  }, req, res, path);
 }
 
 async function giveSingleItemRoute(req, res, path, operation) {
@@ -8905,13 +8901,20 @@ async function appearanceRoute(res, path, kind) {
   }
 }
 
+// GET /api/players/{playerId}/customizations. 400 only for a malformed id; an unknown player is 404 and a database or
+// server fault is 503 or 5xx, the way the sibling player routes answer (dbJson).
 async function customizationGrantsRoute(res, path) {
-  const playerId = decodeURIComponent(path.split("/")[3]);
+  let playerId;
   try {
-    return json(res, 200, await customizationsListAnswer(() => duneDb.playerCustomizationGrantState(db, playerId), config.repoRoot));
-  } catch (error) {
-    return json(res, 400, { error: redact(error?.message || "Unexpected error.") });
+    playerId = decodeURIComponent(path.split("/")[3]);
+  } catch {
+    return json(res, 400, { error: "Invalid player id." });
   }
+  if (!/^[1-9]\d{0,15}$/.test(playerId)) return json(res, 400, { error: "Invalid player id." });
+  return dbJson(res, async () => {
+    await duneDb.resolvePlayerTargetCached(db, playerId);
+    return customizationsListAnswer(() => duneDb.playerCustomizationGrantState(db, playerId), config.repoRoot);
+  });
 }
 
 async function customizationGrantRoute(req, res, path) {
@@ -8992,36 +8995,14 @@ async function customizationGrantRoute(req, res, path) {
   }
 }
 
-async function grantPlayerItem(playerId, item, target) {
-  const resolved = item.itemId ? resolveCatalogItem(config.repoRoot, { itemId: item.itemId }) : resolveCatalogItem(config.repoRoot, item);
-  if (isDirectCustomizationUnlock(resolved)) throw new Error("Event cosmetics must be unlocked from Customizations while the player is offline.");
-  const operation = resolved.itemId ? "adminGiveItemId" : "adminGiveItem";
-  const hasExplicitGrade = item.quality !== undefined || item.grade !== undefined;
-  const selectedGrade = hasExplicitGrade ? validateGrantGrade(item.quality ?? item.grade) : undefined;
-  const selectedAugmentGrade = item.augmentQuality === undefined ? 1 : validateAugmentGrantGrade(item.augmentQuality);
-  const schematic = itemIsSchematic(resolved);
-  const rankedSchematic = itemIsRankedSchematic(resolved, selectedGrade);
-  const usesDatabaseGrant = rankedSchematic || (!schematic && (!target.online || (selectedGrade !== undefined && selectedGrade > 0) || itemRequiresDatabaseGrant(resolved) || (item.augments && item.augments.length > 0)));
-  const databaseGrade = hasExplicitGrade ? selectedGrade : 0;
-  const payload = {
-    playerId: target.actionId || playerId,
-    itemId: resolved.itemId,
-    itemName: item.itemName,
-    quantity: item.quantity ?? 1,
-    quality: hasExplicitGrade ? selectedGrade : undefined,
-    durability: 1,
-    augments: item.augments || [],
-    augmentQuality: selectedAugmentGrade
-  };
+function grantContext() {
+  return { repoRoot: config.repoRoot, mockMode: config.mockMode };
+}
+
+async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGrant(grantContext(), playerId, item, target)) {
+  const { resolved, operation, rankedSchematic, usesDatabaseGrant, databaseGrade, payload } = plan;
   const liveAugmentRefreshWarning = "Augments were written to the database. If the player was online, the weapon may need a relog before the augment slots appear in-game.";
-  if (schematic && !rankedSchematic && !config.mockMode && !target.online) {
-    throw new Error("Grade 0 physical schematic grants require the player to be online so delivery can be verified by the game server. Grades 1-5 use the database grant path.");
-  }
   if (usesDatabaseGrant) {
-    if (!config.mockMode && !target.actorId) throw new Error("A database actor ID is required to grant graded items, schematics, and augments");
-    if (!config.mockMode && payload.augments.length > 0 && target.online) {
-      throw new Error("Pre-augmented item grants require the player to be offline. Grade 0 items with no augments can be granted while the player is online. Item Grades 1-5 or Augment Grades 1-5 require the player to be offline.");
-    }
     const result = config.mockMode
       ? { ok: true, inserted: { template_id: resolved.itemId || payload.itemName, stack_size: payload.quantity, quality_level: databaseGrade } }
       : await duneDb.giveItemToPlayer(db, target.actorId, {
@@ -9078,17 +9059,6 @@ async function augmentNewestPlayerItemWithRetry(actorId, templateId, options) {
   throw lastError;
 }
 
-function validateGrantGrade(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || Math.trunc(n) !== n || n < 0 || n > 5) throw new Error("Expected item grade 0-5");
-  return n;
-}
-
-function validateAugmentGrantGrade(value) {
-  const n = Number(value);
-  if (!Number.isFinite(n) || Math.trunc(n) !== n || n < 1 || n > 5) throw new Error("Expected augment grade 1-5");
-  return n;
-}
 
 async function broadcastRoute(req, res) {
   const body = await readJson(req);

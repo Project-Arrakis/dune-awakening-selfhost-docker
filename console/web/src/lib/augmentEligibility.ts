@@ -90,6 +90,15 @@ export function itemCanUseAugments(item: AugmentableItem) {
   return inferItemTags(item).length > 0;
 }
 
+// Why the picker offers no augments for an item, in words an operator can act on; empty when augments are offered.
+export function augmentUnavailableReason(item: AugmentableItem) {
+  const kind = augmentItemKind(item);
+  if (kind === "schematic") return "Schematics cannot be augmented.";
+  if (kind === "other") return "This item type has no augment slots.";
+  if (inferItemTags(item).length === 0) return "No augment compatibility data is known for this item, so no augments are offered.";
+  return "";
+}
+
 function tagsMatch(itemTags: string[], augmentTags: string[]) {
   return augmentTags.some((augmentTag) => itemTags.some((itemTag) => itemTag === augmentTag || itemTag.startsWith(`${augmentTag}.`)));
 }
