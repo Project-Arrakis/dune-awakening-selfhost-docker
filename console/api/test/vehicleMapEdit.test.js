@@ -26,6 +26,12 @@ function rig({ target = HAGGA, fail = {}, lock = createKeyedLock(), liveTarget, 
     inspect: async () => {
       inspectCalls.n += 1;
       log.push("inspect");
+      if (log.includes("stop")) {
+        // a read made after the stop is the part edit asking whether the map is down
+        state.polls += 1;
+        if (isDownThrows) throw new Error("cannot tell");
+        if (downAfterPolls && state.polls >= downAfterPolls) state.connected = false;
+      }
       const base = inspectCalls.n > 1 && liveTarget ? liveTarget : target;
       return { target: { ...base, connected: state.connected }, restartSupported: true };
     },
@@ -55,9 +61,6 @@ function rig({ target = HAGGA, fail = {}, lock = createKeyedLock(), liveTarget, 
     },
     isDown: async () => {
       log.push("isDown");
-      state.polls += 1;
-      if (isDownThrows) throw new Error("cannot tell");
-      if (downAfterPolls && state.polls >= downAfterPolls) state.connected = false;
       return !state.connected;
     },
     write: async () => {
@@ -111,12 +114,14 @@ test("a stop that fails while the map is still running does not start it a secon
   assert.equal(state.connected, true);
 });
 
+const pollsAfterStop = (log) => log.slice(log.indexOf("stop") + 1).filter((entry) => entry === "inspect").length;
+
 // Verification round 2 (e): one read after a failed stop can be stale, so the map is read again a few times before it is
 // called down or running, and an unreadable state is never answered with a start.
 test("a stop that fails while the map's connection lingers: the map is read again, seen down on a later read, and started", async () => {
   const { deps, log, state } = rig({ fail: { stop: true }, stopLeavesRunning: true, downAfterPolls: 3 });
   await assert.rejects(() => runVehiclePartEdit(deps), /stop timed out/);
-  assert.equal(log.filter((entry) => entry === "isDown").length, 3);
+  assert.equal(pollsAfterStop(log), 3);
   assert.ok(log.includes("start"), "the map that went down a moment after the failed stop is started again");
   assert.ok(!log.includes("write"));
   assert.equal(state.connected, true);
@@ -125,7 +130,7 @@ test("a stop that fails while the map's connection lingers: the map is read agai
 test("a stop that fails with the map still running after every read does not start it, and writes nothing", async () => {
   const { deps, log, state } = rig({ fail: { stop: true }, stopLeavesRunning: true });
   await assert.rejects(() => runVehiclePartEdit(deps), /stop timed out/);
-  assert.equal(log.filter((entry) => entry === "isDown").length, 3);
+  assert.equal(pollsAfterStop(log), 3);
   assert.ok(!log.includes("start"));
   assert.ok(!log.includes("write"));
   assert.equal(state.connected, true);
@@ -234,7 +239,7 @@ test("two edits on the same map take turns: the second does not stop the map unt
 test("edits on different maps do not wait for each other", async () => {
   const lock = createKeyedLock();
   const a = rig({ lock });
-  const b = rig({ lock, target: { ...HAGGA, partitionId: 30, partitionMap: "Overmap" } });
+  const b = rig({ lock, target: { ...HAGGA, partitionId: 30, partitionMap: "Overmap" }, acknowledgedMap: "Overmap" });
   const events = [];
   a.deps.write = async () => { events.push("a write"); await pause(30); events.push("a written"); return { ok: true }; };
   b.deps.write = async () => { events.push("b write"); return { ok: true }; };
