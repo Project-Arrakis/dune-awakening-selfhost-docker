@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { augmentItemKindForTemplate, itemTakesGrade } from "../src/duneDb.js";
+import { assertItemGradeEditAllowed, augmentItemKindForTemplate, itemTakesGrade } from "../src/duneDb.js";
 
 // Fork issue #1636: a grade means something on augments, items with augment slots and schematics only.
 test("itemTakesGrade: augments, augment-taking gear and schematics take a grade", () => {
@@ -60,3 +60,16 @@ function adminItems() {
   const file = JSON.parse(readFileSync(fileURLToPath(new URL("../../../runtime/data/admin-items.json", import.meta.url)), "utf8"));
   return file.items || file;
 }
+
+// Fork issue #1646: the edit rule is the give rule. A non-zero grade stays only where itemTakesGrade; a value
+// the row already holds is never refused.
+test("assertItemGradeEditAllowed: same rule as the give, an unchanged old value stays", () => {
+  assert.throws(() => assertItemGradeEditAllowed({ templateId: "ScrapMetal", currentGrade: 0, nextGrade: 5 }), /takes no grade/);
+  assert.throws(() => assertItemGradeEditAllowed({ templateId: "ScrapMetal", currentGrade: 0, nextGrade: "3" }), /takes no grade/);
+  assert.throws(() => assertItemGradeEditAllowed({ templateId: "AtreLMG1", currentGrade: 0, nextGrade: 6 }), /grade/i);
+  assert.doesNotThrow(() => assertItemGradeEditAllowed({ templateId: "AtreLMG1", currentGrade: 0, nextGrade: 3 }));
+  assert.doesNotThrow(() => assertItemGradeEditAllowed({ templateId: "ScrapMetal", currentGrade: 5, nextGrade: 5 }));
+  assert.doesNotThrow(() => assertItemGradeEditAllowed({ templateId: "ScrapMetal", currentGrade: 5, nextGrade: "5" }));
+  assert.doesNotThrow(() => assertItemGradeEditAllowed({ templateId: "ScrapMetal", currentGrade: 5, nextGrade: 0 }));
+  assert.doesNotThrow(() => assertItemGradeEditAllowed({ templateId: "ScrapMetal", currentGrade: 400, nextGrade: 400 }));
+});

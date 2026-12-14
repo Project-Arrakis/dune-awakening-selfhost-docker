@@ -372,7 +372,7 @@ export async function tablePreview(db, schema, table, limit = 50, offset = 0, fi
   return { schema, table, limit: maxLimit, offset: safeOffset, ...rowsResult(result) };
 }
 
-export async function updateTableRow(db, schema, table, rowId, values = {}) {
+export async function updateTableRow(db, schema, table, rowId, values = {}, { itemRuleChecked = false } = {}) {
   assertIdentifier(schema, "schema");
   assertIdentifier(table, "table");
   const safe = quoteQualified(schema, table);
@@ -387,6 +387,9 @@ export async function updateTableRow(db, schema, table, rowId, values = {}) {
     return updateCurrencyBalanceViaGameFunction(db, safe, rowRef, values);
   }
 
+  if (schema === "dune" && table === "items" && !itemRuleChecked && entries.some(([key]) => key === "quality_level")) {
+    await assertEditedGradeAllowed(db, safe, rowRef, Object.fromEntries(entries).quality_level);
+  }
   const itemEditMessage = schema === "dune" && table === "items" ? await manualItemEditMessage(db, safe, rowRef) : undefined;
   const assignments = entries.map(([key], index) => `${quoteIdentifier(key)} = $${index + 1}`);
   const params = entries.map(([key, value]) => normalizeEditableValue(value, editable.get(key)));
@@ -1076,6 +1079,30 @@ async function updateCurrencyBalanceViaGameFunction(db, safeTable, rowRef, value
     ? `Currency balance was ${direction} in the database and the known game balance function was called. This player is online, so the running server may keep showing the old value until the player relogs or the affected map/server is restarted.`
     : `Currency balance was ${direction} in the database and will be loaded when the player next joins.`;
   return { ok: true, updatedRows: 1, schema: "dune", table: "player_virtual_currency_balances", message };
+}
+
+// Fork issue #1646: an edit follows the same item rule as a give. A grade is 0 to 5 and a non-zero grade
+// stays only on an item that takes one (itemTakesGrade, the function every give uses). A value the row
+// already holds is never refused, so an old row can still be edited (its stack size) and cleared to 0;
+// nothing already stored is rewritten.
+export function assertItemGradeEditAllowed({ templateId, currentGrade, nextGrade }) {
+  const next = Number(nextGrade);
+  if (Number.isFinite(next) && next === Number(currentGrade)) return;
+  const grade = intParam(nextGrade, "grade", 0, 5);
+  if (grade !== 0 && !itemTakesGrade(templateId)) {
+    throw new Error(`${templateId || "This item"} takes no grade, so it cannot be set to grade ${grade}. Leave the grade at 0.`);
+  }
+}
+
+async function assertEditedGradeAllowed(db, safeTable, rowRef, nextGrade) {
+  const result = await db.query(`
+    select it.template_id, it.quality_level
+    from ${safeTable} it
+    where ${rowWhereSql(rowRef, 0, "it")}
+    limit 1`, rowRef.params);
+  const found = result.rows[0];
+  if (!found) return;
+  assertItemGradeEditAllowed({ templateId: found.template_id, currentGrade: found.quality_level, nextGrade });
 }
 
 async function manualItemEditMessage(db, safeTable, rowRef) {
@@ -11886,13 +11913,16 @@ export async function updateInventoryItem(db, playerId, itemId, values) {
   return db.transaction(async (tx) => {
     const player = await resolvePlayerMutationTarget(tx, playerId);
     const owned = await tx.query(`
-      select i.id, i.stats
+      select i.id, i.template_id, i.quality_level, i.stats
       from dune.items i
       join dune.inventories inv on inv.id = i.inventory_id
       where i.id = $1 and inv.actor_id = $2
       for update`, [safeItemId, player.actorId]);
     if (!owned.rows[0]) throw new Error("Inventory item was not found in the selected player's directly-owned inventory");
 
+    if (Object.prototype.hasOwnProperty.call(nextValues, "quality_level")) {
+      assertItemGradeEditAllowed({ templateId: owned.rows[0].template_id, currentGrade: owned.rows[0].quality_level, nextGrade: nextValues.quality_level });
+    }
     const hasCurrent = Object.prototype.hasOwnProperty.call(nextValues, "current_durability") && nextValues.current_durability !== null && nextValues.current_durability !== "";
     if (hasCurrent) {
       const stats = owned.rows[0].stats || {};
@@ -11902,6 +11932,12 @@ export async function updateInventoryItem(db, playerId, itemId, values) {
         ? durability.MaxDurability
         : durability.DecayedMaxDurability;
       const storedMax = numberParam(storedMaxValue, "stored max durability", 0);
+      const storedCurrent = Number.isFinite(Number(durability.CurrentDurability)) ? Number(durability.CurrentDurability) : storedMax;
+      const requestedCurrent = Number(nextValues.current_durability);
+      // Same item rule as the give: an item the game's table gives no durability takes none. An unchanged old value stays.
+      if (!(Number.isFinite(requestedCurrent) && requestedCurrent === storedCurrent) && itemMaxDurability(owned.rows[0].template_id) === 0) {
+        throw new Error(`${owned.rows[0].template_id || "This item"} has no durability in the game's item table, so its durability cannot be set.`);
+      }
       const nextCurrent = numberParam(nextValues.current_durability, "current durability", 0, storedMax);
       durability.CurrentDurability = nextCurrent;
       nextValues.stats = { ...stats, FItemStackAndDurabilityStats: [stats.FItemStackAndDurabilityStats?.[0] || [], durability] };
@@ -11910,7 +11946,7 @@ export async function updateInventoryItem(db, playerId, itemId, values) {
     delete nextValues.max_durability;
 
     const rowId = JSON.stringify({ pk: { id: safeItemId } });
-    return updateTableRow(tx, "dune", "items", rowId, nextValues);
+    return updateTableRow(tx, "dune", "items", rowId, nextValues, { itemRuleChecked: true });
   });
 }
 
