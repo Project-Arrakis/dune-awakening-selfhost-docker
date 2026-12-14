@@ -12860,6 +12860,13 @@ test("transactionError keeps an application error's code but never a Postgres SQ
   assert.equal(transactionError(pg).code, undefined);
 });
 
+test("transactionError keeps the HTTP 4xx status of an application refusal, never one from a Postgres error", async () => {
+  const { transactionError } = await import("../src/db.js");
+  assert.equal(transactionError(Object.assign(new Error("takes no grade"), { statusCode: 400 })).statusCode, 400);
+  assert.equal(transactionError(Object.assign(new Error("boom"), { statusCode: 500 })).statusCode, undefined);
+  assert.equal(transactionError(Object.assign(new Error("dup"), { statusCode: 400, severity: "ERROR" })).statusCode, undefined);
+});
+
 // #1235: bulk unlocks for the Crafting and Research tabs.
 const ONLINE_PLAYER = [{ actor_id: 123, account_id: 44, controller_id: 55, player_state_id: 5, online_status: "Online" }];
 
