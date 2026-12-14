@@ -176,7 +176,9 @@ for (const [path, give] of GIVES) {
 // (157 real rows checked on a copy of the live database). A real weapon keeps FWeaponItemStats.
 for (const [label, templateId, expectedKeys] of [
   ["a building tool (weapon table, no durability)", "BasicBuildingTool", ["FCustomizationStats", "FItemStackAndDurabilityStats"]],
-  ["a weapon", "AtreLMG1", ["FCustomizationStats", "FItemStackAndDurabilityStats", "FWeaponItemStats"]]
+  ["a weapon", "AtreLMG1", ["FCustomizationStats", "FItemStackAndDurabilityStats", "FWeaponItemStats"]],
+  // A real standalone augment row holds FAugmentItemStats and the durability record, nothing else (12 real rows checked).
+  ["a standalone augment", "T6_Augment_Acuracy1", ["FAugmentItemStats", "FItemStackAndDurabilityStats"]]
 ]) {
   test(`real PostgreSQL: both gives store only the stats the game stores for ${label}`, async (t) => {
     await withDatabase(t, async (pool) => {
