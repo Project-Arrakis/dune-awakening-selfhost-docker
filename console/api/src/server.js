@@ -8569,6 +8569,27 @@ async function giveItemsRoute(req, res, path) {
 
   const results = [];
   const target = await resolvePlayerGrantTarget(playerId);
+  // The loop below grants one item at a time, so check every item's augments first: one refused augment refuses the
+  // whole set rather than leaving the items before it granted (and the item itself without its augments, #1578).
+  // An item the catalog cannot resolve is left to the per-item path, which reports it as before.
+  try {
+    const augmented = [];
+    for (const [index, item] of body.items.entries()) {
+      if (!Array.isArray(item?.augments) || item.augments.length === 0) continue;
+      let templateId = "";
+      try {
+        templateId = (item.itemId ? resolveCatalogItem(config.repoRoot, { itemId: item.itemId }) : resolveCatalogItem(config.repoRoot, item)).itemId || "";
+      } catch {
+        continue;
+      }
+      augmented.push({ index, templateId, augments: item.augments });
+    }
+    duneDb.preflightItemAugments(augmented, { targetOnline: !config.mockMode && target.online });
+  } catch (error) {
+    const message = redact(error?.message || "Unexpected error.");
+    audit(config, req, "players.give-items", { playerId, count: body.items.length, ok: false, error: message });
+    return json(res, 400, { ok: false, error: message, failedIndex: error?.itemIndex ?? null, results: [] });
+  }
   for (const [index, item] of body.items.entries()) {
     try {
       results.push({ index, ...(await grantPlayerItem(playerId, item, target)) });

@@ -11959,6 +11959,27 @@ function validateAugmentsForTemplate(templateId, augmentIds) {
   }
 }
 
+// Checks the augments of every item in a multi-item grant before the first item is written, with the same rules a
+// single grant applies (validateAugmentsForTemplate), so one refused item refuses the whole set instead of leaving
+// the items before it granted. entries: [{ index, templateId, augments }]. The error names the item (1-based) and
+// carries itemIndex (0-based). Items without augments are not checked here.
+export function preflightItemAugments(entries, { targetOnline = false } = {}) {
+  for (const [position, entry] of (entries || []).entries()) {
+    const index = Number.isInteger(entry?.index) ? entry.index : position;
+    const templateId = String(entry?.templateId || "");
+    const augmentIds = validateAugmentIds(entry?.augments);
+    if (augmentIds.length === 0) continue;
+    try {
+      validateAugmentsForTemplate(templateId, augmentIds);
+      if (targetOnline) throw new Error("Pre-augmented item grants require the player to be offline.");
+    } catch (error) {
+      const refused = new Error(`Item ${index + 1} (${templateId}): ${error?.message || "augments were refused."} Nothing was granted.`);
+      refused.itemIndex = index;
+      throw refused;
+    }
+  }
+}
+
 function augmentSlotKeystoneIdsForTemplate(templateId) {
   const equipment = equipmentAugmentProfile(templateId);
   if (equipment) return equipment.kind === "vehiclePsu" ? [222, 228] : [211];
