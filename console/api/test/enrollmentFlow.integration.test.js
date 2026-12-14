@@ -1,6 +1,4 @@
-import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer as createTcpServer } from "node:net";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,17 +6,10 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { base32Decode, totpCode, TOTP_PERIOD_SECONDS } from "../src/auth/totp.js";
+import { getFreePort, test, trackConsole, waitForHealth } from "../test-support/consoleHarness.js";
 
 const apiRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const PASSWORD = "correct-horse-battery";
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const s = createTcpServer();
-    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
-    s.on("error", reject);
-  });
-}
 
 function startConsole(port, tempDir, extraEnv = {}) {
   const child = spawn(process.execPath, ["server.js"], {
@@ -34,19 +25,7 @@ function startConsole(port, tempDir, extraEnv = {}) {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
-  let logs = "";
-  child.stdout.on("data", (c) => { logs += c; });
-  child.stderr.on("data", (c) => { logs += c; });
-  return { child, logs: () => logs };
-}
-
-async function waitForHealth(port, timeoutMs = 20000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return; } catch { /* not up */ }
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error("console did not become healthy in time");
+  return trackConsole(port, child);
 }
 
 function cookieFrom(res, name = "asc_session") {

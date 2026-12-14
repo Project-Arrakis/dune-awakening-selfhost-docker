@@ -1,19 +1,10 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { createServer as createTcpServer } from "node:net";
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const s = createTcpServer();
-    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
-    s.on("error", reject);
-  });
-}
+import { getFreePort, test } from "../test-support/consoleHarness.js";
 
 // dune-awakening-selfhost-docker#308: complements bridgeActionContract.test.js
 // (which verifies distinct ops.* actions return non-overlapping payload

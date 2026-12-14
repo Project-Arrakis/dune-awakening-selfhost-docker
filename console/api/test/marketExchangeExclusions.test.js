@@ -52,9 +52,13 @@ function withRepo(run, { exclusions = true, plan = true } = {}) {
       { id: "GlacialIce", name: "Glacial Ice", category: "resources", source: "Resources" },
       { id: GAME_SAMPLE, name: "Game Tagged Thing", category: "weapons", source: "Weapons" }
     ]));
-    return run(repo);
-  } finally {
+    const out = run(repo);
+    if (out && typeof out.then === "function") return out.finally(() => rmSync(repo, { recursive: true, force: true }));
     rmSync(repo, { recursive: true, force: true });
+    return out;
+  } catch (error) {
+    rmSync(repo, { recursive: true, force: true });
+    throw error;
   }
 }
 
@@ -123,18 +127,33 @@ test("the market item picker hides Processed Ice and game-tagged items but lists
   });
 });
 
-test("a CSV plan with a Processed Ice or game-tagged row is rejected, through the parser and the real import; a Glacial Ice row is not", () => {
+const need = (name) => { assert.equal(typeof overrides[name], "function", `${name} is exported`); return overrides[name]; };
+
+test("a CSV with a Processed Ice or game-tagged row imports without that row and says which rows it left out; a Glacial Ice row stays", () => {
   withRepo((repo) => {
-    const unsafe = readUnsafeTemplateIds(repo);
-    for (const id of ["ProcessedIce", GAME_SAMPLE]) {
-      const csv = `template_id,quality_level,price\nExisting1,0,10\n${id},0,5\n`;
-      assert.throws(() => csvToPlanRows(csv, { rows: [] }, unsafe), new RegExp(`unsafe template id.*${id}`), id);
-      assert.throws(() => importMarketSeedPlanFromCsv({ repoRoot: repo }, { csvText: csv, name: "Plan", fileName: "plan.csv" }), new RegExp(`unsafe template id.*${id}`), id);
-    }
-    assert.equal(csvToPlanRows("template_id,price\nGlacialIce,5\n", { rows: [] }, unsafe).length, 1, "Glacial Ice is allowed");
+    const csv = `template_id,quality_level,price\nExisting1,0,10\nProcessedIce,0,5\n${GAME_SAMPLE},0,5\nGlacialIce,0,5\n`;
+    const result = importMarketSeedPlanFromCsv({ repoRoot: repo }, { csvText: csv, name: "Plan", fileName: "plan.csv" });
+    assert.equal(result.rows, 2, "Existing1 and Glacial Ice are kept");
+    const warning = (result.warnings || []).join(" ");
+    assert.match(warning, /ProcessedIce/);
+    assert.match(warning, new RegExp(GAME_SAMPLE));
+    assert.doesNotMatch(warning, /GlacialIce|Existing1/);
   });
-  // The CSV parser applies the built-in additions itself, even when a caller passes an empty list.
-  assert.throws(() => csvToPlanRows("template_id,price\nProcessedIce,5\n", { rows: [] }, []), /unsafe template id.*ProcessedIce/);
+});
+
+test("a CSV exported on the previous release, which still holds the two game-excluded rows the shipped plan seeded, still imports", () => {
+  const csv = "template_id,quality_level,price\nExisting1,0,10\nMinotaur_Sword,0,500000\nCine_Minotaur_Sword,0,500000\n";
+  const dropped = [];
+  const rows = csvToPlanRows(csv, { rows: [] }, need("readPlanUnsafeTemplateIds")(REAL_ROOT), { excludedIds: need("readExchangeExclusionIds")(REAL_ROOT), dropped });
+  assert.deepEqual(rows.map((row) => row.template_id), ["Existing1"]);
+  assert.deepEqual([...dropped].sort(), ["Cine_Minotaur_Sword", "Minotaur_Sword"]);
+});
+
+test("a CSV row for an id in the plan's own unsafe list is still refused outright", () => {
+  withRepo((repo) => {
+    writeFileSync(join(repo, "runtime/data/market-seed-plan.json"), JSON.stringify({ price_multiplier: 1, rows: [{ template_id: "Existing1", price: 10, quality_level: 0 }], unsafe_template_ids: ["NpcOnlyGun"] }));
+    assert.throws(() => importMarketSeedPlanFromCsv({ repoRoot: repo }, { csvText: "template_id,price\nNpcOnlyGun,5\n", name: "Plan", fileName: "plan.csv" }), /unsafe template id.*NpcOnlyGun/);
+  });
 });
 
 test("seed and buyback merges drop Processed Ice from plan rows and added items even with no unsafe list passed, and keep Glacial Ice", () => {
@@ -228,12 +247,14 @@ test("the market-seed-exclusions record agrees: its game-excluded items are in t
   assert.ok(record.items["ice-buyback-loop"].includes("GlacialIce"));
 });
 
-test("the shipped Market Bot plan, as the seed job builds it, lists no excluded item", () => {
-  const unsafe = readUnsafeTemplateIds(REAL_ROOT);
-  const seeded = mergeMarketSeedPlanWithOverrides(loadMarketSeedPlan({ repoRoot: REAL_ROOT }), { overrides: {}, newItems: {} }, unsafe).rows;
-  const unsafeSet = new Set(unsafe);
-  assert.deepEqual(seeded.filter((row) => unsafeSet.has(row.templateId)).map((row) => row.templateId), []);
-  assert.ok(seeded.length > 1000, "the plan itself is intact");
+test("the shipped plan's own rows and unsafe list already agree with the exclusion list (the plan is right even without the list)", () => {
+  const plan = JSON.parse(readFileSync(join(REAL_ROOT, "runtime/data/market-seed-plan.json"), "utf8"));
+  const file = realFile();
+  const excluded = new Set([...file.game, ...file.consoleAdditions.map((entry) => entry.id), ...(file.gameGrantIds || [])]);
+  assert.deepEqual([...new Set(plan.rows.map((row) => row.template_id))].filter((id) => excluded.has(id)), [], "no shipped plan row is an excluded item");
+  for (const id of ["Minotaur_Sword", "Cine_Minotaur_Sword"]) {
+    assert.ok(plan.unsafe_template_ids.includes(id), `${id} is in the plan's own unsafe list`);
+  }
 });
 
 // ---- Give is not an Exchange path and stays as it was ----
@@ -250,18 +271,131 @@ test("giving Processed Ice and Solari still works: the give catalog lists them a
   }
 });
 
-test("only Exchange code reads the exclusion list: give, fill, add, remove, Storage and the admin catalog do not", () => {
-  const files = readdirSync(SRC, { recursive: true }).filter((name) => String(name).endsWith(".js")).map(String);
-  const reading = files.filter((name) => /market-exchange-exclusions|CONSOLE_EXCHANGE_|readUnsafeTemplateIds|readExcludedTemplateIds/.test(readFileSync(join(SRC, name), "utf8"))).sort();
-  // The list itself, the Exchange plan code, the bot jobs and the market routes in server.js.
-  assert.deepEqual(reading.map((name) => name.replaceAll("\\", "/")), [
-    "addonJobs.js",
-    "addonSeedJob.js",
-    "server.js",
-    "services/marketItemOverrides.js",
-    "services/marketSeedPlans.js"
-  ]);
-  const server = readFileSync(join(SRC, "server.js"), "utf8");
-  const uses = [...server.matchAll(/readUnsafeTemplateIds\(config\.repoRoot\)/g)].length;
-  assert.equal(uses, 1, "server.js reads it once, for the market bot item list");
+test("only Exchange code imports anything from marketItemOverrides.js: give, fill, add, remove, Storage and the admin catalog do not", () => {
+  const files = readdirSync(SRC, { recursive: true }).filter((name) => String(name).endsWith(".js")).map((name) => String(name).replaceAll("\\", "/"));
+  const importers = files.filter((name) => name !== "services/marketItemOverrides.js" && /from\s+["'][^"']*marketItemOverrides\.js["']/.test(readFileSync(join(SRC, name), "utf8"))).sort();
+  // services/excludedListings.js is the exchange-sweep consumer (it asks for the set through the shared reader below).
+  const allowed = ["addonJobs.js", "addonSeedJob.js", "server.js", "services/excludedListings.js", "services/exchangeMarket.js", "services/marketSeedPlans.js"];
+  // The list file is read in one place only; everything else goes through the reader.
+  const readers = files.filter((name) => /market-exchange-exclusions\.json/.test(readFileSync(join(SRC, name), "utf8"))).sort();
+  assert.deepEqual(readers, ["services/marketItemOverrides.js"], "only the rules module reads the list file");
+  assert.deepEqual(importers.filter((name) => !allowed.includes(name)), [], "no other module imports the Exchange rules");
+  assert.ok(importers.length > 0, "the Exchange modules do import it (the check is looking at the right place)");
+  // Every export of the module is an Exchange rule: none may appear in give, catalog or storage modules by name either.
+  const exportNames = [...readFileSync(join(SRC, "services/marketItemOverrides.js"), "utf8").matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((match) => match[1]);
+  assert.ok(exportNames.includes("readUnsafeTemplateIds") && exportNames.includes("CONSOLE_EXCHANGE_ADDITION_IDS"));
+  for (const name of ["giveItemsSet.js", "adminCatalog.js"]) {
+    const text = readFileSync(join(SRC, name), "utf8");
+    assert.deepEqual(exportNames.filter((exportName) => new RegExp(`\\b${exportName}\\b`).test(text)), [], name);
+  }
+});
+
+test("one shared reader returns the full exclusion set: game list, grant ids and Console additions, with the last-good behaviour", () => {
+  const list = need("listExchangeExcludedTemplateIds");
+  withRepo((repo) => {
+    writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ consoleAdditions: [{ id: "FutureCurrency", reason: "Console addition: x" }], game: [GAME_SAMPLE], gameGrantIds: ["GrantTaggedThing"] }));
+    const ids = list(repo);
+    for (const id of [GAME_SAMPLE, "GrantTaggedThing", "FutureCurrency", "ProcessedIce", "SolarisCoin"]) assert.ok(ids.includes(id), id);
+    assert.equal(ids.includes("GlacialIce"), false);
+    assert.equal(ids.includes("Existing1"), false, "the plan's own unsafe list is not part of the Exchange exclusion set");
+    writeFileSync(join(repo, EXCLUSIONS), "{ truncated");
+    const original = overrides.exchangeExclusionLog.warn;
+    overrides.exchangeExclusionLog.warn = () => {};
+    try {
+      assert.ok(list(repo).includes(GAME_SAMPLE), "a damaged file keeps the last good set");
+    } finally {
+      overrides.exchangeExclusionLog.warn = original;
+    }
+  });
+  assert.deepEqual(list(REAL_ROOT).filter((id) => realFile().game.includes(id)).length, realFile().game.length);
+});
+
+// ---- Review findings: previous-release exports, a damaged list, grant ids, clearing an old override ----
+
+test("a damaged, half-written or wrong-shape exclusions file keeps the last good list, is reported, and is logged once per change", () => {
+  const status = need("readExchangeExclusionStatus");
+  const log = overrides.exchangeExclusionLog;
+  assert.equal(typeof log?.warn, "function", "the log hook is exported");
+  const original = log.warn;
+  const messages = [];
+  log.warn = (message) => messages.push(String(message));
+  try {
+    withRepo((repo) => {
+      assert.ok(readUnsafeTemplateIds(repo).includes(GAME_SAMPLE));
+      assert.equal(status(repo).state, "ok");
+      assert.equal(messages.length, 0, "a good file logs nothing");
+      const file = join(repo, EXCLUSIONS);
+      writeFileSync(file, '{ "game": ["GameTaggedThing", "Half');
+      for (let call = 0; call < 3; call += 1) assert.ok(readUnsafeTemplateIds(repo).includes(GAME_SAMPLE), "truncated file: last good list kept");
+      assert.equal(status(repo).state, "degraded");
+      assert.match(status(repo).problem, /./);
+      assert.equal(status(repo).usingLastGood, true);
+      assert.equal(messages.length, 1, "three reads of the same bad file log once");
+      writeFileSync(file, JSON.stringify({ game: "GameTaggedThing" }));
+      assert.ok(readUnsafeTemplateIds(repo).includes(GAME_SAMPLE), "wrong-shape file: last good list kept");
+      assert.equal(status(repo).state, "degraded");
+      writeFileSync(file, JSON.stringify({ game: [GAME_SAMPLE, 7] }));
+      assert.ok(readUnsafeTemplateIds(repo).includes(GAME_SAMPLE), "a list with a non-text id is wrong-shape too");
+      assert.equal(status(repo).state, "degraded");
+      const before = messages.length;
+      writeFileSync(file, JSON.stringify({ consoleAdditions: [], game: [GAME_SAMPLE, "AnotherTagged"] }));
+      assert.ok(readUnsafeTemplateIds(repo).includes("AnotherTagged"));
+      assert.equal(status(repo).state, "ok");
+      assert.equal(messages.length, before + 1, "recovery is logged once");
+    });
+    messages.length = 0;
+    withRepo((repo) => {
+      writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ game: "nope" }));
+      const ids = readUnsafeTemplateIds(repo);
+      assert.equal(ids.includes(GAME_SAMPLE), false);
+      assert.ok(ids.includes("ProcessedIce"), "the built-in additions still apply");
+      assert.equal(status(repo).state, "unavailable");
+      assert.equal(messages.length, 1);
+    });
+    withRepo((repo) => {
+      assert.equal(status(repo).state, "unavailable");
+      assert.match(status(repo).problem, /missing|not found/i);
+    }, { exclusions: false });
+  } finally {
+    log.warn = original;
+  }
+});
+
+test("the market bot status reports the state of the exclusion list", async () => {
+  const { marketBotStatus } = await import("../src/services/exchangeMarket.js");
+  const db = { query: async () => ({ rows: [{ exists: true, to_regclass: "x" }] }) };
+  return withRepo((repo) => {
+    // Only the field is checked here; the db stub just has to let the status build.
+    return marketBotStatus({ repoRoot: repo }, db).then((status) => {
+      assert.equal(status.exchangeExclusions?.state, "ok");
+      assert.equal(status.exchangeExclusions?.gameCount, 1);
+    });
+  });
+});
+
+test("grant ids the game tags are honoured at run time as well as the catalog ids they matched", () => {
+  withRepo((repo) => {
+    writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ consoleAdditions: [], game: [GAME_SAMPLE], gameGrantIds: ["GrantTaggedThing"] }));
+    assert.ok(readUnsafeTemplateIds(repo).includes("GrantTaggedThing"));
+  });
+  const file = realFile();
+  assert.ok(Array.isArray(file.gameGrantIds) && file.gameGrantIds.length > 0, "the real file records the grant ids");
+  const catalog = JSON.parse(readFileSync(join(REAL_ROOT, "runtime/data/admin-items.json"), "utf8"));
+  const items = Array.isArray(catalog) ? catalog : (catalog.items || Object.values(catalog));
+  const unmatched = items.filter((item) => item.grantId && file.gameGrantIds.includes(item.grantId) && !file.game.includes(item.id)).map((item) => item.id);
+  assert.deepEqual(unmatched, [], "every catalog item reached through a tagged grant id is in the game list");
+  const mechanic = items.find((item) => item.grantId === "MTX_Neut_DesertMechanicSet_02_Patent");
+  assert.ok(mechanic && file.game.includes(mechanic.id) && file.gameGrantIds.includes("MTX_Neut_DesertMechanicSet_02_Patent"));
+});
+
+test("an old override for an excluded item can be cleared, but not set again", () => {
+  withRepo((repo) => {
+    writeOverridesFile(repo, { overrides: { ProcessedIce: { 0: { price: 50 }, 1: { price: 60 } }, [GAME_SAMPLE]: { 0: { price: 5 } } }, newItems: { [GAME_SAMPLE]: addedItem("Game Tagged") } });
+    const cleared = saveMarketItemOverrides(repo, { overrides: { ProcessedIce: { 0: {} }, [GAME_SAMPLE]: { 0: {} } }, removedNewItems: [GAME_SAMPLE] });
+    assert.deepEqual(Object.keys(cleared.overrides), ["ProcessedIce"], "the emptied entries are gone");
+    assert.deepEqual(Object.keys(cleared.overrides.ProcessedIce), ["1"], "only the cleared grade was removed");
+    assert.deepEqual(cleared.newItems, {});
+    assert.throws(() => saveMarketItemOverrides(repo, { overrides: { ProcessedIce: { 1: { price: 70 } } } }), /cannot be edited/i);
+    assert.equal(readMarketItemOverrides(repo).overrides.ProcessedIce[1].price, 60, "a refused edit changed nothing");
+  });
 });

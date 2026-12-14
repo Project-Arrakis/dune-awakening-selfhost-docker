@@ -12,10 +12,9 @@ import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgInteg
 //
 // KNOWN DIFFERENCE 1 (today): the Storage give writes volume_override (NULL when the
 // item has no catalog volume), the player give does not write the column at all.
-// KNOWN DIFFERENCE 3 (found by the first run of this file): the player give writes the durability
-// stats 100/100 for every item, a resource included; the Storage give writes only DecayedMaxDurability 0.
-// KNOWN DIFFERENCE 2 (today): the default grade is 0 on the Storage give and 1 on the
-// player give; the tests below pass the grade explicitly.
+// (Difference 3, the durability stats, is resolved by #1634: see the durability cases below.)
+// KNOWN DIFFERENCE 2 (what #1636 leaves): the default grade of an item that takes a grade is 0 on the
+// Storage give and 1 on the player give; an item that takes none is stored as 0 on both.
 const PLAYER_ACTOR = 123;
 const BACKPACK = 9001;
 
@@ -84,18 +83,124 @@ for (const { name, request } of CASES) {
   });
 }
 
-test("real PostgreSQL: KNOWN DIFFERENCE 3: the player give stores 100/100 durability stats, the Storage give only DecayedMaxDurability", async (t) => {
-  await withDatabase(t, async (pool) => {
-    const db = pgTransactionalDb(pool);
-    await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 25, quality: 3 });
-    const viaPlayer = (await shape(pool, { withStats: true })).map((row) => JSON.parse(row.stats));
-    await empty(pool);
-    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 25, quality: 3 });
-    const viaStorage = (await shape(pool, { withStats: true })).map((row) => JSON.parse(row.stats));
-    assert.deepEqual(viaPlayer, [{ FItemStackAndDurabilityStats: [[], { MaxDurability: 100, CurrentDurability: 100, DecayedMaxDurability: 100 }] }]);
-    assert.deepEqual(viaStorage, [{ FItemStackAndDurabilityStats: [[], { DecayedMaxDurability: 0 }] }]);
+// Fork issue #1634 (decision 6 of #1615, resolved): both gives take the durability of a new item
+// from the game's item table (StackAndDurability.MaxDurability in DT_BaseItems_*, build 1.6.0.1),
+// which is 100 for an item that has durability and 0 for one that has none. Resources, schematics
+// and the like carry only DecayedMaxDurability 0, like a naturally acquired row.
+const FULL = { CurrentDurability: 100, MaxDurability: 100, DecayedMaxDurability: 100 };
+const NONE = { DecayedMaxDurability: 0 };
+const DURABILITY_CASES = [
+  ["clothing", "Assassin_Light06_Unique_Top", FULL],
+  ["a weapon", "AtreLMG1", FULL],
+  ["a vehicle item", "BuggyBoost_0", FULL],
+  ["misc equipment", "FullStabilizationBelt", FULL],
+  ["a consumable that wears", "ArmorPack_Mentat", FULL],
+  ["a resource", "ScrapMetal", NONE],
+  ["a weapon-table row without durability", "BasicBuildingTool", NONE],
+  ["a consumable without durability", "AntiRadiationPill", NONE],
+  ["a schematic", "Assassin_Light06_Unique_Top_Schematic", NONE]
+];
+
+for (const [label, templateId, expected] of DURABILITY_CASES) {
+  test(`real PostgreSQL: both gives store the game's durability for ${label} (${templateId})`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      const durabilityOf = async () => (await shape(pool, { withStats: true }))
+        .map((row) => JSON.parse(row.stats).FItemStackAndDurabilityStats?.[1]);
+      await giveItemToPlayer(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
+      assert.deepEqual(await durabilityOf(), [expected], "player give");
+      await empty(pool);
+      await giveItemToStorage(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
+      assert.deepEqual(await durabilityOf(), [expected], "Storage give");
+    });
   });
-});
+}
+
+// Fork issue #1636 (decision 4 of #1615, resolved): grade 0 to 5 on every path, kept only on
+// augments, items with augment slots and schematics (the schematic's grade is its rank). On any
+// other item the grade is ignored: the default is stored and the result says what was ignored.
+async function gradesStored(pool) {
+  const { rows } = await pool.query("select quality_level::int as q from dune.items where inventory_id = $1 order by id", [BACKPACK]);
+  return rows.map((row) => row.q);
+}
+
+const GIVES = [
+  ["player give", (db, request) => giveItemToPlayer(db, PLAYER_ACTOR, request)],
+  ["Storage give", (db, request) => giveItemToStorage(db, PLAYER_ACTOR, request)]
+];
+
+for (const [path, give] of GIVES) {
+  test(`real PostgreSQL: ${path}: grade is kept on a schematic (its rank), clothing and a weapon`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      for (const [templateId, grade] of [["Assassin_Light06_Unique_Top_Schematic", 4], ["Assassin_Light06_Unique_Top", 2], ["AtreLMG1", 5]]) {
+        await empty(pool);
+        const result = await give(db, { templateId, quantity: 1, quality: grade });
+        assert.deepEqual(await gradesStored(pool), [grade], templateId);
+        assert.equal(result.gradeIgnored, undefined, `${templateId}: nothing ignored`);
+      }
+    });
+  });
+
+  test(`real PostgreSQL: ${path}: an id the shipped catalog does not know keeps its grade (a newer game build is never judged)`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      const result = await give(db, { templateId: "FutureBuildItem_Xyz", quantity: 1, quality: 3 });
+      assert.deepEqual(await gradesStored(pool), [3]);
+      assert.equal(result.gradeIgnored, undefined);
+    });
+  });
+
+  test(`real PostgreSQL: ${path}: a grade on a resource is ignored, stored as 0, and the result says so`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      const result = await give(db, { templateId: "ScrapMetal", quantity: 5, quality: 3 });
+      assert.deepEqual(await gradesStored(pool), [0]);
+      assert.equal(result.gradeIgnored, 3);
+    });
+  });
+
+  test(`real PostgreSQL: ${path}: the default grade on a resource adds no note`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      const result = await give(db, { templateId: "ScrapMetal", quantity: 5 });
+      assert.deepEqual(await gradesStored(pool), [0]);
+      assert.equal(result.gradeIgnored, undefined);
+    });
+  });
+
+  test(`real PostgreSQL: ${path}: the grade range is 0 to 5 (a larger grade is refused, nothing is written)`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      for (const quality of [6, 1000000]) {
+        await assert.rejects(() => give(db, { templateId: "AtreLMG1", quantity: 1, quality }), /grade|quality/i);
+      }
+      assert.deepEqual(await gradesStored(pool), []);
+    });
+  });
+}
+
+// Review L3 on #1635: what the game itself stores. A building tool is a weapon-table row whose item table gives it
+// no durability; the game's own rows for it hold FCustomizationStats and the durability record only, no FWeaponItemStats
+// (157 real rows checked on a copy of the live database). A real weapon keeps FWeaponItemStats.
+for (const [label, templateId, expectedKeys] of [
+  ["a building tool (weapon table, no durability)", "BasicBuildingTool", ["FCustomizationStats", "FItemStackAndDurabilityStats"]],
+  ["a weapon", "AtreLMG1", ["FCustomizationStats", "FItemStackAndDurabilityStats", "FWeaponItemStats"]],
+  // A real standalone augment row holds FAugmentItemStats and the durability record, nothing else (12 real rows checked).
+  ["a standalone augment", "T6_Augment_Acuracy1", ["FAugmentItemStats", "FItemStackAndDurabilityStats"]]
+]) {
+  test(`real PostgreSQL: both gives store only the stats the game stores for ${label}`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      const keysOf = async () => (await shape(pool, { withStats: true })).map((row) => Object.keys(JSON.parse(row.stats)).sort());
+      await giveItemToPlayer(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
+      assert.deepEqual(await keysOf(), [expectedKeys], "player give");
+      await empty(pool);
+      await giveItemToStorage(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
+      assert.deepEqual(await keysOf(), [expectedKeys], "Storage give");
+    });
+  });
+}
 
 test("real PostgreSQL: KNOWN DIFFERENCE 1: the Storage give writes volume_override, the player give leaves it unset", async (t) => {
   await withDatabase(t, async (pool) => {
@@ -110,16 +215,18 @@ test("real PostgreSQL: KNOWN DIFFERENCE 1: the Storage give writes volume_overri
   });
 });
 
-test("real PostgreSQL: KNOWN DIFFERENCE 2: the default grade is 1 for a player give and 0 for a Storage give", async (t) => {
+test("real PostgreSQL: KNOWN DIFFERENCE 2 (what is left of it): the default grade of an item that takes one is 1 for a player give and 0 for a Storage give; an item that takes none is 0 on both", async (t) => {
   await withDatabase(t, async (pool) => {
     const db = pgTransactionalDb(pool);
-    await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 5 });
-    const viaPlayer = (await shape(pool)).map((row) => row.quality_level);
+    const stored = async () => (await shape(pool)).map((row) => row.quality_level);
+    await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "AtreLMG1", quantity: 1 });
+    assert.deepEqual(await stored(), ["1"]);
     await empty(pool);
-    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 5 });
-    const viaStorage = (await shape(pool)).map((row) => row.quality_level);
-    assert.deepEqual(viaPlayer, ["1"]);
-    assert.deepEqual(viaStorage, ["0"]);
+    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "AtreLMG1", quantity: 1 });
+    assert.deepEqual(await stored(), ["0"]);
+    await empty(pool);
+    await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 5 });
+    assert.deepEqual(await stored(), ["0"]);
   });
 });
 
@@ -138,14 +245,5 @@ test("real PostgreSQL: a failure right after the first inserted row rolls the pl
     };
     await assert.rejects(() => giveItemToPlayer(failing, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 25, quality: 3 }), /injected failure|transaction/i);
     assert.deepEqual(await shape(pool), [], "a failed give leaves no partial rows");
-  });
-});
-
-test("real PostgreSQL: the player give refuses a grade above 5, the Storage give accepts one (decision 5 in #1615)", async (t) => {
-  await withDatabase(t, async (pool) => {
-    const db = pgTransactionalDb(pool);
-    await assert.rejects(() => giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 1, quality: 6 }), /grade/i);
-    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 1, quality: 6 });
-    assert.deepEqual((await shape(pool)).map((row) => row.quality_level), ["6"]);
   });
 });
