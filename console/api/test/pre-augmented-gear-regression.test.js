@@ -145,7 +145,7 @@ test("augment regression: storage grant with augments", async () => {
     quantity: 1,
     quality: 0,
     augments: [AUGMENT_MELEE_DAMAGE]
-  });
+  }, { ownershipCheck: false }); // this test is about augments; the fake db has no placeables (#1638)
   assert.deepEqual(result.augments, [AUGMENT_MELEE_DAMAGE]);
   const stats = JSON.parse(calls.find((c) => c.text.includes("insert into dune.items")).values[5]);
   assert.deepEqual(stats.FCustomizationStats, [[], {}]);

@@ -15,6 +15,9 @@ import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgInteg
 // (Difference 3, the durability stats, is resolved by #1634: see the durability cases below.)
 // KNOWN DIFFERENCE 2 (what #1636 leaves): the default grade of an item that takes a grade is 0 on the
 // Storage give and 1 on the player give; an item that takes none is stored as 0 on both.
+// A player's backpack stands in for any inventory here; the Storage give's ownership check (#1638) is
+// switched off for these parity comparisons and tested on its own in giveStorageOwnership.
+const UNCHECKED = { ownershipCheck: false };
 const PLAYER_ACTOR = 123;
 const BACKPACK = 9001;
 
@@ -77,7 +80,7 @@ for (const { name, request } of CASES) {
       const viaPlayer = await shape(pool);
       assert.ok(viaPlayer.length > 0, "the player path stored something");
       await empty(pool);
-      await giveItemToStorage(db, PLAYER_ACTOR, request);
+      await giveItemToStorage(db, PLAYER_ACTOR, request, UNCHECKED);
       assert.deepEqual(await shape(pool), viaPlayer, "same item, same grade: same stored rows");
     });
   });
@@ -110,7 +113,7 @@ for (const [label, templateId, expected] of DURABILITY_CASES) {
       await giveItemToPlayer(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
       assert.deepEqual(await durabilityOf(), [expected], "player give");
       await empty(pool);
-      await giveItemToStorage(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
+      await giveItemToStorage(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 }, UNCHECKED);
       assert.deepEqual(await durabilityOf(), [expected], "Storage give");
     });
   });
@@ -126,7 +129,7 @@ async function gradesStored(pool) {
 
 const GIVES = [
   ["player give", (db, request) => giveItemToPlayer(db, PLAYER_ACTOR, request)],
-  ["Storage give", (db, request) => giveItemToStorage(db, PLAYER_ACTOR, request)]
+  ["Storage give", (db, request) => giveItemToStorage(db, PLAYER_ACTOR, request, UNCHECKED)]
 ];
 
 for (const [path, give] of GIVES) {
@@ -196,7 +199,7 @@ for (const [label, templateId, expectedKeys] of [
       await giveItemToPlayer(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
       assert.deepEqual(await keysOf(), [expectedKeys], "player give");
       await empty(pool);
-      await giveItemToStorage(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 });
+      await giveItemToStorage(db, PLAYER_ACTOR, { templateId, quantity: 1, quality: 0 }, UNCHECKED);
       assert.deepEqual(await keysOf(), [expectedKeys], "Storage give");
     });
   });
@@ -208,7 +211,7 @@ test("real PostgreSQL: KNOWN DIFFERENCE 1: the Storage give writes volume_overri
     await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 25, quality: 3 });
     const viaPlayer = (await shape(pool, { withVolume: true })).map((row) => row.volume_override);
     await empty(pool);
-    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 25, quality: 3, itemVolume: 0.5 });
+    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 25, quality: 3, itemVolume: 0.5 }, UNCHECKED);
     const viaStorage = (await shape(pool, { withVolume: true })).map((row) => row.volume_override);
     assert.deepEqual(viaPlayer, [null], "the player give never writes volume_override");
     assert.deepEqual(viaStorage, ["0.5"], "the Storage give records the volume it was given");
@@ -222,7 +225,7 @@ test("real PostgreSQL: KNOWN DIFFERENCE 2 (what is left of it): the default grad
     await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "AtreLMG1", quantity: 1 });
     assert.deepEqual(await stored(), ["1"]);
     await empty(pool);
-    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "AtreLMG1", quantity: 1 });
+    await giveItemToStorage(db, PLAYER_ACTOR, { templateId: "AtreLMG1", quantity: 1 }, UNCHECKED);
     assert.deepEqual(await stored(), ["0"]);
     await empty(pool);
     await giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 5 });
