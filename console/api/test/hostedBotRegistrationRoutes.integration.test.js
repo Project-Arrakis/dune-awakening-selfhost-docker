@@ -18,10 +18,8 @@
 // env override (`MENTAT_BACKEND_REGISTER_URL`, added in config.js this same
 // round) -- never against the real hardcoded default.
 
-import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { createServer as createTcpServer } from "node:net";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,20 +27,13 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { signPayload } from "../src/integrations/discord/handoff.js";
+import { test, getFreePort, listenOn, trackConsole, waitForHealth } from "../test-support/consoleHarness.js";
 
 const apiRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const ADMIN_PASSWORD = "correct-password";
 const HOME_GUILD = "111111111111111111";
 const USER_ID = "222222222222222222";
 const HANDOFF_SECRET = "e2e-handoff-shared-secret";
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const s = createTcpServer();
-    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
-    s.on("error", reject);
-  });
-}
 
 // Minimal fake Discord API -- only used by the admin-tier test below, which
 // needs a real Discord OAuth round trip to mint its session. Modeled
@@ -73,7 +64,7 @@ function startFakeDiscord(port) {
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "not found" }));
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+  return listenOn(server, port);
 }
 
 // Fake bot handoff endpoint -- declares a fixed tier directly, no real
@@ -95,7 +86,7 @@ function startFakeBot(port, { tier = "admin", secret = HANDOFF_SECRET } = {}) {
     res.writeHead(404, { "content-type": "application/json" });
     res.end("{}");
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+  return listenOn(server, port);
 }
 
 // Fake Discord API for the HOSTED-BOT flow specifically -- distinct from
@@ -130,7 +121,7 @@ function startHostedBotFakeDiscord(port, { userId = USER_ID, guilds = [{ id: HOM
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "not found" }));
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+  return listenOn(server, port);
 }
 
 // Fake mentat-backend registration endpoint -- a real, local, listening
@@ -161,7 +152,7 @@ function startFakeMentatBackend(port, { status = 200, body = { ok: true }, statu
       res.end(JSON.stringify(body));
     });
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve({ server, hits: () => hitCount, requests: () => requests })));
+  return listenOn(server, port, { server, hits: () => hitCount, requests: () => requests });
 }
 
 function startConsole(port, tempDir, extraEnv = {}) {
@@ -177,19 +168,7 @@ function startConsole(port, tempDir, extraEnv = {}) {
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
-  let logs = "";
-  child.stdout.on("data", (c) => { logs += c; });
-  child.stderr.on("data", (c) => { logs += c; });
-  return { child, logs: () => logs };
-}
-
-async function waitForHealth(port, timeoutMs = 20000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return; } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error("console did not become healthy in time");
+  return trackConsole(port, child);
 }
 
 function cookieFrom(setCookies, name) {

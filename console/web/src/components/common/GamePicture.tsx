@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 // The grey "no picture" image the item thumbnails already fall back to.
 export const GAME_PICTURE_FALLBACK = "/images/items/image-unavailable.png";
@@ -18,7 +18,13 @@ type GamePictureProps = {
 // shows the shared placeholder rather than a broken-image icon.
 export function GamePicture({ src, glyph = false, wide = false }: GamePictureProps) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => { setFailed(false); }, [src]);
+  // A new path starts over. This is done while rendering, not in an effect: a mount effect that
+  // cleared `failed` would run after a load error that arrived first and wipe it out.
+  const [seenSrc, setSeenSrc] = useState(src);
+  if (seenSrc !== src) {
+    setSeenSrc(src);
+    setFailed(false);
+  }
   const shown = src && !failed ? src : GAME_PICTURE_FALLBACK;
   return <span className={`game-picture${glyph ? " glyph" : ""}${wide ? " wide" : ""}`}>
     <img src={shown} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
