@@ -11943,6 +11943,12 @@ export function itemTakesGrade(templateId) {
   return kind === "clothing" || kind === "weapon" || kind === "schematic";
 }
 
+// Catalog rows for the web item pickers, each saying whether the item takes a grade (the same rule as
+// every give path, so the web holds no copy of it). Fork issue #1640.
+export function withTakesGrade(rows) {
+  return rows.map((row) => ({ ...row, takesGrade: itemTakesGrade(row.id || row.itemId) }));
+}
+
 // One grade rule for every give path: 0 to 5 (what the game uses), kept only where
 // itemTakesGrade, otherwise stored as 0 and reported back as gradeIgnored when the caller asked
 // for something other than 0 or the path's own default grade (so a form's default adds no note).

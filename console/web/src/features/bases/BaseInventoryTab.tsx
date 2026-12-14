@@ -6,6 +6,7 @@ import {
   ItemCatalogSelector,
   ItemGradeSelect,
   catalogItemMinimumGrade,
+  catalogItemTakesNoGrade,
   loadFullCatalog,
   type CatalogItem
 } from "../../components/common/ItemCatalog";
@@ -726,7 +727,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
       const response = await basesApi.addContainerItem(baseId, contentsFor, {
         itemId: addItem.itemId || addItem.id,
         quantity: addQuantityNumber,
-        quality: Number(addGrade) || 0,
+        quality: catalogItemTakesNoGrade(addItem) ? 0 : Number(addGrade) || 0,
         augments: addAugments,
         augmentQuality: Number(addAugmentGrade) || 1
       }, "ADD ITEM TO CONTAINER");
@@ -1542,6 +1543,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
                 <ItemGradeSelect
                   value={addGrade}
                   minGrade={catalogItemMinimumGrade(addItem)}
+                  takesGrade={!catalogItemTakesNoGrade(addItem)}
                   onChange={setAddGrade}
                 />
               </label>
