@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { resolveBuildingDisplayName } from "../src/duneDb.js";
 import {
   buildTypedContainerRules,
   containerAcceptsItem,
@@ -173,4 +174,25 @@ test("a tag with its members listed is resolved and then refuses a non-member", 
 
 test("an unreadable rules file leaves every container open", () => {
   assert.equal(containerAcceptsItem("OreContainer_Placeable", "SpiceSand", buildTypedContainerRules(null)).accepted, true);
+});
+
+// The in-game names of the six containers, from the game's placeable display
+// names (m_DisplayName on each *Container_Placeable row; the matching patent
+// items carry the same names). The Console names a container in its refusal
+// message, so the label table and the rules file must agree on all six.
+const IN_GAME_NAMES = {
+  SchematicContainer_Placeable: "Schematic Archive",
+  OreContainer_Placeable: "Mineral Vault",
+  SandContainer_Placeable: "Sand Silo",
+  ComponentsContainer_Placeable: "Salvage Locker",
+  MedicalContainer_Placeable: "Medical Storage Bin",
+  AmmoContainer_Placeable: "Ammunition Chest"
+};
+
+test("each of the six rules carries the container's in-game name, with or without the C4 spelling", () => {
+  assert.deepEqual(Object.keys(data.containers).sort(), Object.keys(IN_GAME_NAMES).sort());
+  for (const [type, name] of Object.entries(IN_GAME_NAMES)) {
+    assert.equal(resolveBuildingDisplayName(type), name, type);
+    assert.equal(resolveBuildingDisplayName(`C4${type}`), name, `C4${type}`);
+  }
 });
