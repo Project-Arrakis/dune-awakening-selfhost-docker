@@ -98,7 +98,8 @@ describe("VehiclePartAugments", () => {
     fireEvent.click(apply);
     answer(true);
     await waitFor(() => expect(playersApi.augmentVehicleModule).toHaveBeenCalledTimes(1));
-    expect(props.confirmAction).toHaveBeenCalledTimes(1);
+    // The edit's own confirmation and the map-stop confirmation, once each: the second click did nothing.
+    expect(props.confirmAction).toHaveBeenCalledTimes(2);
   });
 
   it("removes every augment with an empty list", async () => {
