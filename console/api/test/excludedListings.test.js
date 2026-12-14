@@ -19,8 +19,10 @@ import {
   shortOwnerHash,
   verifiedCancelCode
 } from "../src/services/excludedListings.js";
-import { actionForRoute, allKnownActions, evaluate } from "../src/policy.js";
-import { isReadAction, keyAllows } from "../src/apiKeyScopes.js";
+import { actionForRoute } from "../src/actions.js";
+import { allKnownActions, evaluate } from "../src/policy.js";
+import { isReadAction } from "../src/apiKeyScopes.js";
+import { keyAllows } from "../src/apiKeys.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
