@@ -231,6 +231,9 @@
     "one stack is {count0}",
     "No augment in the catalog matches this item type.",
     "This item type has no augment slots.",
-    "No augment compatibility data is known for this item, so no augments are offered."
+    "No augment compatibility data is known for this item, so no augments are offered.",
+    "Exclusions changed: reseed to apply",
+    "Open Reseed",
+    "The Market Bot now lists exactly what the game allows on the Exchange. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself."
   ]
 }
