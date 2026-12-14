@@ -1,7 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { createServer as createTcpServer } from "node:net";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,22 +7,12 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { signPayload } from "../src/integrations/discord/handoff.js";
+import { getFreePort, listenOn, test, trackConsole, waitForHealth } from "../test-support/consoleHarness.js";
 
 const apiRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const repoRoot = dirname(dirname(apiRoot));
 const HOME_GUILD = "111111111111111111";
 const USER_ID = "222222222222222222";
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const server = createTcpServer();
-    server.listen(0, "127.0.0.1", () => {
-      const port = server.address().port;
-      server.close(() => resolve(port));
-    });
-    server.on("error", reject);
-  });
-}
 
 // Minimal fake Discord API: token exchange, /users/@me, /users/@me/guilds.
 // A code of "notmember" simulates a user outside the designated home guild.
@@ -55,7 +43,7 @@ function startFakeDiscord(port) {
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "not found" }));
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+  return listenOn(server, port);
 }
 
 function startConsole(consolePort, discordPort, tempDir, extraEnv = {}) {
@@ -78,24 +66,7 @@ function startConsole(consolePort, discordPort, tempDir, extraEnv = {}) {
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
-  let logs = "";
-  child.stdout.on("data", (chunk) => { logs += chunk; });
-  child.stderr.on("data", (chunk) => { logs += chunk; });
-  return { child, logs: () => logs };
-}
-
-async function waitForHealth(port, timeoutMs = 20000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/api/health`);
-      if (response.ok) return;
-    } catch {
-      // server not up yet
-    }
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  throw new Error("console did not become healthy in time");
+  return trackConsole(consolePort, child);
 }
 
 function sessionCookieValue(setCookies, name) {
@@ -241,7 +212,7 @@ function startFakeBot(port, { tier = "admin", secret = HANDOFF_SECRET } = {}) {
     res.writeHead(404, { "content-type": "application/json" });
     res.end("{}");
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+  return listenOn(server, port);
 }
 
 test("handoff configured but bot unreachable denies with the HTML error page -- even with a permissive allowlist", async () => {

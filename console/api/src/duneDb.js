@@ -12065,6 +12065,9 @@ function normalizeStandaloneAugmentQuality(templateId, qualityLevel) {
 // (clothing, weapons, shields, power packs, vehicle power supply units) and on a schematic (the
 // grade is its rank). On every other item it is ignored. Fork issue #1636.
 export function itemTakesGrade(templateId) {
+  // An id the shipped catalog does not know (a newer game build, a modded item, or no catalog file at all) is never
+  // judged: it keeps the old behaviour, so the grade is kept (0 to 5). Many servers run other game builds.
+  if (!adminItemMetadata().has(String(templateId || ""))) return true;
   if (isStandaloneAugmentTemplate(templateId)) return true;
   if (equipmentAugmentProfile(templateId)) return true;
   const kind = augmentItemKindForTemplate(templateId);

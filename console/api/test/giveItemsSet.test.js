@@ -109,6 +109,13 @@ test("an augment that does not fit its item refuses the whole set before any gra
 
 // Review finding L4 on #1637: a grade on an item that takes none is ignored, so it must not send an online player's
 // give down the database path (which exists to write a grade), and an explicit 1 is reported like any other grade.
+test("planPlayerItemGrant: an id the shipped catalog does not know keeps its grade (never ignored)", () => {
+  const plan = planPlayerItemGrant(ctx, "7001", { itemId: "FutureBuildItem_Xyz", quantity: 1, quality: 3 }, ONLINE);
+  assert.equal(plan.gradeIgnored, undefined);
+  assert.equal(plan.databaseGrade, 3);
+  assert.equal(plan.usesDatabaseGrant, true);
+});
+
 test("planPlayerItemGrant: a grade on a resource is ignored, reported, and keeps an online give on the game command", () => {
   const five = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quantity: 3, quality: 5 }, ONLINE);
   assert.equal(five.usesDatabaseGrant, false);

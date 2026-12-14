@@ -5,26 +5,17 @@
 // OAuth flow, whose fake-listener / cookie-extraction helpers this file
 // mirrors rather than re-deriving.
 
-import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { createServer as createTcpServer } from "node:net";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getFreePort, listenOn, test, trackConsole, waitForHealth } from "../test-support/consoleHarness.js";
 
 const apiRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 const ADMIN_PASSWORD = "correct-password";
-
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const s = createTcpServer();
-    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
-    s.on("error", reject);
-  });
-}
 
 // Fake mentat-link /auto-invite/start proxy -- a real, local, listening
 // server standing in for the real (live) mentat-link.darkdante.org via the
@@ -46,7 +37,7 @@ function startFakeMentatLinkStart(port, { status = 200, state = "mentat-minted-s
       res.end(JSON.stringify(body !== undefined ? body : { state }));
     });
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve({ server, hits: () => hitCount, requests: () => requests })));
+  return listenOn(server, port, { server, hits: () => hitCount, requests: () => requests });
 }
 
 function startConsole(port, tempDir, extraEnv = {}) {
@@ -62,19 +53,7 @@ function startConsole(port, tempDir, extraEnv = {}) {
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
-  let logs = "";
-  child.stdout.on("data", (c) => { logs += c; });
-  child.stderr.on("data", (c) => { logs += c; });
-  return { child, logs: () => logs };
-}
-
-async function waitForHealth(port, timeoutMs = 20000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return; } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  throw new Error("console did not become healthy in time");
+  return trackConsole(port, child);
 }
 
 function cookieFrom(setCookies, name) {
@@ -143,7 +122,7 @@ test("POST .../auto-invite/start is owner-only -- an admin-tier session gets a r
   const mentatLinkPort = await getFreePort();
   const tempDir = mkdtempSync(join(tmpdir(), "auto-invite-routes-e2e-admin403-"));
 
-  const discordServer = await new Promise((resolve) => {
+  const discordServer = await new Promise((resolve, reject) => {
     const server = createHttpServer((req, res) => {
       const url = new URL(req.url, "http://localhost");
       if (url.pathname === "/oauth2/token") {
@@ -169,9 +148,9 @@ test("POST .../auto-invite/start is owner-only -- an admin-tier session gets a r
       res.writeHead(404, { "content-type": "application/json" });
       res.end("{}");
     });
-    server.listen(discordPort, "127.0.0.1", () => resolve(server));
+    listenOn(server, discordPort).then(resolve, reject);
   });
-  const botServer = await new Promise((resolve) => {
+  const botServer = await new Promise((resolve, reject) => {
     const server = createHttpServer((req, res) => {
       if (new URL(req.url, "http://localhost").pathname === "/resolve-console-tier") {
         let body = "";
@@ -187,7 +166,7 @@ test("POST .../auto-invite/start is owner-only -- an admin-tier session gets a r
       res.writeHead(404, { "content-type": "application/json" });
       res.end("{}");
     });
-    server.listen(botPort, "127.0.0.1", () => resolve(server));
+    listenOn(server, botPort).then(resolve, reject);
   });
   const mentatLink = await startFakeMentatLinkStart(mentatLinkPort);
 
@@ -589,7 +568,7 @@ function startFakeMentatLinkConfirmationStatus(port, { status = 200, body = { st
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve({ server, hits: () => hitCount, urls: () => requestUrls })));
+  return listenOn(server, port, { server, hits: () => hitCount, urls: () => requestUrls });
 }
 
 test("GET .../auto-invite/confirmation-status requires a real session (401 unauthenticated)", async () => {
