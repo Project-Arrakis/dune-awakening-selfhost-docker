@@ -877,3 +877,19 @@ test("a console whose port another process already holds is reported as taken, n
     rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("retryWhenPortTaken runs a test body again after a taken port, gives up after four tries, and leaves other errors alone", async () => {
+  const taken = () => Object.assign(new Error("port taken"), { code: "PORT_TAKEN" });
+
+  let runs = 0;
+  assert.equal(await retryWhenPortTaken(async () => { runs += 1; if (runs < 3) throw taken(); return "done"; }), "done");
+  assert.equal(runs, 3, "two taken ports, then a clean third run");
+
+  runs = 0;
+  await assert.rejects(retryWhenPortTaken(async () => { runs += 1; throw taken(); }), (error) => error.code === "PORT_TAKEN");
+  assert.equal(runs, 4, "a port that stays taken is reported after four tries, not retried forever");
+
+  runs = 0;
+  await assert.rejects(retryWhenPortTaken(async () => { runs += 1; throw new Error("real failure"); }), /real failure/);
+  assert.equal(runs, 1, "any other error fails at once");
+});
