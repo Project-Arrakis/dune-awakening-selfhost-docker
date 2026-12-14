@@ -231,6 +231,17 @@
     "one stack is {count0}",
     "No augment in the catalog matches this item type.",
     "This item type has no augment slots.",
-    "No augment compatibility data is known for this item, so no augments are offered."
+    "No augment compatibility data is known for this item, so no augments are offered.",
+    "Units listed",
+    "Unsupported by this game database.",
+    "Verified for this build",
+    "Why the button is off",
+    "cancelled,",
+    "none needed",
+    "ready,",
+    "refused",
+    "skipped,",
+    "taken",
+    "to confirm"
   ]
 }
