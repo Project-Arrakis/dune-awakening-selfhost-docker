@@ -44,7 +44,7 @@ describe("the inventory of client functions that write (#1581)", () => {
 
   it("finds the writes the scan is built for", () => {
     expect(actual.length).toBeGreaterThan(150);
-    expect(actual).toContain("players.augmentVehicleModule");
+    expect(actual).toContain("players.giveItems");
     expect(actual).toContain("admin.broadcast");
   });
 
