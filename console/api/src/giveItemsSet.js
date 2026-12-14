@@ -9,7 +9,7 @@
 // A refusal that only the write can find (a full inventory, a database error) still happens after the items before it
 // were granted: the set then answers 207 with one result per item. Those are the only partial sets left.
 import { isDirectCustomizationUnlock, itemIsRankedSchematic, itemIsSchematic, itemRequiresDatabaseGrant, resolveCatalogItem } from "./adminCatalog.js";
-import { preflightItemAugments } from "./duneDb.js";
+import { itemTakesGrade, preflightItemAugments } from "./duneDb.js";
 
 export function validateGrantGrade(value) {
   const n = Number(value);
@@ -33,14 +33,19 @@ export function planPlayerItemGrant(ctx, playerId, item, target) {
   const selectedAugmentGrade = item.augmentQuality === undefined ? 1 : validateAugmentGrantGrade(item.augmentQuality);
   const schematic = itemIsSchematic(resolved);
   const rankedSchematic = itemIsRankedSchematic(resolved, selectedGrade);
-  const usesDatabaseGrant = rankedSchematic || (!schematic && (!target.online || (selectedGrade !== undefined && selectedGrade > 0) || itemRequiresDatabaseGrant(resolved) || (item.augments && item.augments.length > 0)));
-  const databaseGrade = hasExplicitGrade ? selectedGrade : 0;
+  // A grade on an item that takes none is ignored: the item is given at 0 (and the caller is told), so the grade alone never
+  // sends the give down the database path, which exists to write a grade (review L4 on #1637).
+  const takesGrade = !resolved.itemId || rankedSchematic || itemTakesGrade(resolved.itemId);
+  const effectiveGrade = selectedGrade === undefined ? undefined : (takesGrade ? selectedGrade : 0);
+  const gradeIgnored = selectedGrade !== undefined && !takesGrade && selectedGrade > 0 ? selectedGrade : undefined;
+  const usesDatabaseGrant = rankedSchematic || (!schematic && (!target.online || (effectiveGrade !== undefined && effectiveGrade > 0) || itemRequiresDatabaseGrant(resolved) || (item.augments && item.augments.length > 0)));
+  const databaseGrade = hasExplicitGrade ? effectiveGrade : 0;
   const payload = {
     playerId: target.actionId || playerId,
     itemId: resolved.itemId,
     itemName: item.itemName,
     quantity: item.quantity ?? 1,
-    quality: hasExplicitGrade ? selectedGrade : undefined,
+    quality: hasExplicitGrade ? effectiveGrade : undefined,
     durability: 1,
     augments: item.augments || [],
     augmentQuality: selectedAugmentGrade
@@ -54,7 +59,7 @@ export function planPlayerItemGrant(ctx, playerId, item, target) {
       throw new Error("Pre-augmented item grants require the player to be offline. Grade 0 items with no augments can be granted while the player is online. Item Grades 1-5 or Augment Grades 1-5 require the player to be offline.");
     }
   }
-  return { resolved, operation, hasExplicitGrade, selectedGrade, selectedAugmentGrade, schematic, rankedSchematic, usesDatabaseGrant, databaseGrade, payload };
+  return { resolved, operation, hasExplicitGrade, selectedGrade, gradeIgnored, selectedAugmentGrade, schematic, rankedSchematic, usesDatabaseGrant, databaseGrade, payload };
 }
 
 // grant(playerId, item, target, plan) does one write. redact cleans an error message for the response.

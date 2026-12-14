@@ -8997,7 +8997,7 @@ function grantContext() {
 }
 
 async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGrant(grantContext(), playerId, item, target)) {
-  const { resolved, operation, rankedSchematic, usesDatabaseGrant, databaseGrade, payload } = plan;
+  const { resolved, operation, rankedSchematic, usesDatabaseGrant, databaseGrade, gradeIgnored, payload } = plan;
   const liveAugmentRefreshWarning = "Augments were written to the database. If the player was online, the weapon may need a relog before the augment slots appear in-game.";
   if (usesDatabaseGrant) {
     const result = config.mockMode
@@ -9014,6 +9014,7 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
       ok: true,
       operation: "dbGiveItemToPlayer",
       item: { ...payload, quality: databaseGrade },
+      gradeIgnored,
       result,
       warning: result?.requiresRelog
         ? (rankedSchematic
@@ -9023,7 +9024,7 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
     };
   }
   const command = buildDuneArgs(operation, payload);
-  if (config.mockMode) return { ok: true, operation, command };
+  if (config.mockMode) return { ok: true, operation, command, gradeIgnored };
   const result = await runDune(config, command);
   const warning = liveItemGrantWarning(result);
   return {
@@ -9031,6 +9032,7 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
     published: liveItemGrantPublished(result),
     operation,
     item: payload,
+    gradeIgnored,
     stdout: result.stdout,
     stderr: result.stderr,
     exitCode: result.code,

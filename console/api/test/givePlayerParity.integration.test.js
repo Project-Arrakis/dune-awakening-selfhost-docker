@@ -216,4 +216,3 @@ test("real PostgreSQL: a failure right after the first inserted row rolls the pl
     assert.deepEqual(await shape(pool), [], "a failed give leaves no partial rows");
   });
 });
-
