@@ -59,11 +59,14 @@ test("a refusal at any position of the set grants nothing and names the item", a
       assert.equal(outcome.status, 400, label);
       assert.equal(outcome.body.ok, false, label);
       assert.deepEqual(outcome.body.results, [], label);
-      // An online target refuses at the first augmented item, whatever the position of the refused one.
-      if (target !== ONLINE) assert.equal(outcome.body.failedIndex, position, `${label} at ${position}`);
+      // A target that cannot take the valid items either (online, or no actor id) refuses at the first of them, whatever the position of the refused one.
+      const sharedTarget = target === OFFLINE;
+      if (sharedTarget) assert.equal(outcome.body.failedIndex, position, `${label} at ${position}`);
       assert.match(outcome.body.error, /Nothing was granted\./, label);
-      if (target !== ONLINE) assert.match(outcome.body.error, new RegExp(`^Item ${position + 1} `), label);
-      assert.match(outcome.body.error, message, label);
+      if (sharedTarget) {
+        assert.match(outcome.body.error, new RegExp(`^Item ${position + 1} `), label);
+        assert.match(outcome.body.error, message, label);
+      }
     }
   }
 });
