@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   link-check:
-    uses: Project-Arrakis/.github/.github/workflows/reusable-link-check.yml@346b247e2411dbaa32aae464db304096f913079e
+    uses: Project-Arrakis/.github/.github/workflows/reusable-link-check.yml@da71e623dcd92ae577be56cc42f8b8a3e7f15471
     with:
       paths: "docs/**/*.md README.md CHANGELOG.md"
       exclude: 'github\.com/Project-Arrakis/(mentat|mentat-link|meta)(/|$)|www\.gnu\.org|man7\.org|dune\.gaming\.tools'
