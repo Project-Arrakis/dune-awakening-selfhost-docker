@@ -14,6 +14,8 @@ const unlabeled = (target) => target.partitionMap || target.actorMap || `Partiti
 const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const SETTLE_ATTEMPTS = 3;
 const SETTLE_DELAY_MS = 2000;
+// After a stop that succeeded, how long to wait for the map's database connection to go away before the write is tried.
+const DOWN_WAIT_ATTEMPTS = 5;
 
 // After a stop that failed: is the map down? A stop can time out after the server went away, and the map's database
 // connection can linger for a moment, so one read is not enough. It is read up to SETTLE_ATTEMPTS times with a short
@@ -30,13 +32,28 @@ async function settleStoppedState(target, isDown, sleep) {
   return "running";
 }
 
+// After a stop that returned success: the server's database connection can outlive the stop command for a moment, and the
+// write refuses a map that is still connected. Reads the map until it is down, at most DOWN_WAIT_ATTEMPTS times with a pause;
+// a read that fails or a map that never goes down ends the wait and the write goes ahead, where the database check decides.
+async function waitUntilDown(target, isDown, sleep) {
+  for (let attempt = 0; attempt < DOWN_WAIT_ATTEMPTS; attempt += 1) {
+    try {
+      if (await isDown(target)) return;
+    } catch {
+      return;
+    }
+    if (attempt < DOWN_WAIT_ATTEMPTS - 1) await sleep(SETTLE_DELAY_MS);
+  }
+}
+
 // Stops each target, runs write(), and starts back what it stopped. A stop that fails may still have taken the map
 // down, so the map is read again (see settleStoppedState): a map seen down is started again, a map seen running is
 // left running, and a map whose state cannot be read gets NO start (a start sent to a map that may be running is
 // worse than leaving the choice to the operator): the error says to check Server Control.
-export async function runWithStoppedMaps({ targets, stop, start, isDown, write, label = unlabeled, redact = (message) => message, sleep = realSleep }) {
+export async function runWithStoppedMaps({ targets, stop, start, isDown, write, label = unlabeled, redact = (message) => message, sleep = realSleep, waitForDown = false }) {
   const stopped = [];
   const unknownState = [];
+  const runningAfterFailedStop = [];
   let operationError = null;
   let result = null;
   try {
@@ -44,10 +61,12 @@ export async function runWithStoppedMaps({ targets, stop, start, isDown, write, 
       try {
         await stop(target);
         stopped.push(target);
+        if (waitForDown) await waitUntilDown(target, isDown, sleep);
       } catch (error) {
         const state = await settleStoppedState(target, isDown, sleep);
         if (state === "down") stopped.push(target);
         if (state === "unknown") unknownState.push(target);
+        if (state === "running") runningAfterFailedStop.push(target);
         throw error;
       }
     }
@@ -66,6 +85,7 @@ export async function runWithStoppedMaps({ targets, stop, start, isDown, write, 
   if (operationError) {
     let message = operationError.message;
     if (restartFailures.length) message += ` Affected map restart also failed: ${restartFailures.join("; ")}`;
+    if (runningAfterFailedStop.length) message += ` The stop failed while ${runningAfterFailedStop.map(label).join(", ")} still looked running, so it was not started: it may still be shutting down, check Server Control.`;
     if (unknownState.length) message += ` The state of ${unknownState.map(label).join(", ")} could not be read after the failed stop, so it was not started: check Server Control.`;
     if (message === operationError.message) throw operationError;
     throw new Error(message);
@@ -110,14 +130,18 @@ export async function runVehiclePartEdit({ lock, inspect, requireVerifiable, ass
     requireStopAcknowledged(live);
     const targets = live.partitionId > 0 && live.connected ? [live] : [];
     const { result, stopped, restartFailures } = await runWithStoppedMaps({
-      targets, stop, start, write, label, redact, sleep,
+      targets, stop, start, write, label, redact, sleep, waitForDown: true,
       isDown: async () => {
         const again = await inspect();
         return !again.target.connected;
       }
     });
+    const droppedParts = [
+      ...(result?.droppedRepeatedAugments || []).map((id) => `a repeat of ${id}`),
+      ...(result?.droppedUnnamedEntries > 0 ? [`${result.droppedUnnamedEntries} with no name`] : [])
+    ];
     const droppedNote = result?.droppedStoredEntries > 0
-      ? ` ${result.droppedStoredEntries} stored augment ${result.droppedStoredEntries === 1 ? "entry" : "entries"} on this part (a repeated name or an entry with no name) ${result.droppedStoredEntries === 1 ? "was" : "were"} removed by the rewrite.`
+      ? ` ${result.droppedStoredEntries} stored augment ${result.droppedStoredEntries === 1 ? "entry" : "entries"} on this part (${droppedParts.join(", ")}) ${result.droppedStoredEntries === 1 ? "was" : "were"} removed by the rewrite.`
       : "";
     return {
       ...result,

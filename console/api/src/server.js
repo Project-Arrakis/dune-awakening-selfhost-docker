@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { isDirectCustomizationUnlock } from "./adminCatalog.js";
 import { createKeyedLock } from "./keyedLock.js";
+import { conflictCode, mutationFailureStatus } from "./mutationFailure.js";
 import { runVehicleDecayRepair, runVehiclePartEdit } from "./vehicleMapEdit.js";
 import { loadRefiningRecipes } from "./refiningRecipes.js";
 import { pipeline } from "node:stream/promises";
@@ -8557,12 +8558,6 @@ async function blueprintsDeleteRoute(req, res, path) {
   }
 }
 
-// The machine-readable code of a conflict error (for example research_locked_by_game), or nothing for any other error.
-function conflictCode(error) {
-  if (!(error?.conflict && error.code)) return {};
-  return error.map ? { code: String(error.code), map: String(error.map) } : { code: String(error.code) };
-}
-
 async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
   const body = await readJson(req);
   if (phrase && body.confirmation !== phrase) {
@@ -8576,9 +8571,9 @@ async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
     // this defaults to false exactly as it did when the field was hardcoded.
     return json(res, 200, { supported: true, backupCreated: Boolean(result?.backupCreated), result });
   } catch (error) {
-    // A refusal because the game keeps the entry locked is a conflict with the game's own state (409 with a machine-readable
-    // code), not a malformed request (400).
-    const status = error.unsupported ? 501 : error.conflict ? 409 : 400;
+    // A conflict with the game's own state (an entry the game keeps locked, a running map that must be acknowledged) is a 409
+    // with a machine-readable code, not a malformed request (400). See mutationFailure.js.
+    const status = mutationFailureStatus(error);
     audit(config, req, action, { ...meta, supported: false, error: redact(error?.message || "Unexpected error."), ...conflictCode(error) });
     return json(res, status, { supported: false, error: redact(error?.message || "Unexpected error."), reason: redact(error?.message || "Unexpected error."), ...conflictCode(error) });
   }

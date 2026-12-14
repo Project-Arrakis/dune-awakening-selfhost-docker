@@ -12380,11 +12380,23 @@ function requireVehicleModuleAugmentable(templateId, augmentIds) {
   validateAugmentsForTemplate(templateId, augmentIds);
 }
 
-// How many stored entries the rewrite will drop: entries with no name and repeats of a name already seen.
-function unusableStoredAugmentEntries(stats) {
+// The stored entries the rewrite drops beyond what the edit itself removes: entries with no name, and repeats of a name that
+// stays in the new list (a repeat of an augment the edit removes is gone anyway and is not counted).
+function unusableStoredAugmentEntries(stats, keptIds) {
   const applied = stats?.FAugmentedItemStats?.[1]?.AppliedAugments;
-  if (!Array.isArray(applied)) return 0;
-  return applied.length - installedVehicleModuleAugments(stats).size;
+  const none = { count: 0, repeated: [], unnamed: 0 };
+  if (!Array.isArray(applied)) return none;
+  const kept = new Set(keptIds);
+  const seen = new Set();
+  const repeated = [];
+  let unnamed = 0;
+  for (const entry of applied) {
+    const id = typeof entry === "string" ? entry : entry?.Name;
+    if (!id) unnamed += 1;
+    else if (seen.has(id)) { if (kept.has(id)) repeated.push(id); }
+    else seen.add(id);
+  }
+  return { count: unnamed + repeated.length, repeated: [...new Set(repeated)], unnamed };
 }
 
 function installedVehicleModuleAugments(stats) {
@@ -12520,7 +12532,7 @@ export async function augmentVehicleModule(db, playerId, options = {}) {
     // a map that is connected now stops the write. Nothing has been changed yet: the transaction rolls back.
     const placement = await vehicleMapPlacement(tx, vehicleId);
     if (placement.restartSupported && placement.target.partitionId > 0 && placement.target.connected) {
-      throw new Error(`The vehicle's map (${placement.target.partitionMap || placement.target.actorMap || "partition " + placement.target.partitionId}) is running, so the part was not changed. Stop the map and try again.`);
+      throw new Error(`The vehicle's map (${placement.target.partitionMap || placement.target.actorMap || "partition " + placement.target.partitionId}) is still connected to the database, so the part was not changed. Wait for it to finish stopping and try again.`);
     }
     const templateId = row.template_id;
     requireVehicleModuleAugmentable(templateId, augmentIds);
@@ -12549,10 +12561,11 @@ export async function augmentVehicleModule(db, playerId, options = {}) {
       "update dune.vehicle_modules set stats = jsonb_set(stats, '{FAugmentedItemStats}', $1::jsonb, true) where id = $2::bigint",
       [JSON.stringify(augmented), moduleId]
     );
+    // Reported, not dropped silently: stored entries the rewrite removed because they repeat a name that stays, or have none.
+    const dropped = augmentIds.length > 0 ? unusableStoredAugmentEntries(existing, augmentIds) : { count: 0, repeated: [], unnamed: 0 };
     return {
       ok: true, vehicleId, moduleId, templateId, augments: augmentIds, augmentQuality: quality, previous: [...installed.keys()],
-      // Reported, not dropped silently: stored entries the rewrite removed because they repeat a name or have none.
-      droppedStoredEntries: augmentIds.length > 0 ? unusableStoredAugmentEntries(existing) : 0
+      droppedStoredEntries: dropped.count, droppedRepeatedAugments: dropped.repeated, droppedUnnamedEntries: dropped.unnamed
     };
   });
 }
