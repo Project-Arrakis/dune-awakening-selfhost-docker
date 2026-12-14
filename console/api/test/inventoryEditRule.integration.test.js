@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { playerInventory, updateInventoryItem, updateTableRow } from "../src/duneDb.js";
+import { playerInventory, repairGear, updateInventoryItem, updateTableRow } from "../src/duneDb.js";
 import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
 
 // Fork issue #1646 (part of #1615): edit follows the give rule. A give stores a grade only where an item
@@ -56,7 +56,7 @@ async function addItem(pool, templateId, { grade = 0, stack = 10, stats = NONE }
     [BACKPACK, templateId, stack, grade, slot += 1, stats]);
   return rows[0].id;
 }
-const row = async (pool, id) => (await pool.query("select quality_level::int as grade, stack_size::int as stack, stats from dune.items where id = $1", [id])).rows[0];
+const row = async (pool, id) => (await pool.query("select template_id as template, quality_level::int as grade, stack_size::int as stack, stats from dune.items where id = $1", [id])).rows[0];
 const currentDurability = (r) => r.stats.FItemStackAndDurabilityStats[1].CurrentDurability;
 const rowIdOf = (id) => JSON.stringify({ pk: { id } });
 
@@ -93,9 +93,9 @@ for (const [path, edit] of ROUTES) {
       const db = pgTransactionalDb(pool);
       const id = await addItem(pool, "ScrapMetal", { grade: 5 });
       await edit(db, id, { stack_size: 9 });
-      assert.deepEqual({ ...await row(pool, id), stats: undefined }, { grade: 5, stack: 9, stats: undefined });
+      assert.deepEqual({ ...await row(pool, id), stats: undefined }, { template: "ScrapMetal", grade: 5, stack: 9, stats: undefined });
       await edit(db, id, { stack_size: 8, quality_level: 5 });
-      assert.deepEqual({ ...await row(pool, id), stats: undefined }, { grade: 5, stack: 8, stats: undefined });
+      assert.deepEqual({ ...await row(pool, id), stats: undefined }, { template: "ScrapMetal", grade: 5, stack: 8, stats: undefined });
       await edit(db, id, { quality_level: 0 });
       assert.equal((await row(pool, id)).grade, 0);
       await assert.rejects(() => edit(db, id, { quality_level: 5 }), /takes no grade/i);
@@ -145,5 +145,162 @@ test("real PostgreSQL: the inventory edit does not judge an item id the shipped 
     const after = await row(pool, id);
     assert.equal(after.grade, 3);
     assert.equal(currentDurability(after), 60);
+  });
+});
+
+// ---- Independent review of #1654 (V3: each finding is a failing test first, on the real database) ----
+const record = (extra) => ({ FItemStackAndDurabilityStats: [[], extra] });
+const FULL_OBJ = record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: 100 });
+const NONE_OBJ = record({ DecayedMaxDurability: 0 });
+const refusal = (pattern) => (error) => {
+  assert.match(error.message, pattern);
+  assert.equal(error.statusCode, 400, "a rule refusal is a client error (HTTP 400), like the inventory route");
+  return true;
+};
+
+// H1: template_id is editable on the generic route, so the grade the row ENDS with is judged against the template it ENDS with.
+test("real PostgreSQL: the generic row update cannot turn a graded sword into a resource that keeps its grade (H1)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "AtreLMG1", { grade: 5, stats: FULL });
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { template_id: "ScrapMetal" }), refusal(/takes no grade/i));
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { template_id: "ScrapMetal", quality_level: 5 }), refusal(/takes no grade/i));
+    const after = await row(pool, id);
+    assert.deepEqual([after.template, after.grade], ["AtreLMG1", 5], "nothing written");
+    // The same request with the grade cleared and no durability is a legitimate re-typing of the row.
+    await updateTableRow(db, "dune", "items", rowIdOf(id), { template_id: "ScrapMetal", quality_level: 0, stats: NONE_OBJ });
+    const done = await row(pool, id);
+    assert.deepEqual([done.template, done.grade], ["ScrapMetal", 0]);
+  });
+});
+
+test("real PostgreSQL: the generic row update keeps an old row editable when its template does not change (H1)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "ScrapMetal", { grade: 5 });
+    await updateTableRow(db, "dune", "items", rowIdOf(id), { template_id: "ScrapMetal", quality_level: 5, stack_size: 4 });
+    const after = await row(pool, id);
+    assert.deepEqual([after.grade, after.stack], [5, 4]);
+  });
+});
+
+// H2: stats is editable on the generic route; durability follows the same table rule as the inventory route.
+test("real PostgreSQL: the generic row update refuses durability on a resource and on a raised maximum (H2)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const resource = await addItem(pool, "ScrapMetal");
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(resource), { stats: record({ MaxDurability: 9999, DecayedMaxDurability: 9999, CurrentDurability: 9999 }) }), refusal(/no durability/i));
+    assert.deepEqual((await row(pool, resource)).stats, JSON.parse(NONE));
+    const sword = await addItem(pool, "AtreLMG1", { stats: FULL });
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(sword), { stats: record({ MaxDurability: 9999, DecayedMaxDurability: 9999, CurrentDurability: 9999 }) }), refusal(/durability/i));
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(sword), { stats: record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: 150 }) }), refusal(/durability/i));
+    await updateTableRow(db, "dune", "items", rowIdOf(sword), { stats: record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: 60 }) });
+    assert.equal(currentDurability(await row(pool, sword)), 60);
+  });
+});
+
+test("real PostgreSQL: the generic row update keeps old durability values that are not changed, and lets them be cleared (H2)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "ScrapMetal", { stats: FULL });
+    await updateTableRow(db, "dune", "items", rowIdOf(id), { stack_size: 6 });
+    await updateTableRow(db, "dune", "items", rowIdOf(id), { stack_size: 5, stats: FULL_OBJ });
+    assert.equal((await row(pool, id)).stack, 5);
+    await updateTableRow(db, "dune", "items", rowIdOf(id), { stats: NONE_OBJ });
+    assert.deepEqual((await row(pool, id)).stats, JSON.parse(NONE));
+  });
+});
+
+test("real PostgreSQL: an id the shipped catalog does not know is not judged on the generic route (H2)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "FutureBuildItem_Xyz", { stats: FULL });
+    await updateTableRow(db, "dune", "items", rowIdOf(id), { quality_level: 4, stats: record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: 70 }) });
+    const after = await row(pool, id);
+    assert.equal(after.grade, 4);
+    assert.equal(currentDurability(after), 70);
+  });
+});
+
+// M1: "not judged" is null, so the web keeps full controls for items the API does not judge.
+test("real PostgreSQL: the player inventory flags are null for an id the shipped catalog does not know (M1)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await addItem(pool, "FutureBuildItem_Xyz");
+    await addItem(pool, "ScrapMetal");
+    const { rows } = await playerInventory(db, PLAYER_ACTOR);
+    const by = Object.fromEntries(rows.map((r) => [r.template_id, [r.takes_grade, r.takes_durability]]));
+    assert.deepEqual(by, { FutureBuildItem_Xyz: [null, null], ScrapMetal: [false, false] });
+  });
+});
+
+// M3: the generic route's refusals are HTTP 400, like the inventory route's.
+test("real PostgreSQL: refusals on both routes carry statusCode 400 (M3)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "ScrapMetal");
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { quality_level: 5 }), refusal(/takes no grade/i));
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { quality_level: 9 }), refusal(/grade/i));
+    await assert.rejects(() => updateInventoryItem(db, PLAYER_ACTOR, id, { quality_level: 5 }), refusal(/takes no grade/i));
+  });
+});
+
+// M4: the check reads the row with FOR UPDATE in the same transaction as the write.
+test("real PostgreSQL: the generic row update locks the row in the same transaction as the write (M4)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const base = pgTransactionalDb(pool);
+    const calls = [];
+    let transactions = 0;
+    const recorded = {
+      query: (text, values) => { calls.push(String(text).replace(/\s+/g, " ").trim()); return base.query(text, values); },
+      transaction: (fn) => { transactions += 1; return base.transaction((tx) => fn({ query: (text, values) => { calls.push(String(text).replace(/\s+/g, " ").trim()); return tx.query(text, values); } })); }
+    };
+    const id = await addItem(pool, "AtreLMG1", { stats: FULL });
+    calls.length = 0;
+    await updateTableRow(recorded, "dune", "items", rowIdOf(id), { quality_level: 2 });
+    assert.equal(transactions, 1, "the check and the write share one transaction");
+    const lock = calls.findIndex((text) => /for update/i.test(text) && /template_id/.test(text));
+    const write = calls.findIndex((text) => /^update "dune"\."items" set/i.test(text));
+    assert.ok(lock >= 0 && write > lock, "the row is locked and read before it is written: " + JSON.stringify(calls));
+  });
+});
+
+// L1: an unchanged durability on an item that has none writes nothing into its stats.
+test("real PostgreSQL: the inventory edit does not add CurrentDurability 0 to a no-durability item when the value is unchanged (L1)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "ScrapMetal");
+    await updateInventoryItem(db, PLAYER_ACTOR, id, { current_durability: 0, stack_size: 7 });
+    const after = await row(pool, id);
+    assert.equal(after.stack, 7);
+    assert.deepEqual(after.stats, JSON.parse(NONE), "stats untouched");
+  });
+});
+
+// A mixed request is all or nothing.
+test("real PostgreSQL: a refused request leaves the other fields in it unchanged (mixed request)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "ScrapMetal", { stack: 10 });
+    await assert.rejects(() => updateInventoryItem(db, PLAYER_ACTOR, id, { stack_size: 3, quality_level: 5 }), /takes no grade/i);
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { stack_size: 3, quality_level: 5 }), /takes no grade/i);
+    const after = await row(pool, id);
+    assert.deepEqual([after.stack, after.grade], [10, 0]);
+  });
+});
+
+// L2: repair gear does not put durability on an item the table gives none.
+test("real PostgreSQL: repair gear leaves old resource rows alone and still repairs a worn sword (L2)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const resource = await addItem(pool, "ScrapMetal", { stats: record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: 40 }) });
+    const plain = await addItem(pool, "ScrapMetal");
+    const sword = await addItem(pool, "AtreLMG1", { stats: record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: 40 }) });
+    const before = { resource: (await row(pool, resource)).stats, plain: (await row(pool, plain)).stats };
+    const result = await repairGear(db, PLAYER_ACTOR);
+    assert.equal(result.repaired, 1);
+    assert.deepEqual((await row(pool, resource)).stats, before.resource);
+    assert.deepEqual((await row(pool, plain)).stats, before.plain);
+    assert.equal(currentDurability(await row(pool, sword)), 100);
   });
 });
