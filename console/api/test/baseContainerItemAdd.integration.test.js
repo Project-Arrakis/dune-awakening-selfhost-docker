@@ -337,3 +337,216 @@ test("real PostgreSQL: a Mineral Vault refuses an item off its list and takes on
     assert.equal(scrap.added.templateId, "ScrapMetal");
   });
 });
+
+// Issue 1369: the add used to check only the row COUNT against the slot count
+// and to place the row at max(position_index)+1, so a container whose top slot
+// was taken (Storage Give claims the highest free slots) got a row past the
+// last slot, and no volume limit applied at all.
+const CHEST_SLOTS = 45;
+
+async function withVolumeColumns(pool, maxVolume) {
+  // The shared fixture's minimal schema omits the volume columns; production
+  // has both. Created here so the suite also keeps covering the no-column path.
+  await pool.query("alter table dune.items add column if not exists volume_override real");
+  await pool.query("alter table dune.inventories add column if not exists max_item_volume real");
+  await pool.query("update dune.inventories set max_item_volume = $2 where id = $1", [CHEST_INVENTORY, maxVolume]);
+}
+
+async function indicesIn(pool, inventoryId) {
+  return (await itemsIn(pool, inventoryId)).map((row) => Number(row.position_index));
+}
+
+// The seed chest holds ScrapMetal 500 (0.15 each), MagnetiteOre 200 (0.3 each)
+// and ScrapMetal 400: 75 + 60 + 60 = 195 volume.
+const SEED_CHEST_VOLUME = 195;
+
+test("real PostgreSQL (1369): a taken top slot sends the new row to a free slot inside the grid", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    // What Storage Give leaves behind: slots 0-2 plus the highest slot.
+    await pool.query(`
+      insert into dune.items (inventory_id, template_id, stack_size, position_index, stats)
+      values ($1, 'Filler', 1, ${CHEST_SLOTS - 1}, '{}'::jsonb)`, [CHEST_INVENTORY]);
+    assert.equal((await itemsIn(pool, CHEST_INVENTORY)).length, 4, "not full: 4 of 45");
+
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP);
+    assert.equal(result.added.positionIndex, 3, "the lowest free slot, not max+1 = 45");
+    const indices = await indicesIn(pool, CHEST_INVENTORY);
+    assert.deepEqual(indices, [0, 1, 2, 3, CHEST_SLOTS - 1]);
+    assert.ok(indices.every((index) => index < CHEST_SLOTS), "no row outside the slot grid");
+  });
+});
+
+test("real PostgreSQL (1369): rows already outside the grid do not push the new row outside it", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await pool.query(`
+      insert into dune.items (inventory_id, template_id, stack_size, position_index, stats)
+      values ($1, 'Filler', 1, 45, '{}'::jsonb), ($1, 'Filler', 1, 46, '{}'::jsonb), ($1, 'Filler', 1, 90, '{}'::jsonb)`, [CHEST_INVENTORY]);
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP);
+    assert.equal(result.added.positionIndex, 3);
+    assert.ok(result.added.positionIndex < CHEST_SLOTS);
+  });
+});
+
+test("real PostgreSQL (1369): the last free slot is found when only one in-range slot is left", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    // 44 rows at 0-43 plus slot 44 empty is the normal max+1 case; the awkward
+    // one is the single free slot sitting BELOW a taken top slot.
+    await pool.query("delete from dune.items where inventory_id = $1", [CHEST_INVENTORY]);
+    await pool.query(`
+      insert into dune.items (inventory_id, template_id, stack_size, position_index, stats)
+      select $1, 'Filler', 1, g, '{}'::jsonb from generate_series(0, 44) g where g <> 20`, [CHEST_INVENTORY]);
+    assert.equal((await itemsIn(pool, CHEST_INVENTORY)).length, 44);
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP);
+    assert.equal(result.added.positionIndex, 20);
+    assert.equal((await itemsIn(pool, CHEST_INVENTORY)).length, 45);
+    await assert.rejects(() => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP), /full: 45 of 45/);
+  });
+});
+
+test("real PostgreSQL (1369): a give followed by an add never leaves the grid", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await withVolumeColumns(pool, 0);
+    const given = await giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, { templateId: "CopperBar", quantity: 10, itemVolume: 0.25 });
+    assert.equal(given.ok, true);
+    const added = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 5 });
+    const indices = await indicesIn(pool, CHEST_INVENTORY);
+    assert.equal(new Set(indices).size, indices.length, "no two rows share a slot");
+    assert.ok(indices.every((index) => index >= 0 && index < CHEST_SLOTS), `all rows inside the grid: ${indices}`);
+    assert.ok(added.added.positionIndex < CHEST_SLOTS);
+  });
+});
+
+test("real PostgreSQL (1369): an add that fits the remaining volume is written whole", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await withVolumeColumns(pool, SEED_CHEST_VOLUME + 3);
+    // 20 x 0.15 = 3.0 exactly fills the container.
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 20 });
+    assert.equal(result.added.quantity, 20);
+    assert.equal(result.clamped, false);
+    assert.equal((await itemsIn(pool, CHEST_INVENTORY)).length, 4);
+  });
+});
+
+test("real PostgreSQL (1369): an add larger than the remaining volume is clamped to what fits and says so", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await withVolumeColumns(pool, SEED_CHEST_VOLUME + 3);
+    // 3.0 volume left at 0.15 each = 20 units.
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 100 });
+    assert.equal(result.added.quantity, 20);
+    assert.equal(result.requested, 100);
+    assert.equal(result.clamped, true);
+    assert.equal(result.clampReason, "volume");
+    assert.match(result.message, /remaining volume/);
+    const rows = await itemsIn(pool, CHEST_INVENTORY);
+    assert.equal(rows.length, 4);
+    assert.equal(Number(rows[3].stack_size), 20);
+    // The container is now exactly full by volume: one more unit is refused.
+    await assert.rejects(
+      () => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 1 }),
+      /full by volume/
+    );
+    assert.equal((await itemsIn(pool, CHEST_INVENTORY)).length, 4, "the refused add inserted nothing");
+  });
+});
+
+test("real PostgreSQL (1369): an add with no room for even one unit is refused and writes nothing", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await withVolumeColumns(pool, SEED_CHEST_VOLUME);
+    const before = await itemsIn(pool, CHEST_INVENTORY);
+    await assert.rejects(
+      () => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 1 }),
+      /full by volume/
+    );
+    assert.deepEqual(await itemsIn(pool, CHEST_INVENTORY), before);
+  });
+});
+
+test("real PostgreSQL (1369): an explicit per-unit volume_override on a resident row counts times its stack", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await withVolumeColumns(pool, 10);
+    await pool.query("delete from dune.items where inventory_id = $1", [CHEST_INVENTORY]);
+    // 8 units at 1.0 each = 8 of 10 used; 2 left = 13 ScrapMetal at 0.15.
+    await pool.query(`
+      insert into dune.items (inventory_id, template_id, stack_size, position_index, stats, volume_override)
+      values ($1, 'ScrapMetal', 8, 0, '{}'::jsonb, 1.0)`, [CHEST_INVENTORY]);
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 50 });
+    assert.equal(result.added.quantity, 13);
+    assert.equal(result.clampReason, "volume");
+  });
+});
+
+test("real PostgreSQL (1369): a max_item_volume of zero means no volume limit", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await withVolumeColumns(pool, 0);
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 500 });
+    assert.equal(result.added.quantity, 500);
+    assert.equal(result.clamped, false);
+  });
+});
+
+test("real PostgreSQL (1369): an item with no catalogued volume skips the volume check, as Give does", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await withVolumeColumns(pool, 1);
+    // The seed already exceeds 1.0, and a never-catalogued id has no volume.
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "TotallyUncataloguedTestItem", quantity: 3 });
+    assert.equal(result.added.quantity, 3);
+    assert.equal(result.clamped, false);
+  });
+});
+
+test("real PostgreSQL (1369): a container holding an item of unknown volume refuses a volume-tracked add rather than guessing", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await withVolumeColumns(pool, 1000);
+    await pool.query(`
+      insert into dune.items (inventory_id, template_id, stack_size, position_index, stats)
+      values ($1, 'TotallyUncataloguedTestItem', 5, 10, '{}'::jsonb)`, [CHEST_INVENTORY]);
+    const before = await itemsIn(pool, CHEST_INVENTORY);
+    await assert.rejects(
+      () => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP),
+      /volume cannot be calculated safely/
+    );
+    assert.deepEqual(await itemsIn(pool, CHEST_INVENTORY), before);
+  });
+});
+
+test("real PostgreSQL (1369): a stack-limit clamp and a volume clamp report the volume reason", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await withVolumeColumns(pool, SEED_CHEST_VOLUME + 3);
+    // ScrapMetal stacks to 500; asking for 1200 is cut to 500 by the stack limit
+    // and then to 20 by the volume.
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 1200 });
+    assert.equal(result.added.quantity, 20);
+    assert.equal(result.requested, 1200);
+    assert.equal(result.clampReason, "volume");
+  });
+});
+
+// Copilot review on PR 1590: the add's capability check does not require items.volume_override, but the volume sum
+// selected it unconditionally, so on a schema with a volume-capped container and no volume_override column every
+// catalogued add failed with "column does not exist" instead of using the catalog volume.
+test("real PostgreSQL (1369): a volume-capped container still limits an add when items has no volume_override column", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await pool.query("alter table dune.inventories add column if not exists max_item_volume real");
+    await pool.query("update dune.inventories set max_item_volume = $2 where id = $1", [CHEST_INVENTORY, SEED_CHEST_VOLUME + 3]);
+    const columns = await pool.query("select column_name from information_schema.columns where table_schema = 'dune' and table_name = 'items' and column_name = 'volume_override'");
+    assert.equal(columns.rowCount, 0, "this case needs the schema without items.volume_override");
+    // 3.0 volume left at 0.15 each = 20 units, taken from the catalog because there is no per-row override to read.
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 100 });
+    assert.equal(result.added.quantity, 20);
+    assert.equal(result.clamped, true);
+    assert.equal(result.clampReason, "volume");
+  });
+});
