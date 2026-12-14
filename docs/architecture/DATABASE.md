@@ -490,6 +490,12 @@ a fault**.
 | `dune.console_blueprint_pitch_first` | `ensurePlaceableRotationTable()` in `blueprints.js` |
 | `dune.console_character_transfer_ledger` | `ensureLedger()` in `characterSync.js` (first real Server Transfer Import) |
 | `dune.network_address_config` | `runtime/scripts/network-addresses.sh` |
+| `dune.console_activity_settings` (the wallet-alert threshold) | `ensureServerActivity()` in `services/serverActivity.js` (Server Activity, created on the first start of a real, non-mock Console) |
+| `dune.console_activity_session` (+2 indexes; one row per account session, kept 30 days) | same |
+| `dune.console_activity_day` (peak players online per day, kept 30 days) | same |
+| `dune.console_activity_wallet` (+1 index; hourly credits and XP per account, kept 7 days) | same |
+| `dune.console_activity_wallet_event` (+1 index; Console-made currency adjustments, kept 7 days) | same |
+| `dune.console_activity_transfer` (+1 index; Server Transfer receipts, kept 90 days) | same |
 
 `runtime/scripts/network-addresses.sh` also creates the
 `dune.normalize_farm_state_addresses()` trigger function and attaches the

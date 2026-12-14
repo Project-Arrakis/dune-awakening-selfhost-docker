@@ -23,7 +23,7 @@ export function readJournalRows(file, normalize, { strict = true } = {}) {
 // Incremental reader for consumers that follow a journal (webhooks). The cursor
 // holds the last row's key ("<id>|<ISO time>") plus the file's size and mtime:
 // an unchanged file is not re-read, and the scripts' in-place trim (the newest
-// 500 rows are rewritten) is handled by locating the last key rather than a byte
+// 5000 rows are rewritten) is handled by locating the last key rather than a byte
 // offset. A first call returns no rows, so a new consumer never replays history.
 export function readJournalRowsSince(file, cursor = {}, { normalize, keyOf, timeOf, maxRows = 20 }) {
   let size = 0;
