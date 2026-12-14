@@ -19,8 +19,8 @@ function preview(overrides: Partial<ExcludedListingsPreview> = {}): ExcludedList
     jobRunning: false,
     limits: { maxOrders: 50, hardMaxOrders: 1000 },
     rows: [
-      { orderRef: "aaaaaaaa", ownerRef: "1a2b3c", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: "100", status: "ready", reason: "" },
-      { orderRef: "bbbbbbbb", ownerRef: "4d5e6f", templateId: "SolarisCoin", exchangeId: "77", unitsListed: "10", unitsRemaining: "4", pricePerUnit: "1000", estimatedFee: "200", status: "refused", reason: "Partly sold: the seller keeps what is left; the operator decides." }
+      { orderNumber: "11", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: "100", status: "ready", reason: "" },
+      { orderNumber: "12", templateId: "SolarisCoin", exchangeId: "77", unitsListed: "10", unitsRemaining: "4", pricePerUnit: "1000", estimatedFee: "200", status: "refused", reason: "Partly sold: the seller keeps what is left; the operator decides." }
     ],
     totals: { ready: 1, refused: 1, unitsListed: "100", unitsRemaining: "100", estimatedFee: "100" },
     confirmationPhrase: PHRASE,
@@ -32,7 +32,7 @@ function preview(overrides: Partial<ExcludedListingsPreview> = {}): ExcludedList
 const done = {
   status: "done" as const, done: 1, skipped: 0, failed: 0, notAttempted: 0, refused: 1, creditedSolari: "100",
   backup: { taken: true, name: "exchange-sweep.backup" }, ledgerFile: "runtime/generated/market-bot/excluded-listings-x.jsonl", planHash: "f".repeat(64),
-  rows: [{ orderRef: "aaaaaaaa", ownerRef: "1a2b3c", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: "100", status: "ready" as const, reason: "", outcome: "done" as const, fee: "100" }],
+  rows: [{ orderNumber: "11", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: "100", status: "ready" as const, reason: "", outcome: "done" as const, fee: "100" }],
   message: "Each seller finds the item under Collected in the Exchange screen and the fee refund under Take Solari; nothing is delivered to a backpack. Open exchange windows may need to be reopened."
 };
 
@@ -42,11 +42,13 @@ beforeEach(() => {
 });
 
 describe("ExcludedListingsTab", () => {
-  it("shows the preview with hashed sellers, refusals with reasons, the fee as an estimate and the totals", async () => {
+  it("shows the preview with order numbers (no seller hash), refusals with reasons, the fee as an estimate and the totals", async () => {
     vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview());
     render(<ExcludedListingsTab onError={vi.fn()} />);
     expect(await screen.findByText("ProcessedIce")).toBeTruthy();
-    expect(screen.getByText("1a2b3c")).toBeTruthy();
+    expect(screen.getByText("11")).toBeTruthy();
+    expect(screen.getByRole("columnheader", { name: "Order" })).toBeTruthy();
+    expect(screen.queryByRole("columnheader", { name: "Seller" })).toBeNull();
     expect(screen.getByText(/Refused: Partly sold/)).toBeTruthy();
     expect(screen.getByText("2.0% (estimate)")).toBeTruthy();
     expect(screen.getByText("1 ready, 1 refused")).toBeTruthy();
@@ -71,6 +73,35 @@ describe("ExcludedListingsTab", () => {
     expect(screen.getByText(/Collected in the Exchange screen/)).toBeTruthy();
     expect(screen.getByText(/Take Solari/)).toBeTruthy();
     expect(screen.getByText("Cancelled")).toBeTruthy();
+  });
+
+  it("keeps Cancel Listings off while the list is being refreshed, so a stale plan cannot be sent", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValueOnce(preview());
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText("Confirmation phrase"), { target: { value: PHRASE } });
+    const button = screen.getByRole("button", { name: "Cancel Listings" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    let finish: (value: ExcludedListingsPreview) => void = () => {};
+    vi.mocked(excludedListingsApi.preview).mockReturnValueOnce(new Promise<ExcludedListingsPreview>((resolve) => { finish = resolve; }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Cancel Listings" }) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Listings" }));
+    expect(excludedListingsApi.apply).not.toHaveBeenCalled();
+    finish(preview());
+    await waitFor(() => expect((screen.getByRole("button", { name: "Cancel Listings" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("shows an order whose commit outcome is unknown as a thing to check, not as failed", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview());
+    vi.mocked(excludedListingsApi.apply).mockResolvedValue({
+      ...done, status: "aborted", done: 0, unknown: 1,
+      rows: [{ ...done.rows[0], outcome: "unknown", reason: "The commit may or may not have happened: check the order in the ledger and in the game before running again." }]
+    });
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText("Confirmation phrase"), { target: { value: PHRASE } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Listings" }));
+    expect(await screen.findByText(/Unknown, check this order/)).toBeTruthy();
+    expect(screen.getByText(/may or may not have happened/)).toBeTruthy();
   });
 
   it("explains why the button is off: unverified cancel code, game not ready, a running job, nothing ready", async () => {
@@ -100,7 +131,7 @@ describe("ExcludedListingsTab", () => {
   it("fee unknown: shows Unknown, needs the no-refund tick and previews again with it", async () => {
     vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview({
       fee: { status: "unknown", percent: null, source: "", reason: "The fee setting differs between partition 1 and partition 2.", refundEnabled: true, note: "n" },
-      rows: [{ orderRef: "aaaaaaaa", ownerRef: "1a2b3c", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: null, status: "ready", reason: "" }]
+      rows: [{ orderNumber: "11", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: null, status: "ready", reason: "" }]
     }));
     render(<ExcludedListingsTab onError={vi.fn()} />);
     expect(await screen.findByText("The fee setting differs between partition 1 and partition 2.")).toBeTruthy();

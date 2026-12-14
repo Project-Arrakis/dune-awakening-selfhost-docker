@@ -17,7 +17,8 @@ import {
   excludedListingsInternals,
   readFeeEntriesFromUsersettings,
   resolveFeeSetting,
-  shortOwnerHash,
+  judgeGameState,
+  ledgerActorFrom,
   verifiedCancelCode
 } from "../src/services/excludedListings.js";
 import { actionForRoute } from "../src/actions.js";
@@ -184,11 +185,65 @@ test("the purge time is the never-purge sentinel and the source never passes any
   assert.equal((source.match(/999999999/g) || []).length, 1, "the sentinel is written once, as the constant");
 });
 
-test("owner and order references are short hashes, stable, and not the id", () => {
-  assert.equal(shortOwnerHash("123456789012345678").length, 6);
-  assert.match(shortOwnerHash("1"), /^[0-9a-f]{6}$/);
-  assert.equal(shortOwnerHash("1"), shortOwnerHash("1"));
-  assert.notEqual(shortOwnerHash("1"), shortOwnerHash("2"));
+test("the ledger actor names the user, never the live login session id", () => {
+  const session = { id: "SESSION-ID-SECRET-123", csrf: "CSRF-SECRET", tier: "admin", userId: "u-42", username: "operator" };
+  const actor = ledgerActorFrom(session);
+  assert.deepEqual(actor, { type: "session", userId: "u-42", username: "operator", tier: "admin" });
+  assert.doesNotMatch(JSON.stringify(actor), /SESSION-ID-SECRET|CSRF-SECRET/);
+  // auth switched off: the session is the anonymous owner, labelled as such
+  assert.deepEqual(ledgerActorFrom({ id: "anon-session", tier: "owner", userId: "", username: "" }), { type: "console-owner", userId: "", username: "", tier: "owner" });
+  assert.deepEqual(ledgerActorFrom(undefined), { type: "unknown", userId: "", username: "", tier: "" });
+  assert.doesNotMatch(JSON.stringify(ledgerActorFrom({ id: "anon-session", tier: "owner" })), /anon-session/);
+});
+
+test("the apply route hands the sweep the user (id, name, tier), not the login session id", () => {
+  const source = readFileSync(join(here, "..", "src", "server.js"), "utf8");
+  const start = source.indexOf("async function excludedListingsApplyRoute");
+  const end = source.indexOf("function marketItemsCatalogRoute");
+  const route = source.slice(start, end);
+  assert.match(route, /ledgerActorFrom\(req\.authSession\)/);
+  assert.doesNotMatch(route, /authSession\??\.id/);
+});
+
+test("the fee read stops at its time budget: a slow settings command cannot hold the sweep for minutes", async () => {
+  const { buildDuneArgs } = await import("../src/runner.js");
+  const partitions = Array.from({ length: 20 }, (_, n) => ({ partition_id: String(n + 1), map: "Survival_1" }));
+  let clock = 0;
+  let calls = 0;
+  const entries = await readFeeEntriesFromUsersettings({}, partitions, {
+    buildDuneArgs,
+    now: () => clock,
+    budgetMs: 30000,
+    runDuneImpl: async () => { calls += 1; clock += 8000; return { stdout: "sell_order_price_percentage_fee\t2.0\n" }; }
+  });
+  assert.ok(calls <= 4, `the read stopped after the budget (${calls} calls)`);
+  assert.equal(entries.length >= 20 || entries.some((entry) => entry.error), true);
+  assert.ok(entries.some((entry) => entry.error && /time|budget/i.test(entry.error)), "the skipped partitions are reported, so the fee is unknown");
+  assert.equal(resolveFeeSetting(entries).status, "unknown");
+});
+
+test("game state: blocked and starting partitions refuse; offline and unassigned partitions do not block", () => {
+  const row = (extra) => ({ server_id: "srv", alive: true, ready: true, blocked: false, ...extra });
+  assert.equal(judgeGameState([row({})]).ready, true);
+  assert.equal(judgeGameState([row({}), row({ blocked: true })]).ready, false);
+  assert.equal(judgeGameState([row({}), row({ ready: false })]).ready, false, "alive but not ready = starting");
+  assert.equal(judgeGameState([row({}), row({ alive: false, ready: false })]).ready, true, "an offline partition does not block");
+  assert.equal(judgeGameState([row({}), row({ server_id: "" })]).ready, true, "an unassigned partition does not block");
+  assert.equal(judgeGameState([row({ alive: false, ready: false })]).ready, false, "nothing running");
+  assert.equal(judgeGameState(null).ready, false);
+});
+
+test("the listing check compares the order revision when the game has one", () => {
+  const { snapshotDiffers } = excludedListingsInternals;
+  const row = { templateId: "ProcessedIce", ownerId: "1", itemId: "5", itemPrice: "3", exchangeId: "77", expirationTime: "7", initialStack: "2", remainingStack: "2", revision: "4" };
+  const snapshot = (revision) => ({
+    order: { is_npc_order: "false", template_id: "ProcessedIce", owner_id: "1", item_id: "5", item_price: "3", exchange_id: "77", expiration_time: "7", revision },
+    sell_order: { initial_stack_size: "2" }, item: { stack_size: "2" }, fulfilled: false
+  });
+  assert.equal(snapshotDiffers(snapshot("4"), row, ["ProcessedIce"]), "");
+  assert.match(snapshotDiffers(snapshot("5"), row, ["ProcessedIce"]), /revision/);
+  // a game without the column: nothing to compare
+  assert.equal(snapshotDiffers(snapshot(undefined), { ...row, revision: "" }, ["ProcessedIce"]), "");
 });
 
 test("plan hash covers every row, the fee setting and the no-refund flag", () => {

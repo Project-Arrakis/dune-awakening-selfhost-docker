@@ -239,18 +239,18 @@ describe("ExchangePanel", () => {
     expect(await screen.findByLabelText("Market Bot settings")).toBeInTheDocument();
   });
 
-  it("shows the Excluded tab only with the Market Bot permission and opens the sweep preview", async () => {
+  it("shows the Excluded tab only with the sweep-read permission and opens the sweep preview", async () => {
     vi.mocked(exchangeApi.items).mockResolvedValue(itemsResponse());
-    vi.mocked(marketBotApi.status).mockResolvedValue({ capabilities: { exchangeMarket: true } } as Awaited<ReturnType<typeof marketBotApi.status>>);
     vi.mocked(excludedListingsApi.preview).mockResolvedValue({ supported: false, reason: "No game database here.", rows: [], totals: { ready: 0, refused: 0, unitsListed: "0", unitsRemaining: "0", estimatedFee: "0" }, planHash: "" });
-    renderPanel();
+    renderPanel({ canSweepExcludedListings: true });
 
     fireEvent.click(await screen.findByRole("tab", { name: "Excluded" }));
     expect(await screen.findByText("No game database here.")).toBeInTheDocument();
   });
 
-  it("has no Excluded tab when the market status endpoint rejects", async () => {
+  it("has no Excluded tab without the sweep-read permission, even when the Market Bot permission is held", async () => {
     vi.mocked(exchangeApi.items).mockResolvedValue(itemsResponse());
+    vi.mocked(marketBotApi.status).mockResolvedValue({ capabilities: { exchangeMarket: true } } as Awaited<ReturnType<typeof marketBotApi.status>>);
     renderPanel();
 
     await screen.findByText("Partial Stabilization Belt");

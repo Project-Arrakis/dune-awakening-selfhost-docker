@@ -7,15 +7,15 @@
 // never-purge sentinel. Cancel code 7 below is a TEST value, not a game code.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildDuneArgs } from "../src/runner.js";
 import {
   applyExcludedListings,
   createFileLedger,
+  excludedListingsInternals,
   previewExcludedListings,
-  shortOwnerHash,
   NEVER_PURGE_EXPIRATION,
   SWEEP_CONFIRMATION_PHRASE
 } from "../src/services/excludedListings.js";
@@ -150,15 +150,16 @@ test("preview selects only player listings of excluded items, shows hashed owner
     const plan = await previewExcludedListings(ctx, {});
     assert.deepEqual(await snapshot(pool), before, "preview is a dry run");
     assert.equal(plan.supported, true);
-    assert.deepEqual(plan.rows.map((row) => row.orderRef).length, 3);
+    assert.deepEqual(plan.rows.map((row) => row.orderNumber), ["11", "12", "13"], "the order number is shown as it is in the game");
     assert.deepEqual(plan.rows.map((row) => [row.templateId, row.status]), [
       ["ProcessedIce", "ready"], ["ProcessedIce", "ready"], ["SolarisCoin", "ready"]
     ], "NPC row, Glacial Ice, water, the payment entry and the already-fulfilled row are not listed");
     assert.deepEqual(plan.rows.map((row) => row.estimatedFee), ["100", "24", "200"]);
     assert.deepEqual(plan.rows.map((row) => [row.unitsListed, row.unitsRemaining, row.pricePerUnit]), [["100", "100", "50"], ["40", "40", "30"], ["10", "10", "1000"]]);
     assert.deepEqual(plan.totals, { ready: 3, refused: 0, unitsListed: "150", unitsRemaining: "150", estimatedFee: "324" });
-    assert.equal(plan.rows[0].ownerRef, shortOwnerHash("100"));
-    assert.equal(plan.rows[0].ownerRef.length, 6);
+    // no seller identifier of any kind in the preview: a short hash of a small integer id is reversible
+    assert.ok(plan.rows.every((row) => !("ownerRef" in row) && !("orderRef" in row) && !("ownerId" in row)));
+    assert.doesNotMatch(JSON.stringify(plan), /ownerRef|owner:/);
     assert.equal(plan.fee.status, "known");
     assert.equal(plan.fee.percent, "2.0");
     assert.match(plan.fee.source, /Survival_1/);
@@ -274,13 +275,16 @@ test("apply cancels through the game function with the never-purge sentinel, cre
     assert.equal(prepared[0].ownerId, "100");
     assert.equal(prepared[0].fee, "100");
     assert.equal(prepared[0].balanceBefore, "1000");
-    assert.equal(prepared[0].balanceAfter, "1100");
     assert.equal(prepared[0].before.order.expiration_time, "5000", "ledger rows are exact text, never JSON numbers");
     assert.equal(prepared[0].before.order.revision, "1");
     assert.equal(prepared[0].before.sellOrder.wear_normalized_price, "50");
     assert.equal(prepared[0].before.item.stack_size, "100");
-    assert.equal(prepared[0].after.order.expiration_time, "999999999");
-    assert.equal(prepared[0].after.fulfilled.completion_type, String(TEST_CODE));
+    assert.equal(prepared[0].after, undefined, "the prepared line is written BEFORE the cancel, so it carries only the before state");
+    const applied = lines.filter((line) => line.kind === "order" && line.phase === "applied");
+    assert.equal(applied.length, 3);
+    assert.equal(applied[0].balanceAfter, "1100");
+    assert.equal(applied[0].after.order.expiration_time, "999999999");
+    assert.equal(applied[0].after.fulfilled.completion_type, String(TEST_CODE));
     assert.equal(lines[0].kind, "run-start");
     assert.equal(lines.at(-1).kind, "run-end");
   });
@@ -507,19 +511,26 @@ test("an order that changed between the preview and the lock (partly sold) is sk
   });
 });
 
-test("NPC rows and other templates can never be swept, even when their ids are handed to the per-order step", async (t) => {
+test("NPC rows and other templates can never be swept: rows that differ from a valid plan row ONLY in is_npc_order or template", async (t) => {
   await withSweepDb(t, async ({ pool, ctx }) => {
-    const { sweepOneOrder } = (await import("../src/services/excludedListings.js")).excludedListingsInternals;
+    const { sweepOneOrder } = excludedListingsInternals;
     const before = await snapshot(pool);
-    for (const orderId of ["15", "14", "16", "17", "18", "999"]) {
-      const outcome = await sweepOneOrder(ctx, {
-        orderId, ownerId: "100", templateId: "ProcessedIce", itemId: "1005", itemPrice: "10", initialStack: "500", remainingStack: "500",
-        expirationTime: "5000", exchangeId: "77", fee: "0"
-      }, { code: TEST_CODE, refund: false, templateIds: ["ProcessedIce", "SolarisCoin"], ledger: { append() {} } });
-      assert.equal(outcome.outcome, "skipped", `order ${orderId}`);
+    const run = (row) => sweepOneOrder(ctx, row, { code: TEST_CODE, refund: false, templateIds: ["ProcessedIce", "SolarisCoin"], ledger: { append() {} } });
+    // every other field equals the stored row, so only the NPC flag (order 15) or the template (14: water, 16: Glacial Ice) can stop it
+    const npc = await run({ orderId: "15", ownerId: "300", templateId: "ProcessedIce", itemId: "1005", itemPrice: "10", initialStack: "500", remainingStack: "500", expirationTime: "5000", exchangeId: "77", fee: "0", revision: "1" });
+    assert.equal(npc.outcome, "skipped");
+    assert.match(npc.reason, /not a player listing/);
+    for (const [orderId, ownerId, templateId, itemId, price, stack] of [["14", "100", "WaterBottle", "1004", "70", "5"], ["16", "100", "GlacialIce", "1006", "20", "9"]]) {
+      const other = await run({ orderId, ownerId, templateId, itemId, itemPrice: price, initialStack: stack, remainingStack: stack, expirationTime: "5000", exchangeId: "77", fee: "0", revision: "1" });
+      assert.equal(other.outcome, "skipped", templateId);
+      assert.match(other.reason, /not on the exclusion list/, templateId);
+    }
+    for (const orderId of ["17", "18", "999"]) {
+      const gone = await run({ orderId, ownerId: "100", templateId: "ProcessedIce", itemId: "1005", itemPrice: "10", initialStack: "500", remainingStack: "500", expirationTime: "5000", exchangeId: "77", fee: "0", revision: "1" });
+      assert.equal(gone.outcome, "skipped", `order ${orderId}`);
     }
     assert.deepEqual(await snapshot(pool), before);
-    assert.equal((await callLog(pool)).length, 0);
+    assert.equal((await callLog(pool)).length, 0, "the game's cancel was never called for any of them");
   });
 });
 
@@ -536,5 +547,213 @@ test("the ledger folder is created restricted and holds only ledger files", asyn
     const folder = join(config.repoRoot, "runtime/generated/market-bot");
     assert.deepEqual(readdirSync(folder).filter((name) => name.startsWith("excluded-listings-")).length, 1);
     assert.ok(result.ledgerFile.endsWith(".jsonl"));
+    if (process.platform !== "win32") {
+      assert.equal(statSync(folder).mode & 0o777, 0o700, "the folder is private to the Console user");
+      assert.equal(statSync(join(config.repoRoot, result.ledgerFile)).mode & 0o777, 0o600, "the ledger file is private to the Console user");
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Review round 1 (independent review of the first head): the game's own locking is NOT known, so
+// the Console locks the whole listing itself and checks the game's result against what it saw
+// before, and does not trust a stand-in that happens to agree with its own assumptions.
+// ---------------------------------------------------------------------------------------------
+
+const within = (ms, promise, label) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error(`${label}: still waiting after ${ms} ms`)), ms))]);
+
+async function replaceCancel(pool, body) {
+  await pool.query(`create or replace function dune.dune_exchange_cancel_order(in_order_id bigint, in_purge_time bigint, in_completion_type integer)
+    returns void language plpgsql as $$ begin ${body} end $$;`);
+}
+
+const STANDARD_CANCEL = `
+  insert into dune.exchange_call_log (fn, order_id, purge_time, completion_type) values ('cancel', in_order_id, in_purge_time, in_completion_type);
+  delete from dune.dune_exchange_sell_orders where order_id = in_order_id;
+  insert into dune.dune_exchange_fulfilled_orders (order_id, completion_type, stack_size)
+    select o.id, in_completion_type, (select stack_size from dune.items where id = o.item_id) from dune.dune_exchange_orders o where o.id = in_order_id;
+  update dune.dune_exchange_orders set expiration_time = in_purge_time where id = in_order_id;`;
+
+test("a game cancel that leaves TWO fulfilled rows for the order is rolled back (the stand-in does not agree with the Console's assumption)", async (t) => {
+  await withSweepDb(t, async ({ pool, ctx }) => {
+    await replaceCancel(pool, `${STANDARD_CANCEL}
+      insert into dune.dune_exchange_fulfilled_orders (order_id, completion_type, stack_size) values (in_order_id, in_completion_type, 1);`);
+    const result = await apply(ctx, await previewExcludedListings(ctx, {}));
+    assert.equal(result.status, "aborted");
+    assert.deepEqual([result.done, result.failed, result.notAttempted], [0, 1, 2]);
+    assert.match(result.rows[0].reason, /exactly one|fulfilled/i);
+    assert.equal((await pool.query("select count(*)::int as n from dune.dune_exchange_fulfilled_orders where completion_type = $1", [TEST_CODE])).rows[0].n, 0);
+    assert.equal((await pool.query("select count(*)::int as n from dune.dune_exchange_sell_orders where order_id = 11")).rows[0].n, 1);
+    assert.equal((await pool.query("select solari_balance::text as b from dune.dune_exchange_users where owner_id = 100")).rows[0].b, "1000");
+  });
+});
+
+test("a game cancel that changes the item stack is rolled back", async (t) => {
+  await withSweepDb(t, async ({ pool, ctx }) => {
+    await replaceCancel(pool, `${STANDARD_CANCEL}
+      update dune.items set stack_size = stack_size - 1 where id = (select item_id from dune.dune_exchange_orders where id = in_order_id);`);
+    const result = await apply(ctx, await previewExcludedListings(ctx, {}));
+    assert.equal(result.status, "aborted");
+    assert.deepEqual([result.done, result.failed], [0, 1]);
+    assert.match(result.rows[0].reason, /stack/i);
+    assert.equal((await pool.query("select stack_size::text as s from dune.items where id = 1001")).rows[0].s, "100");
+    assert.equal((await pool.query("select count(*)::int as n from dune.dune_exchange_fulfilled_orders where completion_type = $1", [TEST_CODE])).rows[0].n, 0);
+  });
+});
+
+test("the whole listing is locked, not only the order row: a lock on the item or on the sell order row makes the order busy and skipped", async (t) => {
+  await withSweepDb(t, async ({ pool, ctx }) => {
+    const plan = await previewExcludedListings(ctx, {});
+    const holder = await pool.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select id from dune.items where id = 1002 for update");            // order 12's item
+      await holder.query("select order_id from dune.dune_exchange_sell_orders where order_id = 13 for update"); // order 13's sell row
+      const result = await within(8000, apply(ctx, plan), "apply with the item and sell order rows locked");
+      assert.deepEqual([result.done, result.skipped, result.failed], [1, 2, 0]);
+      assert.deepEqual(result.rows.map((row) => row.outcome), ["done", "skipped", "skipped"]);
+      assert.match(result.rows[1].reason, /busy|locked|another/i);
+      assert.equal((await pool.query("select count(*)::int as n from dune.dune_exchange_sell_orders where order_id in (12, 13)")).rows[0].n, 2);
+      assert.equal((await pool.query("select solari_balance::text as b from dune.dune_exchange_users where owner_id = 200")).rows[0].b, "5000");
+    } finally {
+      await holder.query("rollback");
+      holder.release();
+    }
+  });
+});
+
+test("the order revision changed after the preview: that order is skipped", async (t) => {
+  await withSweepDb(t, async ({ pool, ctx }) => {
+    const bumped = { ...ctx, deps: { ...ctx.deps, faultInjection: async (name, info) => {
+      if (name === "beforeLock" && info.orderId === "11") await pool.query("update dune.dune_exchange_orders set revision = revision + 1 where id = 11");
+    } } };
+    const result = await apply(bumped, await previewExcludedListings(bumped, {}));
+    assert.deepEqual([result.done, result.skipped], [2, 1]);
+    assert.match(result.rows[0].reason, /revision|changed/i);
+    assert.equal((await pool.query("select count(*)::int as n from dune.dune_exchange_sell_orders where order_id = 11")).rows[0].n, 1);
+  });
+});
+
+test("a lock the sweep cannot get in time (a wallet held by another transaction) skips that order and continues; it never waits forever", async (t) => {
+  await withSweepDb(t, async ({ pool, ctx }) => {
+    const plan = await previewExcludedListings(ctx, {});
+    const quick = { ...ctx, deps: { ...ctx.deps, lockTimeoutMs: 300 } };
+    const holder = await pool.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select owner_id from dune.dune_exchange_users where owner_id = 200 for update");
+      const startedAt = Date.now();
+      const result = await within(8000, apply(quick, plan), "apply with a wallet held");
+      assert.ok(Date.now() - startedAt < 7000);
+      assert.deepEqual(result.rows.map((row) => row.outcome), ["done", "skipped", "skipped"], "orders 12 and 13 share the held wallet");
+      assert.match(result.rows[1].reason, /time|lock/i);
+      assert.equal((await pool.query("select count(*)::int as n from dune.dune_exchange_fulfilled_orders where completion_type = $1", [TEST_CODE])).rows[0].n, 1, "the timed-out orders were rolled back whole");
+      assert.equal((await pool.query("select count(*)::int as n from dune.dune_exchange_sell_orders where order_id in (12, 13)")).rows[0].n, 2);
+    } finally {
+      await holder.query("rollback");
+      holder.release();
+    }
+  });
+});
+
+test("a second sweep is refused while one runs, even when it does not share this process's lock (a second Console or a CLI)", async (t) => {
+  await withSweepDb(t, async ({ pool, ctx, events }) => {
+    const plan = await previewExcludedListings(ctx, {});
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    let entered;
+    const inBackup = new Promise((resolve) => { entered = resolve; });
+    const slow = { ...ctx, deps: { ...ctx.deps, runDuneImpl: async (_c, args, options) => { entered(); await gate; events.push({ kind: "backup", args, env: options?.env }); return { stdout: "Backup created: slow.backup\n" }; } } };
+    const first = apply(slow, plan);
+    await inBackup;
+    const second = { ...ctx, deps: { ...ctx.deps, scheduler: { isRunning: () => false, runExclusive: async (_label, fn) => fn() } } };
+    await assert.rejects(apply(second, plan), (error) => error.code === "sweep-running" && error.statusCode === 409 && /already running|another/i.test(error.message));
+    assert.equal(events.length, 0, "the refused sweep took no backup");
+    release();
+    const result = await first;
+    assert.equal(result.done, 3);
+    // once the first is finished the guard is gone
+    const again = await apply(second, await previewExcludedListings(second, {}));
+    assert.equal(again.status, "nothing");
+  });
+});
+
+test("a failure while committing is recorded as UNKNOWN (the commit may or may not have happened), never as failed", async (t) => {
+  await withSweepDb(t, async ({ pool, ctx, config }) => {
+    await pool.query(`create function dune.fail_at_commit() returns trigger language plpgsql as $$ begin raise exception 'commit refused'; end $$;
+      create constraint trigger fail_at_commit after insert on dune.dune_exchange_fulfilled_orders deferrable initially deferred
+        for each row when (new.order_id = 12) execute function dune.fail_at_commit();`);
+    const result = await apply(ctx, await previewExcludedListings(ctx, {}));
+    assert.equal(result.status, "aborted");
+    assert.equal(result.rows[1].outcome, "unknown");
+    assert.match(result.rows[1].reason, /check|unknown|may/i);
+    assert.equal(result.unknown, 1);
+    assert.equal(result.notAttempted, 1);
+    const lines = readFileSync(join(config.repoRoot, result.ledgerFile), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    const phases = lines.filter((line) => line.kind === "order" && line.orderId === "12").map((line) => line.phase);
+    assert.ok(phases.includes("prepared"));
+    assert.ok(phases.includes("unknown"), JSON.stringify(phases));
+    assert.ok(!phases.includes("failed"), "a commit-time error is never written as failed");
+    assert.equal(lines.at(-1).kind, "run-end");
+  });
+});
+
+test("the prepared ledger line is written, and flushed to disk, BEFORE the game's cancel runs", async (t) => {
+  await withSweepDb(t, async ({ ctx }) => {
+    const sequence = [];
+    const flushes = [];
+    const watching = (cfg, now) => {
+      const real = createFileLedger(cfg, now, { fsyncImpl: (fd) => { flushes.push(fd); sequence.push("flush"); } });
+      return { ...real, append(entry) {
+        if (entry.kind === "order") sequence.push(entry.phase);
+        return real.append(entry);
+      } };
+    };
+    const watched = { ...ctx, deps: { ...ctx.deps, openLedger: watching, faultInjection: async (name, info) => { if (info.orderId === "11") sequence.push(name); } } };
+    await apply(watched, await previewExcludedListings(watched, {}));
+    const from = sequence.indexOf("prepared");
+    assert.ok(from >= 0, "a prepared line was written");
+    assert.deepEqual(sequence.slice(from, from + 4), ["prepared", "flush", "beforeCancel", "afterCancel"], "prepared, flushed to disk, then the cancel");
+    assert.ok(flushes.length >= 3, "the order lines are flushed");
+    // the file ledger really calls its flush function once per append
+    const dir = mkdtempSync(join(tmpdir(), "ledger-flush-"));
+    try {
+      const flushed = [];
+      const ledger = createFileLedger({ repoRoot: dir }, () => 1, { fsyncImpl: (fd) => flushed.push(fd) });
+      ledger.append({ kind: "x" });
+      ledger.append({ kind: "y" });
+      ledger.close();
+      assert.equal(flushed.length, 2);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+test("the ledger records who ran the sweep (user id, name, tier) and never the login session id", async (t) => {
+  await withSweepDb(t, async ({ ctx, config }) => {
+    const plan = await previewExcludedListings(ctx, {});
+    const actor = { type: "session", userId: "u-42", username: "operator", tier: "admin", id: "SESSION-ID-SECRET-123", sessionId: "SESSION-ID-SECRET-123", csrf: "CSRF-SECRET" };
+    const result = await applyExcludedListings(ctx, body(plan), { actor });
+    const text = readFileSync(join(config.repoRoot, result.ledgerFile), "utf8");
+    assert.doesNotMatch(text, /SESSION-ID-SECRET|CSRF-SECRET/);
+    const start = JSON.parse(text.split("\n")[0]);
+    assert.deepEqual(start.actor, { type: "session", userId: "u-42", username: "operator", tier: "admin" });
+  });
+});
+
+test("an apply that cannot start (ledger, backup) never leaves the run lock or the guard held", async (t) => {
+  await withSweepDb(t, async ({ ctx }) => {
+    const plan = await previewExcludedListings(ctx, {});
+    const failing = { ...ctx, deps: { ...ctx.deps, runDuneImpl: async () => { throw new Error("pg_dump exited 1"); } } };
+    await assert.rejects(apply(failing, plan), (error) => error.code === "backup-failed");
+    const ok = await apply(ctx, plan);
+    assert.equal(ok.done, 3, "the guard from the refused run was released");
+  });
+});
+
+test("the 'too many' refusal does not point at an exchange picker the screen does not have", async (t) => {
+  await withSweepDb(t, async ({ ctx }) => {
+    const tiny = { ...ctx, deps: { ...ctx.deps, maxOrders: 1, hardMaxOrders: 2 } };
+    const plan = await previewExcludedListings(tiny, {});
+    await assert.rejects(apply(tiny, plan, { typedCount: "3" }), (error) => error.code === "too-many" && !/narrow it to one exchange/i.test(error.message) && /nothing was changed/i.test(error.message));
   });
 });
