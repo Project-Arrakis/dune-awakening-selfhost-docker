@@ -1,12 +1,11 @@
-import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer as createTcpServer } from "node:net";
 import { request as httpRequest } from "node:http";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getFreePort, test, trackConsole, waitForListening } from "../test-support/consoleHarness.js";
 
 // Regression test for issue #1229 (found by the Layer 3 review of the v1.4.51
 // sync, PR #1226). The sync merged upstream's trusted TLS-forwarding identity
@@ -24,14 +23,6 @@ import { fileURLToPath } from "node:url";
 
 const apiRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
 
-function getFreePort() {
-  return new Promise((resolve, reject) => {
-    const s = createTcpServer();
-    s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
-    s.on("error", reject);
-  });
-}
-
 function startConsole(port, tempDir, extraEnv) {
   const child = spawn(process.execPath, ["server.js"], {
     cwd: apiRoot,
@@ -45,10 +36,7 @@ function startConsole(port, tempDir, extraEnv) {
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
-  let logs = "";
-  child.stdout.on("data", (c) => { logs += c; });
-  child.stderr.on("data", (c) => { logs += c; });
-  return { child, logs: () => logs };
+  return trackConsole(port, child);
 }
 
 async function waitUntil(fn, timeoutMs, what) {
@@ -88,6 +76,7 @@ test("ADMIN_ALLOWED_IPS gate holds over real sockets after the v1.4.51 merge (#1
   const { child, logs } = startConsole(port, tempDir, { ADMIN_ALLOWED_IPS: "203.0.113.9" });
   t.after(async () => { await stopProcess(child); rmSync(tempDir, { recursive: true, force: true }); });
 
+  await waitForListening(port);
   await waitUntil(async () => {
     if (child.exitCode !== null) throw new Error(`console exited early:\n${logs()}`);
     const res = await tcpGet(port);
