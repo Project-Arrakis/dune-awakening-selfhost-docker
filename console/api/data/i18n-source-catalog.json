@@ -5932,7 +5932,7 @@
     "% threshold using the": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 832,
+        "line": 873,
         "nearby": [
           "Read-only probe for exchange",
           "at the",
@@ -6119,7 +6119,7 @@
     "100–200. Blank keeps each item's own durability. Applies at the next reseed; listings already on the market are unchanged until then.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 874,
+        "line": 915,
         "nearby": [
           "Seed Listing Durability",
           "per item",
@@ -6629,7 +6629,7 @@
     "About Exchange Selection": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 740,
+        "line": 781,
         "nearby": [
           "Upload CSV",
           "Exchange",
@@ -6711,7 +6711,7 @@
     "About Market Bot": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 685,
+        "line": 713,
         "nearby": [
           "Market Bot Settings",
           "Market Bot",
@@ -6818,7 +6818,7 @@
     "Above Price Threshold": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 838,
+        "line": 879,
         "nearby": [
           "Eligible to Buy",
           "Waiting Beyond Sweep Limit",
@@ -7360,7 +7360,7 @@
     "Activity": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 782,
+        "line": 823,
         "nearby": [
           "Buyback",
           "Reseed",
@@ -8999,7 +8999,7 @@
     "Allow Buyback": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 496,
+        "line": 514,
         "nearby": [
           "Safety backups are off.",
           "Allow Vendor-Only Buyback",
@@ -9035,7 +9035,7 @@
     "Allow Vendor-Only Buyback": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 496,
+        "line": 514,
         "nearby": [
           "Safety backups are on.",
           "Safety backups are off.",
@@ -10174,7 +10174,7 @@
     "Ask / Unit": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 250,
+        "line": 267,
         "nearby": [
           "Item",
           "Grade",
@@ -10337,7 +10337,7 @@
     "at the": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 832,
+        "line": 873,
         "nearby": [
           "Why Listings Were Not Bought",
           "Read-only probe for exchange",
@@ -10445,7 +10445,7 @@
     "Augment Multiplier": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 48,
+        "line": 65,
         "nearby": [
           "Ranked Armor Multiplier",
           "Ranked Weapon Multiplier"
@@ -10455,7 +10455,7 @@
     "Augment Pricing": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 866,
+        "line": 907,
         "nearby": [
           "Price Multiplier",
           "Seed Price Multiplier",
@@ -10464,7 +10464,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 867,
+        "line": 908,
         "nearby": [
           "Seed Price Multiplier",
           "Cheaper Than Patterns",
@@ -11329,7 +11329,7 @@
     "Back Up Before Every Write": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 755,
+        "line": 796,
         "nearby": [
           "When on, the console takes a full database backup before every Market Bot write: buyback sweeps, reseeds, and NPC listing removals, scheduled or manual. Only the newest Market Bot backups are kept (DUNE_MARKET_BOT_BACKUP_KEEP, default 5). Turning this off skips those backups; existing backups are kept.",
           "Back Up the Database Before Every Write",
@@ -11341,7 +11341,7 @@
     "Back Up the Database Before Every Write": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 754,
+        "line": 795,
         "nearby": [
           "Safety Backups Off",
           "When on, the console takes a full database backup before every Market Bot write: buyback sweeps, reseeds, and NPC listing removals, scheduled or manual. Only the newest Market Bot backups are kept (DUNE_MARKET_BOT_BACKUP_KEEP, default 5). Turning this off skips those backups; existing backups are kept.",
@@ -13501,7 +13501,7 @@
     "Buy Back Vendor-Only Schematics": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 772,
+        "line": 813,
         "nearby": [
           "Items from a game update that the bot leaves out of reseeds and buyback until you include them. Your per-item Bot Items settings are kept either way. Excluding a pack does not remove its existing listings; they go on the next reseed or when NPC listings are removed.",
           "Polar Cap schematics the game's vendor sells only for Processed Ice or House Scrip. Off by default.",
@@ -13510,7 +13510,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 773,
+        "line": 814,
         "nearby": [
           "Polar Cap schematics the game's vendor sells only for Processed Ice or House Scrip. Off by default.",
           "Market Bot Sections",
@@ -13521,7 +13521,7 @@
     "Buyback": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 780,
+        "line": 821,
         "nearby": [
           "Buy Back Vendor-Only Schematics",
           "Market Bot Sections",
@@ -13533,7 +13533,7 @@
     "Buyback Diagnostics": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 830,
+        "line": 871,
         "nearby": [
           "Running…",
           "Run Sweep Now",
@@ -13545,7 +13545,7 @@
     "Buyback includes vendor-only schematics you switch on.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 502,
+        "line": 520,
         "nearby": [
           "Allow Vendor-Only Buyback",
           "Allow Buyback",
@@ -13557,7 +13557,7 @@
     "Buyback Interval Minutes": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 793,
+        "line": 834,
         "nearby": [
           "Schedule",
           "Interval (Minutes)",
@@ -13569,7 +13569,7 @@
     "Buyback Percent": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 807,
+        "line": 848,
         "nearby": [
           "Price Multiplier",
           "Buyback Price Multiplier",
@@ -13578,7 +13578,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 808,
+        "line": 849,
         "nearby": [
           "Buyback Price Multiplier",
           "Price Basis",
@@ -13589,7 +13589,7 @@
     "Buyback Price Basis": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 811,
+        "line": 852,
         "nearby": [
           "Buyback Percent",
           "Price Basis",
@@ -13601,7 +13601,7 @@
     "Buyback Price Multiplier": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 805,
+        "line": 846,
         "nearby": [
           "Pricing and Limits",
           "Price Multiplier",
@@ -13612,7 +13612,7 @@
     "Buyback schedule saved (disabled).": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 437,
+        "line": 455,
         "nearby": [
           "No additional detail was recorded.",
           "No player sell listings on this exchange.",
@@ -13624,7 +13624,7 @@
     "Buyback skips vendor-only schematics.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 502,
+        "line": 520,
         "nearby": [
           "Allow Buyback",
           "Buyback includes vendor-only schematics you switch on.",
@@ -13636,7 +13636,7 @@
     "Buyback Sweep Log": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 224,
+        "line": 241,
         "nearby": [
           "No runs yet.",
           "Exchange unknown",
@@ -13646,7 +13646,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 237,
+        "line": 254,
         "nearby": [
           "Clear Log",
           "No buyback sweep attempts logged yet.",
@@ -13658,7 +13658,7 @@
     "Buyback sweep log cleared.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 550,
+        "line": 568,
         "nearby": [
           "Run Sweep",
           "Nothing eligible; no backup was taken.",
@@ -13670,7 +13670,7 @@
     "Buyback Sweeps": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 788,
+        "line": 829,
         "nearby": [
           "Reseed",
           "Activity",
@@ -13682,7 +13682,7 @@
     "Buys complete player-listed stacks when the per-unit ask is within the configured percentage of the selected price basis. A sweep checks eligibility first and, with Safety Backups on, creates a backup only when something qualifies. Seeded pricing follows the reseed augment-pricing choice; category multipliers may be tuned independently.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 788,
+        "line": 829,
         "nearby": [
           "Activity",
           "Buyback Sweeps",
@@ -14088,7 +14088,7 @@
     "Cap": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 252,
+        "line": 269,
         "nearby": [
           "Ask / Unit",
           "Stack",
@@ -14392,7 +14392,7 @@
     "Category Price Tuning": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 822,
+        "line": 863,
         "nearby": [
           "Max Buys Per Sweep",
           "Saving…",
@@ -14401,7 +14401,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 878,
+        "line": 919,
         "nearby": [
           "per item",
           "100–200. Blank keeps each item's own durability. Applies at the next reseed; listings already on the market are unchanged until then.",
@@ -15169,7 +15169,7 @@
     "Cheaper Than Patterns": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 868,
+        "line": 909,
         "nearby": [
           "Augment Pricing",
           "Original Plan Prices",
@@ -16341,7 +16341,7 @@
     "Clear Log": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 230,
+        "line": 247,
         "nearby": [
           "Refresh Log (Dry-Run)",
           "Clearing…",
@@ -16411,7 +16411,7 @@
     "Clearing…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 230,
+        "line": 247,
         "nearby": [
           "Refreshing…",
           "Refresh Log (Dry-Run)",
@@ -16563,7 +16563,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 686,
+        "line": 714,
         "nearby": [
           "Market Bot",
           "About Market Bot",
@@ -16573,7 +16573,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 897,
+        "line": 938,
         "nearby": [
           "Removing…",
           "Remove NPC Listings"
@@ -16838,7 +16838,7 @@
     "Code": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 246,
+        "line": 263,
         "nearby": [
           "Buyback Sweep Log",
           "Run a buyback sweep or Refresh log (dry-run) to classify player sell listings.",
@@ -17475,7 +17475,7 @@
     "Commodity Stack Quantities": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 879,
+        "line": 920,
         "nearby": [
           "100–200. Blank keeps each item's own durability. Applies at the next reseed; listings already on the market are unchanged until then.",
           "Category Price Tuning",
@@ -22392,7 +22392,7 @@
     "Disable Backups": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 479,
+        "line": 497,
         "nearby": [
           "Reseed schedule saved (disabled).",
           "Disable Safety Backups",
@@ -22492,7 +22492,7 @@
     "Disable Safety Backups": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 479,
+        "line": 497,
         "nearby": [
           "Buyback schedule saved (disabled).",
           "Reseed schedule saved (disabled).",
@@ -23246,6 +23246,16 @@
         ]
       },
       {
+        "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
+        "line": 731,
+        "nearby": [
+          "The Market Bot now lists exactly what the game allows on the Exchange. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself.",
+          "Open Reseed",
+          "Seed Plans",
+          "Named seed plans are CSV-backed lists the Market Bot can stock. The bundled catalog stays read-only. Set one plan as active to use it for reseeds and buyback price caps. Download CSV exports the selected plan with your Items edits (prices, listings, on/off switches, added items) applied; Upload CSV imports a UTF-8 CSV of names and numbers only (no extra columns, SQL, JSON, or formulas). Save as New Plan stores the selected plan with your Items edits under the name you enter."
+        ]
+      },
+      {
         "file": "console/web/src/features/settings/ApiKeysSection.tsx",
         "line": 232,
         "nearby": [
@@ -23677,7 +23687,7 @@
     "Download CSV": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 724,
+        "line": 765,
         "nearby": [
           "Save as New Plan",
           "Downloading…",
@@ -23836,7 +23846,7 @@
     "Downloading…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 724,
+        "line": 765,
         "nearby": [
           "Saving…",
           "Save as New Plan",
@@ -24689,7 +24699,7 @@
     "Eligible to Buy": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 836,
+        "line": 877,
         "nearby": [
           "Player Listings Checked",
           "Recognized in Seed Plan",
@@ -25907,7 +25917,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 740,
+        "line": 781,
         "nearby": [
           "Upload CSV",
           "About Exchange Selection",
@@ -25916,7 +25926,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 741,
+        "line": 782,
         "nearby": [
           "About Exchange Selection",
           "Exchanges with access points appear first because players can reach them in game. Saving a schedule binds it to the exchange selected here.",
@@ -25998,7 +26008,7 @@
     "Exchange unknown": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 201,
+        "line": 218,
         "nearby": [
           "units",
           "No runs yet.",
@@ -26010,11 +26020,23 @@
     "Exchanges with access points appear first because players can reach them in game. Saving a schedule binds it to the exchange selected here.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 740,
+        "line": 781,
         "nearby": [
           "Exchange",
           "About Exchange Selection",
           "No Exchanges Found"
+        ]
+      }
+    ],
+    "Exclusions changed: reseed to apply": [
+      {
+        "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
+        "line": 727,
+        "nearby": [
+          "The bundled market seed plan is missing. Repair or reinstall the console release.",
+          "The active seed plan could not be read. Choose another plan or upload a CSV.",
+          "The Market Bot now lists exactly what the game allows on the Exchange. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself.",
+          "Open Reseed"
         ]
       }
     ],
@@ -28283,7 +28305,7 @@
     "Friendly name": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 712,
+        "line": 753,
         "nearby": [
           "Seed Plan Name",
           "Name for a new plan",
@@ -29547,7 +29569,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 249,
+        "line": 266,
         "nearby": [
           "Result",
           "Item",
@@ -31776,7 +31798,7 @@
     "Include Items": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 510,
+        "line": 528,
         "nearby": [
           "Buyback skips vendor-only schematics.",
           "Include Optional Content",
@@ -31788,7 +31810,7 @@
     "Include Optional Content": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 510,
+        "line": 528,
         "nearby": [
           "Buyback includes vendor-only schematics you switch on.",
           "Buyback skips vendor-only schematics.",
@@ -31844,7 +31866,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 254,
+        "line": 271,
         "nearby": [
           "Cap",
           "Order",
@@ -32277,7 +32299,7 @@
     "Interval (Minutes)": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 792,
+        "line": 833,
         "nearby": [
           "Buys complete player-listed stacks when the per-unit ask is within the configured percentage of the selected price basis. A sweep checks eligibility first and, with Safety Backups on, creates a backup only when something qualifies. Seeded pricing follows the reseed augment-pricing choice; category multipliers may be tuned independently.",
           "Schedule",
@@ -32287,7 +32309,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 851,
+        "line": 892,
         "nearby": [
           "Replaces only the bot's NPC sell listings from the active seed plan. Each write run creates a backup (when Safety Backups are on), clears the bot listings on the selected exchange, and seeds fresh stock; player listings are never touched. Augments use bottom-of-range rolls, with either discounted or original plan pricing.",
           "Schedule",
@@ -32299,7 +32321,7 @@
     "Invalid Price or Empty Stack": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 840,
+        "line": 881,
         "nearby": [
           "Above Price Threshold",
           "Unknown Template",
@@ -32557,7 +32579,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 248,
+        "line": 265,
         "nearby": [
           "Code",
           "Result",
@@ -33040,7 +33062,7 @@
     "Items from a game update that the bot leaves out of reseeds and buyback until you include them. Your per-item Bot Items settings are kept either way. Excluding a pack does not remove its existing listings; they go on the next reseed or when NPC listings are removed.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 764,
+        "line": 805,
         "nearby": [
           "Market Bot writes run without a restore point. Scheduled and manual runs are affected.",
           "Optional Content",
@@ -34434,7 +34456,7 @@
     "Listing Durability %": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 872,
+        "line": 913,
         "nearby": [
           "Cheaper Than Patterns",
           "Original Plan Prices",
@@ -34524,7 +34546,7 @@
     "Live Market Average": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 813,
+        "line": 854,
         "nearby": [
           "Buyback Price Basis",
           "Seeded NPC Price",
@@ -34536,7 +34558,7 @@
     "Live Market Lowest": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 814,
+        "line": 855,
         "nearby": [
           "Seeded NPC Price",
           "Live Market Average",
@@ -35983,7 +36005,7 @@
     "Loading…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 688,
+        "line": 716,
         "nearby": [
           "About Market Bot",
           "Close",
@@ -37149,7 +37171,7 @@
     "Market Bot": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 685,
+        "line": 713,
         "nearby": [
           "No NPC listings to remove; no backup was taken.",
           "Market Bot Settings",
@@ -37172,7 +37194,7 @@
     "Market Bot Sections": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 779,
+        "line": 820,
         "nearby": [
           "Buy Back Vendor-Only Schematics",
           "Buyback",
@@ -37195,7 +37217,7 @@
     "Market Bot Settings": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 682,
+        "line": 710,
         "nearby": [
           "The reseed schedule is enabled: the next scheduled run will repopulate this market. Disable the schedule to keep it unseeded.",
           "No NPC listings to remove; no backup was taken.",
@@ -37207,7 +37229,7 @@
     "Market Bot writes run without a restore point. Scheduled and manual runs are affected.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 758,
+        "line": 799,
         "nearby": [
           "Back Up the Database Before Every Write",
           "Back Up Before Every Write",
@@ -37242,7 +37264,7 @@
     "Market Reseed": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 847,
+        "line": 888,
         "nearby": [
           "Unknown Template",
           "Invalid Price or Empty Stack",
@@ -37323,7 +37345,7 @@
     "Max Buys Per Sweep": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 817,
+        "line": 858,
         "nearby": [
           "Live Market Average",
           "Live Market Lowest",
@@ -37332,7 +37354,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 818,
+        "line": 859,
         "nearby": [
           "Live Market Lowest",
           "Category Price Tuning",
@@ -38505,7 +38527,7 @@
     "Name for a new plan": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 712,
+        "line": 753,
         "nearby": [
           "Plan Name",
           "Seed Plan Name",
@@ -38585,9 +38607,9 @@
     "Named seed plans are CSV-backed lists the Market Bot can stock. The bundled catalog stays read-only. Set one plan as active to use it for reseeds and buyback price caps. Download CSV exports the selected plan with your Items edits (prices, listings, on/off switches, added items) applied; Upload CSV imports a UTF-8 CSV of names and numbers only (no extra columns, SQL, JSON, or formulas). Save as New Plan stores the selected plan with your Items edits under the name you enter.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 696,
+        "line": 737,
         "nearby": [
-          "The active seed plan could not be read. Choose another plan or upload a CSV.",
+          "Dismiss",
           "Seed Plans",
           "Seed Plan"
         ]
@@ -39284,7 +39306,7 @@
     "No additional detail was recorded.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 268,
+        "line": 285,
         "nearby": [
           "Order",
           "Info",
@@ -39484,7 +39506,7 @@
     "No buyback sweep attempts logged yet.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 235,
+        "line": 252,
         "nearby": [
           "Clearing…",
           "Clear Log",
@@ -39813,7 +39835,7 @@
     "No Exchanges Found": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 742,
+        "line": 783,
         "nearby": [
           "Exchanges with access points appear first because players can reach them in game. Saving a schedule binds it to the exchange selected here.",
           "Exchange",
@@ -40221,7 +40243,7 @@
     "No NPC listings to remove; no backup was taken.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 579,
+        "line": 607,
         "nearby": [
           "Remove Listings",
           "The reseed schedule is enabled: the next scheduled run will repopulate this market. Disable the schedule to keep it unseeded.",
@@ -40414,7 +40436,7 @@
     "No player sell listings on this exchange.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 271,
+        "line": 288,
         "nearby": [
           "Info",
           "No additional detail was recorded.",
@@ -40713,7 +40735,7 @@
     "No runs yet.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 170,
+        "line": 187,
         "nearby": [
           "Ranked Weapon Multiplier",
           "units",
@@ -40737,7 +40759,7 @@
     "No seed plan selected.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 717,
+        "line": 758,
         "nearby": [
           "Name for a new plan",
           "Friendly name",
@@ -40749,7 +40771,7 @@
     "No Seed Plans": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 700,
+        "line": 741,
         "nearby": [
           "Seed Plan",
           "Plan Name",
@@ -41535,7 +41557,7 @@
     "Nothing eligible; no backup was taken.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 534,
+        "line": 552,
         "nearby": [
           "Run Buyback Sweep",
           "Run Sweep",
@@ -42702,6 +42724,18 @@
         ]
       }
     ],
+    "Open Reseed": [
+      {
+        "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
+        "line": 730,
+        "nearby": [
+          "Exclusions changed: reseed to apply",
+          "The Market Bot now lists exactly what the game allows on the Exchange. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself.",
+          "Dismiss",
+          "Seed Plans"
+        ]
+      }
+    ],
     "Open Resources, Spice & Loot": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
@@ -42797,7 +42831,7 @@
     "Optional Content": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 764,
+        "line": 805,
         "nearby": [
           "Back Up Before Every Write",
           "Market Bot writes run without a restore point. Scheduled and manual runs are affected.",
@@ -42913,7 +42947,7 @@
     "Order": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 253,
+        "line": 270,
         "nearby": [
           "Stack",
           "Cap",
@@ -42925,7 +42959,7 @@
     "Original Plan Prices": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 869,
+        "line": 910,
         "nearby": [
           "Augment Pricing",
           "Cheaper Than Patterns",
@@ -44622,7 +44656,7 @@
     "per item": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 873,
+        "line": 914,
         "nearby": [
           "Listing Durability %",
           "Seed Listing Durability",
@@ -44995,7 +45029,7 @@
     "Plan Name": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 706,
+        "line": 747,
         "nearby": [
           "Seed Plan",
           "No Seed Plans",
@@ -45323,7 +45357,7 @@
     "Player Listings Checked": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 834,
+        "line": 875,
         "nearby": [
           "% threshold using the",
           "price basis.",
@@ -45739,7 +45773,7 @@
     "Polar Cap schematics the game's vendor sells only for Processed Ice or House Scrip. Off by default.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 771,
+        "line": 812,
         "nearby": [
           "Optional Content",
           "Items from a game update that the bot leaves out of reseeds and buyback until you include them. Your per-item Bot Items settings are kept either way. Excluding a pack does not remove its existing listings; they go on the next reseed or when NPC listings are removed.",
@@ -46531,7 +46565,7 @@
     "Price Basis": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 810,
+        "line": 851,
         "nearby": [
           "Buyback Percent",
           "Buyback Price Basis",
@@ -46542,7 +46576,7 @@
     "price basis.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 832,
+        "line": 873,
         "nearby": [
           "at the",
           "% threshold using the",
@@ -46554,7 +46588,7 @@
     "Price Multiplier": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 804,
+        "line": 845,
         "nearby": [
           "Run Automatically",
           "Pricing and Limits",
@@ -46564,7 +46598,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 863,
+        "line": 904,
         "nearby": [
           "Run Automatically",
           "Pricing",
@@ -46576,7 +46610,7 @@
     "Pricing": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 861,
+        "line": 902,
         "nearby": [
           "Run Reseed on a Schedule",
           "Run Automatically",
@@ -46588,7 +46622,7 @@
     "Pricing and Limits": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 802,
+        "line": 843,
         "nearby": [
           "Run Buyback on a Schedule",
           "Run Automatically",
@@ -46636,7 +46670,7 @@
     "Probe Eligibility": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 826,
+        "line": 867,
         "nearby": [
           "Save Buyback Schedule",
           "Probing…",
@@ -46648,7 +46682,7 @@
     "Probing…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 826,
+        "line": 867,
         "nearby": [
           "Saving…",
           "Save Buyback Schedule",
@@ -47711,7 +47745,7 @@
     "Ranked Armor Multiplier": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 49,
+        "line": 66,
         "nearby": [
           "Augment Multiplier",
           "Ranked Weapon Multiplier",
@@ -47734,7 +47768,7 @@
     "Ranked Weapon Multiplier": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 50,
+        "line": 67,
         "nearby": [
           "Augment Multiplier",
           "Ranked Armor Multiplier",
@@ -47818,7 +47852,7 @@
     "Read-only probe for exchange": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 832,
+        "line": 873,
         "nearby": [
           "Buyback Diagnostics",
           "Why Listings Were Not Bought",
@@ -48226,7 +48260,7 @@
     "Recognized in Seed Plan": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 835,
+        "line": 876,
         "nearby": [
           "price basis.",
           "Player Listings Checked",
@@ -49150,7 +49184,7 @@
     "Refresh Log (Dry-Run)": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 229,
+        "line": 246,
         "nearby": [
           "Write sweeps record purchases and eligible leftovers. Dry-run refreshes classify listings without buying anything or taking a backup. Results are capped at 1,000 rows, with up to 20 batches retained for five days. Codes: 0x0 bought or eligible; 0x1 price too high; 0x2 no reference price; 0x3 invalid price; 0x4 invalid stack; 0x5 sweep limit; 0x6 listing was locked by another sweep.",
           "Refreshing…",
@@ -49349,7 +49383,7 @@
     "Refreshing…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 229,
+        "line": 246,
         "nearby": [
           "Buyback Sweep Log",
           "Write sweeps record purchases and eligible leftovers. Dry-run refreshes classify listings without buying anything or taking a backup. Results are capped at 1,000 rows, with up to 20 batches retained for five days. Codes: 0x0 bought or eligible; 0x1 price too high; 0x2 no reference price; 0x3 invalid price; 0x4 invalid stack; 0x5 sweep limit; 0x6 listing was locked by another sweep.",
@@ -49959,7 +49993,7 @@
     "Remove Listings": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 571,
+        "line": 599,
         "nearby": [
           "Run Reseed",
           "Remove NPC Listings",
@@ -49983,7 +50017,7 @@
     "Remove NPC Listings": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 570,
+        "line": 598,
         "nearby": [
           "Run Market Reseed",
           "Run Reseed",
@@ -49993,7 +50027,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 884,
+        "line": 925,
         "nearby": [
           "Run Reseed Now",
           "Removing…",
@@ -50173,7 +50207,7 @@
     "Removing…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 884,
+        "line": 925,
         "nearby": [
           "Running…",
           "Run Reseed Now",
@@ -50549,7 +50583,7 @@
     "Replaces only the bot's NPC sell listings from the active seed plan. Each write run creates a backup (when Safety Backups are on), clears the bot listings on the selected exchange, and seeds fresh stock; player listings are never touched. Augments use bottom-of-range rolls, with either discounted or original plan pricing.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 847,
+        "line": 888,
         "nearby": [
           "Invalid Price or Empty Stack",
           "Market Reseed",
@@ -50870,7 +50904,7 @@
     "Reseed": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 781,
+        "line": 822,
         "nearby": [
           "Market Bot Sections",
           "Buyback",
@@ -50882,7 +50916,7 @@
     "Reseed schedule saved (disabled).": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 459,
+        "line": 477,
         "nearby": [
           "No player sell listings on this exchange.",
           "Buyback schedule saved (disabled).",
@@ -52506,7 +52540,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 247,
+        "line": 264,
         "nearby": [
           "Run a buyback sweep or Refresh log (dry-run) to classify player sell listings.",
           "Code",
@@ -53286,7 +53320,7 @@
     "Run a buyback sweep or Refresh log (dry-run) to classify player sell listings.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 238,
+        "line": 255,
         "nearby": [
           "No buyback sweep attempts logged yet.",
           "Buyback Sweep Log",
@@ -53322,7 +53356,7 @@
     "Run Automatically": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 797,
+        "line": 838,
         "nearby": [
           "Buyback Interval Minutes",
           "Run Buyback on a Schedule",
@@ -53332,7 +53366,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 856,
+        "line": 897,
         "nearby": [
           "Seed Interval Minutes",
           "Run Reseed on a Schedule",
@@ -53344,7 +53378,7 @@
     "Run Buyback on a Schedule": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 796,
+        "line": 837,
         "nearby": [
           "Interval (Minutes)",
           "Buyback Interval Minutes",
@@ -53356,7 +53390,7 @@
     "Run Buyback Sweep": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 526,
+        "line": 544,
         "nearby": [
           "Include Optional Content",
           "Include Items",
@@ -53400,7 +53434,7 @@
     "Run Market Reseed": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 557,
+        "line": 584,
         "nearby": [
           "Nothing eligible; no backup was taken.",
           "Buyback sweep log cleared.",
@@ -53447,7 +53481,7 @@
     "Run Reseed": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 557,
+        "line": 584,
         "nearby": [
           "Buyback sweep log cleared.",
           "Run Market Reseed",
@@ -53459,7 +53493,7 @@
     "Run Reseed Now": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 883,
+        "line": 924,
         "nearby": [
           "Save Reseed Schedule",
           "Running…",
@@ -53471,7 +53505,7 @@
     "Run Reseed on a Schedule": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 855,
+        "line": 896,
         "nearby": [
           "Interval (Minutes)",
           "Seed Interval Minutes",
@@ -53495,7 +53529,7 @@
     "Run Sweep": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 526,
+        "line": 544,
         "nearby": [
           "Include Items",
           "Run Buyback Sweep",
@@ -53507,7 +53541,7 @@
     "Run Sweep Now": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 827,
+        "line": 868,
         "nearby": [
           "Probe Eligibility",
           "Running…",
@@ -53625,7 +53659,7 @@
     "Running…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 827,
+        "line": 868,
         "nearby": [
           "Probing…",
           "Probe Eligibility",
@@ -53635,7 +53669,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 883,
+        "line": 924,
         "nearby": [
           "Saving…",
           "Save Reseed Schedule",
@@ -53728,7 +53762,7 @@
     "Safety Backups": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 752,
+        "line": 793,
         "nearby": [
           "Exchange",
           "No Exchanges Found",
@@ -53740,7 +53774,7 @@
     "Safety backups are off.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 485,
+        "line": 503,
         "nearby": [
           "Disable Backups",
           "Safety backups are on.",
@@ -53752,7 +53786,7 @@
     "Safety backups are on.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 485,
+        "line": 503,
         "nearby": [
           "Disable Safety Backups",
           "Disable Backups",
@@ -53764,7 +53798,7 @@
     "Safety Backups Off": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 752,
+        "line": 793,
         "nearby": [
           "No Exchanges Found",
           "Safety Backups",
@@ -54095,7 +54129,7 @@
     "Save as New Plan": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 723,
+        "line": 764,
         "nearby": [
           "Save Plan Name",
           "Saving…",
@@ -54119,7 +54153,7 @@
     "Save Buyback Schedule": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 825,
+        "line": 866,
         "nearby": [
           "Category Price Tuning",
           "Saving…",
@@ -54429,7 +54463,7 @@
     "Save Plan Name": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 722,
+        "line": 763,
         "nearby": [
           "Set as Active Plan",
           "Saving…",
@@ -54476,7 +54510,7 @@
     "Save Reseed Schedule": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 882,
+        "line": 923,
         "nearby": [
           "Commodity Stack Quantities",
           "Saving…",
@@ -55311,7 +55345,7 @@
     "Saving…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 722,
+        "line": 763,
         "nearby": [
           "Setting…",
           "Set as Active Plan",
@@ -55320,7 +55354,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 723,
+        "line": 764,
         "nearby": [
           "Save Plan Name",
           "Save as New Plan",
@@ -55329,7 +55363,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 825,
+        "line": 866,
         "nearby": [
           "Max Buys Per Sweep",
           "Category Price Tuning",
@@ -55339,7 +55373,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 882,
+        "line": 923,
         "nearby": [
           "Category Price Tuning",
           "Commodity Stack Quantities",
@@ -55429,7 +55463,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 790,
+        "line": 831,
         "nearby": [
           "Buyback Sweeps",
           "Buys complete player-listed stacks when the per-unit ask is within the configured percentage of the selected price basis. A sweep checks eligibility first and, with Safety Backups on, creates a backup only when something qualifies. Seeded pricing follows the reseed augment-pricing choice; category multipliers may be tuned independently.",
@@ -55439,7 +55473,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 849,
+        "line": 890,
         "nearby": [
           "Market Reseed",
           "Replaces only the bot's NPC sell listings from the active seed plan. Each write run creates a backup (when Safety Backups are on), clears the bot listings on the selected exchange, and seeds fresh stock; player listings are never touched. Augments use bottom-of-range rolls, with either discounted or original plan pricing.",
@@ -56390,7 +56424,7 @@
     "Seed Interval Minutes": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 852,
+        "line": 893,
         "nearby": [
           "Schedule",
           "Interval (Minutes)",
@@ -56402,7 +56436,7 @@
     "Seed Listing Durability": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 873,
+        "line": 914,
         "nearby": [
           "Original Plan Prices",
           "Listing Durability %",
@@ -56414,7 +56448,7 @@
     "Seed Plan": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 698,
+        "line": 739,
         "nearby": [
           "Seed Plans",
           "Named seed plans are CSV-backed lists the Market Bot can stock. The bundled catalog stays read-only. Set one plan as active to use it for reseeds and buyback price caps. Download CSV exports the selected plan with your Items edits (prices, listings, on/off switches, added items) applied; Upload CSV imports a UTF-8 CSV of names and numbers only (no extra columns, SQL, JSON, or formulas). Save as New Plan stores the selected plan with your Items edits under the name you enter.",
@@ -56423,7 +56457,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 699,
+        "line": 740,
         "nearby": [
           "Named seed plans are CSV-backed lists the Market Bot can stock. The bundled catalog stays read-only. Set one plan as active to use it for reseeds and buyback price caps. Download CSV exports the selected plan with your Items edits (prices, listings, on/off switches, added items) applied; Upload CSV imports a UTF-8 CSV of names and numbers only (no extra columns, SQL, JSON, or formulas). Save as New Plan stores the selected plan with your Items edits under the name you enter.",
           "No Seed Plans",
@@ -56434,7 +56468,7 @@
     "Seed Plan Name": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 708,
+        "line": 749,
         "nearby": [
           "No Seed Plans",
           "Plan Name",
@@ -56456,10 +56490,10 @@
     "Seed Plans": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 696,
+        "line": 737,
         "nearby": [
-          "The bundled market seed plan is missing. Repair or reinstall the console release.",
-          "The active seed plan could not be read. Choose another plan or upload a CSV.",
+          "Open Reseed",
+          "Dismiss",
           "Named seed plans are CSV-backed lists the Market Bot can stock. The bundled catalog stays read-only. Set one plan as active to use it for reseeds and buyback price caps. Download CSV exports the selected plan with your Items edits (prices, listings, on/off switches, added items) applied; Upload CSV imports a UTF-8 CSV of names and numbers only (no extra columns, SQL, JSON, or formulas). Save as New Plan stores the selected plan with your Items edits under the name you enter.",
           "Seed Plan"
         ]
@@ -56468,7 +56502,7 @@
     "Seed Price Multiplier": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 864,
+        "line": 905,
         "nearby": [
           "Pricing",
           "Price Multiplier",
@@ -56479,7 +56513,7 @@
     "Seeded NPC Price": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 812,
+        "line": 853,
         "nearby": [
           "Price Basis",
           "Buyback Price Basis",
@@ -58052,7 +58086,7 @@
     "Set as Active Plan": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 721,
+        "line": 762,
         "nearby": [
           "The bot cannot seed until an available plan is active.",
           "Setting…",
@@ -58336,7 +58370,7 @@
     "Setting…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 721,
+        "line": 762,
         "nearby": [
           "No seed plan selected.",
           "The bot cannot seed until an available plan is active.",
@@ -60355,7 +60389,7 @@
     "Stack": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 251,
+        "line": 268,
         "nearby": [
           "Grade",
           "Ask / Unit",
@@ -62792,12 +62826,12 @@
     "The active seed plan could not be read. Choose another plan or upload a CSV.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 691,
+        "line": 719,
         "nearby": [
           "The Market Bot is unsupported by the detected database schema.",
           "The bundled market seed plan is missing. Repair or reinstall the console release.",
-          "Seed Plans",
-          "Named seed plans are CSV-backed lists the Market Bot can stock. The bundled catalog stays read-only. Set one plan as active to use it for reseeds and buyback price caps. Download CSV exports the selected plan with your Items edits (prices, listings, on/off switches, added items) applied; Upload CSV imports a UTF-8 CSV of names and numbers only (no extra columns, SQL, JSON, or formulas). Save as New Plan stores the selected plan with your Items edits under the name you enter."
+          "Exclusions changed: reseed to apply",
+          "The Market Bot now lists exactly what the game allows on the Exchange. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself."
         ]
       }
     ],
@@ -62899,7 +62933,7 @@
     "The bot cannot seed until an available plan is active.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 718,
+        "line": 759,
         "nearby": [
           "Friendly name",
           "No seed plan selected.",
@@ -62923,12 +62957,12 @@
     "The bundled market seed plan is missing. Repair or reinstall the console release.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 690,
+        "line": 718,
         "nearby": [
           "Loading…",
           "The Market Bot is unsupported by the detected database schema.",
           "The active seed plan could not be read. Choose another plan or upload a CSV.",
-          "Seed Plans"
+          "Exclusions changed: reseed to apply"
         ]
       }
     ],
@@ -63613,7 +63647,7 @@
     "The Market Bot is unsupported by the detected database schema.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 689,
+        "line": 717,
         "nearby": [
           "Close",
           "Loading…",
@@ -63629,6 +63663,18 @@
           "Loading Bot Items",
           "Search Bot Items",
           "Category"
+        ]
+      }
+    ],
+    "The Market Bot now lists exactly what the game allows on the Exchange. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself.": [
+      {
+        "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
+        "line": 728,
+        "nearby": [
+          "The active seed plan could not be read. Choose another plan or upload a CSV.",
+          "Exclusions changed: reseed to apply",
+          "Open Reseed",
+          "Dismiss"
         ]
       }
     ],
@@ -63863,7 +63909,7 @@
     "The reseed schedule is enabled: the next scheduled run will repopulate this market. Disable the schedule to keep it unseeded.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 573,
+        "line": 601,
         "nearby": [
           "Remove NPC Listings",
           "Remove Listings",
@@ -66617,7 +66663,7 @@
     "units": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 120,
+        "line": 137,
         "nearby": [
           "Ranked Armor Multiplier",
           "Ranked Weapon Multiplier",
@@ -66873,7 +66919,7 @@
     "Unknown Template": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 839,
+        "line": 880,
         "nearby": [
           "Waiting Beyond Sweep Limit",
           "Above Price Threshold",
@@ -67849,7 +67895,7 @@
     "Upload CSV": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 726,
+        "line": 767,
         "nearby": [
           "Download CSV",
           "Uploading…",
@@ -67858,7 +67904,7 @@
       },
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 732,
+        "line": 773,
         "nearby": [
           "Uploading…",
           "Exchange",
@@ -67917,7 +67963,7 @@
     "Uploading…": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 726,
+        "line": 767,
         "nearby": [
           "Downloading…",
           "Download CSV",
@@ -69026,7 +69072,7 @@
     "Waiting Beyond Sweep Limit": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 837,
+        "line": 878,
         "nearby": [
           "Recognized in Seed Plan",
           "Eligible to Buy",
@@ -69734,7 +69780,7 @@
     "When on, the console takes a full database backup before every Market Bot write: buyback sweeps, reseeds, and NPC listing removals, scheduled or manual. Only the newest Market Bot backups are kept (DUNE_MARKET_BOT_BACKUP_KEEP, default 5). Turning this off skips those backups; existing backups are kept.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 752,
+        "line": 793,
         "nearby": [
           "Safety Backups",
           "Safety Backups Off",
@@ -69838,7 +69884,7 @@
     "Why Listings Were Not Bought": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 831,
+        "line": 872,
         "nearby": [
           "Run Sweep Now",
           "Buyback Diagnostics",
@@ -70082,7 +70128,7 @@
     "Write sweeps record purchases and eligible leftovers. Dry-run refreshes classify listings without buying anything or taking a backup. Results are capped at 1,000 rows, with up to 20 batches retained for five days. Codes: 0x0 bought or eligible; 0x1 price too high; 0x2 no reference price; 0x3 invalid price; 0x4 invalid stack; 0x5 sweep limit; 0x6 listing was locked by another sweep.": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
-        "line": 226,
+        "line": 243,
         "nearby": [
           "Exchange unknown",
           "Buyback Sweep Log",
