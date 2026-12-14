@@ -1,5 +1,5 @@
 import { Fragment, lazy, useCallback, useEffect, useRef, useState } from "react";
-import { Archive, Bug, Building2, Car, CircleArrowUp, CircleHelp, Database, Download, ExternalLink, FileText, Gift, Globe, Heart, Home, Landmark, LayoutDashboard, Map as MapIcon, Menu, MessageCircle, PackagePlus, RefreshCw, Server, Settings, Shield, Sparkles, Store, Users, X } from "lucide-react";
+import { Activity, Archive, Bug, Building2, Car, CircleArrowUp, CircleHelp, Database, Download, ExternalLink, FileText, Gift, Globe, Heart, Home, Landmark, LayoutDashboard, Map as MapIcon, Menu, MessageCircle, PackagePlus, RefreshCw, Server, Settings, Shield, Sparkles, Store, Users, X } from "lucide-react";
 import { api, AUTH_SESSION_EXPIRED_EVENT, AUTH_SESSION_EXPIRED_MESSAGE, loginRequest, post, setCsrfToken } from "./api/client";
 import { TotpSetupScreen } from "./features/auth/TotpSetupScreen";
 import { setServerPorts, setAdminPort, type ServerPorts } from "./api/serverPorts";
@@ -54,7 +54,7 @@ import { ConsoleLanguageObserver } from "./features/language/ConsoleLanguageObse
 // current list at runtime instead of a hand-duplicated copy that could drift.
 // "Access Control" is a fork-only addition (the IAM policy editor tab) with
 // no upstream equivalent.
-export const ALL_TABS = ["Home", "Server Control", "Services", "Players", "Guilds", "Bases", "Vehicles", "Exchange", "Landsraad", "Admin Tools", "Live Map", "Maps", "Care Package", "Addons", "Language", "Database", "Storage", "Backups", "Logs", "Chat", "Updates", "Settings", "Access Control"] as const;
+export const ALL_TABS = ["Home", "Server Control", "Services", "Players", "Guilds", "Bases", "Vehicles", "Exchange", "Landsraad", "Admin Tools", "Server Activity", "Live Map", "Maps", "Care Package", "Addons", "Language", "Database", "Storage", "Backups", "Logs", "Chat", "Updates", "Settings", "Access Control"] as const;
 // Exported so a panel routing to another tab types its destination against the
 // real list rather than `string`. Type-only, so a panel importing it back does
 // not create a runtime cycle.
@@ -173,6 +173,7 @@ let openConfirmDialog: ((request: ConfirmDialogRequest) => void) | null = null;
 const AddonsPanel = lazy(() => import("./features/addons/AddonsPanel").then((module) => ({ default: module.AddonsPanel })));
 const LanguagePanel = lazy(() => import("./features/language/LanguagePanel").then((module) => ({ default: module.LanguagePanel })));
 const AdminToolsPanel = lazy(() => import("./features/adminTools/AdminToolsPanel").then((module) => ({ default: module.AdminToolsPanel })));
+const ServerActivityPanel = lazy(() => import("./features/serverActivity/ServerActivityPanel").then((module) => ({ default: module.ServerActivityPanel })));
 const BasesPage = lazy(() => import("./features/bases/BasesPage").then((module) => ({ default: module.BasesPage })));
 const BackupsPanel = lazy(() => import("./features/backups/BackupsPanel").then((module) => ({ default: module.BackupsPanel })));
 const CarePackagePanel = lazy(() => import("./features/carePackage/CarePackagePanel").then((module) => ({ default: module.CarePackagePanel })));
@@ -407,6 +408,7 @@ const navGroups: { title: string; items: { tab: Tab; icon: React.ReactNode; requ
     items: [
       { tab: "Home", icon: <Home size={18} />, requiredAction: Action.SERVER_READ },
       { tab: "Server Control", icon: <Server size={18} />, requiredAction: Action.SERVER_CONTROL },
+      { tab: "Server Activity", icon: <Activity size={18} /> },
       { tab: "Access Control", icon: <Shield size={18} />, requiredAction: Action.SERVER_CONTROL },
       { tab: "Backups", icon: <Archive size={18} />, requiredAction: Action.BACKUPS_READ },
       { tab: "Database", icon: <Database size={18} />, requiredAction: Action.DATABASE_READ },
@@ -570,6 +572,7 @@ function AppFooter() {
 export function App() {
   const [skin] = useSkinConfig();
   const [auth, setAuth] = useState(false);
+  const [serverActivityEnabled, setServerActivityEnabled] = useState(false);
   const [password, setPassword] = useState("");
   const [showPasswordLogin, setShowPasswordLogin] = useState(false);
   // Tier 3 (RFC docs/rfc-console-auth.md §2.3/§4) password+TOTP login state.
@@ -692,7 +695,8 @@ export function App() {
   }, [pinnedAddons]);
 
   useEffect(() => {
-    api<{ authenticated: boolean; csrfToken: string | null; config?: { discordOAuthConfigured?: boolean; ports?: Partial<ServerPorts>; port?: number; version?: string; qaPreviewSha?: string } }>("/api/auth/state").then((state) => {
+    api<{ authenticated: boolean; csrfToken: string | null; serverActivity?: boolean; config?: { discordOAuthConfigured?: boolean; ports?: Partial<ServerPorts>; port?: number; version?: string; qaPreviewSha?: string } }>("/api/auth/state").then((state) => {
+      setServerActivityEnabled(state.serverActivity === true);
       setAuth(state.authenticated);
       setCsrfToken(state.csrfToken);
       setDiscordSignInAvailable(Boolean(state.config?.discordOAuthConfigured));
@@ -716,6 +720,10 @@ export function App() {
       .catch(() => { if (!cancelled) { setMe(null); setAllowedActions([]); setMeFetchFailed(true); setMeLoaded(true); } });
     return () => { cancelled = true; };
   }, [auth]);
+
+  useEffect(() => {
+    if (auth && tab === "Server Activity" && !serverActivityEnabled) setTab("Home");
+  }, [auth, tab, serverActivityEnabled]);
 
   useEffect(() => {
     persistFuncomTokenResult(funcomTokenResult);
@@ -828,6 +836,7 @@ export function App() {
 
     if (status === 200 && result.authenticated) {
       setCsrfToken(String(result.csrfToken || ""));
+      setServerActivityEnabled(result.serverActivity === true);
       setAuth(true);
       setTotpRequired(false);
       setTotpCode("");
@@ -1425,7 +1434,7 @@ export function App() {
           {renderedNavGroups.map((group) => (
             <section className="sidebar-nav-group" key={group.id} aria-label={group.title}>
               <p className="sidebar-nav-heading">{group.title}</p>
-              {group.items.filter((item) => item.isCustom ? canUseSkins : canOpenTab(item.tab)).map((item) => {
+              {group.items.filter((item) => (item.tab !== "Server Activity" || serverActivityEnabled) && (item.isCustom ? canUseSkins : canOpenTab(item.tab))).map((item) => {
                 const isItemActive = activeCustomPageId
                   ? activeCustomPageId === item.tab
                   : tab === item.tab && (!selectedPinnedAddonId || item.tab !== "Addons");
@@ -1543,6 +1552,7 @@ export function App() {
         {!redeploySetupOpen && !activeCustomDashboard && tab === "Exchange" && <LazyTabBoundary label="Loading Market Board"><ExchangePanel onError={setError} confirmAction={confirmDialog} formatMutationResult={formatMutationResult} /></LazyTabBoundary>}
         {!redeploySetupOpen && !activeCustomDashboard && tab === "Landsraad" && <LazyTabBoundary label="Loading Landsraad"><LandsraadPanel onError={setError} confirmAction={confirmDialog} restartGate={restartGateChoice} /></LazyTabBoundary>}
         {!redeploySetupOpen && !activeCustomDashboard && tab === "Admin Tools" && <LazyTabBoundary label="Loading Admin Tools"><AdminToolsPanel onError={setError} confirmAction={confirmDialog} /></LazyTabBoundary>}
+        {!redeploySetupOpen && !activeCustomDashboard && serverActivityEnabled && tab === "Server Activity" && <LazyTabBoundary label="Loading Server Activity"><ServerActivityPanel /></LazyTabBoundary>}
         {!redeploySetupOpen && !activeCustomDashboard && tab === "Live Map" && <LazyTabBoundary label="Loading Live Map"><LiveMapPanel onError={setError} confirmAction={confirmDialog} waitForTask={waitForTaskSilently} taskTechnicalDetails={taskTechnicalDetails} onOpenBase={(baseId) => { setBaseFocusRequest((current) => ({ baseId, nonce: current.nonce + 1 })); setTab("Bases"); }} onOpenVehicle={(vehicleId) => { setVehicleFocusRequest((current) => ({ vehicleId, nonce: current.nonce + 1 })); setTab("Vehicles"); }} /></LazyTabBoundary>}
         {!redeploySetupOpen && !activeCustomDashboard && tab === "Maps" && <LazyTabBoundary label="Loading Maps"><MapsPanel onError={setError} confirmAction={confirmDialog} restartGate={restartGateChoice} confirmSettingsRestart={confirmSettingsRestart} waitForTaskWithUpdates={waitForTaskWithUpdates} taskTechnicalDetails={taskTechnicalDetails} /></LazyTabBoundary>}
         {!redeploySetupOpen && !activeCustomDashboard && tab === "Care Package" && <LazyTabBoundary label="Loading Care Package"><CarePackagePanel onError={setError} confirmAction={confirmDialog} /></LazyTabBoundary>}
