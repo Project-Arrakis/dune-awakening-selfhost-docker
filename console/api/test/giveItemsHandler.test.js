@@ -12,7 +12,7 @@ const HANNIVAR = ["ExplorationSuit_Choam_06_Unique_Mask", "ExplorationSuit_Choam
 const good = (n) => ({ itemId: HANNIVAR[n], quantity: 1, quality: 5, augments: ["T6_Augment_Ch5_Armor1"], augmentQuality: 5 });
 const targetOf = (online) => ({ online, actorId: 7001, actionId: "7001" });
 
-function rig({ body, onlineAnswers = [false], rateLimited = false }) {
+function rig({ body, onlineAnswers = [false], rateLimited = false, rereadThrows = false }) {
   const calls = { grants: [], json: [], audit: [], history: [], tasks: [], resolve: [] };
   let resolveCount = 0;
   const deps = {
@@ -20,6 +20,7 @@ function rig({ body, onlineAnswers = [false], rateLimited = false }) {
     applyMutationRateLimit: () => !rateLimited,
     resolvePlayerGrantTarget: async (playerId) => {
       calls.resolve.push(playerId);
+      if (rereadThrows && calls.resolve.length === 2) throw new Error("database unavailable");
       const online = onlineAnswers[Math.min(resolveCount, onlineAnswers.length - 1)];
       resolveCount += 1;
       return targetOf(online);
@@ -121,4 +122,20 @@ test("a player who comes online during the set stops the augmented items after t
   assert.equal(status, 207);
   assert.deepEqual(payload.results.map((entry) => entry.ok), [true, false]);
   assert.match(payload.results[1].error, /came online/i);
+});
+
+// Verification round 3: an error from the read after the plan must not escape the handler with no audit line.
+test("a failed re-read of the player's state after the plan refuses the set, grants nothing, and leaves an audit line and a failed history row", async () => {
+  const rigged = rig({ body: { items: [good(0), good(1)], historyScope: "admin-tools" }, rereadThrows: true });
+  await assert.doesNotReject(() => run(rigged));
+  assert.equal(rigged.calls.grants.length, 0);
+  assert.equal(rigged.calls.json.length, 1);
+  assert.equal(rigged.calls.json[0].status, 400);
+  assert.equal(rigged.calls.json[0].payload.ok, false);
+  assert.deepEqual(rigged.calls.json[0].payload.results, []);
+  assert.match(rigged.calls.json[0].payload.error, /online state could not be read.*Nothing was granted/);
+  assert.equal(rigged.calls.audit.length, 1);
+  assert.equal(rigged.calls.audit[0].data.ok, false);
+  assert.equal(rigged.calls.history.length, 1);
+  assert.equal(rigged.calls.history[0].result, "failed");
 });
