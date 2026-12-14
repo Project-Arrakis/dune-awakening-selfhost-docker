@@ -12,7 +12,6 @@ import * as overrides from "../src/services/marketItemOverrides.js";
 import { csvToPlanRows, importMarketSeedPlanFromCsv } from "../src/services/marketSeedPlans.js";
 import { listCatalogItems, resolveCatalogItem } from "../src/adminCatalog.js";
 import { planPlayerItemGrant } from "../src/giveItemsSet.js";
-import { loadMarketSeedPlan } from "../src/addonSeedJob.js";
 
 const {
   saveMarketItemOverrides,
@@ -308,6 +307,69 @@ test("one shared reader returns the full exclusion set: game list, grant ids and
     }
   });
   assert.deepEqual(list(REAL_ROOT).filter((id) => realFile().game.includes(id)).length, realFile().game.length);
+});
+
+// ---- #1655, review round 2: an empty or shrunk list is damaged; a CSV refusal says when the list is unavailable ----
+
+test("a game list with no ids, or with fewer or more ids than its recorded count, is damaged: the last good list stays and the status says degraded", () => {
+  const status = need("readExchangeExclusionStatus");
+  const log = overrides.exchangeExclusionLog;
+  const original = log.warn;
+  log.warn = () => {};
+  try {
+    withRepo((repo) => {
+      const file = join(repo, EXCLUSIONS);
+      writeFileSync(file, JSON.stringify({ provenance: { gameBuild: "9.9.9", gameCount: 2 }, consoleAdditions: [], game: [GAME_SAMPLE, "SecondTagged"] }));
+      assert.ok(readUnsafeTemplateIds(repo).includes("SecondTagged"));
+      assert.equal(status(repo).state, "ok");
+      writeFileSync(file, JSON.stringify({ provenance: { gameBuild: "9.9.9", gameCount: 0 }, consoleAdditions: [], game: [] }));
+      assert.ok(readUnsafeTemplateIds(repo).includes("SecondTagged"), "an empty game list is not trusted");
+      assert.equal(status(repo).state, "degraded");
+      assert.match(status(repo).problem, /no game ids/);
+      writeFileSync(file, JSON.stringify({ provenance: { gameBuild: "9.9.9", gameCount: 2 }, consoleAdditions: [], game: [GAME_SAMPLE] }));
+      assert.ok(readUnsafeTemplateIds(repo).includes("SecondTagged"), "a list shorter than its recorded count is not trusted");
+      assert.equal(status(repo).state, "degraded");
+      assert.match(status(repo).problem, /lists 1 game ids but its provenance records 2/);
+      writeFileSync(file, JSON.stringify({ provenance: { gameBuild: "9.9.9", gameCount: 1 }, consoleAdditions: [], game: [GAME_SAMPLE, "SecondTagged"] }));
+      assert.equal(status(repo).state, "degraded", "a list with another count than recorded is damaged either way");
+      writeFileSync(file, JSON.stringify({ provenance: { gameBuild: "9.9.9", gameCount: 3 }, consoleAdditions: [], game: [GAME_SAMPLE, "SecondTagged", "Third"] }));
+      assert.equal(status(repo).state, "ok", "a matching count recovers");
+      assert.ok(readUnsafeTemplateIds(repo).includes("Third"));
+    });
+    withRepo((repo) => {
+      writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ provenance: { gameCount: 0 }, consoleAdditions: [], game: [] }));
+      assert.equal(status(repo).state, "unavailable", "with no good list ever read, an empty one is unavailable");
+      assert.equal(readUnsafeTemplateIds(repo).includes(GAME_SAMPLE), false);
+      assert.ok(readUnsafeTemplateIds(repo).includes("ProcessedIce"), "the built-in additions still apply");
+    });
+  } finally {
+    log.warn = original;
+  }
+});
+
+test("a CSV refusal says the exclusion list is unavailable when no good list was read, and says nothing about it when the list is in force", () => {
+  const csv = "template_id,price\nNpcOnlyGun,5\n";
+  const planFile = JSON.stringify({ price_multiplier: 1, rows: [{ template_id: "Existing1", price: 10, quality_level: 0 }], unsafe_template_ids: ["NpcOnlyGun"] });
+  const original = overrides.exchangeExclusionLog.warn;
+  overrides.exchangeExclusionLog.warn = () => {};
+  try {
+    withRepo((repo) => {
+      writeFileSync(join(repo, "runtime/data/market-seed-plan.json"), planFile);
+      assert.throws(() => importMarketSeedPlanFromCsv({ repoRoot: repo }, { csvText: csv, name: "Plan", fileName: "plan.csv" }), /unsafe template id.*NpcOnlyGun.*exclusion list is unavailable/s);
+    }, { exclusions: false });
+    withRepo((repo) => {
+      writeFileSync(join(repo, "runtime/data/market-seed-plan.json"), planFile);
+      assert.throws(() => importMarketSeedPlanFromCsv({ repoRoot: repo }, { csvText: csv, name: "Plan", fileName: "plan.csv" }), (error) => /NpcOnlyGun/.test(error.message) && !/unavailable/.test(error.message));
+    });
+  } finally {
+    overrides.exchangeExclusionLog.warn = original;
+  }
+});
+
+test("the exchange documentation says excluded CSV rows are left out with a warning, not rejected", () => {
+  const doc = readFileSync(join(REAL_ROOT, "docs/console/exchange.md"), "utf8").replace(/\s+/g, " ");
+  assert.match(doc, /left out with a warning/i);
+  assert.doesNotMatch(doc, /exclusion list \(see \[market-seed-coverage\.md\]\(market-seed-coverage\.md\)\), are rejected/);
 });
 
 // ---- Review findings: previous-release exports, a damaged list, grant ids, clearing an old override ----

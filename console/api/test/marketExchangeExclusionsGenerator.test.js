@@ -43,6 +43,33 @@ test("the generator keeps catalog ids only, records the grant id of an item it m
   });
 });
 
+test("the generator refuses to write a list with no game ids, or from a table with no tags, and leaves the old file alone", () => {
+  withFiles(({ dir, generate }) => {
+    const before = readFileSync(join(dir, "out.json"), "utf8");
+    writeFileSync(join(dir, "game.json"), JSON.stringify([{ id: "Tagged_01", tags: [] }, { id: "Plain", tags: ["Items.Something"] }]));
+    const none = generate();
+    assert.notEqual(none.status, 0, "nothing tagged: refuse");
+    assert.match(none.stderr, /no .*tagged|0 game ids/i);
+    writeFileSync(join(dir, "game.json"), JSON.stringify([{ id: "Tagged_01" }, { id: "Plain" }]));
+    const noTags = generate();
+    assert.notEqual(noTags.status, 0, "rows with no tags field: refuse");
+    assert.match(noTags.stderr, /tags/i);
+    assert.equal(readFileSync(join(dir, "out.json"), "utf8"), before, "the old file is untouched");
+  });
+});
+
+test("the generator refuses to rewrite when the previous output is damaged, and never takes a flag as another flag's value", () => {
+  withFiles(({ dir, generate }) => {
+    writeFileSync(join(dir, "out.json"), "{ not json");
+    const damaged = generate();
+    assert.notEqual(damaged.status, 0, "do not silently drop the Console additions");
+    assert.match(damaged.stderr, /damaged|not readable|additions/i);
+    assert.equal(readFileSync(join(dir, "out.json"), "utf8"), "{ not json");
+  });
+  const flag = spawnSync(process.execPath, [SCRIPT, "--items", "--build", "--check"], { encoding: "utf8" });
+  assert.equal(flag.status, 2, "a missing value is a usage error");
+});
+
 test("the generator writes atomically and --check reports a stale or a current file", () => {
   withFiles(({ dir, generate }) => {
     assert.equal(generate("--check").status, 1, "a file that was never generated is stale");

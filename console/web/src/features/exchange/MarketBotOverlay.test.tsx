@@ -78,6 +78,7 @@ async function selectTab(name: "Buyback" | "Reseed" | "Activity") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
   vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture());
   vi.mocked(marketBotApi.exchanges).mockResolvedValue(EXCHANGES);
   vi.mocked(marketBotApi.buybackLog).mockResolvedValue({ batches: [] });
@@ -689,5 +690,60 @@ describe("MarketBotOverlay", () => {
       expect(props.onError.mock.calls.some((call) => /SQL script/i.test(String(call[0])))).toBe(true);
     });
     expect(marketBotApi.uploadPlanCsv).not.toHaveBeenCalled();
+  });
+
+  it("says so when the game's exclusion list is damaged or unavailable, and says nothing when it is in force", async () => {
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ exchangeExclusions: { state: "degraded", usingLastGood: true, problem: "market-exchange-exclusions.json lists 1 game ids but its provenance records 2", gameBuild: "9", gameCount: 1 } }));
+    const first = renderOverlay();
+    expect(await screen.findByText(/Exchange exclusion list is damaged: the last good list is in use/)).toBeInTheDocument();
+    expect(screen.getByText(/lists 1 game ids but its provenance records 2/)).toBeInTheDocument();
+    expect(first.onError).not.toHaveBeenCalled();
+  });
+
+  it("says the game's exclusion list is unavailable when only the built-in rules apply", async () => {
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ exchangeExclusions: { state: "unavailable", usingLastGood: false, problem: "market-exchange-exclusions.json is missing", gameBuild: "", gameCount: 0 } }));
+    renderOverlay();
+    expect(await screen.findByText(/Exchange exclusion list is unavailable: only Processed Ice and Solari are kept off the Exchange/)).toBeInTheDocument();
+  });
+
+  it("shows no exclusion line when the list is in force", async () => {
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ exchangeExclusions: { state: "ok", usingLastGood: false, problem: "", gameBuild: "9", gameCount: 661 } }));
+    renderOverlay();
+    expect(await screen.findByText(/2,910 rows/)).toBeInTheDocument();
+    expect(screen.queryByText(/Exchange exclusion list is/)).not.toBeInTheDocument();
+  });
+
+  it("offers a one-time reseed notice when the schedule is off and the bot has listings; it only points at the Reseed tab", async () => {
+    renderOverlay();
+    expect(await screen.findByText("Exclusions changed: reseed to apply")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open Reseed" }));
+    expect(await screen.findByText("Market Reseed")).toBeInTheDocument();
+    expect(marketBotApi.runSeed).not.toHaveBeenCalled();
+    expect(marketBotApi.unseed).not.toHaveBeenCalled();
+    expect(marketBotApi.saveSeedSchedule).not.toHaveBeenCalled();
+  });
+
+  it("dismisses the reseed notice for good: it stays away after a reload of the panel", async () => {
+    const first = render(<MarketBotOverlay onClose={vi.fn()} onError={vi.fn()} confirmAction={vi.fn().mockResolvedValue(true)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText("Exclusions changed: reseed to apply")).not.toBeInTheDocument();
+    first.unmount();
+    renderOverlay();
+    expect(await screen.findByText(/2,910 rows/)).toBeInTheDocument();
+    expect(screen.queryByText("Exclusions changed: reseed to apply")).not.toBeInTheDocument();
+  });
+
+  it("shows no reseed notice when a seed schedule is enabled or the bot has no listings", async () => {
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ seed: { ...statusFixture().seed, enabled: true, exchangeId: "42" } }));
+    const scheduled = renderOverlay();
+    expect(await screen.findByText(/2,910 rows/)).toBeInTheDocument();
+    expect(screen.queryByText("Exclusions changed: reseed to apply")).not.toBeInTheDocument();
+    expect(scheduled.onError).not.toHaveBeenCalled();
+    document.body.innerHTML = "";
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture());
+    vi.mocked(marketBotApi.exchanges).mockResolvedValue({ ...EXCHANGES, rows: EXCHANGES.rows.map((row) => ({ ...row, botOrders: 0 })) });
+    renderOverlay();
+    expect(await screen.findByText(/2,910 rows/)).toBeInTheDocument();
+    expect(screen.queryByText("Exclusions changed: reseed to apply")).not.toBeInTheDocument();
   });
 });
