@@ -32,7 +32,7 @@ async function openConsole() {
   const toggle = screen.queryByRole("button", { name: "Expand Advanced SQL Console" });
   if (toggle) fireEvent.click(toggle);
   const run = await screen.findByRole("button", { name: /Run Query|Running/ }) as HTMLButtonElement;
-  return { run, exportButton: screen.getByRole("button", { name: "Export Query JSON" }) as HTMLButtonElement, editor: screen.getByRole("textbox", { name: "" }) as HTMLTextAreaElement };
+  return { run, exportButton: screen.getByRole("button", { name: "Export Query JSON" }) as HTMLButtonElement, editor: screen.getByRole("textbox", { name: "SQL Query" }) as HTMLTextAreaElement };
 }
 
 describe("SQL Console Run Query (1581)", () => {
