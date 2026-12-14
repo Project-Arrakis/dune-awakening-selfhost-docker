@@ -18,6 +18,7 @@ export type ItemCatalogEntry = {
   placeholderName?: boolean;
   stackSize?: number;
   volume?: number;
+  takesGrade?: boolean;
 };
 
 export type CharacterTransferSettings = {
