@@ -14606,16 +14606,15 @@ const WATER_TYPES = {
     buildingTypes: ["largewatercistern_placeable"],
     capacity: 100000
   },
-  // 1.6.0, not live-confirmed: m_WaterCapacity from the public test client's
-  // DT_PlaceableData_Functional_PolarCap. The same field gives exactly the
-  // confirmed capacities above. Its asset is DA_BLD_B1C4_WaterTower_Placeable,
-  // so both spellings are listed. Refill stays off until a 1.6.0 server
-  // confirms the capacity.
+  // 1.6.0: m_WaterCapacity 750000 on WaterTower_Placeable in the game's own 1.6.0.1
+  // placeable data, the same field that gives exactly the cistern capacities above.
+  // Its asset is DA_BLD_B1C4_WaterTower_Placeable, so both spellings are listed.
+  // Refilled with the cisterns (issue #1583); a type could still be shown but
+  // skipped by setting refillable: false.
   waterTower: {
     name: "Water Tower",
     buildingTypes: ["watertower_placeable", "b1c4_watertower_placeable"],
-    capacity: 750000,
-    refillable: false
+    capacity: 750000
   },
   windtrap: {
     name: "Windtrap",
@@ -14646,13 +14645,37 @@ const WATER_TYPES = {
     capacity: 1000,
     bloodPropertyKey: "BP_BloodWaterExtractor_Advanced_C",
     bloodCapacity: 24000
+  },
+  // 1.6.0, not live-confirmed (issue #1608): m_WaterCapacity 5000 on IceRefinery_Placeable in the game's own
+  // placeable data (the same field that gives the cistern capacities). Both building-type spellings the console
+  // already knows for it are listed. Shown on the Water tab, never refilled until a live row is seen.
+  iceRefinery: {
+    name: "Ice Refinery",
+    buildingTypes: ["icerefinery_placeable", "c4icerefinery_placeable"],
+    capacity: 5000,
+    refillable: false
   }
 };
 
 const WATER_TYPE_ORDER = [
-  "waterCistern", "mediumWaterCistern", "largeWaterCistern", "waterTower",
+  "waterCistern", "mediumWaterCistern", "largeWaterCistern", "waterTower", "iceRefinery",
   "windtrap", "largeWindtrap", "bloodWaterExtractor", "bloodWaterExtractorAdvanced"
 ];
+
+// Building types the Water tab deliberately ignores even when they carry a water component: the stilltents
+// (issue #1608). A SQL LIKE pattern on the lower-cased building type.
+const WATER_IGNORED_BUILDING_TYPE_PATTERN = "%stilltent%";
+
+// "SmallInsulatedCistern_Placeable" -> "Small Insulated Cistern"; used for a type the table does not know.
+function waterTypeDisplayName(buildingType) {
+  const words = String(buildingType || "")
+    .replace(/_placeable$/i, "")
+    .replace(/_+/g, " ")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .trim();
+  return words || "Unknown water holder";
+}
 
 const WATER_BUILDING_TYPE_PAIRS = WATER_TYPE_ORDER.flatMap(
   (type) => WATER_TYPES[type].buildingTypes.map((buildingType) => [type, buildingType])
@@ -14712,7 +14735,7 @@ export async function baseWater(db, baseId) {
           else null
         end as blood_stored
       from base_entities be
-      join dune.placeables p on p.owner_entity_id = be.owner_entity_id
+      join dune.placeables p on p.owner_entity_id = be.owner_entity_id and p.is_hologram = false
       join dune.actors a on a.id = p.id
       join water_types wt on wt.building_type = lower(p.building_type)
       left join lateral (
@@ -14727,13 +14750,44 @@ export async function baseWater(db, baseId) {
         where afe.actor_id = p.id and fe.components ? 'FWaterStorageComponent'
         limit 1
       ) state on true
+    ), unknown_containers as (
+      -- Built placeables that carry a water component but are not in the type table (issue #1608): listed with
+      -- what they hold and no capacity. The inner lateral join keeps only placeables that really have the component.
+      select min(p.building_type) as building_type, count(*)::int as container_count,
+        sum(state.stored) as water_stored
+      from base_entities be
+      join dune.placeables p on p.owner_entity_id = be.owner_entity_id and p.is_hologram = false
+      join lateral (
+        select coalesce((fe.components->'FWaterStorageComponent'->1->>'m_WaterStored')::numeric, 0) as stored
+        from dune.actor_fgl_entities afe
+        join dune.fgl_entities fe on fe.entity_id = afe.entity_id
+        where afe.actor_id = p.id and fe.components ? 'FWaterStorageComponent'
+        limit 1
+      ) state on true
+      where lower(p.building_type) <> all($5::text[])
+        and lower(p.building_type) not like $6
+      group by lower(p.building_type)
     )
-    select water_type, count(*)::int as container_count,
-      sum(water_stored)::int as water_stored,
+    select water_type, null::text as building_type, count(*)::int as container_count,
+      sum(water_stored)::numeric as water_stored,
       sum(blood_stored)::numeric as blood_stored
-    from containers group by water_type`, [target, types, buildingTypes, bloodKeys]);
+    from containers group by water_type
+    union all
+    select 'unknown' as water_type, building_type, container_count, water_stored, null::numeric as blood_stored
+    from unknown_containers`, [target, types, buildingTypes, bloodKeys, buildingTypes, WATER_IGNORED_BUILDING_TYPE_PATTERN]);
 
   const containers = result.rows.map((row) => {
+    if (row.water_type === "unknown") {
+      return {
+        type: `unknown:${String(row.building_type || "").toLowerCase()}`,
+        name: waterTypeDisplayName(row.building_type),
+        count: Number(row.container_count) || 0,
+        stored: Math.round(Number(row.water_stored) || 0),
+        capacity: 0,
+        percent: 0,
+        capacityKnown: false
+      };
+    }
     const type = row.water_type;
     const spec = WATER_TYPES[type];
     const count = Number(row.container_count) || 0;
@@ -14755,7 +14809,15 @@ export async function baseWater(db, baseId) {
       entry.bloodPercent = bloodCapacity > 0 ? Math.round((bloodStored / bloodCapacity) * 1000) / 10 : 0;
     }
     return entry;
-  }).sort((left, right) => WATER_TYPE_ORDER.indexOf(left.type) - WATER_TYPE_ORDER.indexOf(right.type));
+  }).sort((left, right) => {
+    // Known types in table order, then the capacity-unknown ones by name.
+    const leftIndex = WATER_TYPE_ORDER.indexOf(left.type);
+    const rightIndex = WATER_TYPE_ORDER.indexOf(right.type);
+    if (leftIndex < 0 && rightIndex < 0) return left.type < right.type ? -1 : left.type > right.type ? 1 : 0;
+    if (leftIndex < 0) return 1;
+    if (rightIndex < 0) return -1;
+    return leftIndex - rightIndex;
+  });
 
   return { supported: true, baseId: target, containers };
 }
@@ -14784,7 +14846,7 @@ export async function baseWaterDevices(db, baseId) {
     )
     select distinct p.id::text as placeable_id, wt.water_type, entity.entity_id::text as entity_id
     from base_entities be
-    join dune.placeables p on p.owner_entity_id = be.owner_entity_id
+    join dune.placeables p on p.owner_entity_id = be.owner_entity_id and p.is_hologram = false
     join water_types wt on wt.building_type = lower(p.building_type)
     left join lateral (
       select afe.entity_id
@@ -14801,7 +14863,7 @@ export async function supportsWaterRefill(db) {
   if (!(await tableExists(db, "placeables"))) return false;
   if (!(await tableExists(db, "actor_fgl_entities")) || !(await tableExists(db, "fgl_entities"))) return false;
   const placeableColumns = await columnsFor(db, "placeables");
-  return ["id", "owner_entity_id", "building_type"].every((column) => placeableColumns.has(column));
+  return ["id", "owner_entity_id", "building_type", "is_hologram"].every((column) => placeableColumns.has(column));
 }
 
 // Mirrors supportsGeneratorRefillQueue's waterRefill-reuse parameter, for the
@@ -17415,7 +17477,7 @@ function requireOfflinePlayer(player, actionName) {
   }
 }
 
-async function currencyStorageMode(db) {
+export async function currencyStorageMode(db) {
   if (!(await tableExists(db, "player_virtual_currency_balances"))) return null;
   if (await functionExists(db, "dune.adjust_player_virtual_currency_balance(bigint,dune.virtualwallettype,bigint)")) return "enum";
   if (await functionExists(db, "dune.adjust_player_virtual_currency_balance(bigint,smallint,bigint)")) return "smallint";
