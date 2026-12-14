@@ -532,3 +532,21 @@ test("real PostgreSQL (1369): a stack-limit clamp and a volume clamp report the 
     assert.equal(result.clampReason, "volume");
   });
 });
+
+// Copilot review on PR 1590: the add's capability check does not require items.volume_override, but the volume sum
+// selected it unconditionally, so on a schema with a volume-capped container and no volume_override column every
+// catalogued add failed with "column does not exist" instead of using the catalog volume.
+test("real PostgreSQL (1369): a volume-capped container still limits an add when items has no volume_override column", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await pool.query("alter table dune.inventories add column if not exists max_item_volume real");
+    await pool.query("update dune.inventories set max_item_volume = $2 where id = $1", [CHEST_INVENTORY, SEED_CHEST_VOLUME + 3]);
+    const columns = await pool.query("select column_name from information_schema.columns where table_schema = 'dune' and table_name = 'items' and column_name = 'volume_override'");
+    assert.equal(columns.rowCount, 0, "this case needs the schema without items.volume_override");
+    // 3.0 volume left at 0.15 each = 20 units, taken from the catalog because there is no per-row override to read.
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 100 });
+    assert.equal(result.added.quantity, 20);
+    assert.equal(result.clamped, true);
+    assert.equal(result.clampReason, "volume");
+  });
+});
