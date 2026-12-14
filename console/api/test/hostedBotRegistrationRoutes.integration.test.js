@@ -18,7 +18,7 @@
 // env override (`MENTAT_BACKEND_REGISTER_URL`, added in config.js this same
 // round) -- never against the real hardcoded default.
 
-import test from "node:test";
+import nodeTest from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createTcpServer } from "node:net";
@@ -41,6 +41,32 @@ function getFreePort() {
     const s = createTcpServer();
     s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
     s.on("error", reject);
+  });
+}
+
+// getFreePort() closes each port again before the next one is picked, so a test can be handed the
+// same port twice (the Console's and a fake server's) -- about 1 set of three in 2500 on Linux
+// (#1631). Starting on a taken port is reported with code PORT_TAKEN (see waitForHealth and
+// listenOn), and the whole test is run again with new ports, so a clash costs a retry instead of
+// a failed test.
+async function retryWhenPortTaken(body, attempts = 4) {
+  for (let attempt = 1; ; attempt += 1) {
+    try { return await body(); } catch (error) {
+      if (error?.code !== "PORT_TAKEN" || attempt >= attempts) throw error;
+    }
+  }
+}
+
+function test(name, body) {
+  return nodeTest(name, (t) => retryWhenPortTaken(() => body(t)));
+}
+
+// Binds a fake server to its port; a port somebody else got first rejects with PORT_TAKEN instead of
+// raising an uncaught error.
+function listenOn(server, port, value = server) {
+  return new Promise((resolve, reject) => {
+    server.once("error", (error) => reject(error.code === "EADDRINUSE" ? Object.assign(new Error(`port ${port} is already in use`), { code: "PORT_TAKEN" }) : error));
+    server.listen(port, "127.0.0.1", () => resolve(value));
   });
 }
 
@@ -73,7 +99,7 @@ function startFakeDiscord(port) {
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "not found" }));
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+  return listenOn(server, port);
 }
 
 // Fake bot handoff endpoint -- declares a fixed tier directly, no real
@@ -95,7 +121,7 @@ function startFakeBot(port, { tier = "admin", secret = HANDOFF_SECRET } = {}) {
     res.writeHead(404, { "content-type": "application/json" });
     res.end("{}");
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+  return listenOn(server, port);
 }
 
 // Fake Discord API for the HOSTED-BOT flow specifically -- distinct from
@@ -130,7 +156,7 @@ function startHostedBotFakeDiscord(port, { userId = USER_ID, guilds = [{ id: HOM
     res.writeHead(404, { "content-type": "application/json" });
     res.end(JSON.stringify({ error: "not found" }));
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve(server)));
+  return listenOn(server, port);
 }
 
 // Fake mentat-backend registration endpoint -- a real, local, listening
@@ -161,8 +187,11 @@ function startFakeMentatBackend(port, { status = 200, body = { ok: true }, statu
       res.end(JSON.stringify(body));
     });
   });
-  return new Promise((resolve) => server.listen(port, "127.0.0.1", () => resolve({ server, hits: () => hitCount, requests: () => requests })));
+  return listenOn(server, port, { server, hits: () => hitCount, requests: () => requests });
 }
+
+// The console each port was handed to, so waitForHealth can tell whose server answers on it.
+const consolesByPort = new Map();
 
 function startConsole(port, tempDir, extraEnv = {}) {
   const child = spawn(process.execPath, ["server.js"], {
@@ -180,13 +209,31 @@ function startConsole(port, tempDir, extraEnv = {}) {
   let logs = "";
   child.stdout.on("data", (c) => { logs += c; });
   child.stderr.on("data", (c) => { logs += c; });
-  return { child, logs: () => logs };
+  const closed = new Promise((resolve) => child.once("close", resolve));
+  const started = { child, logs: () => logs, closed };
+  consolesByPort.set(port, started);
+  return started;
 }
 
+// Waits until the console started for this port is healthy. An answer on the port only counts once
+// that console has said it is listening there: a console that lost the port exits with EADDRINUSE,
+// while whoever holds the port may well answer /api/health too.
 async function waitForHealth(port, timeoutMs = 20000) {
+  const owner = consolesByPort.get(port);
+  const listening = new RegExp(`API listening on http://[^\\s]*:${port}\\b`);
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return; } catch { /* not up yet */ }
+    if (owner && owner.child.exitCode !== null) {
+      await Promise.race([owner.closed, new Promise((r) => setTimeout(r, 1000))]);
+      const taken = owner.logs().includes("EADDRINUSE");
+      throw Object.assign(
+        new Error(taken ? `port ${port} was taken by another process before the console bound it` : `console exited with ${owner.child.exitCode} before it was healthy:\n${owner.logs().slice(-2000)}`),
+        { code: taken ? "PORT_TAKEN" : "CONSOLE_EXITED" }
+      );
+    }
+    if (!owner || listening.test(owner.logs())) {
+      try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return; } catch { /* not up yet */ }
+    }
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error("console did not become healthy in time");
@@ -807,4 +854,43 @@ test("hosted-bot/register retries exactly once against mentat-backend on a 503, 
     await closeServer(mentat.server);
     rmSync(tempDir, { recursive: true, force: true });
   }
+});
+
+// The flake behind #1631: getFreePort() can hand the Console's port to a fake server as well. The
+// fake binds first (the Console takes far longer to boot), the Console exits with EADDRINUSE, and
+// the fake answers /api/health with 200 like every other path, so the health wait passed on the
+// wrong server and the test then talked to it. (Both CI failures lasted about 14 ms: the first
+// health probe had already "passed".)
+test("a console whose port another server already holds is reported as taken, never mistaken for healthy", async () => {
+  const port = await getFreePort();
+  const squatter = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((resolve) => squatter.listen(port, "127.0.0.1", resolve));
+  const tempDir = mkdtempSync(join(tmpdir(), "hosted-bot-routes-e2e-porttaken-"));
+  const console_ = startConsole(port, tempDir);
+  try {
+    await assert.rejects(waitForHealth(port, 15000), (error) => error.code === "PORT_TAKEN");
+  } finally {
+    await stopProcess(console_.child);
+    await closeServer(squatter);
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("retryWhenPortTaken runs a test body again after a taken port, gives up after four tries, and leaves other errors alone", async () => {
+  const taken = () => Object.assign(new Error("port taken"), { code: "PORT_TAKEN" });
+
+  let runs = 0;
+  assert.equal(await retryWhenPortTaken(async () => { runs += 1; if (runs < 3) throw taken(); return "done"; }), "done");
+  assert.equal(runs, 3, "two taken ports, then a clean third run");
+
+  runs = 0;
+  await assert.rejects(retryWhenPortTaken(async () => { runs += 1; throw taken(); }), (error) => error.code === "PORT_TAKEN");
+  assert.equal(runs, 4, "a port that stays taken is reported after four tries, not retried forever");
+
+  runs = 0;
+  await assert.rejects(retryWhenPortTaken(async () => { runs += 1; throw new Error("real failure"); }), /real failure/);
+  assert.equal(runs, 1, "any other error fails at once");
 });
