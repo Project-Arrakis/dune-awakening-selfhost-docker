@@ -331,7 +331,7 @@ export function PlayerDetailTab({
               // An item that takes no grade can only sit at 0. A row stored before the rule may already hold a grade: it can keep it or be cleared.
               const held = Number(row.quality_level) || 0;
               return <label key={column}>Grade
-                <select className="package-item-durability-input" value={String(held)} onChange={(event) => setEditValues({ ...editValues, [column]: event.target.value })}>
+                <select className="package-item-durability-input" value={editValues[column] ?? String(held)} onChange={(event) => setEditValues({ ...editValues, [column]: event.target.value })}>
                   <option value="0">0</option>
                   {held !== 0 && <option value={String(held)}>{held}</option>}
                 </select>
