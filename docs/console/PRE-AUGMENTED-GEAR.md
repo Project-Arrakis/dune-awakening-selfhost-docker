@@ -205,9 +205,13 @@ The API does not derive compatibility tags from generic words such as
 `rifle`, `knife`, or `armor`. `inferredAugmentItemTags()` first uses the
 catalog's `equipmentSlots[templateId].tag` when the template has one; otherwise
 it resolves the item's catalog metadata name and performs a normalized
-exact-name lookup in the catalog's `methodItems` mapping. Items without a catalog mapping cannot use
-augments through the API. The frontend also checks `itemAliases` when matching
-known template IDs.
+exact-name lookup in the catalog's `methodItems` mapping, then looks the normalized template ID up in the
+catalog's `itemAliases` mapping (template ID to item tags) for items the display-name table does not cover.
+The picker (`augmentEligibility.ts`) reads the same three sources in the same order, and tests walk every
+`itemAliases` row through both. Items without a mapping cannot use augments through the API.
+
+A Give Multiple Items request is checked as a whole before any item is granted: one rejected augment refuses the
+set (HTTP 400, naming the item) and nothing is granted.
 
 Matching: `augmentTagsMatch()` uses `.some()` — ANY matching tag pair is
 sufficient. An augment tagged `Items.Holsters.RangedWeapons` matches an item
