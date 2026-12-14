@@ -5174,6 +5174,18 @@
         ]
       }
     ],
+    "(capacity unknown)": [
+      {
+        "file": "console/web/src/features/bases/BaseWaterTab.tsx",
+        "line": 126,
+        "nearby": [
+          "Containers",
+          "Water Volume",
+          "Water Fill",
+          "Blood Volume"
+        ]
+      }
+    ],
     "(Default)": [
       {
         "file": "console/web/src/features/maps/CombatSettingsNotice.tsx",
@@ -12346,7 +12358,7 @@
     "Blood Fill": [
       {
         "file": "console/web/src/features/bases/BaseWaterTab.tsx",
-        "line": 136,
+        "line": 140,
         "nearby": [
           "Water Fill",
           "Blood Volume"
@@ -12356,9 +12368,9 @@
     "Blood Volume": [
       {
         "file": "console/web/src/features/bases/BaseWaterTab.tsx",
-        "line": 134,
+        "line": 138,
         "nearby": [
-          "Water Volume",
+          "(capacity unknown)",
           "Water Fill",
           "Blood Fill"
         ]
@@ -17891,7 +17903,7 @@
           "refills that did not raise the water. Refill manually to check why, or turn auto-refill off and on to resume.",
           "No water storage at this base.",
           "Water Volume",
-          "Water Fill"
+          "(capacity unknown)"
         ]
       }
     ],
@@ -66817,10 +66829,10 @@
     "Water Fill": [
       {
         "file": "console/web/src/features/bases/BaseWaterTab.tsx",
-        "line": 126,
+        "line": 129,
         "nearby": [
-          "Containers",
           "Water Volume",
+          "(capacity unknown)",
           "Blood Volume",
           "Blood Fill"
         ]
@@ -66881,8 +66893,8 @@
         "nearby": [
           "No water storage at this base.",
           "Containers",
-          "Water Fill",
-          "Blood Volume"
+          "(capacity unknown)",
+          "Water Fill"
         ]
       }
     ],
