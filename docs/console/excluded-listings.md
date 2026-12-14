@@ -18,12 +18,14 @@ A listing is picked only when all of these hold:
 
 The exclusion set (one shared function in the API) is:
 
-- every item the game itself marks as not sellable (the `game-excluded` list in
-  `runtime/data/market-seed-exclusions.json`),
+- every item the game itself keeps off the Exchange and the Console's own additions
+  (`runtime/data/market-exchange-exclusions.json`, the same file the Market Bot reads),
 - Processed Ice,
-- Solaris Coin.
+- Solaris Coin (these two are built in, so a missing file cannot open the hole).
 
 Glacial Ice is **not** in the set: it is a farmed resource.
+
+The Market Bot's wider "unsafe template" list (NPC-only variants and the like) is not used: a player may list those.
 
 Anything else is never selected, whatever its price or age.
 
