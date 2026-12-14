@@ -1096,7 +1096,8 @@ async function updateCurrencyBalanceViaGameFunction(db, safeTable, rowRef, value
 // cleared; nothing already stored is rewritten. Only an id the shipped catalog (and, for durability, the shipped list)
 // knows is judged: an id they do not know (a newer game build, a modded item) is never refused beyond the 0 to 5 range.
 const ITEM_RULE_COLUMNS = new Set(["template_id", "quality_level", "stats"]);
-const DURABILITY_KEYS = ["MaxDurability", "DecayedMaxDurability", "CurrentDurability"];
+// The four keys a durability record carries. DecayedDurability is written by repair gear and read by repairTarget, so it counts.
+const DURABILITY_KEYS = ["MaxDurability", "DecayedMaxDurability", "CurrentDurability", "DecayedDurability"];
 
 function editRuleError(message) {
   const error = new Error(message);
@@ -1113,15 +1114,19 @@ function sameDurabilityRecord(a, b) {
   return DURABILITY_KEYS.every((key) => (a[key] === undefined) === (b[key] === undefined) && Number(a[key] ?? 0) === Number(b[key] ?? 0));
 }
 
+// A grade is a whole number 0 to 5 given as a number or a numeric string. Anything else ("", null, true, [5], 2.5) is a
+// client error here, never an unchanged value (Number("") is 0) and never a database error.
+function strictGrade(value) {
+  const isNumber = typeof value === "number" && Number.isInteger(value);
+  const isNumericString = typeof value === "string" && /^\s*-?\d+\s*$/.test(value);
+  const grade = isNumber ? value : isNumericString ? Number(value) : NaN;
+  if (!Number.isInteger(grade) || grade < 0 || grade > 5) throw editRuleError("Invalid grade: use a whole number from 0 to 5.");
+  return grade;
+}
+
 export function assertItemGradeEditAllowed({ templateId, currentGrade, nextGrade, templateChanged = false }) {
-  const next = Number(nextGrade);
-  if (!templateChanged && Number.isFinite(next) && next === Number(currentGrade)) return;
-  let grade;
-  try {
-    grade = intParam(nextGrade, "grade", 0, 5);
-  } catch (error) {
-    throw editRuleError(error.message);
-  }
+  const grade = strictGrade(nextGrade);
+  if (!templateChanged && grade === Number(currentGrade)) return;
   if (grade !== 0 && adminItemMetadata().has(String(templateId || "")) && !itemTakesGrade(templateId)) {
     throw editRuleError(`${templateId || "This item"} takes no grade, so it cannot be set to grade ${grade}. Leave the grade at 0.`);
   }
@@ -1139,12 +1144,22 @@ export function assertItemDurabilityEditAllowed({ before, after, templateChanged
     return;
   }
   if (!itemDurabilityJudged(after.templateId)) return;
-  const storedMax = (record) => Number(record.MaxDurability) > 0 ? Number(record.MaxDurability) : Number(record.DecayedMaxDurability) || 0;
-  const cap = Math.max(storedMax(was), 100);
-  if (storedMax(now) > cap) throw editRuleError(`${label}: the maximum durability is set by the game when the item is created and cannot be raised.`);
-  const current = Number(now.CurrentDurability ?? storedMax(now));
-  if (!Number.isFinite(current) || current < 0 || current > storedMax(now)) {
-    throw editRuleError(`${label}: current durability must be between 0 and the stored maximum (${storedMax(now)}).`);
+  const num = (record, key) => Number(record[key] ?? 0);
+  // The stored maximum is what the row holds (MaxDurability, or DecayedMaxDurability when that is zero), the same as the
+  // inventory route. Only a row that holds none may be given the game's 100.
+  const storedMax = (record) => (num(record, "MaxDurability") > 0 ? num(record, "MaxDurability") : num(record, "DecayedMaxDurability"));
+  const cap = storedMax(was) > 0 ? storedMax(was) : 100;
+  const refuse = (what) => { throw editRuleError(`${label}: ${what}`); };
+  for (const key of DURABILITY_KEYS) {
+    const value = num(now, key);
+    if (!Number.isFinite(value) || value < 0) refuse("durability values must be numbers from 0 up.");
+  }
+  if (num(now, "MaxDurability") > cap) refuse("the maximum durability is set by the game when the item is created and cannot be raised.");
+  const decayedCap = num(was, "DecayedMaxDurability") > 0 ? num(was, "DecayedMaxDurability") : cap;
+  if (num(now, "DecayedMaxDurability") > decayedCap) refuse("the decayed maximum durability cannot be raised.");
+  const nowMax = storedMax(now);
+  if (num(now, "CurrentDurability") > nowMax || num(now, "DecayedDurability") > nowMax) {
+    refuse(`current durability must be between 0 and the stored maximum (${nowMax}).`);
   }
 }
 
@@ -1158,7 +1173,8 @@ async function assertItemRowEditAllowed(db, safeTable, rowRef, values) {
   const found = result.rows[0];
   if (!found) return;
   const has = (key) => Object.prototype.hasOwnProperty.call(values, key);
-  const nextTemplate = has("template_id") && values.template_id != null && values.template_id !== "" ? String(values.template_id) : found.template_id;
+  if (has("template_id") && (typeof values.template_id !== "string" || !values.template_id.trim())) throw editRuleError("The template id cannot be empty.");
+  const nextTemplate = has("template_id") ? values.template_id : found.template_id;
   const templateChanged = nextTemplate !== found.template_id;
   let nextStats = found.stats;
   if (has("stats")) {
