@@ -11922,7 +11922,8 @@ function validateAugmentIds(augments) {
 
 function isStandaloneAugmentTemplate(templateId) {
   const id = String(templateId || "");
-  return Boolean(augmentCompatibilityCatalog().augments[id]) || /^T\d+_Augment_/i.test(id);
+  // The T6_Augment_*_Schematic rows share the prefix but are schematics of an augment, not augment items.
+  return Boolean(augmentCompatibilityCatalog().augments[id]) || (/^T\d+_Augment_/i.test(id) && !/_schematic$/i.test(id));
 }
 
 function normalizeStandaloneAugmentQuality(templateId, qualityLevel) {
@@ -12009,8 +12010,25 @@ function equipmentAugmentProfile(templateId) {
   return Object.hasOwn(equipment, templateId) ? equipment[templateId] : undefined;
 }
 
+// What kind of item this is. A catalog id is classified by the catalog row's own category and source (the
+// game's data); only an id the catalog does not know falls back to the name keywords below. The keywords
+// alone put about 380 catalog rows (building patents, contracts, customizations, ArmorPack consumables, vehicle
+// parts) into clothing or weapon because a name held "chest", "armor", "top" and the like (review of #1637).
+// A standalone augment (category weapons, source Augments) is neither a weapon nor clothing.
 export function augmentItemKindForTemplate(templateId) {
   const metadata = augmentTemplateMetadata(templateId);
+  if (metadata.category) {
+    const row = String(metadata.category).toLowerCase();
+    const origin = String(metadata.source || "").toLowerCase();
+    if (row === "schematics" || origin === "schematics") return "schematic";
+    if (row === "clothing") return "clothing";
+    if (row === "weapons" && origin !== "augments") return "weapon";
+    return "other";
+  }
+  return augmentItemKindByName(templateId, metadata);
+}
+
+function augmentItemKindByName(templateId, metadata) {
   const category = String(metadata.category || "").toLowerCase();
   const source = String(metadata.source || "").toLowerCase();
   const text = augmentItemText(templateId);
