@@ -26,3 +26,23 @@ describe('inventory template information',()=>{
   expect(trigger).toHaveAttribute('aria-expanded','false');
  });
 });
+
+// #1640: the edit cell's grade picker follows the server's takes_grade flag on the row.
+describe('inventory edit grade picker',()=>{
+ const edit=(extra:Record<string,unknown>)=>{
+  render(<PlayerDetailTab playerId="101" data={{capabilities:{inventory:true}}} rows={[{...row,...extra}]} emptyMessage="No items" onReload={vi.fn()} onError={vi.fn()} confirmAction={vi.fn().mockResolvedValue(false)} formatMutationResult={()=>''} />);
+  fireEvent.click(screen.getByRole('button',{name:'Edit item'}));
+  return screen.getByLabelText('Grade') as HTMLSelectElement;
+ };
+ it('is disabled at 0 for an item that takes no grade',()=>{
+  const grade=edit({takes_grade:false,quality_level:5});
+  expect(grade.disabled).toBe(true);
+  expect(grade.value).toBe('0');
+ });
+ it('stays enabled for gear, and for a row from an older API that has no flag',()=>{
+  expect(edit({takes_grade:true,template_id:'AtreLMG1'}).disabled).toBe(false);
+ });
+ it('stays enabled when the row carries no flag',()=>{
+  expect(edit({}).disabled).toBe(false);
+ });
+});

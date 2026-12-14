@@ -20,6 +20,9 @@ export type CatalogItem = {
   // The give forms ask before sending a quantity above the stack size.
   stackSize?: number;
   volume?: number;
+  // From the API (itemTakesGrade): false for an item a grade means nothing on, such as a resource.
+  // Absent from an older API, which leaves the grade picker as it was.
+  takesGrade?: boolean;
 };
 
 // Shared module-level cache: the full catalog (~2,600 items) is identical
@@ -331,7 +334,15 @@ export function packageItemTextLine(item: { itemName?: string; itemId?: string; 
   return `${item.itemId || item.itemName || ""},${Number(item.quantity) || 1},${itemGrade(item)},${augments},${augmentQuality}`;
 }
 
-export function ItemGradeSelect({ value, onChange, minGrade = 0, disabled = false, emptyWhenDisabled = false }: { value: string; onChange: (value: string) => void; minGrade?: number; disabled?: boolean; emptyWhenDisabled?: boolean }) {
+// An item whose catalog row says it takes no grade (a resource, for one): the server stores 0 for it whatever is sent.
+export function catalogItemTakesNoGrade(item?: { takesGrade?: boolean; takes_grade?: boolean } | null) {
+  return item?.takesGrade === false || item?.takes_grade === false;
+}
+
+export function ItemGradeSelect({ value, onChange, minGrade = 0, disabled = false, emptyWhenDisabled = false, takesGrade = true }: { value: string; onChange: (value: string) => void; minGrade?: number; disabled?: boolean; emptyWhenDisabled?: boolean; takesGrade?: boolean }) {
+  if (!takesGrade) {
+    return <select className="package-item-durability-input" value="0" disabled title="This item takes no grade" onChange={() => undefined}><option value="0">0</option></select>;
+  }
   const min = Math.max(0, Math.min(5, Math.trunc(Number(minGrade) || 0)));
   const selected = Math.max(min, normalizeItemGrade(value));
   const selectedValue = disabled && emptyWhenDisabled ? "" : String(selected);
