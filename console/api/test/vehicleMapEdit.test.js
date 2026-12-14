@@ -52,7 +52,8 @@ function rig({ target = HAGGA, fail = {}, lock = createKeyedLock(), liveTarget, 
         if (!stopLeavesRunning) state.connected = false;
         throw new Error("stop timed out");
       }
-      state.connected = false;
+      // a map whose connection lingers (downAfterPolls) is still connected when the stop command returns
+      state.connected = downAfterPolls ? true : false;
     },
     start: async () => {
       log.push("start");
@@ -75,7 +76,7 @@ function rig({ target = HAGGA, fail = {}, lock = createKeyedLock(), liveTarget, 
 test("a vehicle edit on a running map: backup, stop, write, start, and the map ends running", async () => {
   const { deps, log, state } = rig();
   const result = await runVehiclePartEdit(deps);
-  assert.deepEqual(log, ["inspect", "backup", "inspect", "stop", "write", "start"]);
+  assert.deepEqual(log, ["inspect", "backup", "inspect", "stop", "inspect", "write", "start"]);
   assert.equal(state.connected, true);
   assert.equal(result.backupCreated, true);
   assert.equal(result.mapServersRestarted, 1);
@@ -127,9 +128,9 @@ test("a stop that fails while the map's connection lingers: the map is read agai
   assert.equal(state.connected, true);
 });
 
-test("a stop that fails with the map still running after every read does not start it, and writes nothing", async () => {
+test("a stop that fails with the map still running after every read does not start it, writes nothing and says to check Server Control", async () => {
   const { deps, log, state } = rig({ fail: { stop: true }, stopLeavesRunning: true });
-  await assert.rejects(() => runVehiclePartEdit(deps), /stop timed out/);
+  await assert.rejects(() => runVehiclePartEdit(deps), (error) => /stop timed out/.test(error.message) && /Server Control/.test(error.message) && /still be shutting down/.test(error.message) && /Survival_1/.test(error.message));
   assert.equal(pollsAfterStop(log), 3);
   assert.ok(!log.includes("start"));
   assert.ok(!log.includes("write"));
@@ -178,7 +179,7 @@ test("a map that is not running needs no acknowledgement", async () => {
 test("a write that fails after the map was stopped still starts the map and reports the write error", async () => {
   const { deps, log, state } = rig({ fail: { write: true } });
   await assert.rejects(() => runVehiclePartEdit(deps), /write failed/);
-  assert.deepEqual(log.slice(-3), ["stop", "write", "start"]);
+  assert.deepEqual(log.slice(-4), ["stop", "inspect", "write", "start"]);
   assert.equal(state.connected, true);
 });
 
@@ -348,4 +349,32 @@ test("a part edit says how many unusable stored entries the rewrite dropped", as
   const clean = rig();
   clean.deps.write = async () => ({ ok: true, droppedStoredEntries: 0 });
   assert.doesNotMatch((await runVehiclePartEdit(clean.deps)).message, /stored augment/);
+});
+
+// Round 3 (3): a stop that succeeds can return before the map's database connection is gone, and the write refuses a
+// map that is still connected. So after a good stop the map is read until it is down, for a bounded time.
+test("after a good stop the map is read until it is down, and the write waits for that", async () => {
+  const { deps, log, state } = rig({ downAfterPolls: 3 });
+  const result = await runVehiclePartEdit(deps);
+  const afterStop = log.slice(log.indexOf("stop") + 1);
+  assert.deepEqual(afterStop, ["inspect", "sleep", "inspect", "sleep", "inspect", "write", "start"]);
+  assert.equal(result.mapServersRestarted, 1);
+  assert.equal(state.connected, true);
+});
+
+test("the wait after a good stop is bounded: five reads, then the write goes ahead and the database check decides", async () => {
+  const { deps, log } = rig({ downAfterPolls: 99 });
+  await runVehiclePartEdit(deps);
+  assert.equal(pollsAfterStop(log), 5);
+  assert.ok(log.includes("write"), "the write is attempted; the database refuses it if the map is still connected");
+  assert.equal(log.at(-1), "start", "and the map is started again either way");
+});
+
+test("a part edit names the repeated augments and the unnamed entries the rewrite removed", async () => {
+  const { deps } = rig();
+  deps.write = async () => ({ ok: true, droppedStoredEntries: 3, droppedRepeatedAugments: ["T6_Augment_Vehicle_HeatReduction1"], droppedUnnamedEntries: 2 });
+  const result = await runVehiclePartEdit(deps);
+  assert.match(result.message, /3 stored augment entries/);
+  assert.match(result.message, /a repeat of T6_Augment_Vehicle_HeatReduction1/);
+  assert.match(result.message, /2 with no name/);
 });

@@ -63,9 +63,8 @@ test("the console refuses a vehicle on a partition it cannot verify, in one help
 
 // The behaviour (a running map is not stopped without the acknowledgement) is run in vehicleMapEdit.test.js; this only
 // checks that the request's acknowledgeMapStop reaches it and that the error's code and map reach the response body.
-test("the request's acknowledgeMapStop reaches the part edit, and a conflict's code and map reach the response", () => {
+test("the request's acknowledgeMapStop reaches the part edit, and the wrapper answers through mutationFailure.js", () => {
   const edit = functionBody(serverSource, "applyVehicleModuleAugments");
   assert.match(edit, /acknowledgedMap: typeof body\?\.acknowledgeMapStop === "string" \? body\.acknowledgeMapStop : ""/);
-  const conflict = functionBody(serverSource, "conflictCode");
-  assert.match(conflict, /String\(error\.map\)/);
+  assert.match(serverSource, /import \{ conflictCode, mutationFailureStatus \} from "\.\/mutationFailure\.js"/);
 });

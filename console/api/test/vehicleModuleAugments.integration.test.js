@@ -391,7 +391,7 @@ test("real PostgreSQL: a write while the vehicle's map server is connected is re
     const client = await pool.connect();
     try {
       await client.query("set application_name = 'DuneSandbox - fixture-server'");
-      await assert.rejects(() => apply(db, [AIR]), /is running, so the part was not changed/);
+      await assert.rejects(() => apply(db, [AIR]), /still connected to the database, so the part was not changed/);
       assert.deepEqual(await snapshot(pool), before);
     } finally {
       client.release(true); // closes the connection, so its application_name does not stay in the pool
@@ -432,6 +432,8 @@ test("real PostgreSQL: duplicate and nameless stored augment entries are counted
     await pool.query("update dune.vehicle_modules set stats = jsonb_set(stats, '{FAugmentedItemStats}', $1::jsonb) where id = 3", [JSON.stringify(damaged)]);
     const result = await augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments: [HEAT, ARMOR], augmentQuality: 2 });
     assert.equal(result.droppedStoredEntries, 3);
+    assert.deepEqual(result.droppedRepeatedAugments, [HEAT]);
+    assert.equal(result.droppedUnnamedEntries, 2);
     const after = (await stats(pool, 3)).FAugmentedItemStats[1];
     assert.deepEqual(after.AppliedAugments, [{ Name: HEAT }, { Name: ARMOR }]);
   });
@@ -441,5 +443,24 @@ test("real PostgreSQL: a clean stored list reports no dropped entries", async (t
   await withDatabase(t, async (db) => {
     const result = await augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments: [HEAT, ARMOR], augmentQuality: 2 });
     assert.equal(result.droppedStoredEntries, 0);
+  });
+});
+
+// Round 3 (4): a repeat of an augment the edit itself removes is not an extra loss.
+test("real PostgreSQL: a repeated stored augment that the edit removes is not counted as dropped by the rewrite", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    const repeated = [[], {
+      AppliedAugments: [{ Name: HEAT }, { Name: HEAT }],
+      AppliedAugmentRollData: [{ StatRolls: [0.5], AppliedEffectIndices: [] }, { StatRolls: [0.5], AppliedEffectIndices: [] }],
+      AppliedAugmentQualities: [5, 5]
+    }];
+    await pool.query("update dune.vehicle_modules set stats = jsonb_set(stats, '{FAugmentedItemStats}', $1::jsonb) where id = 3", [JSON.stringify(repeated)]);
+    const replaced = await augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments: [ARMOR], augmentQuality: 2 });
+    assert.equal(replaced.droppedStoredEntries, 0);
+    assert.deepEqual(replaced.droppedRepeatedAugments, []);
+    await pool.query("update dune.vehicle_modules set stats = jsonb_set(stats, '{FAugmentedItemStats}', $1::jsonb) where id = 3", [JSON.stringify(repeated)]);
+    const kept = await augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments: [HEAT], augmentQuality: 2 });
+    assert.equal(kept.droppedStoredEntries, 1);
+    assert.deepEqual(kept.droppedRepeatedAugments, [HEAT]);
   });
 });
