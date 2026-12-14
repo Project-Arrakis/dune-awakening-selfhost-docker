@@ -12380,6 +12380,13 @@ function requireVehicleModuleAugmentable(templateId, augmentIds) {
   validateAugmentsForTemplate(templateId, augmentIds);
 }
 
+// How many stored entries the rewrite will drop: entries with no name and repeats of a name already seen.
+function unusableStoredAugmentEntries(stats) {
+  const applied = stats?.FAugmentedItemStats?.[1]?.AppliedAugments;
+  if (!Array.isArray(applied)) return 0;
+  return applied.length - installedVehicleModuleAugments(stats).size;
+}
+
 function installedVehicleModuleAugments(stats) {
   const payload = stats?.FAugmentedItemStats?.[1];
   const applied = Array.isArray(payload?.AppliedAugments) ? payload.AppliedAugments : [];
@@ -12444,17 +12451,9 @@ function vehicleModuleAugmentInput({ vehicleId, moduleId, augments, augmentQuali
   };
 }
 
-// The read-only half of the edit, run before the route takes a backup or stops
-// a map: the same ownership, offline, state and fit rules as the write, plus
-// the map partition the vehicle lives on so the route knows what to stop.
-export async function inspectVehicleModuleAugment(db, playerId, options = {}) {
-  await requireCapability(await supportsVehicleModuleAugment(db), VEHICLE_MODULE_AUGMENT_UNSUPPORTED);
-  const { vehicleId, moduleId, augmentIds } = vehicleModuleAugmentInput(options);
-  const player = await resolvePlayerMutationTarget(db, playerId);
-  requireOfflinePlayer(player, "Apply vehicle augments");
-  const row = await loadVehicleModuleForAugment(db, player, vehicleId, moduleId);
-  requireVehicleModuleAugmentable(row.template_id, augmentIds);
-  await requireAugmentSlotUpdate(db, row.template_id);
+// Where a vehicle lives and whether that map's server is connected to the database right now. Read by the preflight
+// and again inside the write transaction.
+async function vehicleMapPlacement(db, vehicleId) {
   const hasWorldPartitions = await tableExists(db, "world_partition");
   const actorColumns = await columnsFor(db, "actors");
   const placement = await db.query(`
@@ -12471,12 +12470,6 @@ export async function inspectVehicleModuleAugment(db, playerId, options = {}) {
     where a.id = $1::bigint`, [vehicleId]);
   const place = placement.rows[0] || {};
   return {
-    ok: true,
-    player,
-    vehicleId,
-    module: { id: moduleId, templateId: row.template_id },
-    augments: augmentIds,
-    previous: [...installedVehicleModuleAugments(row.stats).keys()],
     target: {
       partitionId: Number(place.partition_id || 0),
       actorMap: String(place.actor_map || ""),
@@ -12485,6 +12478,30 @@ export async function inspectVehicleModuleAugment(db, playerId, options = {}) {
       connected: place.connected === true || place.connected === "t"
     },
     restartSupported: hasWorldPartitions && actorColumns.has("partition_id")
+  };
+}
+
+// The read-only half of the edit, run before the route takes a backup or stops
+// a map: the same ownership, offline, state and fit rules as the write, plus
+// the map partition the vehicle lives on so the route knows what to stop.
+export async function inspectVehicleModuleAugment(db, playerId, options = {}) {
+  await requireCapability(await supportsVehicleModuleAugment(db), VEHICLE_MODULE_AUGMENT_UNSUPPORTED);
+  const { vehicleId, moduleId, augmentIds } = vehicleModuleAugmentInput(options);
+  const player = await resolvePlayerMutationTarget(db, playerId);
+  requireOfflinePlayer(player, "Apply vehicle augments");
+  const row = await loadVehicleModuleForAugment(db, player, vehicleId, moduleId);
+  requireVehicleModuleAugmentable(row.template_id, augmentIds);
+  await requireAugmentSlotUpdate(db, row.template_id);
+  const { target, restartSupported } = await vehicleMapPlacement(db, vehicleId);
+  return {
+    ok: true,
+    player,
+    vehicleId,
+    module: { id: moduleId, templateId: row.template_id },
+    augments: augmentIds,
+    previous: [...installedVehicleModuleAugments(row.stats).keys()],
+    target,
+    restartSupported
   };
 }
 
@@ -12498,6 +12515,13 @@ export async function augmentVehicleModule(db, playerId, options = {}) {
     const player = await resolvePlayerMutationTarget(tx, playerId);
     requireOfflinePlayer(player, "Apply vehicle augments");
     const row = await loadVehicleModuleForAugment(tx, player, vehicleId, moduleId, { lock: true });
+    // The route stops a running map before it writes, but a map can be started again by something else (Server Control,
+    // another tool) after that check. The game keeps a loaded vehicle's parts in memory and would overwrite the edit, so
+    // a map that is connected now stops the write. Nothing has been changed yet: the transaction rolls back.
+    const placement = await vehicleMapPlacement(tx, vehicleId);
+    if (placement.restartSupported && placement.target.partitionId > 0 && placement.target.connected) {
+      throw new Error(`The vehicle's map (${placement.target.partitionMap || placement.target.actorMap || "partition " + placement.target.partitionId}) is running, so the part was not changed. Stop the map and try again.`);
+    }
     const templateId = row.template_id;
     requireVehicleModuleAugmentable(templateId, augmentIds);
     await requireAugmentSlotUpdate(tx, templateId);
@@ -12525,7 +12549,11 @@ export async function augmentVehicleModule(db, playerId, options = {}) {
       "update dune.vehicle_modules set stats = jsonb_set(stats, '{FAugmentedItemStats}', $1::jsonb, true) where id = $2::bigint",
       [JSON.stringify(augmented), moduleId]
     );
-    return { ok: true, vehicleId, moduleId, templateId, augments: augmentIds, augmentQuality: quality, previous: [...installed.keys()] };
+    return {
+      ok: true, vehicleId, moduleId, templateId, augments: augmentIds, augmentQuality: quality, previous: [...installed.keys()],
+      // Reported, not dropped silently: stored entries the rewrite removed because they repeat a name or have none.
+      droppedStoredEntries: augmentIds.length > 0 ? unusableStoredAugmentEntries(existing) : 0
+    };
   });
 }
 

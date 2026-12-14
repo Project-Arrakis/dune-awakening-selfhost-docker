@@ -11,12 +11,32 @@
 
 const unlabeled = (target) => target.partitionMap || target.actorMap || `Partition ${target.partitionId}`;
 
+const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const SETTLE_ATTEMPTS = 3;
+const SETTLE_DELAY_MS = 2000;
+
+// After a stop that failed: is the map down? A stop can time out after the server went away, and the map's database
+// connection can linger for a moment, so one read is not enough. It is read up to SETTLE_ATTEMPTS times with a short
+// pause: "down" as soon as one read says so, "running" if every read says so, and "unknown" the moment a read throws.
+async function settleStoppedState(target, isDown, sleep) {
+  for (let attempt = 0; attempt < SETTLE_ATTEMPTS; attempt += 1) {
+    try {
+      if (await isDown(target)) return "down";
+    } catch {
+      return "unknown";
+    }
+    if (attempt < SETTLE_ATTEMPTS - 1) await sleep(SETTLE_DELAY_MS);
+  }
+  return "running";
+}
+
 // Stops each target, runs write(), and starts back what it stopped. A stop that fails may still have taken the map
-// down (it can time out after the server went away), so the map is read again and counted as stopped unless it is
-// plainly still running; a map whose state cannot be read is counted as stopped, because a map left down is worse
-// than a start sent to a running one.
-export async function runWithStoppedMaps({ targets, stop, start, isDown, write, label = unlabeled, redact = (message) => message }) {
+// down, so the map is read again (see settleStoppedState): a map seen down is started again, a map seen running is
+// left running, and a map whose state cannot be read gets NO start (a start sent to a map that may be running is
+// worse than leaving the choice to the operator): the error says to check Server Control.
+export async function runWithStoppedMaps({ targets, stop, start, isDown, write, label = unlabeled, redact = (message) => message, sleep = realSleep }) {
   const stopped = [];
+  const unknownState = [];
   let operationError = null;
   let result = null;
   try {
@@ -25,13 +45,9 @@ export async function runWithStoppedMaps({ targets, stop, start, isDown, write, 
         await stop(target);
         stopped.push(target);
       } catch (error) {
-        let down = true;
-        try {
-          down = await isDown(target);
-        } catch {
-          down = true;
-        }
-        if (down) stopped.push(target);
+        const state = await settleStoppedState(target, isDown, sleep);
+        if (state === "down") stopped.push(target);
+        if (state === "unknown") unknownState.push(target);
         throw error;
       }
     }
@@ -48,17 +64,38 @@ export async function runWithStoppedMaps({ targets, stop, start, isDown, write, 
     }
   }
   if (operationError) {
-    if (restartFailures.length) throw new Error(`${operationError.message} Affected map restart also failed: ${restartFailures.join("; ")}`);
-    throw operationError;
+    let message = operationError.message;
+    if (restartFailures.length) message += ` Affected map restart also failed: ${restartFailures.join("; ")}`;
+    if (unknownState.length) message += ` The state of ${unknownState.map(label).join(", ")} could not be read after the failed stop, so it was not started: check Server Control.`;
+    if (message === operationError.message) throw operationError;
+    throw new Error(message);
   }
   return { result, stopped, restartFailures };
 }
 
+// The refusal for a request that would stop a running map without naming it. It is a conflict with a code and the map
+// so a client can ask the operator and send the same request again with acknowledgeMapStop set to that map.
+function mapStopRequiredError(target) {
+  const map = String(target.partitionMap);
+  const error = new Error(`Applying this edit stops ${map} and disconnects every player on it. Confirm the stop to continue.`);
+  error.conflict = true;
+  error.code = "map_stop_required";
+  error.map = map;
+  return error;
+}
+
 // One part edit: look, take the map's turn, back up, look again, then stop (only if running), write, start.
 // inspect() returns { target: { partitionId, partitionMap, actorMap, connected } , restartSupported }.
-export async function runVehiclePartEdit({ lock, inspect, requireVerifiable, assertNotDeletePending, mapKeyOf, backup, stop, start, write, label = unlabeled, redact }) {
+export async function runVehiclePartEdit({ lock, inspect, requireVerifiable, assertNotDeletePending, mapKeyOf, backup, stop, start, write, label = unlabeled, redact, acknowledgedMap = "", sleep }) {
   const preflight = await inspect();
   requireVerifiable(preflight);
+  // Stopping a map disconnects every player on it, so a request that would do that must say so by naming the map.
+  const requireStopAcknowledged = (target) => {
+    if (target.partitionId > 0 && target.connected && String(acknowledgedMap || "") !== String(target.partitionMap)) {
+      throw mapStopRequiredError(target);
+    }
+  };
+  requireStopAcknowledged(preflight.target);
   const mapKey = mapKeyOf(preflight.target);
   return lock.run(mapKey ? [mapKey] : [], async () => {
     await backup();
@@ -69,14 +106,19 @@ export async function runVehiclePartEdit({ lock, inspect, requireVerifiable, ass
     const live = liveInspection.target;
     if (mapKeyOf(live) !== mapKey) throw new Error("The vehicle moved to another map while the edit was waiting. Try again.");
     assertNotDeletePending();
+    // A map that started while the edit waited needs the same acknowledgement as one that was running at the start.
+    requireStopAcknowledged(live);
     const targets = live.partitionId > 0 && live.connected ? [live] : [];
     const { result, stopped, restartFailures } = await runWithStoppedMaps({
-      targets, stop, start, write, label, redact,
+      targets, stop, start, write, label, redact, sleep,
       isDown: async () => {
         const again = await inspect();
         return !again.target.connected;
       }
     });
+    const droppedNote = result?.droppedStoredEntries > 0
+      ? ` ${result.droppedStoredEntries} stored augment ${result.droppedStoredEntries === 1 ? "entry" : "entries"} on this part (a repeated name or an entry with no name) ${result.droppedStoredEntries === 1 ? "was" : "were"} removed by the rewrite.`
+      : "";
     return {
       ...result,
       backupCreated: true,
@@ -84,17 +126,17 @@ export async function runVehiclePartEdit({ lock, inspect, requireVerifiable, ass
       restartedMaps: stopped.map(label),
       restartFailures,
       message: restartFailures.length
-        ? `Vehicle part augments were saved, but the affected map did not restart: ${restartFailures.join("; ")}`
+        ? `Vehicle part augments were saved, but the affected map did not restart: ${restartFailures.join("; ")}${droppedNote}`
         : stopped.length
-          ? "Vehicle part augments were saved and the affected map server was restarted."
-          : "Vehicle part augments were saved. The vehicle's map was not running."
+          ? `Vehicle part augments were saved and the affected map server was restarted.${droppedNote}`
+          : `Vehicle part augments were saved. The vehicle's map was not running.${droppedNote}`
     };
   });
 }
 
 // Vehicle decay repair: the same turn-taking and the same stop and restart steps, over every map the repair touches.
 // inspect() returns { eligible, restartSupported, targets: [{ partitionId, partitionMap, actorMap, connected }] }.
-export async function runVehicleDecayRepair({ lock, inspect, mapKeyOf, repairWithoutMaps, stop, start, isDown, write, label = unlabeled, redact }) {
+export async function runVehicleDecayRepair({ lock, inspect, mapKeyOf, repairWithoutMaps, stop, start, isDown, write, label = unlabeled, redact, sleep }) {
   const firstLook = await inspect();
   if (!firstLook.eligible) return repairWithoutMaps();
   const lockKeys = [...new Set(firstLook.targets.filter((target) => target.partitionId > 0).map(mapKeyOf).filter(Boolean))];
@@ -117,7 +159,7 @@ export async function runVehicleDecayRepair({ lock, inspect, mapKeyOf, repairWit
     // its in-memory vehicle state can no longer overwrite PostgreSQL; only partitions stopped here are started again,
     // preserving maps that were already intentionally down.
     const running = inspection.targets.filter((target) => target.partitionId > 0 && target.connected);
-    const { result, stopped, restartFailures } = await runWithStoppedMaps({ targets: running, stop, start, isDown, write, label, redact });
+    const { result, stopped, restartFailures } = await runWithStoppedMaps({ targets: running, stop, start, isDown, write, label, redact, sleep });
     return {
       ...result,
       mapServersRestarted: stopped.length,

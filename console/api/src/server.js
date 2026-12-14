@@ -6778,6 +6778,7 @@ async function applyVehicleModuleAugments(playerId, body) {
       if (vehicleDeletePending(Number(body?.vehicleId))) throw new Error(VEHICLE_DELETE_PENDING_MESSAGE);
     },
     mapKeyOf: vehicleMapLockKey,
+    acknowledgedMap: typeof body?.acknowledgeMapStop === "string" ? body.acknowledgeMapStop : "",
     backup: () => runDune(config, buildDuneArgs("backupCreate"), { env: { DB_BACKUP_ORIGIN: "restore-safety" } }),
     stop: (target) => runVehicleRepairRestartCommand(vehicleRepairRestartCommands(target).stop),
     start: (target) => runVehicleRepairRestartCommand(vehicleRepairRestartCommands(target).start),
@@ -8558,7 +8559,8 @@ async function blueprintsDeleteRoute(req, res, path) {
 
 // The machine-readable code of a conflict error (for example research_locked_by_game), or nothing for any other error.
 function conflictCode(error) {
-  return error?.conflict && error.code ? { code: String(error.code) } : {};
+  if (!(error?.conflict && error.code)) return {};
+  return error.map ? { code: String(error.code), map: String(error.map) } : { code: String(error.code) };
 }
 
 async function directDbMutation(req, res, action, phrase, fn, meta = {}) {

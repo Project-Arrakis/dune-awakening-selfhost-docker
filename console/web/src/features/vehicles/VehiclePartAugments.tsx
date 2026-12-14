@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { adminApi } from "../../api/admin";
+import { ApiError } from "../../api/client";
 import { playersApi } from "../../api/players";
 import type { VehicleModule, VehicleRow } from "../../api/vehicles";
 import { AugmentDropdown } from "../../components/common/AugmentDropdown";
@@ -77,8 +78,9 @@ export function VehiclePartAugments({ vehicle, module, confirmAction, onError, o
   const nameOf = (id: string) => catalog.find((entry) => entry.id === id)?.name || readableAugment(id);
   const unchanged = selected.length === installed.length && selected.every((id) => installed.includes(id));
   const vehicleLabel = String(vehicle.name || `vehicle ${vehicle.id}`);
-  // A vehicle on a map is edited by stopping that map. The Console has no reliable count of the players on a map, so
-  // it always says so and asks again; a stored or unloaded vehicle is on no map and nothing is stopped.
+  // A vehicle on a map is edited by stopping that map if it is running. The Console has no reliable count of the players
+  // on a map, so the first warning names the map; the API then refuses until a running map's stop is acknowledged by
+  // name, and only that refusal opens the second, dangerous confirmation. A stored or unloaded vehicle is on no map.
   const mapName = Number(vehicle.partition_id) > 0 ? String(vehicle.map || `partition ${vehicle.partition_id}`) : "";
 
   function openEditor() {
@@ -111,31 +113,36 @@ export function VehiclePartAugments({ vehicle, module, confirmAction, onError, o
       setApplying(false);
       return;
     }
-    if (mapName) {
-      const stopConfirmed = await confirmAction(
-        `Stop ${mapName} and disconnect every player on it?`,
-        {
-          title: "Disconnect Players",
-          confirmLabel: `Stop ${mapName} and apply`,
-          danger: true,
-          warning: `Everyone playing on ${mapName} is kicked while it restarts, which can take several minutes. The Console cannot tell you how many players are on it.`,
-          details: [{ label: "Map", value: mapName, tone: "danger" }]
-        }
-      );
-      if (!stopConfirmed) {
-        setApplying(false);
-        return;
-      }
-    }
     setMessage("");
     try {
-      const response = await playersApi.augmentVehicleModule(ownerPlayerId, {
+      const request = {
         vehicleId: String(vehicle.id),
         moduleId: String(module.moduleId),
         augments: selected,
         augmentQuality: Number(grade) || 1,
         confirmation: "APPLY AUGMENTS"
-      });
+      };
+      let response;
+      try {
+        response = await playersApi.augmentVehicleModule(ownerPlayerId, request);
+      } catch (error) {
+        // The API refuses to stop a running map unless the request names it. Only then is the operator asked, so a
+        // vehicle whose map is not running (nothing to stop) is edited after the one confirmation above.
+        const stopMap = error instanceof ApiError && error.body?.code === "map_stop_required" ? String(error.body.map || "") : "";
+        if (!stopMap) throw error;
+        const stopConfirmed = await confirmAction(
+          `Stop ${stopMap} and disconnect every player on it?`,
+          {
+            title: "Disconnect Players",
+            confirmLabel: `Stop ${stopMap} and apply`,
+            danger: true,
+            warning: `${stopMap} is running. Everyone playing on it is kicked while it restarts, which can take several minutes. The Console cannot tell you how many players are on it.`,
+            details: [{ label: "Map", value: stopMap, tone: "danger" }]
+          }
+        );
+        if (!stopConfirmed) return;
+        response = await playersApi.augmentVehicleModule(ownerPlayerId, { ...request, acknowledgeMapStop: stopMap });
+      }
       const text = String((response.result as { message?: string } | undefined)?.message || "");
       setMessage(text);
       setOpen(false);
