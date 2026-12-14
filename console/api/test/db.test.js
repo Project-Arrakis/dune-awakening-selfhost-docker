@@ -10623,6 +10623,8 @@ function fakeMutationDb(calls, fixtures = {}) {
     async query(text, values = []) {
       calls.push({ text, values });
       if (text.includes("to_regclass")) return { rows: [{ exists: true }] };
+      // The Storage tab ownership check (#1638): the fake storage is always a listed Storage container.
+      if (text.includes("lower(p.building_type) = any($2::text[])") && text.includes("p.is_hologram = false")) return { rows: [{ "?column?": 1 }] };
       if (text.includes("to_regprocedure")) {
         const signature = String(values[0] || "");
         if (signature.includes("create_or_update_tutorial_entry")) {
