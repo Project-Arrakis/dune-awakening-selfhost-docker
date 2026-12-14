@@ -116,3 +116,47 @@ for (const [label, run] of PATHS) {
     });
   });
 }
+
+// Fork issue #1636: the base give, the fill and the batch give follow the same grade rule as the player and
+// Storage gives (see givePlayerParity): 0 to 5, kept only where a grade means something.
+async function storedGrades(pool) {
+  const { rows } = await pool.query("select quality_level::int as q from dune.items where inventory_id = $1 order by id", [CHEST_INVENTORY]);
+  return rows.map((row) => row.q);
+}
+
+test("real PostgreSQL: base give ignores a grade on a resource and stores 0", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await emptyChest(pool);
+    const result = await giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, { templateId: "ScrapMetal", quantity: 5, quality: 3 });
+    assert.deepEqual(await storedGrades(pool), [0]);
+    assert.equal(result.gradeIgnored, 3);
+  });
+});
+
+test("real PostgreSQL: base give refuses a grade above 5 and writes nothing", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await emptyChest(pool);
+    for (const quality of [6, 1000000]) {
+      await assert.rejects(() => giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, { templateId: "ScrapMetal", quantity: 5, quality }), /grade|quality/i);
+    }
+    assert.deepEqual(await storedGrades(pool), []);
+  });
+});
+
+test("real PostgreSQL: batch give ignores a grade on a resource and refuses one above 5", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await emptyChest(pool);
+    const batch = await giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: [{ templateId: "ScrapMetal", quantity: 5, quality: 3 }] });
+    assert.deepEqual(await storedGrades(pool), [0]);
+    assert.equal(batch.results[0].gradeIgnored, 3);
+    await emptyChest(pool);
+    await assert.rejects(
+      () => giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: [{ templateId: "ScrapMetal", quantity: 5, quality: 6 }] }),
+      /grade|quality/i
+    );
+    assert.deepEqual(await storedGrades(pool), []);
+  });
+});

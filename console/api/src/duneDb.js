@@ -11922,11 +11922,34 @@ function validateAugmentIds(augments) {
 
 function isStandaloneAugmentTemplate(templateId) {
   const id = String(templateId || "");
-  return Boolean(augmentCompatibilityCatalog().augments[id]) || /^T\d+_Augment_/i.test(id);
+  // The T6_Augment_*_Schematic rows share the prefix but are schematics of an augment, not augment items.
+  return Boolean(augmentCompatibilityCatalog().augments[id]) || (/^T\d+_Augment_/i.test(id) && !/_schematic$/i.test(id));
 }
 
 function normalizeStandaloneAugmentQuality(templateId, qualityLevel) {
   return isStandaloneAugmentTemplate(templateId) && qualityLevel < 1 ? 1 : qualityLevel;
+}
+
+// A grade means something on an augment (its roll quality), on an item with augment slots
+// (clothing, weapons, shields, power packs, vehicle power supply units) and on a schematic (the
+// grade is its rank). On every other item it is ignored. Fork issue #1636.
+export function itemTakesGrade(templateId) {
+  // An id the shipped catalog does not know (a newer game build, a modded item, or no catalog file at all) is never
+  // judged: it keeps the old behaviour, so the grade is kept (0 to 5). Many servers run other game builds.
+  if (!adminItemMetadata().has(String(templateId || ""))) return true;
+  if (isStandaloneAugmentTemplate(templateId)) return true;
+  if (equipmentAugmentProfile(templateId)) return true;
+  const kind = augmentItemKindForTemplate(templateId);
+  return kind === "clothing" || kind === "weapon" || kind === "schematic";
+}
+
+// One grade rule for every give path: 0 to 5 (what the game uses), kept only where
+// itemTakesGrade, otherwise stored as 0 and reported back as gradeIgnored when the caller asked
+// for something other than 0 or the path's own default grade (so a form's default adds no note).
+function resolveGiveGrade(templateId, quality, { defaultGrade = 0, label = "grade" } = {}) {
+  const requested = intParam(quality, label, 0, 5);
+  if (itemTakesGrade(templateId)) return { qualityLevel: normalizeStandaloneAugmentQuality(templateId, requested), gradeIgnored: undefined };
+  return { qualityLevel: 0, gradeIgnored: requested === 0 || requested === defaultGrade ? undefined : requested };
 }
 
 function augmentRollPayloadFromStats(stats) {
@@ -11990,8 +12013,25 @@ function equipmentAugmentProfile(templateId) {
   return Object.hasOwn(equipment, templateId) ? equipment[templateId] : undefined;
 }
 
+// What kind of item this is. A catalog id is classified by the catalog row's own category and source (the
+// game's data); only an id the catalog does not know falls back to the name keywords below. The keywords
+// alone put about 380 catalog rows (building patents, contracts, customizations, ArmorPack consumables, vehicle
+// parts) into clothing or weapon because a name held "chest", "armor", "top" and the like (review of #1637).
+// A standalone augment (category weapons, source Augments) is neither a weapon nor clothing.
 export function augmentItemKindForTemplate(templateId) {
   const metadata = augmentTemplateMetadata(templateId);
+  if (metadata.category) {
+    const row = String(metadata.category).toLowerCase();
+    const origin = String(metadata.source || "").toLowerCase();
+    if (row === "schematics" || origin === "schematics") return "schematic";
+    if (row === "clothing") return "clothing";
+    if (row === "weapons" && origin !== "augments") return "weapon";
+    return "other";
+  }
+  return augmentItemKindByName(templateId, metadata);
+}
+
+function augmentItemKindByName(templateId, metadata) {
   const category = String(metadata.category || "").toLowerCase();
   const source = String(metadata.source || "").toLowerCase();
   const text = augmentItemText(templateId);
@@ -12869,7 +12909,7 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
   const target = intParam(storageId, "storage id", 1);
   const resolvedTemplate = validateTemplateId(templateId || itemId || itemName);
   const requestedQuantity = intParam(quantity, "quantity", 1, 1000000);
-  const qualityLevel = normalizeStandaloneAugmentQuality(resolvedTemplate, intParam(quality, "quality", 0, 1000000));
+  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -12983,6 +13023,7 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
       augments: augmentIds.length > 0 ? augmentIds : undefined,
       requested: requestedQuantity,
       given: plan.total,
+      gradeIgnored,
       clamped,
       clampReason,
       message: stackOutcomeMessage("given to the storage container", resolvedTemplate, plan, requestedQuantity, clamped, clampReason)
@@ -13015,7 +13056,7 @@ export async function giveItemToBaseContainer(db, baseId, placeableId, { itemNam
   await requireCapability(await supportsStorageGiveItem(db), "Storage give-item requires compatible dune.inventories and dune.items insert columns including volume_override.");
   const resolvedTemplate = validateTemplateId(templateId || itemId || itemName);
   const requestedQuantity = intParam(quantity, "quantity", 1, 1000000);
-  const qualityLevel = normalizeStandaloneAugmentQuality(resolvedTemplate, intParam(quality, "quality", 0, 1000000));
+  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -13086,6 +13127,7 @@ export async function giveItemToBaseContainer(db, baseId, placeableId, { itemNam
       augments: augmentIds.length > 0 ? augmentIds : undefined,
       requested: requestedQuantity,
       given: plan.total,
+      gradeIgnored,
       clamped,
       clampReason,
       message: stackOutcomeMessage("given to the container", resolvedTemplate, plan, requestedQuantity, clamped, clampReason)
@@ -13105,7 +13147,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
   let stackSize = intParam(quantity, "quantity", 0, 1000000);
   const requestedQuantity = stackSize;
   const toCapacity = stackSize === 0;
-  const qualityLevel = normalizeStandaloneAugmentQuality(resolvedTemplate, intParam(quality, "quality", 0, 1000000));
+  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -13228,6 +13270,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
       augments: augmentIds.length > 0 ? augmentIds : undefined,
       requested: toCapacity ? null : requestedQuantity,
       given: plan.total,
+      gradeIgnored,
       clamped,
       clampReason,
       message: stackOutcomeMessage("filled into the storage container", resolvedTemplate, plan, toCapacity ? null : requestedQuantity, clamped, clampReason)
@@ -13249,7 +13292,7 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
   let stackSize = intParam(quantity, "quantity", 0, 1000000);
   const requestedQuantity = stackSize;
   const toCapacity = stackSize === 0;
-  const qualityLevel = normalizeStandaloneAugmentQuality(resolvedTemplate, intParam(quality, "quality", 0, 1000000));
+  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -13330,6 +13373,7 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
       augments: augmentIds.length > 0 ? augmentIds : undefined,
       requested: toCapacity ? null : requestedQuantity,
       given: plan.total,
+      gradeIgnored,
       clamped,
       clampReason,
       message: stackOutcomeMessage("filled into the container", resolvedTemplate, plan, toCapacity ? null : requestedQuantity, clamped, clampReason)
@@ -13404,7 +13448,7 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
   const prepared = items.map((item) => {
     const resolvedTemplate = validateTemplateId(item.templateId || item.itemId || item.itemName || "");
     const requestedQuantity = intParam(item.quantity ?? 1, "quantity", 1, 1000000);
-    const qualityLevel = normalizeStandaloneAugmentQuality(resolvedTemplate, intParam(item.quality ?? 0, "quality", 0, 1000000));
+    const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, item.quality ?? 0, { label: "quality" });
     const augmentIds = validateAugmentIds(item.augments || []);
     const augmentQualityLevel = normalizeAugmentQuality(item.augmentQuality ?? 1);
     validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -13412,6 +13456,7 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
       resolvedTemplate,
       requestedQuantity,
       qualityLevel,
+      gradeIgnored,
       augmentIds,
       augmentQualityLevel,
       itemVolumeNum: Number(item.itemVolume) || 0
@@ -13594,6 +13639,7 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
         templateId: entry.resolvedTemplate,
         requested: entry.requestedQuantity,
         given: plan.total,
+        gradeIgnored: entry.gradeIgnored,
         clamped,
         clampReason,
         attempted: true
@@ -16007,7 +16053,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
   // 0-5, not giveItemToStorage's 0-1000000. That range is an outlier -- every
   // other path and the entire UI treat grade as 0-5 -- and widening it here
   // would let the console write a grade the game has no meaning for.
-  const qualityLevel = normalizeStandaloneAugmentQuality(resolvedTemplate, intParam(quality, "grade", 0, 5));
+  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { defaultGrade: 0 });
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -16205,6 +16251,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
       },
       capacity: { usedSlots: currentCount + 1, maxSlots: maxItemCount },
       requested: requestedQuantity,
+      gradeIgnored,
       clamped: stackClamped || volumeClamped,
       clampReason: volumeClamped ? "volume" : stackClamped ? "stack-limit" : null,
       message: `${label} x${placedQuantity} was added to ${containerRow.type_name} in slot #${positionIndex}.${volumeClamped ? ` The requested ${requestedQuantity} did not fit the container's remaining volume, so ${placedQuantity} was placed.` : stackClamped ? ` The requested ${requestedQuantity} exceeded this item's ${maxStack}-per-stack limit, so one full stack was placed.` : ""}`
@@ -16644,7 +16691,7 @@ export async function giveItemToPlayer(db, playerId, { itemName = "", itemId = "
   const target = intParam(playerId, "player id", 1);
   const resolvedTemplate = validateTemplateId(templateId || itemId || itemName);
   const stackSize = intParam(quantity, "quantity", 1, 1000000);
-  const qualityLevel = normalizeStandaloneAugmentQuality(resolvedTemplate, intParam(quality, "grade", 0, 5));
+  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { defaultGrade: 1 });
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -16721,13 +16768,14 @@ export async function giveItemToPlayer(db, playerId, { itemName = "", itemId = "
       stacks: insertedRows.length,
       requested: stackSize,
       given: plan.total,
+      gradeIgnored,
       clamped: plan.clamped,
       clampReason: plan.clampReason,
       augments: augmentIds.length > 0 ? augmentIds : undefined,
       augmentQuality: augmentIds.length > 0 ? augmentQualityLevel : undefined,
       slotUnlocks,
       requiresRelog: playerOnline,
-      message: `${resolvedTemplate} x${plan.total} was added at Grade ${qualityLevel}${augmentNote}.${clampNote}${playerOnline ? " Relog required for item or augments to appear correctly." : " The player will see the database edit on next login."}`
+      message: `${resolvedTemplate} x${plan.total} was added at Grade ${qualityLevel}${augmentNote}.${gradeIgnored === undefined ? "" : ` Grade ${gradeIgnored} was ignored: this item takes no grade.`}${clampNote}${playerOnline ? " Relog required for item or augments to appear correctly." : " The player will see the database edit on next login."}`
     };
   });
 }
