@@ -304,3 +304,78 @@ test("real PostgreSQL: repair gear leaves old resource rows alone and still repa
     assert.equal(currentDurability(await row(pool, sword)), 100);
   });
 });
+
+// ---- Second independent review of #1654 (V3: failing real-database tests first) ----
+const durabilityOf = async (pool, id) => (await row(pool, id)).stats.FItemStackAndDurabilityStats[1];
+
+// Hole A: DecayedMaxDurability is judged even when MaxDurability is set.
+test("real PostgreSQL: the generic row update does not let the decayed maximum be raised (review 1A)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "AtreLMG1", { stats: record({ MaxDurability: 100, DecayedMaxDurability: 80, CurrentDurability: 80 }) });
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { stats: record({ MaxDurability: 100, DecayedMaxDurability: 9999, CurrentDurability: 100 }) }), refusal(/durability/i));
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { stats: record({ MaxDurability: 100, DecayedMaxDurability: 90, CurrentDurability: 80 }) }), refusal(/durability/i));
+    assert.equal((await durabilityOf(pool, id)).DecayedMaxDurability, 80, "nothing written");
+    // Unchanged and lowered values stay allowed.
+    await updateTableRow(db, "dune", "items", rowIdOf(id), { stats: record({ MaxDurability: 100, DecayedMaxDurability: 60, CurrentDurability: 50 }) });
+    assert.equal((await durabilityOf(pool, id)).DecayedMaxDurability, 60);
+  });
+});
+
+// Hole B: the 100 floor is only for a row that holds no stored maximum.
+test("real PostgreSQL: a stored maximum below 100 cannot be raised to 100, a row with none can (review 1B)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const low = await addItem(pool, "AtreLMG1", { stats: record({ MaxDurability: 50, DecayedMaxDurability: 50, CurrentDurability: 50 }) });
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(low), { stats: record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: 100 }) }), refusal(/durability/i));
+    await assert.rejects(() => updateInventoryItem(db, PLAYER_ACTOR, low, { current_durability: 100 }), /durability/i);
+    await updateTableRow(db, "dune", "items", rowIdOf(low), { stats: record({ MaxDurability: 40, DecayedMaxDurability: 40, CurrentDurability: 30 }) });
+    assert.equal((await durabilityOf(pool, low)).MaxDurability, 40);
+    const none = await addItem(pool, "AtreLMG1", { stats: NONE_OBJ });
+    await updateTableRow(db, "dune", "items", rowIdOf(none), { stats: FULL_OBJ });
+    assert.equal((await durabilityOf(pool, none)).MaxDurability, 100);
+  });
+});
+
+// Item 2: DecayedDurability is a durability key the repo itself writes and reads (repair gear), so it counts.
+test("real PostgreSQL: DecayedDurability counts as durability on a no-durability item and is capped on a durable one (review 2)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const resource = await addItem(pool, "ScrapMetal");
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(resource), { stats: record({ DecayedMaxDurability: 0, DecayedDurability: 50 }) }), refusal(/no durability/i));
+    const sword = await addItem(pool, "AtreLMG1", { stats: record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: 100, DecayedDurability: 100 }) });
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(sword), { stats: record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: 100, DecayedDurability: 5000 }) }), refusal(/durability/i));
+    await updateTableRow(db, "dune", "items", rowIdOf(sword), { stats: record({ MaxDurability: 100, DecayedMaxDurability: 100, CurrentDurability: 70, DecayedDurability: 70 }) });
+    assert.equal((await durabilityOf(pool, sword)).DecayedDurability, 70);
+  });
+});
+
+// Item 3: an empty template_id is refused, not written.
+test("real PostgreSQL: the generic row update refuses an empty or null template_id (review 3)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "ScrapMetal");
+    for (const bad of ["", "   ", null]) {
+      await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { template_id: bad }), refusal(/template/i));
+    }
+    assert.equal((await row(pool, id)).template, "ScrapMetal");
+  });
+});
+
+// Item 4: a junk grade is a 400 on both routes, never reaching the database.
+test("real PostgreSQL: a junk grade is HTTP 400 on both routes, even next to an unchanged value (review 4)", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const sword = await addItem(pool, "AtreLMG1", { grade: 0, stats: FULL });
+    const resource = await addItem(pool, "ScrapMetal");
+    for (const id of [sword, resource]) {
+      for (const bad of ["", null, true, [5], [0], "abc", 2.5, {}]) {
+        await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { quality_level: bad }), refusal(/grade/i), "generic route: " + JSON.stringify(bad));
+        await assert.rejects(() => updateInventoryItem(db, PLAYER_ACTOR, id, { quality_level: bad }), refusal(/grade/i), "inventory route: " + JSON.stringify(bad));
+      }
+    }
+    // A plain number or numeric string is still fine.
+    await updateInventoryItem(db, PLAYER_ACTOR, sword, { quality_level: "2" });
+    assert.equal((await row(pool, sword)).grade, 2);
+  });
+});
