@@ -116,6 +116,61 @@ for (const [label, templateId, expected] of DURABILITY_CASES) {
   });
 }
 
+// Fork issue #1636 (decision 4 of #1615, resolved): grade 0 to 5 on every path, kept only on
+// augments, items with augment slots and schematics (the schematic's grade is its rank). On any
+// other item the grade is ignored: the default is stored and the result says what was ignored.
+async function gradesStored(pool) {
+  const { rows } = await pool.query("select quality_level::int as q from dune.items where inventory_id = $1 order by id", [BACKPACK]);
+  return rows.map((row) => row.q);
+}
+
+const GIVES = [
+  ["player give", (db, request) => giveItemToPlayer(db, PLAYER_ACTOR, request)],
+  ["Storage give", (db, request) => giveItemToStorage(db, PLAYER_ACTOR, request)]
+];
+
+for (const [path, give] of GIVES) {
+  test(`real PostgreSQL: ${path}: grade is kept on a schematic (its rank), clothing and a weapon`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      for (const [templateId, grade] of [["Assassin_Light06_Unique_Top_Schematic", 4], ["Assassin_Light06_Unique_Top", 2], ["AtreLMG1", 5]]) {
+        await empty(pool);
+        const result = await give(db, { templateId, quantity: 1, quality: grade });
+        assert.deepEqual(await gradesStored(pool), [grade], templateId);
+        assert.equal(result.gradeIgnored, undefined, `${templateId}: nothing ignored`);
+      }
+    });
+  });
+
+  test(`real PostgreSQL: ${path}: a grade on a resource is ignored, stored as 0, and the result says so`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      const result = await give(db, { templateId: "ScrapMetal", quantity: 5, quality: 3 });
+      assert.deepEqual(await gradesStored(pool), [0]);
+      assert.equal(result.gradeIgnored, 3);
+    });
+  });
+
+  test(`real PostgreSQL: ${path}: the default grade on a resource adds no note`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      const result = await give(db, { templateId: "ScrapMetal", quantity: 5 });
+      assert.deepEqual(await gradesStored(pool), [0]);
+      assert.equal(result.gradeIgnored, undefined);
+    });
+  });
+
+  test(`real PostgreSQL: ${path}: the grade range is 0 to 5 (a larger grade is refused, nothing is written)`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const db = pgTransactionalDb(pool);
+      for (const quality of [6, 1000000]) {
+        await assert.rejects(() => give(db, { templateId: "AtreLMG1", quantity: 1, quality }), /grade|quality/i);
+      }
+      assert.deepEqual(await gradesStored(pool), []);
+    });
+  });
+}
+
 test("real PostgreSQL: KNOWN DIFFERENCE 1: the Storage give writes volume_override, the player give leaves it unset", async (t) => {
   await withDatabase(t, async (pool) => {
     const db = pgTransactionalDb(pool);
