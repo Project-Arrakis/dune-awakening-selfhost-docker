@@ -242,6 +242,13 @@ export function readExchangeExclusionIds(repoRoot) {
   return [...exchangeExclusionSources(repoRoot).keys()];
 }
 
+// The shared reader for anything that needs the full set (the sweep of listings already on the Exchange, the CSV import):
+// the game list, its grant ids and the Console additions, with the same last-good and fail-closed behaviour. Nothing
+// else may read runtime/data/market-exchange-exclusions.json (a test enforces it).
+export function listExchangeExcludedTemplateIds(repoRoot) {
+  return readExchangeExclusionIds(repoRoot);
+}
+
 function exchangeExclusionMessage(templateId, source, verb) {
   return source === "game"
     ? `${templateId} is an item the game keeps off the Exchange, so it cannot be ${verb}.`
