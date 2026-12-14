@@ -5,7 +5,7 @@ import { adminApi } from "../../api/admin";
 import { DataTable, useSortableRows } from "../../components/common/DataTable";
 import { InfoTooltip, TechnicalDetails } from "../../components/common/DisplayPrimitives";
 import { AugmentDropdown } from "../../components/common/AugmentDropdown";
-import { ItemGradeSelect, catalogItemTakesNoGrade } from "../../components/common/ItemCatalog";
+import { ItemGradeSelect } from "../../components/common/ItemCatalog";
 import { formatUiSentence, friendlyColumnName } from "../../lib/display";
 import { serializeEditableDbValue, parseEditableDbValue } from "../../lib/dbValues";
 import { augmentLimitForItem, augmentUnavailableReason, filterAugmentsForItem, formatAugmentOptions, itemCanUseAugments } from "../../lib/augmentEligibility";
@@ -326,7 +326,7 @@ export function PlayerDetailTab({
           const isDurability = column === "current_durability" || column === "max_durability";
           if (column === "quality_level") {
             return <label key={column}>Grade
-              <ItemGradeSelect value={editValues[column] || "0"} minGrade={0} takesGrade={!catalogItemTakesNoGrade(row)} onChange={(value) => setEditValues({ ...editValues, [column]: value })} />
+              <ItemGradeSelect value={editValues[column] || "0"} minGrade={0} onChange={(value) => setEditValues({ ...editValues, [column]: value })} />
             </label>;
           }
           const label = column === "max_durability" ? "Max Durability (Read-only)" : friendlyColumnName(column);

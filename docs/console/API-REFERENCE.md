@@ -692,7 +692,7 @@ The bulk routes (`research-items/unlock-all`, `crafting-recipes/unlock-all`, `bu
 | Method | Route | Description | Parameters |
 |--------|-------|-------------|------------|
 | DELETE | `/api/players/{playerId}/inventory/{itemId}` | Delete inventory item | `confirmation: "DELETE ITEM"` |
-| PATCH | `/api/players/{playerId}/inventory/{itemId}` | Modify inventory item. A grade other than 0 is refused on an item that takes none, a grade must be 0 to 5, and `current_durability` is refused on an item the game's item table gives no durability (a value the row already holds may stay). Rows from the player inventory routes carry `takes_grade`. | `confirmation: "SAVE ITEM"`, `values` (object; editable keys `stack_size`, `quality_level`, `position_index`, `current_durability`; others are ignored; `max_durability` is rejected) |
+| PATCH | `/api/players/{playerId}/inventory/{itemId}` | Modify inventory item | `confirmation: "SAVE ITEM"`, `values` (object; editable keys `stack_size`, `quality_level`, `position_index`, `current_durability`; others are ignored; `max_durability` is rejected) |
 
 ### Bulk Actions
 
@@ -1365,7 +1365,7 @@ pre-write backup before the query is rejected.
 
 | Method | Route | Description | Parameters |
 |--------|-------|-------------|------------|
-| GET | `/api/admin/items/catalog` | Item catalog with search. Each row carries `id`, `itemId`, `name`, `category`, `source` and `image`, plus `takesGrade` (`false` when a grade means nothing on the item, the rule the give routes use; the web grade pickers are disabled for it) and these when the catalog has them: `grantId`, `group`, `volume`, `stackSize`, `placeholderName`, `abilityRemoved`, `directUnlock`, `requiredDlc`, `requiredSteamDlc`, `entitlementControlled`. `tier` is the game's own tier, a whole number 0 to 6, present only when the game tagged the item: a row without a tier has no `tier` key, and 0 is a real tier, so test for the key, not for truthiness. The same optional `tier` can appear on any route that returns catalog rows. It is not the exchange `tier`, which is read from a `T6_`-style id prefix. `limit` is at most 10000 (default 500) | `q?`, `limit?` |
+| GET | `/api/admin/items/catalog` | Item catalog with search. Each row carries `id`, `itemId`, `name`, `category`, `source` and `image`, plus `takesGrade` (`false` when a grade means nothing on the item, the rule the give routes use; the web give forms disable the grade picker for it) and these when the catalog has them: `grantId`, `group`, `volume`, `stackSize`, `placeholderName`, `abilityRemoved`, `directUnlock`, `requiredDlc`, `requiredSteamDlc`, `entitlementControlled`. `tier` is the game's own tier, a whole number 0 to 6, present only when the game tagged the item: a row without a tier has no `tier` key, and 0 is a real tier, so test for the key, not for truthiness. The same optional `tier` can appear on any route that returns catalog rows. It is not the exchange `tier`, which is read from a `T6_`-style id prefix. `limit` is at most 10000 (default 500) | `q?`, `limit?` |
 | GET | `/api/admin/items/refining` | Read-only refining recipes from the Console's game data: `{ source, recipes }`, `recipes` sorted by `row`. Scope `admin:items:read`, `GET` only, answers `no-store`. `404` when the Console has no refining data, `500` when the data fails its checks. Details under [Refining recipes](#refining-recipes) | None |
 | GET | `/api/admin/items/search` | Search items | `q` (query param) |
 | GET | `/api/admin/items` | List items by category | `category?` (query param) |
