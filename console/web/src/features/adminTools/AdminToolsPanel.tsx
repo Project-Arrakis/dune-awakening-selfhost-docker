@@ -106,6 +106,10 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   const [openScheduleRow, setOpenScheduleRow] = useState<ScheduleRowId | null | undefined>(undefined);
   const [history, setHistory] = useState("");
   const [actionResult, setActionResult] = useState<InlineResult | null>(null);
+  // Keys of admin actions that are in flight. The ref is the synchronous guard (a second click in the same
+  // tick must not start a second request); the state mirrors it so buttons can render disabled.
+  const inFlightActions = useRef<Set<string>>(new Set());
+  const [busyActions, setBusyActions] = useState<string[]>([]);
   const resultTimer = useRef<number | null>(null);
   const scheduleSaving = scheduleResult?.status === "running";
   const restartScheduleValues = parseKeyValueText(restartSchedule?.stdout || "");
@@ -169,15 +173,32 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
     if (!pending) resultTimer.current = window.setTimeout(() => setActionResult(null), 5000);
   }
 
-  async function runAdminAction(key: string, pendingText: string, action: () => Promise<unknown>, successText: string, successTone: "success" | "danger" = "success", failureText?: string | ((error: unknown) => string)) {
+  function reserveAction(key: string) {
+    if (inFlightActions.current.has(key)) return false;
+    inFlightActions.current.add(key);
+    setBusyActions(Array.from(inFlightActions.current));
+    return true;
+  }
+  function releaseAction(key: string) {
+    inFlightActions.current.delete(key);
+    setBusyActions(Array.from(inFlightActions.current));
+  }
+
+  async function runAdminAction(key: string, pendingText: string, action: () => Promise<unknown>, successText: string, successTone: "success" | "danger" = "success", failureText?: string | ((error: unknown) => string), alreadyReserved = false) {
+    // One request per action key at a time: a double click or Enter-repeat must not send the same broadcast twice.
+    // A caller that took the key earlier (to cover a lookup and a confirmation) passes alreadyReserved.
+    if (!alreadyReserved && !reserveAction(key)) return;
     showActionResult(key, pendingText, "neutral", true);
     try {
       await action();
       showActionResult(key, successText, successTone);
     } catch (error) {
       showActionResult(key, typeof failureText === "function" ? failureText(error) : failureText || friendlyInlineError(error), "danger");
+    } finally {
+      releaseAction(key);
     }
   }
+  const actionBusy = (key: string) => busyActions.includes(key);
 
   async function loadHistory() {
     setHistory((await adminApi.history()).stdout || "");
@@ -619,37 +640,57 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
     return () => window.clearTimeout(id);
   }, [transferResult?.status, transferResult?.title]);
 
+  // Hydrate All and Kick All share the "global" key. It is taken before the online-player lookup and held through
+  // the confirmation, so a second global action never reaches a confirmation that would then be silently dropped.
   async function hydrateOnlinePlayers() {
-    const response = await playersApi.online();
-    const targets = (response.rows || []).map((player) => String(player.action_player_id || player.funcom_id || player.fls_id || "")).filter(Boolean);
-    if (!targets.length) {
-      showActionResult("global", "No players are currently online.", "neutral");
-      return;
+    if (!reserveAction("global")) return;
+    try {
+      const response = await playersApi.online();
+      const targets = (response.rows || []).map((player) => String(player.action_player_id || player.funcom_id || player.fls_id || "")).filter(Boolean);
+      if (!targets.length) {
+        showActionResult("global", "No players are currently online.", "neutral");
+        return;
+      }
+      if (!(await confirmAction(`Hydrate all ${targets.length} online player${targets.length === 1 ? "" : "s"}?`))) return;
+      await runAdminAction("global", `Hydrating ${targets.length} online player${targets.length === 1 ? "" : "s"}`, async () => {
+        const results = await Promise.allSettled(targets.map((target) => playersApi.giveItems(target, [{ itemId: "WaterPack_Consumable", quantity: 10, durability: 1 }], { historyScope: "admin-tools", historyFriendly: "Hydrate All" })));
+        const failed = results.filter((result) => result.status === "rejected" || (result.status === "fulfilled" && result.value.ok === false)).length;
+        await loadHistory();
+        if (failed) throw new Error(`Hydration completed with ${failed} failed player${failed === 1 ? "" : "s"}.`);
+      }, `Hydrated ${targets.length} online player${targets.length === 1 ? "" : "s"} successfully.`, "success", undefined, true);
+    } finally {
+      releaseAction("global");
     }
-    if (!(await confirmAction(`Hydrate all ${targets.length} online player${targets.length === 1 ? "" : "s"}?`))) return;
-    await runAdminAction("global", `Hydrating ${targets.length} online player${targets.length === 1 ? "" : "s"}`, async () => {
-      const results = await Promise.allSettled(targets.map((target) => playersApi.giveItems(target, [{ itemId: "WaterPack_Consumable", quantity: 10, durability: 1 }], { historyScope: "admin-tools", historyFriendly: "Hydrate All" })));
-      const failed = results.filter((result) => result.status === "rejected" || (result.status === "fulfilled" && result.value.ok === false)).length;
-      await loadHistory();
-      if (failed) throw new Error(`Hydration completed with ${failed} failed player${failed === 1 ? "" : "s"}.`);
-    }, `Hydrated ${targets.length} online player${targets.length === 1 ? "" : "s"} successfully.`);
   }
 
   async function kickAllPlayers() {
-    const response = await playersApi.online();
-    const onlineCount = (response.rows || []).filter((player) => String(player.action_player_id || player.funcom_id || player.fls_id || "")).length;
-    if (!onlineCount) {
-      showActionResult("global", "No players are currently online.", "neutral");
-      return;
+    if (!reserveAction("global")) return;
+    try {
+      const response = await playersApi.online();
+      const onlineCount = (response.rows || []).filter((player) => String(player.action_player_id || player.funcom_id || player.fls_id || "")).length;
+      if (!onlineCount) {
+        showActionResult("global", "No players are currently online.", "neutral");
+        return;
+      }
+      if (!(await confirmAction(`Kick ${onlineCount} online player${onlineCount === 1 ? "" : "s"}?`))) return;
+      await runAdminAction("global", `Kicking ${onlineCount} online player${onlineCount === 1 ? "" : "s"}`, () => runInlineTask(() => adminApi.kickAllOnline("KICK ALL ONLINE PLAYERS")), "All online players were kicked.", "danger", undefined, true);
+    } finally {
+      releaseAction("global");
     }
-    if (!(await confirmAction(`Kick ${onlineCount} online player${onlineCount === 1 ? "" : "s"}?`))) return;
-    await runAdminAction("global", `Kicking ${onlineCount} online player${onlineCount === 1 ? "" : "s"}`, () => runInlineTask(() => adminApi.kickAllOnline("KICK ALL ONLINE PLAYERS")), "All online players were kicked.", "danger");
   }
 
   async function sendBroadcast() {
+    const sentTitle = broadcastTitle;
+    const sentBody = broadcastBody;
+    const sentDuration = broadcastDuration;
     await runAdminAction("broadcast", "Sending broadcast message", async () => {
-      await adminApi.broadcast(broadcastTitle, broadcastBody, Number(broadcastDuration || 30));
-      await loadHistory();
+      await adminApi.broadcast(sentTitle, sentBody, Number(sentDuration || 30));
+      // The message is out: clear the form (unless the operator already started a new one) before anything
+      // that can fail, so a failed history refresh is never reported as a failed send that invites a resend.
+      setBroadcastTitle((current) => current === sentTitle ? "" : current);
+      setBroadcastBody((current) => current === sentBody ? "" : current);
+      setBroadcastDuration((current) => current === sentDuration ? "30" : current);
+      await loadHistory().catch(() => undefined);
     }, "Broadcast message was sent successfully.");
   }
 
@@ -664,6 +705,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   }
 
   async function toggleMessageOfTheDay(nextEnabled: boolean) {
+    if (inFlightActions.current.has("message-of-the-day")) return; // no optimistic flip for a request that will not be sent
     const previous = messageOfTheDay;
     const next = { ...messageOfTheDay, enabled: nextEnabled };
     setMessageOfTheDay(next);
@@ -680,6 +722,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   }
 
   async function restoreMessageOfTheDay() {
+    if (inFlightActions.current.has("message-of-the-day")) return;
     if (!(await confirmAction("Restore the Message of the Day defaults?", { title: "Restore Message of the Day", confirmLabel: "Restore Defaults" }))) return;
     await runAdminAction("message-of-the-day", "Restoring Message of the Day", async () => {
       const result = await adminApi.restoreMessageOfTheDay();
@@ -723,6 +766,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   }
 
   async function restorePlayerAnnouncements() {
+    if (inFlightActions.current.has("player-announcements")) return;
     if (!(await confirmAction("Restore the join and leave announcement defaults?", { title: "Restore Player Announcements", confirmLabel: "Restore Defaults" }))) return;
     await runPlayerAnnouncementsAction("Restoring player announcements", async () => {
       const result = await adminApi.restorePlayerAnnouncements();
@@ -733,9 +777,11 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
 
   async function sendMapChat() {
     const target = mapChatOptions.find((option) => option.key === mapChatTarget) || mapChatOptions[0] || defaultMapChatOptions()[0];
+    const sentBody = mapChatBody;
     await runAdminAction("map-chat", "Sending map chat message", async () => {
-      await adminApi.mapChat(target.chatRegion, target.dimension, mapChatBody);
-      await loadHistory();
+      await adminApi.mapChat(target.chatRegion, target.dimension, sentBody);
+      setMapChatBody((current) => current === sentBody ? "" : current);
+      await loadHistory().catch(() => undefined);
     }, "Map chat message was sent successfully.");
   }
 
@@ -832,8 +878,8 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
           <div className="live-player-action-row">
             <h4 id="live-player-actions-title" className="live-tool-section-title">Player Actions</h4>
             <div className="action-line">
-              <button type="button" className="success" onClick={() => run(hydrateOnlinePlayers)}>Hydrate All</button>
-              <button type="button" className="danger" onClick={() => run(kickAllPlayers)}>Kick All</button>
+              <button type="button" className="success" disabled={actionBusy("global")} onClick={() => run(hydrateOnlinePlayers)}>Hydrate All</button>
+              <button type="button" className="danger" disabled={actionBusy("global")} onClick={() => run(kickAllPlayers)}>Kick All</button>
             </div>
           </div>
           <InlineActionResult result={actionResult} resultKey="global" />
@@ -853,7 +899,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
             <InlineActionResult result={actionResult} resultKey="message-of-the-day" />
             <InlineActionResult result={actionResult} resultKey="player-announcements" />
             {announcementRow("motd", "Message of the Day", messageOfTheDay.message, motdStatus,
-              { checked: messageOfTheDay.enabled, label: "Message of the Day", onChange: (next) => run(() => toggleMessageOfTheDay(next)) },
+              { checked: messageOfTheDay.enabled, label: "Message of the Day", disabled: actionBusy("message-of-the-day"), onChange: (next) => run(() => toggleMessageOfTheDay(next)) },
               <>
                 <p className="muted">Private message shown {messageOfTheDayDeliveryDescription(messageOfTheDay.deliveryMode)}. Use <code>{"{playerName}"}</code> for the character's name.</p>
                 {messageOfTheDayStatus.lastScanError && <p className="danger-note">Last MOTD scan was interrupted: {messageOfTheDayStatus.lastScanAt ? new Date(messageOfTheDayStatus.lastScanAt).toLocaleString() : "time unavailable"} ({messageOfTheDayStatus.lastScanError}). It will retry automatically.</p>}
@@ -864,8 +910,8 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
                 </div>
                 <label className="broadcast-message">Message<textarea rows={3} value={messageOfTheDay.message} onChange={(event) => setMessageOfTheDay((current) => ({ ...current, message: event.target.value }))} placeholder="Message shown to players" /></label>
                 <div className="broadcast-controls-row">
-                  <button disabled={!messageOfTheDayDirty} onClick={() => run(saveMessageOfTheDay)}>Save MOTD</button>
-                  <button onClick={() => run(restoreMessageOfTheDay)}>Restore Defaults</button>
+                  <button disabled={!messageOfTheDayDirty || actionBusy("message-of-the-day")} onClick={() => run(saveMessageOfTheDay)}>Save MOTD</button>
+                  <button disabled={actionBusy("message-of-the-day")} onClick={() => run(restoreMessageOfTheDay)}>Restore Defaults</button>
                 </div>
               </>)}
             {announcementRow("join", "Join Message", playerAnnouncements.joinMessage, announcementStatus(playerAnnouncements.joinEnabled, "joinMessage"),
@@ -897,7 +943,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
               <label className="broadcast-message">Broadcast Body<textarea rows={3} value={broadcastBody} onChange={(event) => setBroadcastBody(event.target.value)} placeholder="Message shown to online players" /></label>
               <div className="broadcast-controls-row">
                 <label className="inline-field">Duration Seconds<input type="number" min="1" max="3600" value={broadcastDuration} onChange={(event) => setBroadcastDuration(event.target.value)} /></label>
-                <button onClick={() => run(sendBroadcast)}>Send Broadcast</button>
+                <button disabled={actionBusy("broadcast")} onClick={() => run(sendBroadcast)}>Send Broadcast</button>
                 <InlineActionResult result={actionResult} resultKey="broadcast" />
               </div>
             </> : <>
@@ -906,7 +952,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
               </select></label>
               <label className="broadcast-message">Message<textarea rows={3} value={mapChatBody} onChange={(event) => setMapChatBody(event.target.value)} placeholder="Message shown in this map chat" /></label>
               <div className="broadcast-controls-row">
-                <button onClick={() => run(sendMapChat)}>Send Message</button>
+                <button disabled={actionBusy("map-chat")} onClick={() => run(sendMapChat)}>Send Message</button>
                 <InlineActionResult result={actionResult} resultKey="map-chat" />
               </div>
             </>}
