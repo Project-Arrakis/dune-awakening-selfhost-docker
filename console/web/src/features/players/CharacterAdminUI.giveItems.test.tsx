@@ -218,6 +218,41 @@ describe("Give Items form (issue 1580)", () => {
     await waitFor(() => expect(give).toHaveBeenCalledTimes(1));
   });
 
+  it("locks the queued list while a give is running, so a row that was granted cannot come back as a new one", async () => {
+    const gate = deferred<{ ok: boolean; results: never[] }>();
+    const give = vi.spyOn(playersApi, "giveItems").mockReturnValue(gate.promise);
+    await openGiveItems();
+    await pick(/Copper Ingot/);
+    typeQuantity("40");
+    fireEvent.click(addButton());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy());
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(give).toHaveBeenCalledTimes(1));
+    // The sent row can no longer be edited or removed, and nothing new can be queued, until the request ends.
+    expect((screen.getByRole("button", { name: "Edit" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Remove" }) as HTMLButtonElement).disabled).toBe(true);
+    await pick(/Sword/);
+    expect(addButton().disabled).toBe(true);
+    gate.resolve({ ok: true, results: [] });
+    // After the success the granted row is gone from the list.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Edit" })).toBeNull());
+    expect(give).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not queue the item that is being given right now (issue 1580 review)", async () => {
+    const gate = deferred<{ ok: boolean; results: never[] }>();
+    const give = vi.spyOn(playersApi, "giveItems").mockReturnValue(gate.promise);
+    await openGiveItems();
+    await pick(/Copper Ingot/);
+    typeQuantity("5");
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(give).toHaveBeenCalledTimes(1));
+    expect(addButton().disabled).toBe(true);
+    gate.resolve({ ok: true, results: [] });
+    await waitFor(() => expect(quantityInput().value).toBe("1"));
+    expect(screen.queryByRole("button", { name: "Give Package" })).toBeNull();
+  });
+
   it("clears the form after an item is added to the list, and does not save an invalid edit", async () => {
     await openGiveItems();
     await pick(/Copper Ingot/);
