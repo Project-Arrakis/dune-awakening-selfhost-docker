@@ -422,3 +422,22 @@ test("real PostgreSQL: each part lists its id, whether it can carry augments and
     }
   });
 });
+
+// Copilot review on the 1592 draft: when the installed-augment read fails, the list degrades to "not editable" and
+// must still drop the owning account id like the normal path does.
+test("real PostgreSQL: when the installed augments cannot be read, no part is editable and no account id leaks (1592)", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    await pool.query("alter table dune.vehicle_modules alter column stats type text using stats::text");
+    const result = await listed(db, { status: "all" });
+    assert.ok(result.rows.length > 0);
+    for (const row of result.rows) {
+      assert.equal("ownerAccountId" in row, false, `row ${row.id} leaks ownerAccountId`);
+      assert.equal("owner_account_id" in row, false);
+      assert.equal(row.ownerPlayerId, null);
+      for (const module of row.modules) {
+        assert.equal(module.augmentable, false);
+        assert.equal(module.augmentSlots, 0);
+      }
+    }
+  });
+});

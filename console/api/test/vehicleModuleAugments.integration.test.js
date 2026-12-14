@@ -350,3 +350,32 @@ test("real PostgreSQL: the preflight reports a connected map server so the route
     }
   });
 });
+
+// Copilot review on the 1592 draft: an entry that is not a template id must be refused, not dropped. A list such
+// as [null] used to normalise to the empty list and silently removed every installed augment.
+test("real PostgreSQL: a list with an empty or non-string entry is refused instead of being read as remove-all", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    const before = await snapshot(pool);
+    for (const augments of [[null], [false], [""], [0], [AIR, null], [AIR, ""], [{}]]) {
+      await assert.rejects(() => augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments }), /augment/i, JSON.stringify(augments));
+      await assert.rejects(() => inspectVehicleModuleAugment(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments }), /augment/i, JSON.stringify(augments));
+    }
+    assert.deepEqual(await snapshot(pool), before, "nothing was removed");
+    // An explicitly empty list still removes them all.
+    const result = await augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments: [] });
+    assert.deepEqual(result.augments, []);
+  });
+});
+
+// Copilot review on the 1592 draft: the Blood and Ice check must run for every edit, including remove-all, and in the
+// preflight, so an unsupported database is refused before the route takes a backup or stops a map.
+test("real PostgreSQL: the update check also refuses a remove-all write and the preflight", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    await pool.query("delete from dune.specialization_keystones_map");
+    const before = await snapshot(pool);
+    await assert.rejects(() => augmentVehicleModule(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments: [] }), /Blood and Ice/);
+    await assert.rejects(() => inspectVehicleModuleAugment(db, OWNER.pawn, { vehicleId: 200, moduleId: 1, augments: [AIR] }), /Blood and Ice/);
+    await assert.rejects(() => inspectVehicleModuleAugment(db, OWNER.pawn, { vehicleId: 201, moduleId: 3, augments: [] }), /Blood and Ice/);
+    assert.deepEqual(await snapshot(pool), before);
+  });
+});

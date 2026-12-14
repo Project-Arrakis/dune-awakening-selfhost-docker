@@ -69,8 +69,47 @@ test("only one augment edit runs on a vehicle at a time", () => {
 
 test("a vehicle on a partition the console cannot verify is refused before anything is backed up or stopped", () => {
   const body = functionBody(serverSource, "applyVehicleModuleAugments");
-  const unverifiable = body.indexOf("restartSupported");
-  const unresolved = body.indexOf("partitionMap");
+  const check = body.indexOf("requireVerifiableVehicleTarget(preflight");
   const backup = body.indexOf('buildDuneArgs("backupCreate")');
-  assert.ok(unverifiable >= 0 && unresolved >= 0 && backup > unverifiable && backup > unresolved);
+  assert.ok(check >= 0 && backup > check);
+  const helper = functionBody(serverSource, "requireVerifiableVehicleTarget");
+  assert.match(helper, /restartSupported/);
+  assert.match(helper, /partitionMap/);
+});
+
+// Copilot review on the 1592 draft.
+test("edits on the same map are serialized, and vehicle decay repair takes part in the same coordination", () => {
+  assert.match(serverSource, /const vehicleMapLock = createKeyedLock\(\)/);
+  const augment = functionBody(serverSource, "applyVehicleModuleAugments");
+  const lockAt = augment.indexOf("vehicleMapLock.run(");
+  assert.ok(lockAt >= 0, "the augment edit must run under the map lock");
+  for (const step of ['buildDuneArgs("backupCreate")', "vehicleRepairRestartCommands(live).stop", "await duneDb.augmentVehicleModule", "restartVehicleRepairTargets"]) {
+    assert.ok(augment.indexOf(step) > lockAt, `${step} must run inside the lock`);
+  }
+  const repair = functionBody(serverSource, "playerVehicleDecayRepairRoute");
+  const repairLock = repair.indexOf("vehicleMapLock.run(");
+  assert.ok(repairLock >= 0, "decay repair must use the same lock");
+  assert.ok(repair.indexOf("runVehicleRepairRestartCommand(vehicleRepairRestartCommands(target).stop)") > repairLock);
+  assert.ok(repair.indexOf("duneDb.repairVehicleDecay(db, playerId, body);\n    } catch") > repairLock || repair.lastIndexOf("duneDb.repairVehicleDecay") > repairLock);
+});
+
+test("the map state is looked at again inside the lock, not carried over from before waiting for it", () => {
+  const augment = functionBody(serverSource, "applyVehicleModuleAugments");
+  const lockAt = augment.indexOf("vehicleMapLock.run(");
+  assert.ok(augment.indexOf("inspectVehicleModuleAugment", lockAt) > lockAt);
+  const repair = functionBody(serverSource, "playerVehicleDecayRepairRoute");
+  const repairLock = repair.indexOf("vehicleMapLock.run(");
+  assert.ok(repair.indexOf("inspectVehicleDecayRepair", repairLock) > repairLock, "decay repair must inspect again once it holds the lock");
+});
+
+test("the post-backup inspection is checked for map support and resolution before deciding to stop or write", () => {
+  const body = functionBody(serverSource, "applyVehicleModuleAugments");
+  const backup = body.indexOf('buildDuneArgs("backupCreate")');
+  const checkAfterBackup = body.indexOf("requireVerifiableVehicleTarget(live", backup);
+  const stop = body.indexOf("vehicleRepairRestartCommands(live).stop");
+  assert.ok(checkAfterBackup > backup && stop > checkAfterBackup, "the live inspection must pass the same safety check as the first one");
+  assert.ok(body.indexOf("requireVerifiableVehicleTarget(preflight") >= 0 && body.indexOf("requireVerifiableVehicleTarget(preflight") < backup);
+  const helper = functionBody(serverSource, "requireVerifiableVehicleTarget");
+  assert.match(helper, /restartSupported/);
+  assert.match(helper, /partitionMap/);
 });
