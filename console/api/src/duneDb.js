@@ -11885,7 +11885,7 @@ function equipmentAugmentProfile(templateId) {
   return Object.hasOwn(equipment, templateId) ? equipment[templateId] : undefined;
 }
 
-function augmentItemKindForTemplate(templateId) {
+export function augmentItemKindForTemplate(templateId) {
   const metadata = augmentTemplateMetadata(templateId);
   const category = String(metadata.category || "").toLowerCase();
   const source = String(metadata.source || "").toLowerCase();
