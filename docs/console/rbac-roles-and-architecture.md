@@ -61,7 +61,7 @@ Counts out of **138** console actions: **owner 138**, **admin 117**, **moderator
 | **Moderator** | Read-only view of players, guilds, bases, storage, blueprints, vehicles, exchange, maps, sietches, deep desert, landsraad and server status; read logs; kick-all; broadcast and map chat. No edits. |
 | **Player** | `players:read`, `guilds:read`, `server:read`, `bases:read`, `vehicles:read` and `storage:read`, each narrowed to their own characters, owned (rank 1) assets and guild (server status is reduced to health), plus `community:suggest-translation`. |
 
-**Denied to `admin` by default (21 actions):** `admin:history:clear`, `backups:download-system`, `backups:import-system`, `backups:restore-system`, `carepackage:clear-history`, `carepackage:grant-all`, `database:execute`, `database:mutate`, `database:write-config`, `server:restart`, and every `settings:*` action (`settings:read`, `settings:write`, `change-password`, `change-port`, `regenerate-recovery-codes`, `discord-bot-disable`, `discord-bot-hosted-oauth`, `discord-bot-hosted-register`, `discord-bot-oauth-config`, `discord-bot-oauth-secret`, `discord-bot-regenerate-token`). A system backup contains the console's own secrets and `iam-policies.json`, which is why its download, import and restore are owner-only.
+**Denied to `admin` by default (24 actions):** `admin:history:clear`, `admin:restart-history:clear`, `backups:download-system`, `backups:import-system`, `backups:import-transfer`, `backups:restore-system`, `backups:set-system-passphrase`, `carepackage:clear-history`, `carepackage:grant-all`, `database:execute`, `database:mutate`, `database:write-config`, `server:restart`, and every `settings:*` action (`settings:read`, `settings:write`, `change-password`, `change-port`, `regenerate-recovery-codes`, `discord-bot-disable`, `discord-bot-hosted-oauth`, `discord-bot-hosted-register`, `discord-bot-oauth-config`, `discord-bot-oauth-secret`, `discord-bot-regenerate-token`). A system backup contains the console's own secrets and `iam-policies.json`, which is why its download, import and restore are owner-only.
 
 Full matrix (generated):
 
@@ -91,6 +91,7 @@ Full matrix (generated):
 | `admin:map-chat` | ✅ | ✅ | ✅ | — |
 | `admin:motd:read` | ✅ | ✅ | — | — |
 | `admin:motd:write` | ✅ | ✅ | — | — |
+| `admin:restart-history:clear` | ✅ | — | — | — |
 | `admin:skills:read` | ✅ | ✅ | — | — |
 | `admin:transfer-settings:read` | ✅ | ✅ | — | — |
 | `admin:transfer-settings:write` | ✅ | ✅ | — | — |
