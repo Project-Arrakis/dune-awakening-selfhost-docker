@@ -498,8 +498,13 @@ test("no bundled plan template is on the plan's own unsafe list", () => {
   const plan = JSON.parse(readFileSync(resolve(REPO_ROOT, "runtime/data/market-seed-plan.json"), "utf8"));
   const unsafe = new Set(plan.unsafe_template_ids);
   assert.deepEqual([...new Set(plan.rows.map((row) => row.template_id))].filter((id) => unsafe.has(id)), []);
+  // These three catalog items (named XX_Cut) used to be pinned as cut content on the bot's own unsafe list. The game does
+  // not tag them, so since issue 1655 the bot no longer excludes them; they have no game vendor price, so the plan has no
+  // row for them (the coverage record lists them as no-price-source candidates).
+  const rowIds = new Set(plan.rows.map((row) => row.template_id));
   for (const cut of ["Combat_Heavy_B1C4_Unique_Top1", "Combat_Light_B1C4_Unique_Top1", "Combat_Light_B1C4_Unique_Helmet1"]) {
-    assert.ok(unsafe.has(cut), `${cut} is cut content`);
+    assert.equal(unsafe.has(cut), false, `${cut} is not on the bot's own list any more`);
+    assert.equal(rowIds.has(cut), false, `${cut} has no plan row`);
   }
 });
 
