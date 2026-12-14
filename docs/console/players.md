@@ -91,6 +91,7 @@ Groups: Backpack, Character, Loadout, Unique schematics, each with a count, plus
 |---|---|---|---|
 | Edit item | Either | `PATCH …/inventory/{itemId}` | `players:edit-item` |
 | Apply Augments (`+A`, only on items that take augments) | Offline | `POST …/augment-item` | `players:give-item` |
+| Set augments on a mounted vehicle PSU (Vehicles → Components) | Offline | `POST …/augment-vehicle-module` | `players:give-item` |
 | Delete item | Either; an online player may keep seeing the item until a relog or map restart | `DELETE …/inventory/{itemId}` | `players:delete-item` |
 
 ### Character Action Log

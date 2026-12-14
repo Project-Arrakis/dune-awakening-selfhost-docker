@@ -38,6 +38,7 @@ const EXPECTED = [
   ["POST", p("/give-item-id"), "players:give-item"],
   ["POST", p("/give-items"), "players:give-item"],
   ["POST", p("/augment-item"), "players:give-item"],
+  ["POST", p("/augment-vehicle-module"), "players:give-item"],
   ["POST", p("/spawn-vehicle"), "players:give-item"],
 
   ["POST", p("/add-currency"), "players:grant"],
@@ -159,9 +160,9 @@ test("players: server.js has no mutation missing from the table", () => {
   assert.deepEqual(missing, [], `player mutations in server.js with no entry in EXPECTED: ${missing.join(", ")}`);
   // Without this the assertion above passes vacuously if the extraction stops
   // matching -- a damaged escape in the split pattern makes it find zero routes
-  // and cover nothing. 44, not 46: /ban carries no method in its dispatch and
+  // and cover nothing. 45, not 47: /ban carries no method in its dispatch and
   // is asserted separately.
-  assert.equal(found.size, 44, "route extraction found an unexpected number of player mutations");
+  assert.equal(found.size, 45, "route extraction found an unexpected number of player mutations");
 });
 
 test("players: the ban route still multiplexes three methods on one path", () => {

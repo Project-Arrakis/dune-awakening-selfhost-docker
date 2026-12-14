@@ -5949,6 +5949,16 @@
           "Apply Augments",
           "Delete item"
         ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 171,
+        "nearby": [
+          "Augments:",
+          "None",
+          "Aug. Grade",
+          "Applying..."
+        ]
       }
     ],
     "+X": [
@@ -6840,7 +6850,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 22,
+        "line": 23,
         "nearby": [
           "Vehicle",
           "Type",
@@ -9750,6 +9760,15 @@
           "Apply Augments",
           "Item ID"
         ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 100,
+        "nearby": [
+          "Apply Augments",
+          "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.",
+          "Vehicle"
+        ]
       }
     ],
     "Apply {count0} Augment(s)": [
@@ -9759,6 +9778,16 @@
         "nearby": [
           "allowed augment(s).",
           "Applying...",
+          "Cancel"
+        ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 178,
+        "nearby": [
+          "Aug. Grade",
+          "Applying...",
+          "Remove All Augments",
           "Cancel"
         ]
       }
@@ -9800,6 +9829,14 @@
           "Delete item",
           "The player must be offline so live server state cannot overwrite this database edit.",
           "Schematics cannot be augmented."
+        ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 99,
+        "nearby": [
+          "Apply",
+          "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped."
         ]
       }
     ],
@@ -10077,6 +10114,16 @@
           "allowed augment(s).",
           "Apply {count0} Augment(s)",
           "Cancel"
+        ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 178,
+        "nearby": [
+          "+A",
+          "Aug. Grade",
+          "Apply {count0} Augment(s)",
+          "Remove All Augments"
         ]
       }
     ],
@@ -10440,6 +10487,26 @@
           "Selected",
           "of"
         ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 107,
+        "nearby": [
+          "Vehicle",
+          "Template",
+          "Augments",
+          "Disconnect Players"
+        ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 174,
+        "nearby": [
+          "None",
+          "+A",
+          "Applying...",
+          "Apply {count0} Augment(s)"
+        ]
       }
     ],
     "Augment Multiplier": [
@@ -10577,6 +10644,16 @@
           "Aug. Grade",
           "Selected"
         ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 108,
+        "nearby": [
+          "Template",
+          "Aug. Grade",
+          "Disconnect Players",
+          "Map"
+        ]
       }
     ],
     "Augments:": [
@@ -10598,6 +10675,16 @@
           "Grade",
           "Remove",
           "Delete stack"
+        ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 162,
+        "nearby": [
+          "Disconnect Players",
+          "Map",
+          "None",
+          "+A"
         ]
       }
     ],
@@ -13899,7 +13986,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 333,
+        "line": 344,
         "nearby": [
           "Estimated",
           "Delete queued — applies when this map next restarts or stops",
@@ -17716,7 +17803,7 @@
     "component": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 377,
+        "line": 388,
         "nearby": [
           "Delete Stored Vehicle",
           "Delete Vehicle",
@@ -17738,7 +17825,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 403,
+        "line": 414,
         "nearby": [
           "View Contents",
           "No components fitted.",
@@ -19735,7 +19822,7 @@
     "current": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 92,
+        "line": 95,
         "nearby": [
           "var(--danger)",
           "Current value is known; maximum capacity is unavailable.",
@@ -19864,7 +19951,7 @@
     "Current value is known; maximum capacity is unavailable.": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 92,
+        "line": 95,
         "nearby": [
           "var(--warning)",
           "var(--danger)",
@@ -20802,7 +20889,7 @@
     "DeepDesert_1": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 106,
+        "line": 109,
         "nearby": [
           "Estimated",
           "Survival_1",
@@ -21335,7 +21422,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 329,
+        "line": 340,
         "nearby": [
           "Durability not reported",
           "Estimated",
@@ -21478,7 +21565,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 341,
+        "line": 352,
         "nearby": [
           "Delete queued — applies when this map next restarts or stops",
           "Cancel Queued Delete",
@@ -21587,7 +21674,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 341,
+        "line": 352,
         "nearby": [
           "Cancel Queued Delete",
           "Delete Stored Vehicle",
@@ -22898,6 +22985,18 @@
           "Spice Fields",
           "Discard And Switch",
           "battlegroup"
+        ]
+      }
+    ],
+    "Disconnect Players": [
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 136,
+        "nearby": [
+          "Aug. Grade",
+          "Augments",
+          "Map",
+          "Augments:"
         ]
       }
     ],
@@ -24218,7 +24317,7 @@
     "Durability not reported": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 209,
+        "line": 219,
         "nearby": [
           "Transfer Interrupted",
           "Unassigned",
@@ -25582,7 +25681,7 @@
     "Estimated": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 98,
+        "line": 101,
         "nearby": [
           "current",
           "Estimated from multiple observed vehicles with the same component type.",
@@ -25592,7 +25691,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 210,
+        "line": 220,
         "nearby": [
           "Unassigned",
           "Durability not reported",
@@ -25604,7 +25703,7 @@
     "Estimated from multiple observed vehicles with the same component type.": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 96,
+        "line": 99,
         "nearby": [
           "Current value is known; maximum capacity is unavailable.",
           "current",
@@ -27570,7 +27669,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclesPanel.tsx",
-        "line": 468,
+        "line": 472,
         "nearby": [
           "vehicles.",
           "Rows",
@@ -28329,7 +28428,7 @@
     "Fuel": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 26,
+        "line": 27,
         "nearby": [
           "Shared With",
           "Lowest Condition",
@@ -31632,7 +31731,7 @@
     "In Transit": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 112,
+        "line": 115,
         "nearby": [
           "Survival_1",
           "DeepDesert_1",
@@ -33766,7 +33865,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclesPanel.tsx",
-        "line": 472,
+        "line": 476,
         "nearby": [
           "of",
           "Next"
@@ -36168,7 +36267,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 27,
+        "line": 28,
         "nearby": [
           "Lowest Condition",
           "Fuel",
@@ -36389,7 +36488,7 @@
     "Lowest Condition": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 25,
+        "line": 26,
         "nearby": [
           "Owner",
           "Shared With",
@@ -36688,6 +36787,16 @@
           "Currency",
           "Guild",
           "Identity"
+        ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 140,
+        "nearby": [
+          "Augments",
+          "Disconnect Players",
+          "Augments:",
+          "None"
         ]
       }
     ],
@@ -39189,7 +39298,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclesPanel.tsx",
-        "line": 471,
+        "line": 475,
         "nearby": [
           "Page",
           "of",
@@ -39637,7 +39746,7 @@
     "No components fitted.": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 387,
+        "line": 398,
         "nearby": [
           "component",
           "View Contents",
@@ -41124,6 +41233,16 @@
           "Preview Permissions",
           "Unavailable in Preview",
           "Build Details"
+        ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 162,
+        "nearby": [
+          "Map",
+          "Augments:",
+          "+A",
+          "Aug. Grade"
         ]
       }
     ],
@@ -43359,7 +43478,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 23,
+        "line": 24,
         "nearby": [
           "Type",
           "Access",
@@ -43747,7 +43866,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclesPanel.tsx",
-        "line": 470,
+        "line": 474,
         "nearby": [
           "First",
           "Previous",
@@ -44745,7 +44864,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 411,
+        "line": 422,
         "nearby": [
           "No components fitted.",
           "Components"
@@ -46455,7 +46574,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclesPanel.tsx",
-        "line": 469,
+        "line": 473,
         "nearby": [
           "Rows",
           "First",
@@ -49922,6 +50041,17 @@
         ]
       }
     ],
+    "Remove All Augments": [
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 178,
+        "nearby": [
+          "Applying...",
+          "Apply {count0} Augment(s)",
+          "Cancel"
+        ]
+      }
+    ],
     "Remove from guild": [
       {
         "file": "console/web/src/features/guilds/GuildsPanel.tsx",
@@ -53200,7 +53330,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclesPanel.tsx",
-        "line": 463,
+        "line": 467,
         "nearby": [
           "of",
           "vehicles.",
@@ -58586,7 +58716,7 @@
     "Shared With": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 24,
+        "line": 25,
         "nearby": [
           "Access",
           "Owner",
@@ -58854,7 +58984,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehiclesPanel.tsx",
-        "line": 460,
+        "line": 464,
         "nearby": [
           "No vehicles have been found yet.",
           "No vehicles match this filter.",
@@ -61312,7 +61442,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 114,
+        "line": 117,
         "nearby": [
           "In Transit",
           "Vehicle Backup",
@@ -61670,7 +61800,7 @@
     "Survival_1": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 105,
+        "line": 108,
         "nearby": [
           "Estimated from multiple observed vehicles with the same component type.",
           "Estimated",
@@ -62572,6 +62702,16 @@
         "nearby": [
           "Apply",
           "Item ID",
+          "Aug. Grade",
+          "Augments"
+        ]
+      },
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 106,
+        "nearby": [
+          "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.",
+          "Vehicle",
           "Aug. Grade",
           "Augments"
         ]
@@ -63653,6 +63793,18 @@
         "nearby": [
           "Next",
           "Last"
+        ]
+      }
+    ],
+    "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.": [
+      {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 103,
+        "nearby": [
+          "Apply Augments",
+          "Apply",
+          "Vehicle",
+          "Template"
         ]
       }
     ],
@@ -65804,7 +65956,7 @@
     "Transfer Interrupted": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 115,
+        "line": 118,
         "nearby": [
           "Vehicle Backup",
           "Stored for Recovery",
@@ -66248,7 +66400,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 21,
+        "line": 22,
         "nearby": [
           "Vehicle",
           "Access",
@@ -66317,7 +66469,7 @@
     "Unassigned": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 116,
+        "line": 119,
         "nearby": [
           "Stored for Recovery",
           "Transfer Interrupted",
@@ -68261,7 +68413,7 @@
     "var(--danger)": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 81,
+        "line": 84,
         "nearby": [
           "var(--success)",
           "var(--warning)",
@@ -68273,7 +68425,7 @@
     "var(--success)": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 79,
+        "line": 82,
         "nearby": [
           "Fuel",
           "Location",
@@ -68285,7 +68437,7 @@
     "var(--warning)": [
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 80,
+        "line": 83,
         "nearby": [
           "Location",
           "var(--success)",
@@ -68348,8 +68500,18 @@
         ]
       },
       {
+        "file": "console/web/src/features/vehicles/VehiclePartAugments.tsx",
+        "line": 105,
+        "nearby": [
+          "Apply",
+          "The owner must be offline. A full backup is taken first. The vehicle is on no map, so no map is stopped.",
+          "Template",
+          "Aug. Grade"
+        ]
+      },
+      {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 20,
+        "line": 21,
         "nearby": [
           "Type",
           "Access"
@@ -68379,7 +68541,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 113,
+        "line": 116,
         "nearby": [
           "DeepDesert_1",
           "In Transit",
@@ -68582,7 +68744,7 @@
     "vehicles.": [
       {
         "file": "console/web/src/features/vehicles/VehiclesPanel.tsx",
-        "line": 460,
+        "line": 464,
         "nearby": [
           "Showing",
           "of",
@@ -68821,7 +68983,7 @@
       },
       {
         "file": "console/web/src/features/vehicles/VehicleTable.tsx",
-        "line": 385,
+        "line": 396,
         "nearby": [
           "Delete Vehicle",
           "component",

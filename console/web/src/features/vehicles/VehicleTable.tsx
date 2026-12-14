@@ -9,6 +9,7 @@ import { sectorForWorldPoint } from "../liveMap/liveMapSectorGrid";
 import { friendlyMapName } from "../maps/mapNames";
 import { VehiclePermissionsTab } from "./VehiclePermissionsTab";
 import { VehicleStorageOverlay } from "./VehicleStorageOverlay";
+import { VehiclePartAugments } from "./VehiclePartAugments";
 
 const GLOBAL_COLUMNS = ["name", "type", "owner", "shared_with", "condition_percent", "fuel_percent", "location"];
 const PLAYER_COLUMNS = ["name", "type", "condition_percent", "fuel_percent", "location"];
@@ -38,6 +39,8 @@ type VehicleTableProps = {
   onSort?: (column: string) => void;
   canEditPermissions?: boolean;
   onPermissionsSaved?: () => void;
+  // Refetch after a part's augments were saved, so the list shows what the edit wrote.
+  onAugmentsSaved?: () => void;
   // A deep-link request from elsewhere (the Live Map's "Open in Vehicles"
   // button) to auto-expand one specific vehicle. focusNonce increments on
   // every request so the same vehicle can be re-focused twice in a row.
@@ -199,7 +202,14 @@ function splitComponentName(name: string): { base: string; position: string | nu
   return match ? { base: match[1], position: `${match[2]} ${match[3]}` } : { base: name, position: null };
 }
 
-function renderComponent(module: VehicleModule, index: number) {
+type ComponentActions = {
+  vehicle: VehicleRow;
+  confirmAction: VehicleTableProps["confirmAction"];
+  onError?: (text: string) => void;
+  onAugmentsSaved?: () => void;
+};
+
+function renderComponent(module: VehicleModule, index: number, actions: ComponentActions) {
   const percent = module.conditionPercent;
   const { base, position } = splitComponentName(module.name || "");
   return (
@@ -208,13 +218,14 @@ function renderComponent(module: VehicleModule, index: number) {
       {percent === null || percent === undefined
         ? <span className="vehicles-component-meta">{module.condition === null || module.condition === undefined ? "Durability not reported" : `${formatDurability(module.condition)} durability`}</span>
         : <><div className="vehicles-meter"><i style={{ width: `${Math.max(0, Math.min(100, Math.round(percent)))}%`, background: meterColor(percent) }} /></div><span className="vehicles-component-meta">{formatDurability(module.condition)} / {formatDurability(module.maxCondition)} · {Math.round(percent)}%{module.maxInferred ? " Estimated" : ""}</span></>}
+      {module.augmentable && module.moduleId && <VehiclePartAugments vehicle={actions.vehicle} module={module} confirmAction={actions.confirmAction} onError={actions.onError} onSaved={actions.onAugmentsSaved} />}
     </div>
   );
 }
 
 export function VehicleTable({
   rows, context = "global", showAccessColumns = false, showOwnerColumn = false, emptyMessage = "No vehicles have been found yet.", sortColumn, sortDirection, onSort,
-  canEditPermissions = false, onPermissionsSaved, focusVehicleId, focusNonce, confirmAction,
+  canEditPermissions = false, onPermissionsSaved, onAugmentsSaved, focusVehicleId, focusNonce, confirmAction,
   canDeleteVehicle = false, canDeleteStoredVehicle = false, storageSupported = false, onError, queuedDeleteVehicleIds, deletingId, cancelingDeleteId, onDeleteVehicle, onCancelQueuedDelete
 }: VehicleTableProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -384,7 +395,7 @@ export function VehicleTable({
               onClick={(event) => { event.stopPropagation(); setStorageFor(vehicle); }}
             ><Boxes size={14} aria-hidden="true" /> View Contents</button>}
           </div>
-          {modules.length === 0 ? <p className="muted">No components fitted.</p> : <div className="vehicles-component-grid">{modules.map(renderComponent)}</div>}
+          {modules.length === 0 ? <p className="muted">No components fitted.</p> : <div className="vehicles-component-grid">{modules.map((module, index) => renderComponent(module, index, { vehicle, confirmAction, onError, onAugmentsSaved }))}</div>}
         </div>;
         // tabIndex=-1 makes this programmatically focusable (see the
         // expandedId effect above) without adding it to the normal Tab

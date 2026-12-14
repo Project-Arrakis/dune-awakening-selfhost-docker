@@ -93,6 +93,7 @@ export function PlayerVehiclesTab({ playerId, playerName, confirmAction }: Playe
                   // rank change -- refetch so the list stays in sync with what
                   // was just saved.
                   onPermissionsSaved={() => void load()}
+                  onAugmentsSaved={() => void load()}
                 />
               </>}
       </section>

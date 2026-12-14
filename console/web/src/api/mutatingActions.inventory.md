@@ -148,6 +148,7 @@
 | `players.addSpecializationXp` | one-off | unaudited |
 | `players.addXp` | one-off | unaudited |
 | `players.augmentInventoryItem` | one-off | unaudited |
+| `players.augmentVehicleModule` | one-off | unaudited |
 | `players.ban` | destructive | unaudited |
 | `players.cleanInventory` | destructive | unaudited |
 | `players.completeJourneyNode` | one-off | unaudited |

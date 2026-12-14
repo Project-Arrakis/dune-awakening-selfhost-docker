@@ -28,16 +28,15 @@ function functionBody(source, name) {
   throw new Error(`${name} has no closing brace`);
 }
 
-test("vehicle durability repair stops live maps before writing and restarts them afterward", () => {
+// What the repair does (stop live maps, write, start them again, and what a failure leaves) is tested by running the
+// steps with injected failures in vehicleMapEdit.test.js; here only that the route uses them with the real commands.
+test("vehicle durability repair runs through the shared stop, write and restart steps with the real map commands", () => {
   const body = functionBody(serverSource, "playerVehicleDecayRepairRoute");
-  const inspect = body.indexOf("inspectVehicleDecayRepair");
-  const stop = body.indexOf("vehicleRepairRestartCommands(target).stop");
-  const repair = body.indexOf("await duneDb.repairVehicleDecay", stop);
-  const restart = body.indexOf("restartVehicleRepairTargets", repair);
-  assert.ok(inspect >= 0 && stop > inspect && repair > stop && restart > repair);
-  assert.match(body, /target\.connected/);
-  assert.match(body, /stoppedTargets\.push\(target\)/);
-  assert.match(body, /if \(operationError\)/);
+  assert.match(body, /runVehicleDecayRepair\(\{/);
+  assert.match(body, /inspectVehicleDecayRepair\(db, playerId, body\)/);
+  assert.match(body, /vehicleRepairRestartCommands\(target\)\.stop/);
+  assert.match(body, /vehicleRepairRestartCommands\(target\)\.start/);
+  assert.match(body, /write: \(\) => duneDb\.repairVehicleDecay\(db, playerId, body\)/);
 });
 
 test("vehicle repair preflight uses the same durability eligibility rules as the repair", () => {

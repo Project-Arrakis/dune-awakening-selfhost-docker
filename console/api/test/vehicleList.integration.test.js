@@ -110,6 +110,11 @@ const SEED = `
   insert into dune.actors (id, owner_account_id) values (${DUNCAN.controller}, ${DUNCAN.account}), (${GURNEY.controller}, ${GURNEY.account});
 
   ${vehicle(OWNED, "Sandbike", "Default")}
+  update dune.actors set owner_account_id = ${DUNCAN.account} where id = ${OWNED};
+  insert into dune.vehicle_modules (id, vehicle_id, template_id, stats) values
+    (9001, ${OWNED}, 'SandbikeGenerator_PolarCap_6_Unique', '{"FAugmentedItemStats":[[],{"AppliedAugments":[{"Name":"T6_Augment_Vehicle_HeatReduction1"}],"AppliedAugmentQualities":[5],"AppliedAugmentRollData":[{"StatRolls":[1,1,1,1],"AppliedEffectIndices":[]}]}]}'::jsonb),
+    (9002, ${OWNED}, 'SandbikeGenerator_PolarCap_6_Unique', '{"FAugmentedItemStats":[[],{}]}'::jsonb),
+    (9003, ${OWNED}, 'SandbikeGenerator_6', '{"FAugmentedItemStats":[[],{"AppliedAugments":[{"Name":"T6_Augment_Vehicle_HeatReduction1"}]}]}'::jsonb);
   insert into dune.permission_actor (actor_id, actor_name) values (${OWNED}, 'Sihaya');
   insert into dune.permission_actor_rank (permission_actor_id, player_id, rank) values (${OWNED}, ${DUNCAN.controller}, 1);
 
@@ -385,5 +390,56 @@ test("real PostgreSQL: the player tier lists only vehicles it owns and never ano
     const operatorView = await listVehicles(db, { playerId: String(DUNCAN_PAWN), access: "owner", pageSize: 200 });
     assert.ok(ids(operatorView).includes(REASSIGNED), "the operator owner filter keeps its account-owner semantics");
     assert.ok(!ids(await listVehicles(db, { ...options, sortColumn: "id" })).includes(REASSIGNED), "the player tier lists rank 1 only");
+  });
+});
+
+test("real PostgreSQL: each part lists its id, whether it can carry augments and what is installed, and the owner's player id is resolved (1592)", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    await pool.query(`
+      alter table dune.encrypted_player_state add column player_pawn_id bigint;
+      create or replace view dune.player_state as
+        select id, account_id, player_controller_id, character_name, online_status, player_pawn_id
+        from dune.encrypted_player_state where character_state = 'Active';
+      update dune.encrypted_player_state set player_pawn_id = 1100 where id = ${DUNCAN.character};`);
+    const result = await listed(db, { status: "all" });
+    const owned = byId(result, OWNED);
+    const parts = Object.fromEntries(owned.modules.map((module) => [module.moduleId, module]));
+    assert.deepEqual(Object.keys(parts).sort(), [String(OWNED * 10), "9001", "9002", "9003"].sort());
+    assert.deepEqual(
+      { augmentable: parts[9001].augmentable, slots: parts[9001].augmentSlots, augments: parts[9001].augments },
+      { augmentable: true, slots: 2, augments: ["T6_Augment_Vehicle_HeatReduction1"] }
+    );
+    assert.deepEqual({ augmentable: parts[9002].augmentable, augments: parts[9002].augments }, { augmentable: true, augments: [] });
+    // A part without augment slots reports none even if its stats hold some, and is not editable.
+    assert.deepEqual({ augmentable: parts[9003].augmentable, slots: parts[9003].augmentSlots, augments: parts[9003].augments }, { augmentable: false, slots: 0, augments: [] });
+    assert.equal(parts[OWNED * 10].augmentable, false);
+    assert.equal(owned.ownerPlayerId, "1100");
+    assert.equal(byId(result, UNOWNED).ownerPlayerId, null);
+    // The owning account id is only used to find the player and is not returned.
+    for (const row of result.rows) {
+      assert.equal("ownerAccountId" in row, false);
+      assert.equal("owner_account_id" in row, false);
+    }
+  });
+});
+
+// Copilot review on the 1592 draft: when the installed-augment read fails, the list degrades to "not editable" and
+// must still drop the owning account id like the normal path does.
+test("real PostgreSQL: when the installed augments cannot be read, no part is editable and no account id leaks (1592)", async (t) => {
+  await withDatabase(t, async (db, pool) => {
+    // Only the installed-augment read fails; the rest of the list still works.
+    const failingRead = Object.create(db);
+    failingRead.query = (text, params) => (/FAugmentedItemStats/.test(String(text?.text ?? text)) ? Promise.reject(new Error("forced read failure")) : db.query(text, params));
+    const result = await listed(failingRead, { status: "all" });
+    assert.ok(result.rows.length > 0);
+    for (const row of result.rows) {
+      assert.equal("ownerAccountId" in row, false, `row ${row.id} leaks ownerAccountId`);
+      assert.equal("owner_account_id" in row, false);
+      assert.equal(row.ownerPlayerId, null);
+      for (const module of row.modules) {
+        assert.equal(module.augmentable, false);
+        assert.equal(module.augmentSlots, 0);
+      }
+    }
   });
 });

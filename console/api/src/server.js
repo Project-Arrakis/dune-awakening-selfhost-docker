@@ -1,4 +1,8 @@
 import { createServer } from "node:http";
+import { isDirectCustomizationUnlock } from "./adminCatalog.js";
+import { createKeyedLock } from "./keyedLock.js";
+import { conflictCode, mutationFailureStatus } from "./mutationFailure.js";
+import { runVehicleDecayRepair, runVehiclePartEdit } from "./vehicleMapEdit.js";
 import { handleGiveItems, planPlayerItemGrant } from "./giveItemsSet.js";
 import { loadRefiningRecipes } from "./refiningRecipes.js";
 import { pipeline } from "node:stream/promises";
@@ -2316,6 +2320,7 @@ async function handleApi(req, res, path) {
     if (vehicleDeletePending(Number(body?.vehicleId))) throw new Error(VEHICLE_DELETE_PENDING_MESSAGE);
     return duneDb.refuelVehicle(db, playerId, body);
   });
+  if (path.match(/^\/api\/players\/[^/]+\/augment-vehicle-module$/) && req.method === "POST") return playerVehicleModuleAugmentRoute(req, res, path);
   if (path.match(/^\/api\/players\/[^/]+\/augment-item$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.augment-item", "APPLY AUGMENTS", (playerId, body) => duneDb.augmentInventoryItem(db, playerId, body.itemId, { augments: body.augments, augmentQuality: body.augmentQuality }));
   if (path.match(/^\/api\/players\/[^/]+\/inventory\/[^/]+$/) && req.method === "DELETE") return inventoryDeleteRoute(req, res, path);
   if (path.match(/^\/api\/players\/[^/]+\/inventory\/[^/]+$/) && req.method === "PATCH") return inventoryUpdateRoute(req, res, path);
@@ -6834,68 +6839,92 @@ async function runVehicleRepairRestartCommand(command) {
   return runDune(config, buildDuneArgs(operation, payload), { timeoutMs: 30 * 60 * 1000 });
 }
 
-async function restartVehicleRepairTargets(targets) {
-  const failures = [];
-  for (const target of [...targets].reverse()) {
-    try {
-      await runVehicleRepairRestartCommand(vehicleRepairRestartCommands(target).start);
-    } catch (error) {
-      failures.push(`${vehicleRepairTargetLabel(target)}: ${redact(error?.message || "restart failed")}`);
-    }
-  }
-  return failures;
-}
-
 async function playerVehicleDecayRepairRoute(req, res, path) {
   const playerId = decodeURIComponent(path.split("/")[3]);
   return directDbMutation(req, res, "players.repair-vehicle-decay", "REPAIR VEHICLE DECAY", async (body) => {
-    const inspection = await duneDb.inspectVehicleDecayRepair(db, playerId, body);
-    if (!inspection.eligible) return duneDb.repairVehicleDecay(db, playerId, body);
-    if (!inspection.restartSupported) {
-      throw new Error("Vehicle repair cannot safely verify the affected map servers on this database version.");
-    }
-    const unresolved = inspection.targets.filter((target) => target.partitionId > 0 && !target.partitionMap);
-    if (unresolved.length) {
-      throw new Error(`Vehicle repair cannot safely resolve ${unresolved.map(vehicleRepairTargetLabel).join(", ")} to a managed map server.`);
-    }
-
-    // Vehicles with no partition are stored/unloaded and safe to update. A
-    // connected partition is stopped first so its in-memory vehicle state can
-    // no longer overwrite PostgreSQL; only partitions stopped here are started
-    // again, preserving maps that were already intentionally down.
-    const runningTargets = inspection.targets.filter((target) => target.partitionId > 0 && target.connected);
-    const stoppedTargets = [];
-    let operationError = null;
-    let result = null;
-    try {
-      for (const target of runningTargets) {
-        await runVehicleRepairRestartCommand(vehicleRepairRestartCommands(target).stop);
-        stoppedTargets.push(target);
-      }
-      result = await duneDb.repairVehicleDecay(db, playerId, body);
-    } catch (error) {
-      operationError = error;
-    }
-
-    const restartFailures = await restartVehicleRepairTargets(stoppedTargets);
-    if (operationError) {
-      if (restartFailures.length) {
-        throw new Error(`${operationError.message} Affected map restart also failed: ${restartFailures.join("; ")}`);
-      }
-      throw operationError;
-    }
-    return {
-      ...result,
-      mapServersRestarted: stoppedTargets.length,
-      restartedMaps: stoppedTargets.map(vehicleRepairTargetLabel),
-      restartFailures,
-      message: restartFailures.length
-        ? `Vehicle durability was repaired, but some affected maps did not restart: ${restartFailures.join("; ")}`
-        : stoppedTargets.length
-          ? `Vehicle durability was repaired and ${stoppedTargets.length} affected map server${stoppedTargets.length === 1 ? " was" : "s were"} restarted.`
-          : "Vehicle durability was repaired. All affected maps were already stopped."
-    };
+    const inspect = () => duneDb.inspectVehicleDecayRepair(db, playerId, body);
+    return runVehicleDecayRepair({
+      lock: vehicleMapLock,
+      inspect,
+      mapKeyOf: vehicleMapLockKey,
+      repairWithoutMaps: () => duneDb.repairVehicleDecay(db, playerId, body),
+      stop: (target) => runVehicleRepairRestartCommand(vehicleRepairRestartCommands(target).stop),
+      start: (target) => runVehicleRepairRestartCommand(vehicleRepairRestartCommands(target).start),
+      isDown: async (target) => {
+        const again = await inspect();
+        const match = again.targets.find((entry) => entry.partitionId === target.partitionId);
+        return !match?.connected;
+      },
+      write: () => duneDb.repairVehicleDecay(db, playerId, body),
+      label: vehicleRepairTargetLabel,
+      redact
+    });
   }, { playerId });
+}
+
+// Sets the augments of one mounted vehicle part (a PSU). The game keeps a loaded
+// vehicle's parts in memory, so a live map would overwrite the edit: the
+// request is fully checked first, a backup is taken, the connected map is
+// stopped, the part is written, and only maps stopped here are started again.
+const vehicleModuleAugmentsInFlight = new Set();
+// Shared by every route that stops and restarts a managed map to edit a vehicle (part augments, decay repair).
+const vehicleMapLock = createKeyedLock();
+
+async function playerVehicleModuleAugmentRoute(req, res, path) {
+  const playerId = decodeURIComponent(path.split("/")[3]);
+  return directDbMutation(req, res, "players.augment-vehicle-module", "APPLY AUGMENTS", async (body) => {
+    if (vehicleDeletePending(Number(body?.vehicleId))) throw new Error(VEHICLE_DELETE_PENDING_MESSAGE);
+    // One edit per vehicle at a time: a second request would otherwise stop or
+    // restart the map under the first one's write.
+    const vehicleKey = String(Number(body?.vehicleId));
+    if (vehicleModuleAugmentsInFlight.has(vehicleKey)) throw new Error("Another augment edit is already running on this vehicle. Wait for it to finish.");
+    vehicleModuleAugmentsInFlight.add(vehicleKey);
+    try {
+      return await applyVehicleModuleAugments(playerId, body);
+    } finally {
+      vehicleModuleAugmentsInFlight.delete(vehicleKey);
+    }
+  }, { playerId });
+}
+
+// The map a vehicle sits on, as the key the edits that stop and restart it take turns on. A vehicle with no partition
+// is stored or unloaded: no map is involved and nothing needs to wait.
+function vehicleMapLockKey(target) {
+  return target.partitionId > 0 ? String(target.partitionMap || `partition:${target.partitionId}`) : "";
+}
+
+// A vehicle on a partition is only safe to edit once the console can tell whether that map server is running and
+// which managed map it is.
+function requireVerifiableVehicleTarget(inspection) {
+  const target = inspection.target;
+  if (target.partitionId > 0) {
+    if (!inspection.restartSupported) {
+      throw new Error("Vehicle augments cannot safely verify the affected map server on this database version.");
+    }
+    if (!target.partitionMap) {
+      throw new Error(`Vehicle augments cannot safely resolve ${vehicleRepairTargetLabel(target)} to a managed map server.`);
+    }
+  }
+}
+
+async function applyVehicleModuleAugments(playerId, body) {
+  const inspect = () => duneDb.inspectVehicleModuleAugment(db, playerId, body);
+  return runVehiclePartEdit({
+    lock: vehicleMapLock,
+    inspect,
+    requireVerifiable: requireVerifiableVehicleTarget,
+    assertNotDeletePending: () => {
+      if (vehicleDeletePending(Number(body?.vehicleId))) throw new Error(VEHICLE_DELETE_PENDING_MESSAGE);
+    },
+    mapKeyOf: vehicleMapLockKey,
+    acknowledgedMap: typeof body?.acknowledgeMapStop === "string" ? body.acknowledgeMapStop : "",
+    backup: () => runDune(config, buildDuneArgs("backupCreate"), { env: { DB_BACKUP_ORIGIN: "restore-safety" } }),
+    stop: (target) => runVehicleRepairRestartCommand(vehicleRepairRestartCommands(target).stop),
+    start: (target) => runVehicleRepairRestartCommand(vehicleRepairRestartCommands(target).start),
+    write: () => duneDb.augmentVehicleModule(db, playerId, body),
+    label: vehicleRepairTargetLabel,
+    redact
+  });
 }
 
 async function playerCharacterRecoveryRoute(req, res, path) {
@@ -8671,11 +8700,6 @@ async function blueprintsDeleteRoute(req, res, path) {
   }
 }
 
-// The machine-readable code of a conflict error (for example research_locked_by_game), or nothing for any other error.
-function conflictCode(error) {
-  return error?.conflict && error.code ? { code: String(error.code) } : {};
-}
-
 async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
   const body = await readJson(req);
   if (phrase && body.confirmation !== phrase) {
@@ -8689,9 +8713,9 @@ async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
     // this defaults to false exactly as it did when the field was hardcoded.
     return json(res, 200, { supported: true, backupCreated: Boolean(result?.backupCreated), result });
   } catch (error) {
-    // A refusal because the game keeps the entry locked is a conflict with the game's own state (409 with a machine-readable
-    // code), not a malformed request (400).
-    const status = error.unsupported ? 501 : error.conflict ? 409 : 400;
+    // A conflict with the game's own state (an entry the game keeps locked, a running map that must be acknowledged) is a 409
+    // with a machine-readable code, not a malformed request (400). See mutationFailure.js.
+    const status = mutationFailureStatus(error);
     audit(config, req, action, { ...meta, supported: false, error: redact(error?.message || "Unexpected error."), ...conflictCode(error) });
     return json(res, status, { supported: false, error: redact(error?.message || "Unexpected error."), reason: redact(error?.message || "Unexpected error."), ...conflictCode(error) });
   }

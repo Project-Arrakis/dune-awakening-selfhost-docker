@@ -112,7 +112,7 @@ test("both building-set grants (the building-unlocks route and the reward delive
 test("the mutation wrapper and the building-set grant route answer a game-locked refusal with 409 and the code", () => {
   const source = readFileSync(new URL("../src/server.js", import.meta.url), "utf8");
   const wrapper = source.slice(source.indexOf("async function directDbMutation("), source.indexOf("async function giveItemsRoute("));
-  assert.match(wrapper, /error\.unsupported \? 501 : error\.conflict \? 409 : 400/);
+  assert.match(wrapper, /mutationFailureStatus\(error\)/); // the mapping itself is run in mutationFailure.test.js
   assert.match(wrapper, /\.\.\.conflictCode\(error\)/);
   const grant = source.slice(source.indexOf("async function buildingUnlockGrantRoute("), source.indexOf("async function customizationGrantsRoute("));
   assert.match(grant, /json\(res, error\.conflict \? 409 : 400, \{ ok: false, error: redact\(error\?\.message \|\| "Unexpected error\."\), \.\.\.conflictCode\(error\) \}\)/);
