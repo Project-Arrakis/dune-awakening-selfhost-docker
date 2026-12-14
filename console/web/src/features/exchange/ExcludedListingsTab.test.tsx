@@ -1,0 +1,130 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { excludedListingsApi, type ExcludedListingsPreview } from "../../api/exchange";
+import { ExcludedListingsTab } from "./ExcludedListingsTab";
+
+vi.mock("../../api/exchange", () => ({
+  excludedListingsApi: { preview: vi.fn(), apply: vi.fn() }
+}));
+
+const PHRASE = "CANCEL EXCLUDED LISTINGS";
+
+function preview(overrides: Partial<ExcludedListingsPreview> = {}): ExcludedListingsPreview {
+  return {
+    supported: true,
+    reason: "",
+    fee: { status: "known", percent: "2.0", source: "UserGame.ini via the Console settings reader: partition 1 of Survival_1", reason: "", refundEnabled: true, note: "The fee is not stored by the game: the refund is recomputed from the setting, so it is an estimate." },
+    cancelCode: { verified: true, build: 2200000 },
+    gameState: { ready: true, reason: "" },
+    jobRunning: false,
+    limits: { maxOrders: 50, hardMaxOrders: 1000 },
+    rows: [
+      { orderRef: "aaaaaaaa", ownerRef: "1a2b3c", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: "100", status: "ready", reason: "" },
+      { orderRef: "bbbbbbbb", ownerRef: "4d5e6f", templateId: "SolarisCoin", exchangeId: "77", unitsListed: "10", unitsRemaining: "4", pricePerUnit: "1000", estimatedFee: "200", status: "refused", reason: "Partly sold: the seller keeps what is left; the operator decides." }
+    ],
+    totals: { ready: 1, refused: 1, unitsListed: "100", unitsRemaining: "100", estimatedFee: "100" },
+    confirmationPhrase: PHRASE,
+    planHash: "f".repeat(64),
+    ...overrides
+  };
+}
+
+const done = {
+  status: "done" as const, done: 1, skipped: 0, failed: 0, notAttempted: 0, refused: 1, creditedSolari: "100",
+  backup: { taken: true, name: "exchange-sweep.backup" }, ledgerFile: "runtime/generated/market-bot/excluded-listings-x.jsonl", planHash: "f".repeat(64),
+  rows: [{ orderRef: "aaaaaaaa", ownerRef: "1a2b3c", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: "100", status: "ready" as const, reason: "", outcome: "done" as const, fee: "100" }],
+  message: "Each seller finds the item under Collected in the Exchange screen and the fee refund under Take Solari; nothing is delivered to a backpack. Open exchange windows may need to be reopened."
+};
+
+beforeEach(() => {
+  vi.mocked(excludedListingsApi.preview).mockReset();
+  vi.mocked(excludedListingsApi.apply).mockReset();
+});
+
+describe("ExcludedListingsTab", () => {
+  it("shows the preview with hashed sellers, refusals with reasons, the fee as an estimate and the totals", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview());
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    expect(await screen.findByText("ProcessedIce")).toBeTruthy();
+    expect(screen.getByText("1a2b3c")).toBeTruthy();
+    expect(screen.getByText(/Refused: Partly sold/)).toBeTruthy();
+    expect(screen.getByText("2.0% (estimate)")).toBeTruthy();
+    expect(screen.getByText("1 ready, 1 refused")).toBeTruthy();
+    expect(screen.getByText(/only the current listing/)).toBeTruthy();
+  });
+
+  it("keeps the button off until the phrase is typed, then sends the plan hash and the phrase", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview());
+    vi.mocked(excludedListingsApi.apply).mockResolvedValue(done);
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    const button = await screen.findByRole("button", { name: "Cancel Listings" });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Confirmation phrase"), { target: { value: "cancel excluded listings" } });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Confirmation phrase"), { target: { value: PHRASE } });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(button);
+    await waitFor(() => expect(excludedListingsApi.apply).toHaveBeenCalledWith({ confirmation: PHRASE, planHash: "f".repeat(64), cancelWithoutFeeRefund: false }));
+    expect(await screen.findByRole("status", { name: "Sweep Result" })).toBeTruthy();
+    expect(screen.getByText(/exchange-sweep\.backup/)).toBeTruthy();
+    expect(screen.getByText(/runtime\/generated\/market-bot\/excluded-listings-x\.jsonl/)).toBeTruthy();
+    expect(screen.getByText(/Collected in the Exchange screen/)).toBeTruthy();
+    expect(screen.getByText(/Take Solari/)).toBeTruthy();
+    expect(screen.getByText("Cancelled")).toBeTruthy();
+  });
+
+  it("explains why the button is off: unverified cancel code, game not ready, a running job, nothing ready", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview({ cancelCode: { verified: false, build: 2200000 }, gameState: { ready: false, reason: "1 partition(s) are not ready yet (starting)." }, jobRunning: true }));
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    const list = await screen.findByLabelText("Why the button is off");
+    expect(list.textContent).toContain("cancel code is not verified");
+    expect(list.textContent).toContain("not ready yet");
+    expect(list.textContent).toContain("Market Bot job is running");
+    expect(screen.getByText("Not verified for this build")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Cancel Listings" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("fee unknown: shows Unknown, needs the no-refund tick and previews again with it", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview({
+      fee: { status: "unknown", percent: null, source: "", reason: "The fee setting differs between partition 1 and partition 2.", refundEnabled: true, note: "n" },
+      rows: [{ orderRef: "aaaaaaaa", ownerRef: "1a2b3c", templateId: "ProcessedIce", exchangeId: "77", unitsListed: "100", unitsRemaining: "100", pricePerUnit: "50", estimatedFee: null, status: "ready", reason: "" }]
+    }));
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    expect(await screen.findByText("The fee setting differs between partition 1 and partition 2.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Confirmation phrase"), { target: { value: PHRASE } });
+    expect((screen.getByRole("button", { name: "Cancel Listings" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByLabelText("Why the button is off").textContent).toContain("fee is unknown");
+    fireEvent.click(screen.getByLabelText("Cancel without fee refund"));
+    await waitFor(() => expect(excludedListingsApi.preview).toHaveBeenLastCalledWith({ cancelWithoutFeeRefund: true }));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Cancel Listings" }) as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("above the cap the count must be typed too and is sent", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview({ limits: { maxOrders: 0, hardMaxOrders: 1000 } }));
+    vi.mocked(excludedListingsApi.apply).mockResolvedValue(done);
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    fireEvent.change(await screen.findByLabelText("Confirmation phrase"), { target: { value: PHRASE } });
+    expect((screen.getByRole("button", { name: "Cancel Listings" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Listing count"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Listings" }));
+    await waitFor(() => expect(excludedListingsApi.apply).toHaveBeenCalledWith({ confirmation: PHRASE, planHash: "f".repeat(64), cancelWithoutFeeRefund: false, typedCount: "1" }));
+  });
+
+  it("an unsupported schema shows the reason and offers nothing to run", async () => {
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview({ supported: false, reason: "Unsupported by the detected schema. Missing: dune.dune_exchange_users.", rows: [], totals: { ready: 0, refused: 0, unitsListed: "0", unitsRemaining: "0", estimatedFee: "0" } }));
+    render(<ExcludedListingsTab onError={vi.fn()} />);
+    expect(await screen.findByText(/Missing: dune.dune_exchange_users/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Cancel Listings" })).toBeNull();
+  });
+
+  it("a refused apply reports the server's message and previews again", async () => {
+    const onError = vi.fn();
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview());
+    vi.mocked(excludedListingsApi.apply).mockRejectedValue(new Error("The list changed since the preview."));
+    render(<ExcludedListingsTab onError={onError} />);
+    fireEvent.change(await screen.findByLabelText("Confirmation phrase"), { target: { value: PHRASE } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Listings" }));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith("The list changed since the preview."));
+    await waitFor(() => expect(excludedListingsApi.preview).toHaveBeenCalledTimes(2));
+  });
+});

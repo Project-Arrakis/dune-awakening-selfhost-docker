@@ -1,0 +1,609 @@
+// Excluded listings sweep (#1651), phase 1: a manual, previewed, backed-up clean-up of player
+// listings of items the Exchange should never carry (the game-excluded items, Processed Ice and
+// Solaris Coin). The game lets a player list them anyway; this cancels those listings through the
+// game's own cancel function and refunds the listing fee.
+//
+// What it does, per order, in ONE transaction: lock the order row (FOR UPDATE SKIP LOCKED), check
+// it again, call the game's own cancel function with the never-purge time and the verified cancel
+// code, credit the fee to the seller's exchange wallet and append a ledger record before the commit. The item is never
+// moved: after the cancel it sits in the exchange inventory and the seller collects it in the
+// Exchange screen ("Collected"); the fee refund is under "Take Solari".
+//
+// Console policy, not game behaviour (see docs/console/excluded-listings.md): the exclusion set,
+// the order cap, the partition-ready rule, the mandatory backup, the ledger.
+//
+// Never touched: NPC rows, other items, orders that are already completed, seller payment entries
+// (they have no sell order row). Nothing here deletes a game row: the cancel keeps the item
+// because purge_time is always the never-purge sentinel.
+
+import { createHash } from "node:crypto";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeSync } from "node:fs";
+import { relative, resolve } from "node:path";
+import { buildDuneArgs as realBuildDuneArgs, runDune as realRunDune } from "../runner.js";
+import { tableExists } from "../duneDb.js";
+import { redact } from "../redact.js";
+import { installedWorldBuild } from "./installedGameBuild.js";
+import { resolveRuntimeStatus } from "./mapCombatState.js";
+
+export const SWEEP_CONFIRMATION_PHRASE = "CANCEL EXCLUDED LISTINGS";
+
+// The Console's own "never purge" expiry (seller payment entries use it too). A normal purge time
+// would let the game's purge delete the order row and the item with it.
+export const NEVER_PURGE_EXPIRATION = 999999999;
+
+// The game currencies a player can list although they never should be on the Exchange. Glacial Ice
+// is deliberately not here: it is a farmed resource.
+export const EXCLUDED_LISTING_CURRENCY_IDS = Object.freeze(["ProcessedIce", "SolarisCoin"]);
+
+// Verified cancel completion code per game world image build. EMPTY on purpose: the code is a
+// compiled game enum with no name table in the database, and it must come from a real in-game
+// cancel on that build. While the installed build has no entry, apply is refused; preview and every
+// refusal keep working. Never fill this from guesses or from codes seen in other tables.
+export const CANCEL_COMPLETION_CODES_BY_WORLD_BUILD = Object.freeze({});
+
+export const DEFAULT_MAX_ORDERS = 50;
+export const HARD_MAX_ORDERS = 1000;
+export const LEDGER_DIRECTORY = "runtime/generated/market-bot";
+export const FEE_SETTING_KEY = "sell_order_price_percentage_fee";
+export const SWEEP_BACKUP_ORIGIN = "exchange-sweep";
+
+const EXCLUSIONS_FILE = "runtime/data/market-seed-exclusions.json";
+const GAME_EXCLUDED_REASON = "game-excluded";
+const MAX_FEE_PARTITIONS = 64;
+
+export const SELLER_MESSAGE = "Each seller finds the item under Collected in the Exchange screen and the fee refund under Take Solari; nothing is delivered to a backpack. Open exchange windows may need to be reopened.";
+
+export class ExcludedListingsRefusal extends Error {
+  constructor(code, message, statusCode = 409) {
+    super(message);
+    this.name = "ExcludedListingsRefusal";
+    this.code = code;
+    this.statusCode = statusCode;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The exclusion set: one function, one list.
+// ---------------------------------------------------------------------------------------------
+
+// The templates whose player listings the sweep may cancel: everything the game tags as not
+// exchangeable (recorded under the "game-excluded" reason of the market seed exclusions data) plus
+// the currencies above. A missing or damaged file leaves the currencies.
+export function excludedListingTemplateIds(repoRoot) {
+  const ids = new Set(EXCLUDED_LISTING_CURRENCY_IDS);
+  try {
+    const list = JSON.parse(readFileSync(resolve(repoRoot, EXCLUSIONS_FILE), "utf8"))?.items?.[GAME_EXCLUDED_REASON];
+    if (Array.isArray(list)) for (const id of list) if (typeof id === "string" && id.trim()) ids.add(id.trim());
+  } catch {
+    // No file or a damaged one: the currencies still apply.
+  }
+  return [...ids].sort();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fee
+// ---------------------------------------------------------------------------------------------
+
+const FEE_SCALE = 1000000n; // percent is held in millionths
+
+function parsePercent(text) {
+  if (typeof text !== "string" && typeof text !== "number") return null;
+  const raw = String(text).trim();
+  const match = /^([0-9]{1,3})(?:\.([0-9]{1,6}))?$/.exec(raw);
+  if (!match) return null;
+  const scaled = BigInt(match[1]) * FEE_SCALE + BigInt((match[2] || "").padEnd(6, "0"));
+  return scaled <= 100n * FEE_SCALE ? scaled : null;
+}
+
+// round(item_price x initial_stack_size x percent / 100), exact integer maths, half rounds up. An
+// ESTIMATE: the fee is not stored anywhere, and the game's own rounding is not verified in game.
+export function estimateListingFee(itemPrice, initialStack, percentText) {
+  const scaled = parsePercent(percentText);
+  if (scaled === null || !/^[0-9]+$/.test(String(itemPrice ?? "")) || !/^[0-9]+$/.test(String(initialStack ?? ""))) return null;
+  const product = BigInt(itemPrice) * BigInt(initialStack) * scaled;
+  const divisor = 100n * FEE_SCALE;
+  return ((product + divisor / 2n) / divisor).toString();
+}
+
+// Folds what the usersettings commands returned (one entry per partition) into one answer. Unknown
+// on any unreadable, non-numeric, out of range or differing value: the Console does not guess.
+export function resolveFeeSetting(entries) {
+  const list = Array.isArray(entries) ? entries : [];
+  const unknown = (reason) => ({ status: "unknown", percent: null, source: "", reason });
+  if (list.length === 0) return unknown("No fee setting could be read: no map or partition was reported.");
+  const failed = list.filter((entry) => entry?.error || entry?.raw === undefined || entry?.raw === null);
+  if (failed.length > 0) return unknown(`The fee setting could not be read for ${failed.map((entry) => entry?.label || "a scope").slice(0, 3).join(", ")}${failed[0]?.error ? ` (${redact(String(failed[0].error)).slice(0, 120)})` : ""}.`);
+  const parsed = list.map((entry) => ({ entry, scaled: parsePercent(entry.raw) }));
+  const bad = parsed.find((item) => item.scaled === null);
+  if (bad) return unknown(`The fee setting for ${bad.entry.label || "a scope"} is not a number from 0 to 100 (${String(bad.entry.raw).trim().slice(0, 20) || "empty"}).`);
+  const first = parsed[0].scaled;
+  const differing = parsed.find((item) => item.scaled !== first);
+  if (differing) return unknown(`The fee setting differs between ${parsed[0].entry.label || "a scope"} and ${differing.entry.label || "another scope"}.`);
+  const labels = [...new Set(list.map((entry) => entry.label || "scope"))];
+  const shown = labels.slice(0, 6).join(", ");
+  return {
+    status: "known",
+    percent: String(parsed[0].entry.raw).trim(),
+    source: `UserGame.ini via the Console settings reader: ${shown}${labels.length > 6 ? ` and ${labels.length - 6} more` : ""}`,
+    reason: ""
+  };
+}
+
+function parseSettingValue(stdout) {
+  for (const line of String(stdout || "").split(/\r?\n/)) {
+    const [key, ...rest] = line.split("\t");
+    if (key.trim() === FEE_SETTING_KEY) return rest.join("\t").trim();
+  }
+  return null;
+}
+
+// The Console's own settings reader: UserGame.ini through the usersettings commands (the same
+// ones behind /api/maps/usergame). The partition values already carry Global -> Map -> Partition
+// precedence, so each partition's value is its effective one; the exchange's own partition is not
+// recorded anywhere, so every partition is read and they must agree.
+export async function readFeeEntriesFromUsersettings(config, partitionRows, { runDuneImpl = realRunDune, buildDuneArgs = realBuildDuneArgs } = {}) {
+  const partitions = Array.isArray(partitionRows) ? partitionRows : [];
+  const targets = partitions.length === 0
+    ? [{ label: "global values", args: () => buildDuneArgs("userSettingsGlobalValues", {}) }]
+    : partitions.slice(0, MAX_FEE_PARTITIONS).map((row) => ({
+      label: `partition ${row.partition_id} of ${row.map}`,
+      args: () => buildDuneArgs("userSettingsPartitionValues", { map: row.map, partitionId: String(row.partition_id) })
+    }));
+  const entries = [];
+  for (const target of targets) {
+    try {
+      const result = await runDuneImpl(config, target.args(), { timeoutMs: 8000 });
+      const raw = parseSettingValue(result?.stdout);
+      entries.push(raw === null ? { label: target.label, error: "the setting is not in the settings output" } : { label: target.label, raw });
+    } catch (error) {
+      entries.push({ label: target.label, error: String(error?.message || "read failed") });
+    }
+  }
+  if (partitions.length > MAX_FEE_PARTITIONS) entries.push({ label: "further partitions", error: `more than ${MAX_FEE_PARTITIONS} partitions` });
+  return entries;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cancel code, hashes
+// ---------------------------------------------------------------------------------------------
+
+export function verifiedCancelCode(repoRoot, { table = CANCEL_COMPLETION_CODES_BY_WORLD_BUILD } = {}) {
+  const build = installedWorldBuild(repoRoot);
+  const code = build === null || build === undefined ? undefined : table?.[String(build)];
+  const valid = Number.isSafeInteger(code) && code >= 0 && code <= 32767;
+  return { verified: valid, build: build ?? null, code: valid ? code : null };
+}
+
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+
+// Six characters of a hash: enough to tell sellers apart on screen, never the id.
+export function shortOwnerHash(ownerId) {
+  return sha256(`owner:${ownerId}`).slice(0, 6);
+}
+
+function shortOrderRef(orderId) {
+  return sha256(`order:${orderId}`).slice(0, 8);
+}
+
+function planHashOf(plan) {
+  const rows = (plan.rows || []).map((row) => [row.orderId, row.ownerId, row.templateId, row.itemId, row.itemPrice, row.initialStack, row.remainingStack, row.expirationTime, row.exchangeId, row.status, row.reason, row.fee]);
+  return sha256(JSON.stringify({ v: 1, exchangeId: plan.exchangeId || "", feeStatus: plan.feeStatus, feePercent: plan.feePercent, cancelWithoutFeeRefund: plan.cancelWithoutFeeRefund === true, rows }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ledger: JSON lines, mode 600, next to the market-bot files. Raw ids live only here.
+// ---------------------------------------------------------------------------------------------
+
+export function createFileLedger(config, now = () => Date.now()) {
+  const directory = resolve(config.repoRoot, LEDGER_DIRECTORY);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const stamp = new Date(now()).toISOString().replace(/[:.]/g, "-");
+  let path = resolve(directory, `excluded-listings-${stamp}.jsonl`);
+  for (let n = 2; existsSync(path); n += 1) path = resolve(directory, `excluded-listings-${stamp}-${n}.jsonl`);
+  const fd = openSync(path, "wx", 0o600);
+  try { chmodSync(path, 0o600); } catch { /* not supported on every file system */ }
+  return {
+    file: relative(config.repoRoot, path).split("\\").join("/"),
+    append(entry) {
+      writeSync(fd, `${JSON.stringify({ at: new Date(now()).toISOString(), ...entry })}\n`);
+    },
+    close() {
+      try { closeSync(fd); } catch { /* already closed */ }
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading the state
+// ---------------------------------------------------------------------------------------------
+
+const REQUIRED_TABLES = ["dune_exchange_orders", "dune_exchange_sell_orders", "dune_exchange_fulfilled_orders", "dune_exchange_users", "dune_exchange_accesspoints", "items"];
+
+async function sweepSupport(db) {
+  const missing = [];
+  for (const table of REQUIRED_TABLES) if (!(await tableExists(db, table))) missing.push(`dune.${table}`);
+  if (missing.length > 0) return { supported: false, reason: `Unsupported by the detected schema. Missing: ${missing.join(", ")}.` };
+  const fn = await db.query(`select count(*)::int as n from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'dune' and p.proname = 'dune_exchange_cancel_order'`);
+  if (!fn.rows[0]?.n) return { supported: false, reason: "The game's dune.dune_exchange_cancel_order function was not found." };
+  return { supported: true, reason: "" };
+}
+
+async function readPartitionRows(db) {
+  if (!(await tableExists(db, "world_partition"))) return null;
+  const hasFarm = await tableExists(db, "farm_state");
+  const result = await db.query(`
+    select wp.partition_id::text as partition_id, coalesce(wp.map, '') as map, coalesce(wp.server_id, '') as server_id,
+           coalesce(wp.blocked, false) as blocked,
+           ${hasFarm ? "coalesce(fs.alive, false)" : "false"} as alive,
+           ${hasFarm ? "coalesce(fs.ready, false)" : "false"} as ready
+    from dune.world_partition wp
+    ${hasFarm ? "left join dune.farm_state fs on fs.server_id = wp.server_id" : ""}
+    order by wp.dimension_index, wp.partition_id`);
+  return result.rows;
+}
+
+// The game must be in a settled state: no partition blocked or still starting, at least one running.
+export function judgeGameState(partitionRows) {
+  if (partitionRows === null) return { ready: false, reason: "The partition table could not be read, so the game state is unknown.", running: 0 };
+  const states = partitionRows.map((row) => resolveRuntimeStatus({ serverId: row.server_id, ready: row.ready, alive: row.alive, blocked: row.blocked }));
+  const count = (name) => states.filter((state) => state === name).length;
+  if (count("STOPPED") > 0) return { ready: false, reason: `${count("STOPPED")} partition(s) are blocked: wait until they are open again.`, running: count("RUNNING") };
+  if (count("STARTING") > 0) return { ready: false, reason: `${count("STARTING")} partition(s) are not ready yet (starting): wait until they are ready.`, running: count("RUNNING") };
+  if (count("RUNNING") === 0) return { ready: false, reason: "No partition is running and ready, so the game is not up.", running: 0 };
+  return { ready: true, reason: "", running: count("RUNNING") };
+}
+
+const SELECT_LISTINGS = `
+  select o.id::text as order_id, o.exchange_id::text as exchange_id, o.owner_id::text as owner_id, o.template_id,
+         o.item_id::text as item_id, o.item_price::text as item_price, o.expiration_time::text as expiration_time,
+         s.initial_stack_size::text as initial_stack, i.stack_size::text as remaining_stack,
+         (i.id is not null) as has_item, (u.owner_id is not null) as has_wallet,
+         exists (select 1 from dune.dune_exchange_accesspoints a where a.exchange_id = o.exchange_id) as exchange_known
+  from dune.dune_exchange_orders o
+  join dune.dune_exchange_sell_orders s on s.order_id = o.id
+  left join dune.items i on i.id = o.item_id
+  left join dune.dune_exchange_users u on u.owner_id = o.owner_id
+  where o.is_npc_order is false
+    and o.template_id = any($1::text[])
+    and not exists (select 1 from dune.dune_exchange_fulfilled_orders f where f.order_id = o.id)
+    ${"%EXCHANGE%"}
+  order by o.id`;
+
+function normalizeExchangeId(value) {
+  const raw = String(value ?? "").trim();
+  if (raw === "") return "";
+  if (!/^[1-9][0-9]{0,18}$/.test(raw) || BigInt(raw) > 9223372036854775807n) throw new ExcludedListingsRefusal("bad-exchange", "The exchange id must be a positive whole number.", 400);
+  return raw;
+}
+
+function judgeRow(row, { feePercent, refund }) {
+  const text = (value) => (value === null || value === undefined ? "" : String(value));
+  const base = {
+    orderId: row.order_id, ownerId: row.owner_id, templateId: row.template_id, itemId: text(row.item_id), exchangeId: text(row.exchange_id),
+    itemPrice: text(row.item_price), initialStack: text(row.initial_stack), remainingStack: row.remaining_stack === null || row.remaining_stack === undefined ? "" : String(row.remaining_stack),
+    expirationTime: text(row.expiration_time)
+  };
+  const fee = feePercent === null ? null : estimateListingFee(base.itemPrice, base.initialStack, feePercent);
+  base.fee = fee === null ? "" : fee;
+  const refuse = (reason) => ({ ...base, status: "refused", reason });
+  if (!row.exchange_known || !base.exchangeId) return refuse("Unknown exchange: no access point for it.");
+  if (!base.itemId || !row.has_item) return refuse("Item row missing: nothing to return to the seller.");
+  if (base.expirationTime === "") return refuse("The listing has no expiry time.");
+  if (!/^[0-9]+$/.test(base.itemPrice) || !/^[0-9]+$/.test(base.initialStack) || base.initialStack === "0") return refuse("The listing has no valid price or stack size.");
+  if (BigInt(base.remainingStack || 0) < BigInt(base.initialStack)) return refuse("Partly sold: the seller keeps what is left; the operator decides.");
+  if (BigInt(base.remainingStack) > BigInt(base.initialStack)) return refuse("The item stack is larger than the listing: the data is inconsistent.");
+  if (refund && fee !== null && fee !== "0" && !row.has_wallet) return refuse("The seller has no exchange wallet, so the fee cannot be refunded.");
+  return { ...base, status: "ready", reason: "" };
+}
+
+function publicRow(row, ownerRefOf = shortOwnerHash) {
+  return {
+    orderRef: shortOrderRef(row.orderId),
+    ownerRef: ownerRefOf(row.ownerId),
+    templateId: row.templateId,
+    exchangeId: row.exchangeId,
+    unitsListed: row.initialStack,
+    unitsRemaining: row.remainingStack,
+    pricePerUnit: row.itemPrice,
+    estimatedFee: row.fee === "" ? null : row.fee,
+    status: row.status,
+    reason: row.reason
+  };
+}
+
+function sumBig(values) {
+  return values.reduce((total, value) => total + (/^[0-9]+$/.test(String(value)) ? BigInt(value) : 0n), 0n).toString();
+}
+
+function withDefaults(deps = {}) {
+  return {
+    cancelCodeTable: CANCEL_COMPLETION_CODES_BY_WORLD_BUILD,
+    maxOrders: DEFAULT_MAX_ORDERS,
+    hardMaxOrders: HARD_MAX_ORDERS,
+    runDuneImpl: realRunDune,
+    buildDuneArgs: realBuildDuneArgs,
+    now: () => Date.now(),
+    faultInjection: async () => {},
+    openLedger: createFileLedger,
+    scheduler: null,
+    ...deps
+  };
+}
+
+async function loadFeeEntries(ctx, deps, partitionRows) {
+  if (deps.readFeeEntries) return deps.readFeeEntries(partitionRows);
+  return readFeeEntriesFromUsersettings(ctx.config, partitionRows, { runDuneImpl: deps.runDuneImpl, buildDuneArgs: deps.buildDuneArgs });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Preview (dry run: reads only)
+// ---------------------------------------------------------------------------------------------
+
+export async function previewExcludedListings(ctx, options = {}) {
+  const { config, db } = ctx;
+  const deps = withDefaults(ctx.deps);
+  const exchangeId = normalizeExchangeId(options.exchangeId);
+  const cancelWithoutFeeRefund = options.cancelWithoutFeeRefund === true;
+  const empty = (reason) => ({ supported: false, reason, rows: [], totals: { ready: 0, refused: 0, unitsListed: "0", unitsRemaining: "0", estimatedFee: "0" }, planHash: "" });
+  if (config.mockMode) return empty("Mock mode: there is no game database to read.");
+  const support = await sweepSupport(db);
+  if (!support.supported) return empty(support.reason);
+
+  const templateIds = excludedListingTemplateIds(config.repoRoot);
+  const partitionRows = await readPartitionRows(db);
+  const gameState = judgeGameState(partitionRows);
+  const fee = resolveFeeSetting(await loadFeeEntries(ctx, deps, partitionRows || []));
+  const cancelCode = verifiedCancelCode(config.repoRoot, { table: deps.cancelCodeTable });
+  const query = SELECT_LISTINGS.replace("%EXCHANGE%", exchangeId ? "and o.exchange_id = $2::bigint" : "");
+  const result = await db.query(query, exchangeId ? [templateIds, exchangeId] : [templateIds]);
+  const refund = !cancelWithoutFeeRefund;
+  const rows = result.rows.map((row) => judgeRow(row, { feePercent: fee.status === "known" ? fee.percent : null, refund }));
+
+  const ready = rows.filter((row) => row.status === "ready");
+  const plan = {
+    exchangeId,
+    feeStatus: fee.status,
+    feePercent: fee.percent,
+    cancelWithoutFeeRefund,
+    rows
+  };
+  const planHash = planHashOf(plan);
+  const preview = {
+    supported: true,
+    reason: "",
+    exchangeId,
+    templateIds,
+    fee: { ...fee, refundEnabled: refund, note: "The fee is not stored by the game: the refund is recomputed from the setting, so it is an estimate. Only the current listing's fee can be refunded; fees of earlier relists are not recorded anywhere." },
+    cancelCode: { verified: cancelCode.verified, build: cancelCode.build },
+    gameState: { ready: gameState.ready, reason: gameState.reason },
+    jobRunning: Boolean(deps.scheduler?.isRunning?.()),
+    limits: { maxOrders: deps.maxOrders, hardMaxOrders: deps.hardMaxOrders },
+    rows: rows.map((row) => publicRow(row)),
+    totals: {
+      ready: ready.length,
+      refused: rows.length - ready.length,
+      unitsListed: sumBig(ready.map((row) => row.initialStack)),
+      unitsRemaining: sumBig(ready.map((row) => row.remainingStack)),
+      estimatedFee: refund && fee.status === "known" ? sumBig(ready.map((row) => row.fee)) : "0"
+    },
+    confirmationPhrase: SWEEP_CONFIRMATION_PHRASE,
+    planHash,
+  };
+  // For the apply step only: not enumerable, so it never reaches JSON (raw owner ids).
+  Object.defineProperty(preview, "internal", { value: { rows, plan }, enumerable: false });
+  return preview;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Apply
+// ---------------------------------------------------------------------------------------------
+
+// Every column of a row as exact text (a 64-bit id must never go through a JSON number).
+const textRow = (alias) => `(select jsonb_object_agg(e.key, e.value #>> '{}') from jsonb_each(to_jsonb(${alias})) e)`;
+const LOCK_ORDER = `select o.id::text as id from dune.dune_exchange_orders o where o.id = $1::bigint for update of o skip locked`;
+const ORDER_SNAPSHOT = `
+  select ${textRow("o")} as "order", ${textRow("s")} as sell_order, ${textRow("i")} as item,
+         exists (select 1 from dune.dune_exchange_fulfilled_orders f where f.order_id = o.id) as fulfilled
+  from dune.dune_exchange_orders o
+  left join dune.dune_exchange_sell_orders s on s.order_id = o.id
+  left join dune.items i on i.id = o.item_id
+  where o.id = $1::bigint`;
+
+function snapshotDiffers(snapshot, row, templateIds) {
+  const order = snapshot.order;
+  const sell = snapshot.sell_order;
+  const item = snapshot.item;
+  if (!order || !sell || !item) return "the order or its item is gone";
+  if (snapshot.fulfilled) return "the order is already completed";
+  if (order.is_npc_order !== "false") return "the order is not a player listing";
+  if (!templateIds.includes(order.template_id) || order.template_id !== row.templateId) return "the item is not on the exclusion list";
+  if (String(order.owner_id) !== row.ownerId || String(order.item_id) !== row.itemId || String(order.item_price) !== row.itemPrice) return "the seller, item or price differs";
+  if (String(order.exchange_id) !== row.exchangeId) return "the exchange differs";
+  if (order.expiration_time === null || String(order.expiration_time) !== row.expirationTime) return "the expiry differs";
+  if (String(sell.initial_stack_size) !== row.initialStack || String(item.stack_size) !== row.remainingStack) return "the stack differs (partly sold)";
+  return "";
+}
+
+// One order, one transaction. Returns { outcome: "done" | "skipped", reason, ... } or throws (the
+// transaction is rolled back and the caller reports "failed").
+async function sweepOneOrder(ctx, row, { code, refund, templateIds, ledger }) {
+  const deps = withDefaults(ctx.deps);
+  const orderId = String(row.orderId);
+  if (!/^[0-9]+$/.test(orderId)) return { outcome: "skipped", reason: "The order id is not valid." };
+  await deps.faultInjection("beforeLock", { orderId });
+  return ctx.db.transaction(async (tx) => {
+    const locked = await tx.query(LOCK_ORDER, [orderId]);
+    if (locked.rows.length === 0) return { outcome: "skipped", reason: "The order is locked by the game (a buyer or the seller), or gone. Run the sweep again." };
+    const snapshot = (await tx.query(ORDER_SNAPSHOT, [orderId])).rows[0] || {};
+    const changed = snapshotDiffers(snapshot, row, templateIds);
+    if (changed) return { outcome: "skipped", reason: `The listing changed since the preview: ${changed}.` };
+
+    const fee = refund && row.fee && row.fee !== "0" ? row.fee : "0";
+    let balanceBefore = "";
+    if (fee !== "0") {
+      const wallet = await tx.query(`select solari_balance::text as balance from dune.dune_exchange_users where owner_id = $1::bigint for update`, [row.ownerId]);
+      if (wallet.rows.length === 0) return { outcome: "skipped", reason: "The seller has no exchange wallet, so the fee cannot be refunded." };
+      balanceBefore = wallet.rows[0].balance;
+    }
+
+    // The game's own cancel: it keeps the item for the seller because the purge time is the sentinel.
+    await tx.query(`select dune.dune_exchange_cancel_order($1, $2, $3)`, [orderId, String(NEVER_PURGE_EXPIRATION), String(code)]);
+    await deps.faultInjection("afterCancel", { orderId });
+
+    const after = (await tx.query(`
+      select ${textRow("o")} as "order", ${textRow("f")} as fulfilled,
+             exists (select 1 from dune.dune_exchange_sell_orders s where s.order_id = o.id) as sell_row_left,
+             exists (select 1 from dune.items i where i.id = o.item_id) as item_kept
+      from dune.dune_exchange_orders o
+      left join dune.dune_exchange_fulfilled_orders f on f.order_id = o.id
+      where o.id = $1::bigint`, [orderId])).rows[0];
+    if (!after?.order || !after.fulfilled || after.sell_row_left || !after.item_kept ||
+        after.order.expiration_time !== String(NEVER_PURGE_EXPIRATION) || after.fulfilled.completion_type !== String(code)) {
+      throw new Error("The game's cancel did not leave the order completed with the item kept: rolled back.");
+    }
+
+    let balanceAfter = balanceBefore;
+    if (fee !== "0") {
+      const credited = await tx.query(`update dune.dune_exchange_users set solari_balance = solari_balance + $2::bigint where owner_id = $1::bigint returning solari_balance::text as balance`, [row.ownerId, fee]);
+      if (credited.rowCount !== 1) throw new Error("The fee refund did not update exactly one wallet: rolled back.");
+      balanceAfter = credited.rows[0].balance;
+    }
+    await deps.faultInjection("afterCredit", { orderId });
+
+    // The ledger line goes in before the commit: if it cannot be written, nothing is committed.
+    try {
+      ledger.append({
+        kind: "order", phase: "prepared", orderId, ownerId: row.ownerId, exchangeId: row.exchangeId, templateId: row.templateId, itemId: row.itemId,
+        fee, refund, balanceBefore, balanceAfter, completionType: code, purgeTime: NEVER_PURGE_EXPIRATION,
+        before: { order: snapshot.order, sellOrder: snapshot.sell_order, item: snapshot.item },
+        after: { order: after.order, fulfilled: after.fulfilled }
+      });
+    } catch (error) {
+      throw new Error(`The ledger could not be written (${String(error?.message || "write failed")}): rolled back.`);
+    }
+    await deps.faultInjection("beforeCommit", { orderId });
+    return { outcome: "done", reason: "", fee, balanceBefore, balanceAfter };
+  });
+}
+
+function backupNameFrom(stdout) {
+  const match = /[A-Za-z0-9._-]+\.backup\b/.exec(String(stdout || ""));
+  return match ? match[0] : "";
+}
+
+function assertConfirmation(body) {
+  if (String(body?.confirmation ?? "") !== SWEEP_CONFIRMATION_PHRASE) {
+    throw new ExcludedListingsRefusal("bad-confirmation", `Type the confirmation phrase exactly: ${SWEEP_CONFIRMATION_PHRASE}`, 400);
+  }
+}
+
+export async function applyExcludedListings(ctx, body = {}, { actor } = {}) {
+  assertConfirmation(body);
+  const { config } = ctx;
+  const deps = withDefaults(ctx.deps);
+  if (config.mockMode) throw new ExcludedListingsRefusal("mock-mode", "Mock mode has no game database: nothing can be cancelled.", 409);
+  const cancelCode = verifiedCancelCode(config.repoRoot, { table: deps.cancelCodeTable });
+  if (!cancelCode.verified) {
+    throw new ExcludedListingsRefusal("cancel-code-unverified", "Refused: cancel code not verified for this game build, so the sweep cannot run yet. The preview still works.", 409);
+  }
+  const run = () => applyLocked(ctx, deps, body, cancelCode.code, actor);
+  return deps.scheduler?.runExclusive ? deps.scheduler.runExclusive("excluded-listings-sweep", run) : run();
+}
+
+async function applyLocked(ctx, deps, body, code, actor) {
+  const { config, db } = ctx;
+  if (typeof db?.transaction !== "function") throw new ExcludedListingsRefusal("unsupported", "The sweep needs database transaction support.", 409);
+  const cancelWithoutFeeRefund = body.cancelWithoutFeeRefund === true;
+  const plan = await previewExcludedListings(ctx, { exchangeId: body.exchangeId, cancelWithoutFeeRefund });
+  if (!plan.supported) throw new ExcludedListingsRefusal("unsupported", plan.reason, 409);
+  if (typeof body.planHash !== "string" || body.planHash !== plan.planHash) {
+    throw new ExcludedListingsRefusal("plan-changed", "The list changed since the preview (or the preview is missing). Run the preview again and check it.", 409);
+  }
+  if (!plan.gameState.ready) throw new ExcludedListingsRefusal("game-not-ready", `The game is not ready: ${plan.gameState.reason}`, 409);
+  if (plan.fee.status !== "known" && !cancelWithoutFeeRefund) {
+    throw new ExcludedListingsRefusal("fee-unknown", `The listing fee is unknown (${plan.fee.reason}) so no refund can be computed. Tick "cancel without fee refund" to cancel anyway, or fix the setting first.`, 409);
+  }
+  const readyRows = plan.internal.rows.filter((row) => row.status === "ready");
+  if (readyRows.length === 0) {
+    return { status: "nothing", done: 0, skipped: 0, failed: 0, notAttempted: 0, creditedSolari: "0", backup: { taken: false, name: "" }, ledgerFile: "", planHash: plan.planHash, rows: [], refused: plan.totals.refused, message: SELLER_MESSAGE };
+  }
+  if (readyRows.length > deps.hardMaxOrders) {
+    throw new ExcludedListingsRefusal("too-many", `${readyRows.length} listings is more than one run handles (${deps.hardMaxOrders}). Narrow it to one exchange or run it in parts.`, 409);
+  }
+  if (readyRows.length > deps.maxOrders && String(body.typedCount ?? "").trim() !== String(readyRows.length)) {
+    throw new ExcludedListingsRefusal("count-not-typed", `This would cancel ${readyRows.length} listings, more than ${deps.maxOrders}. Type the number ${readyRows.length} to confirm.`, 409);
+  }
+
+  // Ledger first (a run that cannot be recorded does not start), then the mandatory backup.
+  let ledger;
+  try {
+    ledger = deps.openLedger(config, deps.now);
+  } catch (error) {
+    throw new ExcludedListingsRefusal("ledger-unavailable", `The ledger file could not be created (${redact(String(error?.message || "error")).slice(0, 120)}), so nothing was changed.`, 409);
+  }
+  const closeLedger = () => { try { ledger.close?.(); } catch { /* best effort */ } };
+  const startedAt = new Date(deps.now()).toISOString();
+  try {
+    ledger.append({ kind: "run-start", planHash: plan.planHash, startedAt, actor: actor?.id ? String(actor.id) : "", orders: readyRows.length, feePercent: plan.fee.percent, feeStatus: plan.fee.status, feeSource: plan.fee.source, cancelWithoutFeeRefund, completionType: code, purgeTime: NEVER_PURGE_EXPIRATION, exchangeId: plan.exchangeId });
+  } catch (error) {
+    closeLedger();
+    throw new ExcludedListingsRefusal("ledger-unavailable", `The ledger file could not be written (${redact(String(error?.message || "error")).slice(0, 120)}), so nothing was changed.`, 409);
+  }
+
+  let backupName = "";
+  try {
+    const backup = await deps.runDuneImpl(config, deps.buildDuneArgs("backupCreate"), { env: { DB_BACKUP_ORIGIN: SWEEP_BACKUP_ORIGIN } });
+    backupName = backupNameFrom(backup?.stdout);
+    ledger.append({ kind: "backup", name: backupName });
+  } catch (error) {
+    try { ledger.append({ kind: "run-end", status: "refused", reason: "backup failed" }); } catch { /* best effort */ }
+    closeLedger();
+    throw new ExcludedListingsRefusal("backup-failed", `The safety backup failed, so nothing was changed: ${redact(String(error?.message || "backup failed")).slice(0, 200)}`, 409);
+  }
+
+  const refund = !cancelWithoutFeeRefund;
+  const results = [];
+  let credited = 0n;
+  let stopped = false;
+  for (const row of readyRows) {
+    if (stopped) {
+      results.push({ ...publicRow(row), outcome: "not-attempted", reason: "An earlier order failed, so the run stopped. Fix the cause and run it again." });
+      continue;
+    }
+    try {
+      const outcome = await sweepOneOrder(ctx, row, { code, refund, templateIds: plan.templateIds, ledger });
+      if (outcome.outcome === "done") {
+        try { ledger.append({ kind: "order", phase: "committed", orderId: row.orderId }); } catch { /* the DB is committed; the prepared line already says what was done */ }
+        credited += BigInt(outcome.fee || "0");
+      }
+      results.push({ ...publicRow(row), outcome: outcome.outcome, reason: outcome.reason, fee: outcome.fee ?? "0" });
+    } catch (error) {
+      stopped = true;
+      const reason = redact(String(error?.message || "failed")).slice(0, 300);
+      results.push({ ...publicRow(row), outcome: "failed", reason });
+      try { ledger.append({ kind: "order", phase: "failed", orderId: row.orderId, reason }); } catch { /* best effort */ }
+    }
+  }
+  const count = (name) => results.filter((result) => result.outcome === name).length;
+  const done = count("done");
+  const skipped = count("skipped");
+  const failed = count("failed");
+  const notAttempted = count("not-attempted");
+  const status = failed > 0 || notAttempted > 0 ? "aborted" : skipped > 0 ? "partial" : "done";
+  try { ledger.append({ kind: "run-end", status, done, skipped, failed, notAttempted, creditedSolari: credited.toString() }); } catch { /* best effort */ }
+  const ledgerFile = ledger.file || "";
+  closeLedger();
+  return {
+    status, done, skipped, failed, notAttempted,
+    creditedSolari: credited.toString(),
+    backup: { taken: true, name: backupName },
+    ledgerFile,
+    planHash: plan.planHash,
+    refused: plan.totals.refused,
+    cancelWithoutFeeRefund,
+    rows: results,
+    message: SELLER_MESSAGE
+  };
+}
+
+export const excludedListingsInternals = { sweepOneOrder, planHashOf, judgeRow, snapshotDiffers };

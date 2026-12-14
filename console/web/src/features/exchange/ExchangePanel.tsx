@@ -8,6 +8,7 @@ import { ExchangeConfigOverlay } from "./ExchangeConfigOverlay";
 import { MarketBotOverlay } from "./MarketBotOverlay";
 import { BotItemsTab } from "./BotItemsTab";
 import { ExchangeTransactionsTab } from "./ExchangeTransactionsTab";
+import { ExcludedListingsTab } from "./ExcludedListingsTab";
 import { exchangeDisplayLabel } from "./display";
 
 type ExchangePanelProps = {
@@ -76,7 +77,7 @@ export function ExchangePanel({ onError, confirmAction }: ExchangePanelProps) {
   const [loading, setLoading] = useState(() => exchangeCache === null);
   const [configOpen, setConfigOpen] = useState(false);
   const [marketBotOpen, setMarketBotOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"exchange" | "bot-items" | "transactions">("exchange");
+  const [activeTab, setActiveTab] = useState<"exchange" | "bot-items" | "transactions" | "excluded">("exchange");
   const [marketBotCloses, setMarketBotCloses] = useState(0);
   const [botItemsDirty, setBotItemsDirty] = useState(false);
   // The Market Bot button only appears when the status endpoint answers, so
@@ -213,7 +214,7 @@ export function ExchangePanel({ onError, confirmAction }: ExchangePanelProps) {
     setCategory("");
   }
 
-  async function changeActiveTab(nextTab: "exchange" | "bot-items" | "transactions") {
+  async function changeActiveTab(nextTab: "exchange" | "bot-items" | "transactions" | "excluded") {
     if (nextTab === activeTab) return;
     if (activeTab === "bot-items" && botItemsDirty) {
       const confirmed = await confirmAction(
@@ -265,6 +266,7 @@ export function ExchangePanel({ onError, confirmAction }: ExchangePanelProps) {
         <button type="button" role="tab" aria-selected={activeTab === "exchange"} className={`bases-expanded-tab${activeTab === "exchange" ? " active" : ""}`} onClick={() => void changeActiveTab("exchange")}>Exchange</button>
         <button type="button" role="tab" aria-selected={activeTab === "bot-items"} className={`bases-expanded-tab${activeTab === "bot-items" ? " active" : ""}`} onClick={() => void changeActiveTab("bot-items")}>Bot Items</button>
         <button type="button" role="tab" aria-selected={activeTab === "transactions"} className={`bases-expanded-tab${activeTab === "transactions" ? " active" : ""}`} onClick={() => void changeActiveTab("transactions")}>Transactions</button>
+        {marketBotAvailable && <button type="button" role="tab" aria-selected={activeTab === "excluded"} className={`bases-expanded-tab${activeTab === "excluded" ? " active" : ""}`} onClick={() => void changeActiveTab("excluded")}>Excluded</button>}
       </div>
       {activeTab === "exchange" && <>
         {supported
@@ -323,6 +325,7 @@ export function ExchangePanel({ onError, confirmAction }: ExchangePanelProps) {
       </>}
       {activeTab === "bot-items" && <BotItemsTab onError={onError} refreshKey={marketBotCloses} onDirtyChange={setBotItemsDirty} />}
       {activeTab === "transactions" && <ExchangeTransactionsTab onError={onError} />}
+      {activeTab === "excluded" && <ExcludedListingsTab onError={onError} />}
       {configOpen && (
         <ExchangeConfigOverlay
           onClose={() => setConfigOpen(false)}

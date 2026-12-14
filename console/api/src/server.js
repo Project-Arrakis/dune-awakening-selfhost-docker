@@ -122,6 +122,7 @@ import { createPublicDirectoryReporter, normalizeDiscordInvite, readDirectorySet
 import { choamTerminalOverview, installChoamTerminals, removeChoamTerminals, setChoamTerminalPosition, clearChoamTerminalPosition, derivePlacementFromPlayer, evaluateCaptureFreshness } from "./services/choamTerminals.js";
 import { exchangeStats, listExchangeItems, listExchangeListings, readExchangeConfig, saveExchangeConfig } from "./services/exchange.js";
 import { ensureExchangeHistory, listExchangeTransactions } from "./services/exchangeHistory.js";
+import { applyExcludedListings, previewExcludedListings } from "./services/excludedListings.js";
 import { listMarketExchanges, marketBotStatus, saveMarketBuybackSchedule, saveMarketSeedSchedule, decodeSeedPlanCsvUpload, exportMarketSeedPlanCsv, importMarketSeedPlanFromCsv, renameMarketSeedPlan, saveMarketSeedPlanAs, setActiveMarketSeedPlan } from "./services/exchangeMarket.js";
 import { saveMarketBotSettings } from "./services/marketBotSettings.js";
 import { loadMarketSeedPlan } from "./addonSeedJob.js";
@@ -2499,6 +2500,8 @@ async function handleApi(req, res, path) {
   });
   if (path === "/api/exchange/config" && req.method === "GET") return json(res, 200, readExchangeConfig(config.repoRoot));
   if (path === "/api/exchange/config" && req.method === "POST") return exchangeConfigSaveRoute(req, res);
+  if (path === "/api/exchange/excluded-listings" && req.method === "GET") return excludedListingsPreviewRoute(req, res, url);
+  if (path === "/api/exchange/excluded-listings/apply" && req.method === "POST") return excludedListingsApplyRoute(req, res);
   if (path === "/api/exchange/market" && req.method === "GET") return dbJson(res, () => marketBotStatus(config, db));
   if (path === "/api/exchange/market/exchanges" && req.method === "GET") return dbJson(res, () => listMarketExchanges(db));
   if (path === "/api/exchange/market/buyback/probe" && req.method === "POST") return marketBuybackProbeRoute(req, res);
@@ -4918,6 +4921,44 @@ async function marketItemsListRoute(res) {
   } catch (error) {
     const payload = apiErrorPayload(error, 400);
     return json(res, payload.status, payload.body);
+  }
+}
+
+// Excluded listings sweep (#1651). The preview is a dry run; apply needs the typed phrase and the
+// preview's plan hash, takes a mandatory backup and runs under the Market Bot's one job lock.
+function excludedListingsContext() {
+  return { config, db, deps: { scheduler: addonJobScheduler } };
+}
+
+async function excludedListingsPreviewRoute(req, res, url) {
+  try {
+    const plan = await previewExcludedListings(excludedListingsContext(), {
+      exchangeId: url.searchParams.get("exchangeId") || "",
+      cancelWithoutFeeRefund: url.searchParams.get("cancelWithoutFeeRefund") === "1"
+    });
+    audit(config, req, "exchange.sweep", { op: "preview", ready: plan.totals?.ready, refused: plan.totals?.refused, ok: true });
+    return json(res, 200, plan, { "cache-control": "private, no-store" });
+  } catch (error) {
+    audit(config, req, "exchange.sweep", { op: "preview", ok: false, error: redact(error?.message || "Unexpected error.") });
+    const payload = apiErrorPayload(error, 400);
+    return json(res, payload.status, { ...payload.body, ...(error?.code && typeof error.code === "string" ? { code: error.code } : {}) });
+  }
+}
+
+async function excludedListingsApplyRoute(req, res) {
+  const body = await readJson(req);
+  if (!applyMutationRateLimit(req, res, "exchange.sweep.apply")) return;
+  try {
+    const result = await applyExcludedListings(excludedListingsContext(), body && typeof body === "object" ? body : {}, { actor: { id: req.authSession?.id || "" } });
+    audit(config, req, "exchange.sweep", {
+      op: "apply", status: result.status, done: result.done, skipped: result.skipped, failed: result.failed, notAttempted: result.notAttempted,
+      creditedSolari: result.creditedSolari, cancelWithoutFeeRefund: result.cancelWithoutFeeRefund === true, ledgerFile: result.ledgerFile, ok: true
+    });
+    return json(res, 200, result, { "cache-control": "private, no-store" });
+  } catch (error) {
+    audit(config, req, "exchange.sweep", { op: "apply", ok: false, code: typeof error?.code === "string" ? error.code : undefined, error: redact(error?.message || "Unexpected error.") });
+    const payload = apiErrorPayload(error, 400);
+    return json(res, payload.status, { ...payload.body, ...(error?.code && typeof error.code === "string" ? { code: error.code } : {}) });
   }
 }
 

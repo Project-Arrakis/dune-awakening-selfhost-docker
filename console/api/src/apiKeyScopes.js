@@ -16,7 +16,8 @@ import { allKnownActions } from "./policy.js";
 // Community submissions are interactive Console actions, not automation scopes.
 export const KEY_DENIED_NAMESPACES = new Set(["settings", "database", "setup", "community"]);
 
-const INTERACTIVE_ONLY_ACTIONS = new Set(["admin:activity:read", "admin:activity:configure", "admin:restart-history:clear"]);
+// exchange:sweep-* cancel players' listings and move solari: a typed confirmation in the Console, never automation.
+const INTERACTIVE_ONLY_ACTIONS = new Set(["admin:activity:read", "admin:activity:configure", "admin:restart-history:clear", "exchange:sweep-read", "exchange:sweep-write"]);
 
 // Offered at None/Read only. `updates` because apply/fix/repair/write-config
 // self-update the console. `addons` because POST /api/addons/installed/{id}/bridge

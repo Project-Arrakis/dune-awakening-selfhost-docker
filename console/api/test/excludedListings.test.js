@@ -66,7 +66,7 @@ test("fee estimate: round(price x initial stack x percent / 100) in exact intege
   assert.equal(estimateListingFee("25", "1", "2.0"), "1", "0.5 rounds up");
   assert.equal(estimateListingFee("1000", "10", "2.5"), "250");
   assert.equal(estimateListingFee("100", "1", "0"), "0");
-  assert.equal(estimateListingFee("9007199254740993", "3", "2.0"), "540431955284459", "no float rounding on big prices");
+  assert.equal(estimateListingFee("9007199254740993", "3", "2.0"), "540431955284460", "no float rounding on big prices");
   for (const bad of ["abc", "", "-1", "101", "NaN", "Infinity", null, undefined, "1e2"]) assert.equal(estimateListingFee("50", "100", bad), null, String(bad));
   for (const bad of ["abc", "-5", "", null]) assert.equal(estimateListingFee(bad, "100", "2.0"), null);
 });
@@ -175,8 +175,8 @@ test("plan hash covers every row, the fee setting and the no-refund flag", () =>
 test("RBAC: separate read and write actions, admin tiers only, never a key level, never interactive-free", () => {
   assert.equal(actionForRoute("/api/exchange/excluded-listings", "GET"), "exchange:sweep-read");
   assert.equal(actionForRoute("/api/exchange/excluded-listings/apply", "POST"), "exchange:sweep-write");
-  assert.ok(allKnownActions().includes("exchange:sweep-read"));
-  assert.ok(allKnownActions().includes("exchange:sweep-write"));
+  assert.ok(allKnownActions().has("exchange:sweep-read"));
+  assert.ok(allKnownActions().has("exchange:sweep-write"));
   // the write action is not mistaken for a read; the preview, being POST-free, is still classed write (fail closed)
   assert.equal(isReadAction("exchange:sweep-write"), false);
   assert.equal(isReadAction("exchange:sweep-read"), false);

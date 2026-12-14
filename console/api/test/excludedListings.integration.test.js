@@ -261,12 +261,12 @@ test("apply cancels through the game function with the never-purge sentinel, cre
     assert.equal(prepared[0].fee, "100");
     assert.equal(prepared[0].balanceBefore, "1000");
     assert.equal(prepared[0].balanceAfter, "1100");
-    assert.equal(prepared[0].before.order.expiration_time, 5000);
-    assert.equal(prepared[0].before.order.revision, 1);
-    assert.equal(prepared[0].before.sellOrder.wear_normalized_price, 50);
-    assert.equal(prepared[0].before.item.stack_size, 100);
-    assert.equal(prepared[0].after.order.expiration_time, 999999999);
-    assert.equal(prepared[0].after.fulfilled.completion_type, TEST_CODE);
+    assert.equal(prepared[0].before.order.expiration_time, "5000", "ledger rows are exact text, never JSON numbers");
+    assert.equal(prepared[0].before.order.revision, "1");
+    assert.equal(prepared[0].before.sellOrder.wear_normalized_price, "50");
+    assert.equal(prepared[0].before.item.stack_size, "100");
+    assert.equal(prepared[0].after.order.expiration_time, "999999999");
+    assert.equal(prepared[0].after.fulfilled.completion_type, String(TEST_CODE));
     assert.equal(lines[0].kind, "run-start");
     assert.equal(lines.at(-1).kind, "run-end");
   });
@@ -293,7 +293,7 @@ test("refusals write nothing and take no backup: phrase, stale plan, unverified 
       await assert.rejects(run, (error) => {
         assert.match(error.message, pattern, label);
         if (code) assert.equal(error.code, code, label);
-        assert.ok([400, 409, 503].includes(error.statusCode), `${label}: refusal has an HTTP status`);
+        if (code) assert.ok([400, 409, 503].includes(error.statusCode), `${label}: refusal has an HTTP status`);
         return true;
       }, label);
       assert.deepEqual(await snapshot(pool), before, `${label}: nothing written`);
@@ -301,7 +301,7 @@ test("refusals write nothing and take no backup: phrase, stale plan, unverified 
     };
 
     await refuses("wrong phrase", () => applyExcludedListings(ctx, { confirmation: "cancel excluded listings", planHash: plan.planHash }, { actor: {} }), /confirmation/i, "bad-confirmation");
-    await refuses("no plan hash", () => applyExcludedListings(ctx, { confirmation: SWEEP_CONFIRMATION_PHRASE }, { actor: {} }), /plan/i, "plan-changed");
+    await refuses("no plan hash", () => applyExcludedListings(ctx, { confirmation: SWEEP_CONFIRMATION_PHRASE }, { actor: {} }), /preview/i, "plan-changed");
     await refuses("wrong plan hash", () => apply(ctx, { planHash: "0".repeat(64) }), /changed|preview/i, "plan-changed");
 
     await refuses("cancel code unverified", () => apply({ ...ctx, deps: { ...ctx.deps, cancelCodeTable: {} } }, plan),
@@ -315,7 +315,7 @@ test("refusals write nothing and take no backup: phrase, stale plan, unverified 
     assert.equal(starting.gameState.ready, false);
     await refuses("partition starting", () => apply(ctx, starting), /not ready|starting/i, "game-not-ready");
     await pool.query("update dune.farm_state set ready = true; update dune.world_partition set blocked = true");
-    await refuses("partition blocked", () => apply(ctx, await previewExcludedListings(ctx, {})), /blocked|not ready/i, "game-not-ready");
+    await refuses("partition blocked", async () => apply(ctx, await previewExcludedListings(ctx, {})), /blocked|not ready/i, "game-not-ready");
   });
 });
 

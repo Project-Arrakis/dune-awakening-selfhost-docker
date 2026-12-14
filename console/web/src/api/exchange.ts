@@ -130,3 +130,54 @@ export const exchangeApi = {
   getConfig: () => api<ExchangeConfig>("/api/exchange/config"),
   saveConfig: (config: ExchangeConfig) => post<ExchangeConfig>("/api/exchange/config", config)
 };
+
+export type ExcludedListingRow = {
+  orderRef: string;
+  ownerRef: string;
+  templateId: string;
+  exchangeId: string;
+  unitsListed: string;
+  unitsRemaining: string;
+  pricePerUnit: string;
+  estimatedFee: string | null;
+  status: "ready" | "refused";
+  reason: string;
+};
+
+export type ExcludedListingsPreview = {
+  supported: boolean;
+  reason: string;
+  exchangeId?: string;
+  templateIds?: string[];
+  fee?: { status: "known" | "unknown"; percent: string | null; source: string; reason: string; refundEnabled: boolean; note: string };
+  cancelCode?: { verified: boolean; build: number | null };
+  gameState?: { ready: boolean; reason: string };
+  jobRunning?: boolean;
+  limits?: { maxOrders: number; hardMaxOrders: number };
+  rows: ExcludedListingRow[];
+  totals: { ready: number; refused: number; unitsListed: string; unitsRemaining: string; estimatedFee: string };
+  confirmationPhrase?: string;
+  planHash: string;
+};
+
+export type ExcludedListingOutcome = ExcludedListingRow & { outcome: "done" | "skipped" | "failed" | "not-attempted"; fee?: string };
+
+export type ExcludedListingsResult = {
+  status: "done" | "partial" | "aborted" | "nothing";
+  done: number;
+  skipped: number;
+  failed: number;
+  notAttempted: number;
+  refused: number;
+  creditedSolari: string;
+  backup: { taken: boolean; name: string };
+  ledgerFile: string;
+  planHash: string;
+  rows: ExcludedListingOutcome[];
+  message: string;
+};
+
+export const excludedListingsApi = {
+  preview: (params: { cancelWithoutFeeRefund?: boolean } = {}) => api<ExcludedListingsPreview>(`/api/exchange/excluded-listings${params.cancelWithoutFeeRefund ? "?cancelWithoutFeeRefund=1" : ""}`),
+  apply: (body: { confirmation: string; planHash: string; cancelWithoutFeeRefund: boolean; typedCount?: string }) => post<ExcludedListingsResult>("/api/exchange/excluded-listings/apply", body)
+};

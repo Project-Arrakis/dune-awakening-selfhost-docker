@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { exchangeApi, type ExchangeItemsResponse } from "../../api/exchange";
+import { exchangeApi, excludedListingsApi, type ExchangeItemsResponse } from "../../api/exchange";
 import { marketBotApi } from "../../api/marketBot";
 import { marketBotItemsApi } from "../../api/marketBotItems";
 import { ExchangePanel, _resetExchangeCacheForTests } from "./ExchangePanel";
@@ -13,6 +13,10 @@ vi.mock("../../api/exchange", () => ({
     transactions: vi.fn(),
     getConfig: vi.fn(),
     saveConfig: vi.fn()
+  },
+  excludedListingsApi: {
+    preview: vi.fn(),
+    apply: vi.fn()
   }
 }));
 
@@ -233,6 +237,24 @@ describe("ExchangePanel", () => {
     renderPanel();
 
     expect(await screen.findByLabelText("Market Bot settings")).toBeInTheDocument();
+  });
+
+  it("shows the Excluded tab only with the Market Bot permission and opens the sweep preview", async () => {
+    vi.mocked(exchangeApi.items).mockResolvedValue(itemsResponse());
+    vi.mocked(marketBotApi.status).mockResolvedValue({ capabilities: { exchangeMarket: true } } as Awaited<ReturnType<typeof marketBotApi.status>>);
+    vi.mocked(excludedListingsApi.preview).mockResolvedValue({ supported: false, reason: "No game database here.", rows: [], totals: { ready: 0, refused: 0, unitsListed: "0", unitsRemaining: "0", estimatedFee: "0" }, planHash: "" });
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("tab", { name: "Excluded" }));
+    expect(await screen.findByText("No game database here.")).toBeInTheDocument();
+  });
+
+  it("has no Excluded tab when the market status endpoint rejects", async () => {
+    vi.mocked(exchangeApi.items).mockResolvedValue(itemsResponse());
+    renderPanel();
+
+    await screen.findByText("Partial Stabilization Belt");
+    expect(screen.queryByRole("tab", { name: "Excluded" })).not.toBeInTheDocument();
   });
 
   it("hides the Market Bot button when the status endpoint rejects (no exchange:market permission)", async () => {

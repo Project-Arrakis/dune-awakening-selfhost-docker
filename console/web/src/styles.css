@@ -3138,6 +3138,22 @@ label.exchange-category-select, label.exchange-owner-select { display: flex; fle
 .exchange-owner-player { background: var(--tint-l, rgba(76, 175, 124, .12)); color: var(--success-text); border-color: var(--tint-ad, rgba(155, 230, 189, .35)); }
 .exchange-owner-bot { background: var(--tint-ae, rgba(198, 139, 74, .14)); color: var(--ink-bl, #e7c893); border-color: var(--surface-h, #4d4031); }
 .exchange-owner-npc { background: var(--tint-bw, rgba(120, 145, 190, .14)); color: var(--ink-bm, #b9cbea); border-color: var(--tint-bx, rgba(120, 145, 190, .4)); }
+/* Excluded listings sweep (#1651): names 12px, everything else 11px or more. */
+.excluded-listings { display: grid; gap: 12px; }
+.excluded-listings-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.excluded-listings-facts > div { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-d, #12151a); display: grid; gap: 3px; }
+.excluded-listings-facts span { color: var(--muted); font-size: 12px; }
+.excluded-listings-facts strong { font-size: 14px; }
+.excluded-listings-facts em { color: var(--muted); font-size: 11px; font-style: normal; overflow-wrap: anywhere; }
+.excluded-listings-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.excluded-listings-name { font-size: 12px; overflow-wrap: anywhere; }
+.excluded-listings-table td, .excluded-listings-table th { font-size: 12px; }
+.excluded-listings-refused td { opacity: 0.8; }
+.excluded-listings-confirm { display: grid; gap: 8px; max-width: 520px; }
+.excluded-listings-confirm label { display: grid; gap: 4px; font-size: 12px; }
+.excluded-listings-blockers { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12px; }
+.excluded-listings-result { padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 8px; }
+.excluded-listings-result h3 { margin: 0; font-size: 14px; }
 .exchange-transaction-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
 .exchange-transaction-summary > div { padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-d, #12151a); display: grid; gap: 4px; }
 .exchange-transaction-summary span { color: var(--muted); font-size: 12px; }
