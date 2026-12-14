@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import catalog from "../../../../runtime/data/augment-compatibility.json";
+import aliasKinds from "./alias-item-kinds.fixture.json";
 import {
   augmentEffectSummary,
   augmentItemKind,
@@ -164,5 +165,15 @@ describe("augmentUnavailableReason", () => {
   it("says when a wearable or weapon has no augment compatibility data", () => {
     const reason = augmentUnavailableReason({ templateId: "Stillsuit_Choam_Unique_Dashed06_Top" });
     expect(reason).toMatch(/no augment compatibility data/i);
+  });
+});
+
+// Independent review L1 (1578): the same fixture the API test holds its item kinds to.
+describe("item kind parity with the API", () => {
+  it("classifies every alias row as the shared fixture does", () => {
+    const wrong = Object.entries(aliasKinds as Record<string, string>)
+      .filter(([templateId, kind]) => augmentItemKind({ templateId }) !== kind)
+      .map(([templateId, kind]) => `${templateId}: fixture ${kind}, web ${augmentItemKind({ templateId })}`);
+    expect(wrong).toEqual([]);
   });
 });

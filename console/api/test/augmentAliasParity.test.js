@@ -67,3 +67,19 @@ test("every alias item accepts each augment that matches its tags and rejects on
   assert.deepEqual(problems, []);
   assert.deepEqual(notAugmentable.filter((id) => !/schematic/i.test(id)), [], "only schematics may be outside the augment slots");
 });
+
+// Independent review L1 (1578): both layers must classify every alias row the same way. The fixture is the one table
+// of expected kinds, read by this test and by augmentEligibility.test.ts, so a row one layer reads differently fails
+// in that layer. Regenerate it only when the alias table changes, from the API function.
+test("the API item kind of every alias row is the kind in the shared fixture the web layer is also held to", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { dirname, resolve } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const { augmentItemKindForTemplate } = await import("../src/duneDb.js");
+  const here = dirname(fileURLToPath(import.meta.url));
+  const fixture = JSON.parse(readFileSync(resolve(here, "../../web/src/lib/alias-item-kinds.fixture.json"), "utf8"));
+  const catalog = JSON.parse(readFileSync(resolve(here, "../../../runtime/data/augment-compatibility.json"), "utf8"));
+  assert.deepEqual(Object.keys(fixture).sort(), Object.keys(catalog.itemAliases).sort(), "the fixture must list exactly the alias rows");
+  const wrong = Object.entries(fixture).filter(([id, kind]) => augmentItemKindForTemplate(id) !== kind).map(([id, kind]) => id + ": fixture " + kind + ", API " + augmentItemKindForTemplate(id));
+  assert.deepEqual(wrong, []);
+});
