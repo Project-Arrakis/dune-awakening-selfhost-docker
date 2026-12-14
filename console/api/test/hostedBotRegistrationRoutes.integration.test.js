@@ -808,3 +808,26 @@ test("hosted-bot/register retries exactly once against mentat-backend on a 503, 
     rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+// The flake behind #1631: a port is free when getFreePort() picks it and taken by the time the
+// console binds it, because the test files run side by side and each starts a console of its own.
+// The console that loses the race exits with EADDRINUSE, but the other test's console answers
+// /api/health on that port, so the health wait passed on the wrong server and the test then talked
+// to it. (Both CI failures lasted about 14 ms: the first health probe had already "passed".)
+test("a console whose port another process already holds is reported as taken, never mistaken for healthy", async () => {
+  const port = await getFreePort();
+  const squatter = createServer((req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((resolve) => squatter.listen(port, "127.0.0.1", resolve));
+  const tempDir = mkdtempSync(join(tmpdir(), "hosted-bot-routes-e2e-porttaken-"));
+  const console_ = startConsole(port, tempDir);
+  try {
+    await assert.rejects(waitForHealth(port, 15000), (error) => error.code === "PORT_TAKEN");
+  } finally {
+    await stopProcess(console_.child);
+    await closeServer(squatter);
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
