@@ -1120,13 +1120,15 @@ function strictGrade(value) {
   const isNumber = typeof value === "number" && Number.isInteger(value);
   const isNumericString = typeof value === "string" && /^\s*-?\d+\s*$/.test(value);
   const grade = isNumber ? value : isNumericString ? Number(value) : NaN;
-  if (!Number.isInteger(grade) || grade < 0 || grade > 5) throw editRuleError("Invalid grade: use a whole number from 0 to 5.");
+  if (!Number.isInteger(grade)) throw editRuleError("Invalid grade: use a whole number from 0 to 5.");
   return grade;
 }
 
 export function assertItemGradeEditAllowed({ templateId, currentGrade, nextGrade, templateChanged = false }) {
   const grade = strictGrade(nextGrade);
+  // A value the row already holds is never refused (an old row can be edited and cleared); the 0 to 5 range applies to a change.
   if (!templateChanged && grade === Number(currentGrade)) return;
+  if (grade < 0 || grade > 5) throw editRuleError("Invalid grade: use a whole number from 0 to 5.");
   if (grade !== 0 && adminItemMetadata().has(String(templateId || "")) && !itemTakesGrade(templateId)) {
     throw editRuleError(`${templateId || "This item"} takes no grade, so it cannot be set to grade ${grade}. Leave the grade at 0.`);
   }
