@@ -13207,6 +13207,20 @@ async function insertPlannedStackRows(tx, itemColumns, { inventoryId, templateId
   return rows;
 }
 
+// The stats of the item row(s) a give writes (issue #1615): a standalone augment rolls itself at the item's own
+// grade; any other item rolls its applied augments at the augment grade. Runs the roll queries (reads only) and
+// builds the stats object; writes nothing. Shared by insertContainerStacks, the slot add and the player give.
+async function loadGiveItemStats(tx, { templateId, qualityLevel, augmentIds, augmentQualityLevel }) {
+  const standaloneAugment = isStandaloneAugmentTemplate(templateId);
+  const rollPayloads = await loadAugmentRollPayloads(
+    tx,
+    standaloneAugment ? [templateId] : augmentIds,
+    standaloneAugment ? qualityLevel : augmentQualityLevel,
+    { sourceTemplateId: templateId }
+  );
+  return buildItemStats({ templateId, augments: augmentIds, rollPayloads });
+}
+
 // Shared tail of the four single-item container give/fill paths (issue
 // #1615): load the augment roll payloads (a standalone augment rolls itself
 // at the item's own grade; any other item rolls its applied augments at the
@@ -13218,14 +13232,7 @@ async function insertPlannedStackRows(tx, itemColumns, { inventoryId, templateId
 // INTERNAL: exported for its unit tests only. It writes item rows and does no ownership, lock or capacity
 // check of its own; only the four give/fill functions above may call it, after their own checks.
 export async function insertContainerStacks(tx, itemColumns, { inventoryId, templateId, qualityLevel, augmentIds, augmentQualityLevel, itemVolumeNum, stacks, makeClaimPosition }) {
-  const standaloneAugment = isStandaloneAugmentTemplate(templateId);
-  const rollPayloads = await loadAugmentRollPayloads(
-    tx,
-    standaloneAugment ? [templateId] : augmentIds,
-    standaloneAugment ? qualityLevel : augmentQualityLevel,
-    { sourceTemplateId: templateId }
-  );
-  const stats = buildItemStats({ templateId, augments: augmentIds, rollPayloads });
+  const stats = await loadGiveItemStats(tx, { templateId, qualityLevel, augmentIds, augmentQualityLevel });
   return insertPlannedStackRows(tx, itemColumns, {
     inventoryId,
     templateId,
@@ -16654,14 +16661,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
     // like. Passing giveItemToPlayer's {current:100,max:100} here would stamp
     // MaxDurability onto a stack of ScrapMetal, inventing state the game never
     // wrote and that the read path would then render as a durability bar.
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
+    const stats = await loadGiveItemStats(tx, { templateId: resolvedTemplate, qualityLevel, augmentIds, augmentQualityLevel });
     const itemColumns = await columnsFor(tx, "items");
     const insert = itemInsertShape(
       ["inventory_id", "template_id", "stack_size", "quality_level", "position_index", "stats"],
@@ -17196,15 +17196,8 @@ export async function giveItemToPlayer(db, playerId, { itemName = "", itemId = "
     // In-range position claiming, same H-1 fix as the fill paths -- see
     // createSequentialPositionClaimer's comment.
     const claimPosition = await createStackPositionClaimer(tx, inv.id, inv.max_item_count, "low");
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
+    const stats = await loadGiveItemStats(tx, { templateId: resolvedTemplate, qualityLevel, augmentIds, augmentQualityLevel });
     const slotUnlocks = await ensureAugmentSlotKeystones(tx, player, resolvedTemplate, augmentIds);
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
     const insertedRows = [];
     for (const rowStackSize of plan.stacks) {
       const insert = itemInsertShape(
