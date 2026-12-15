@@ -12943,6 +12943,27 @@ function planStackRows(totalQuantity, maxStack, slotsAvailable, rowCap = MAX_STA
   return { stacks, total, clamped, clampReason: clamped ? (slotBudget < rowCap ? "slots" : "stack-rows") : null };
 }
 
+// Stack plan plus clamp-reason rule shared by the four single-item container
+// give/fill paths (issue #1615). Each stack row consumes its own slot, so the
+// plan is bounded by the container's remaining slots (maxItemCount 0 means
+// uncapped) as well as the per-operation row cap. volumeClamped is the
+// caller's pre-plan volume clamp. toCapacity is false for Give and for Fill
+// with a quantity: any plan clamp is reported. For Fill to capacity a plan
+// bounded by the container's real slot capacity is "as much as fit", not a
+// clamp; only the per-operation stack-row cap is reported (L2 audit, UI hat
+// H-1).
+export function planContainerStacks(quantity, maxStack, { maxItemCount, currentCount, volumeClamped, toCapacity }) {
+  const slotsAvailable = maxItemCount > 0 ? maxItemCount - currentCount : Infinity;
+  const plan = planStackRows(quantity, maxStack, slotsAvailable);
+  let clamped = volumeClamped;
+  let clampReason = clamped ? "volume" : null;
+  if (plan.clamped && (!toCapacity || plan.clampReason === "stack-rows")) {
+    clamped = true;
+    clampReason = plan.clampReason;
+  }
+  return { plan, clamped, clampReason };
+}
+
 // L2 audit H-1 fix (DBA hat), generalized: for a slot-capped inventory,
 // every split path claims positions from a ONE-TIME occupied-set read (the
 // same query and pigeonhole guard the batch path's claimPositionIndex uses)
@@ -13024,6 +13045,36 @@ async function insertPlannedStackRows(tx, itemColumns, { inventoryId, templateId
   return rows;
 }
 
+// Shared tail of the four single-item container give/fill paths (issue
+// #1615): load the augment roll payloads (a standalone augment rolls itself
+// at the item's own grade; any other item rolls its applied augments at the
+// augment grade), build the stats, then insert one row per planned stack.
+// makeClaimPosition is awaited AFTER the roll load and BEFORE the inserts:
+// Give passes a thunk that creates its "high" claimer there (its position
+// query runs after the roll queries, as before); Fill creates its "low"
+// claimer before calling this and passes a thunk returning it.
+// INTERNAL: exported for its unit tests only. It writes item rows and does no ownership, lock or capacity
+// check of its own; only the four give/fill functions above may call it, after their own checks.
+export async function insertContainerStacks(tx, itemColumns, { inventoryId, templateId, qualityLevel, augmentIds, augmentQualityLevel, itemVolumeNum, stacks, makeClaimPosition }) {
+  const standaloneAugment = isStandaloneAugmentTemplate(templateId);
+  const rollPayloads = await loadAugmentRollPayloads(
+    tx,
+    standaloneAugment ? [templateId] : augmentIds,
+    standaloneAugment ? qualityLevel : augmentQualityLevel,
+    { sourceTemplateId: templateId }
+  );
+  const stats = buildItemStats({ templateId, augments: augmentIds, rollPayloads });
+  return insertPlannedStackRows(tx, itemColumns, {
+    inventoryId,
+    templateId,
+    qualityLevel,
+    stats,
+    itemVolumeNum,
+    stacks,
+    claimPosition: await makeClaimPosition()
+  });
+}
+
 // Game-created rows normally leave volume_override NULL, which means "use the
 // template's catalog volume" rather than zero. Capacity checks must therefore
 // resolve each occupied stack instead of summing only explicit overrides.
@@ -13076,6 +13127,31 @@ export function quantityThatFitsByVolume(maxVolume, currentVolume, unitVolume) {
   const unit = Math.round(unitVolume * scale);
   if (unit <= 0) return Number.MAX_SAFE_INTEGER;
   return Math.max(0, Math.floor(Math.max(0, max - current) / unit));
+}
+
+// Volume clamp shared by Give (Storage and base container) and Fill with an
+// explicit quantity (issue #1615): a quantity that exceeds the container's
+// remaining volume is clamped to what fits; genuinely zero room is refused.
+// Fill to capacity uses fillToCapacityQuantity below instead (different
+// refusal text, no clamp).
+export function clampQuantityToVolume(requestedQuantity, { maxVolume, currentVolume, unitVolume, templateId }) {
+  const maxFit = quantityThatFitsByVolume(maxVolume, currentVolume, unitVolume);
+  if (requestedQuantity > maxFit) {
+    if (maxFit < 1) {
+      throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${maxVolume.toFixed(1)} used, no room for even 1 unit of ${templateId})`);
+    }
+    return { quantity: maxFit, clamped: true };
+  }
+  return { quantity: requestedQuantity, clamped: false };
+}
+
+// Fill to capacity (quantity 0): as much as the remaining volume holds
+// (the caller passes 1000000 when the container has no volume limit),
+// capped at 1000000; no room at all is refused.
+export function fillToCapacityQuantity(volumeRemaining) {
+  const quantity = Math.min(volumeRemaining, 1000000);
+  if (quantity < 1) throw new Error("Container is full (no volume remaining)");
+  return quantity;
 }
 
 // FIX (found during upstream PR #182 post-merge review, 2026-08-20):
@@ -13145,41 +13221,18 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
     // Genuinely zero room (not even 1 unit fits) is still a real
     // rejection -- there is nothing to report as given in that case.
     let stackSize = requestedQuantity;
-    let clamped = false;
+    let volumeClamped = false;
     if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
       // volume_override is a PER-UNIT value (see the 2026-08-19 correction
       // below) -- the running total for the inventory is volume_override *
       // stack_size, summed across rows, never volume_override alone.
       const volume = await inventoryVolumeState(tx, inventory.id);
       requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
+      ({ quantity: stackSize, clamped: volumeClamped } = clampQuantityToVolume(stackSize, { maxVolume: inventory.max_item_volume, currentVolume: volume.currentVolume, unitVolume: itemVolumeNum, templateId: resolvedTemplate }));
     }
-    // Per-item stack-limit split (issue #430) -- see planStackRows' comment.
-    // Each stack row consumes its own slot, so the plan is bounded by the
-    // container's remaining slot count as well as the per-operation row cap.
-    const slotsAvailable = inventory.max_item_count > 0 ? inventory.max_item_count - currentCount : Infinity;
-    const plan = planStackRows(stackSize, maxStackSizeForTemplate(resolvedTemplate), slotsAvailable);
-    let clampReason = clamped ? "volume" : null;
-    if (plan.clamped) {
-      clamped = true;
-      clampReason = plan.clampReason;
-    }
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
+    // Per-item stack-limit split (issue #430) -- see planContainerStacks'
+    // and planStackRows' comments.
+    const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity: false });
     // CORRECTED 2026-08-19 (real live in-game bug, see
     // docs/incidents/INC-2026-08-19-VOLUME-OVERRIDE-DOUBLE-MULTIPLIED.md):
     // volume_override must be the item's PER-UNIT volume, not
@@ -13197,14 +13250,15 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
     // read-side sums (baseInventory, baseContainerListStorage,
     // baseContainerSlots) multiply volume_override * stack_size to compute
     // a total, matching this corrected per-unit convention.
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
+    const insertedRows = await insertContainerStacks(tx, itemColumns, {
       inventoryId: inventory.id,
       templateId: resolvedTemplate,
       qualityLevel,
-      stats,
+      augmentIds,
+      augmentQualityLevel,
       itemVolumeNum,
       stacks: plan.stacks,
-      claimPosition: await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high")
+      makeClaimPosition: () => createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high")
     });
     return {
       ok: true,
@@ -13269,44 +13323,24 @@ export async function giveItemToBaseContainer(db, baseId, placeableId, { itemNam
     const currentCount = Number(count.rows[0]?.count || 0);
     if (inventory.max_item_count > 0 && currentCount >= inventory.max_item_count) throw new Error("Storage is full by item slot count");
     let stackSize = requestedQuantity;
-    let clamped = false;
+    let volumeClamped = false;
     if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
       const volume = await inventoryVolumeState(tx, inventory.id);
       requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
+      ({ quantity: stackSize, clamped: volumeClamped } = clampQuantityToVolume(stackSize, { maxVolume: inventory.max_item_volume, currentVolume: volume.currentVolume, unitVolume: itemVolumeNum, templateId: resolvedTemplate }));
     }
-    // Per-item stack-limit split (issue #430) -- see planStackRows' comment.
-    const slotsAvailable = inventory.max_item_count > 0 ? inventory.max_item_count - currentCount : Infinity;
-    const plan = planStackRows(stackSize, maxStackSizeForTemplate(resolvedTemplate), slotsAvailable);
-    let clampReason = clamped ? "volume" : null;
-    if (plan.clamped) {
-      clamped = true;
-      clampReason = plan.clampReason;
-    }
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
+    // Per-item stack-limit split (issue #430) -- see planContainerStacks'
+    // and planStackRows' comments.
+    const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity: false });
+    const insertedRows = await insertContainerStacks(tx, itemColumns, {
       inventoryId: inventory.id,
       templateId: resolvedTemplate,
       qualityLevel,
-      stats,
+      augmentIds,
+      augmentQualityLevel,
       itemVolumeNum,
       stacks: plan.stacks,
-      claimPosition: await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high")
+      makeClaimPosition: () => createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high")
     });
     return {
       ok: true,
@@ -13380,7 +13414,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
     // (one fill always consumes exactly one slot), so it stays a hard
     // rejection rather than being clamped.
     if (inventory.max_item_count > 0 && currentCount >= inventory.max_item_count) throw new Error("Storage is full by item slot count");
-    let clamped = false;
+    let volumeClamped = false;
     // volume_override is a PER-UNIT value -- the running total for the
     // inventory is volume_override * stack_size, summed across rows. See
     // the correction comment on the insert below for why.
@@ -13391,8 +13425,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
         requireCompleteInventoryVolume(volume);
         volumeRemaining = quantityThatFitsByVolume(inventory.max_item_volume, volume.currentVolume, itemVolumeNum);
       }
-      stackSize = Math.min(volumeRemaining, 1000000);
-      if (stackSize < 1) throw new Error("Container is full (no volume remaining)");
+      stackSize = fillToCapacityQuantity(volumeRemaining);
     } else if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
       // An explicit quantity that would exceed the container's remaining
       // volume is clamped to whatever actually fits, not rejected outright
@@ -13401,38 +13434,18 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
       // retry. Genuinely zero room is still a real rejection.
       const volume = await inventoryVolumeState(tx, inventory.id);
       requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
+      ({ quantity: stackSize, clamped: volumeClamped } = clampQuantityToVolume(stackSize, { maxVolume: inventory.max_item_volume, currentVolume: volume.currentVolume, unitVolume: itemVolumeNum, templateId: resolvedTemplate }));
     }
     // Per-item stack-limit split (issue #430) -- see planStackRows' comment.
     // Clamp semantics for fill-to-capacity (L2 audit, UI hat H-1): a fill
     // bounded by the container's REAL capacity (volume or slots) genuinely
     // is "as much as fit" and is not a clamp -- but a fill cut short only by
     // the per-operation stack-row cap must say so, because the container
-    // still has room and "as much as fit" would be a lie.
-    const slotsAvailable = inventory.max_item_count > 0 ? inventory.max_item_count - currentCount : Infinity;
-    const plan = planStackRows(stackSize, maxStackSizeForTemplate(resolvedTemplate), slotsAvailable);
-    let clampReason = clamped ? "volume" : null;
-    if (plan.clamped && (!toCapacity || plan.clampReason === "stack-rows")) {
-      clamped = true;
-      clampReason = plan.clampReason;
-    }
+    // still has room and "as much as fit" would be a lie. planContainerStacks
+    // applies that rule through its toCapacity parameter.
+    const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity });
+    // Fill creates its claimer before the roll load (Give creates it after).
     const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "low");
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
     // CORRECTED 2026-08-19 (real live in-game bug, see
     // docs/incidents/INC-2026-08-19-VOLUME-OVERRIDE-DOUBLE-MULTIPLIED.md):
     // volume_override must be the item's PER-UNIT volume, not
@@ -13445,14 +13458,15 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
     // volume_override * stack_size to get a correct running total, so
     // storing the per-unit value here keeps every subsequent fill/give
     // against this container correct too.
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
+    const insertedRows = await insertContainerStacks(tx, itemColumns, {
       inventoryId: inventory.id,
       templateId: resolvedTemplate,
       qualityLevel,
-      stats,
+      augmentIds,
+      augmentQualityLevel,
       itemVolumeNum,
       stacks: plan.stacks,
-      claimPosition
+      makeClaimPosition: () => claimPosition
     });
     return {
       ok: true,
@@ -13505,7 +13519,7 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
     const count = await tx.query("select count(*)::int as count from dune.items where inventory_id = $1", [inventory.id]);
     const currentCount = Number(count.rows[0]?.count || 0);
     if (inventory.max_item_count > 0 && currentCount >= inventory.max_item_count) throw new Error("Storage is full by item slot count");
-    let clamped = false;
+    let volumeClamped = false;
     if (toCapacity) {
       let volumeRemaining = 1000000;
       if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
@@ -13513,47 +13527,26 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
         requireCompleteInventoryVolume(volume);
         volumeRemaining = quantityThatFitsByVolume(inventory.max_item_volume, volume.currentVolume, itemVolumeNum);
       }
-      stackSize = Math.min(volumeRemaining, 1000000);
-      if (stackSize < 1) throw new Error("Container is full (no volume remaining)");
+      stackSize = fillToCapacityQuantity(volumeRemaining);
     } else if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
       const volume = await inventoryVolumeState(tx, inventory.id);
       requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
+      ({ quantity: stackSize, clamped: volumeClamped } = clampQuantityToVolume(stackSize, { maxVolume: inventory.max_item_volume, currentVolume: volume.currentVolume, unitVolume: itemVolumeNum, templateId: resolvedTemplate }));
     }
-    // Per-item stack-limit split (issue #430) -- see planStackRows' comment
-    // and fillItemToStorage's matching clamp/position notes.
-    const slotsAvailable = inventory.max_item_count > 0 ? inventory.max_item_count - currentCount : Infinity;
-    const plan = planStackRows(stackSize, maxStackSizeForTemplate(resolvedTemplate), slotsAvailable);
-    let clampReason = clamped ? "volume" : null;
-    if (plan.clamped && (!toCapacity || plan.clampReason === "stack-rows")) {
-      clamped = true;
-      clampReason = plan.clampReason;
-    }
+    // Per-item stack-limit split (issue #430) -- see planContainerStacks'
+    // comment and fillItemToStorage's matching clamp/position notes.
+    const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity });
+    // Fill creates its claimer before the roll load (Give creates it after).
     const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "low");
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
+    const insertedRows = await insertContainerStacks(tx, itemColumns, {
       inventoryId: inventory.id,
       templateId: resolvedTemplate,
       qualityLevel,
-      stats,
+      augmentIds,
+      augmentQualityLevel,
       itemVolumeNum,
       stacks: plan.stacks,
-      claimPosition
+      makeClaimPosition: () => claimPosition
     });
     return {
       ok: true,
