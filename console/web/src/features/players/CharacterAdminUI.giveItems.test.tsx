@@ -10,6 +10,7 @@ vi.mock("./PlayerDetailTab", () => ({ PlayerDetailTab: () => <div>Inventory</div
 vi.mock("./PlayerTeleportControls", () => ({ PlayerTeleportControls: () => <div>Teleport controls</div> }));
 
 const catalogRows = [
+  { id: "ScrapMetal", itemId: "ScrapMetal", name: "Salvaged Metal", category: "resources", source: "Resources", stackSize: 500, takesGrade: false },
   { id: "CopperIngot", itemId: "CopperIngot", name: "Copper Ingot", category: "resource", source: "Resources", stackSize: 500 },
   { id: "Sword", itemId: "Sword", name: "Sword", category: "weapons", source: "Weapons", stackSize: 1 },
   { id: "Mystery", itemId: "Mystery", name: "Mystery Item", category: "misc", source: "Misc" },
@@ -25,7 +26,7 @@ function deferred<T>() {
 }
 
 function adminElement(actionPlayerId: string, confirmAction: Confirm) {
-  return <CharacterAdminUI detail={{ player: { online_status: "Online" }, capabilities: {} }} fallback={{}}
+  return <CharacterAdminUI detail={{ player: { online_status: actionPlayerId ? "Online" : "Offline" }, capabilities: {} }} fallback={{}}
     dbPlayerId="1" actionPlayerId={actionPlayerId} playerName="Test Player" onError={vi.fn()} onRefresh={vi.fn()}
     onClose={vi.fn()} confirmAction={confirmAction} waitForTask={vi.fn().mockResolvedValue({ status: "succeeded" })}
     formatMutationResult={() => ""} restartGate={vi.fn()} />;
@@ -82,18 +83,23 @@ describe("Give Items form (issue #435)", () => {
     expect(gradeSelect().value).toBe("1");
   });
 
-  it("goes back to the defaults after a successful give", async () => {
+  it("keeps item, quantity and grade after giving so a second click repeats the same grant", async () => {
     const give = vi.spyOn(playersApi, "giveItems").mockResolvedValue({ ok: true, results: [] });
     await openGiveItems();
     await pick(/Copper Ingot/);
     typeQuantity("500");
+    fireEvent.change(gradeSelect(), { target: { value: "3" } });
     fireEvent.click(giveButton());
     await waitFor(() => expect(give).toHaveBeenCalledTimes(1));
-    expect(give.mock.calls[0][1]).toEqual([expect.objectContaining({ itemId: "CopperIngot", quantity: 500 })]);
-    await waitFor(() => expect(quantityInput().value).toBe("1"));
-    expect(gradeSelect().value).toBe("0");
-    expect(tile(/Copper Ingot/).className).not.toMatch(/active/);
-    expect(giveButton().disabled).toBe(true);
+    await screen.findByText(/1 item entry was granted/);
+    expect(quantityInput().value).toBe("500");
+    expect(gradeSelect().value).toBe("3");
+    expect(tile(/Copper Ingot/).className).toMatch(/active/);
+    await waitFor(() => expect(giveButton()).toBeEnabled());
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(give).toHaveBeenCalledTimes(2));
+    expect(give.mock.calls[0][1]).toEqual([expect.objectContaining({ itemId: "CopperIngot", quantity: 500, quality: 3 })]);
+    expect(give.mock.calls[1]).toEqual(give.mock.calls[0]);
   });
 
   it("keeps the next item and quantity prepared while the first give was still running", async () => {
@@ -154,6 +160,8 @@ describe("Give Items form (issue #435)", () => {
       expect.objectContaining({ itemId: "Sword", quantity: 1 }),
       expect.objectContaining({ itemId: "Mystery", quantity: 3 })
     ]);
+    await waitFor(() => expect(giveButton()).toHaveTextContent("Give Item"));
+    expect(giveButton()).toBeDisabled();
   });
 
   it("asks first above the stack size, names the item and the count, and sends nothing until confirmed", async () => {
@@ -198,7 +206,8 @@ describe("Give Items form (issue #435)", () => {
     fireEvent.click(giveButton());
     await waitFor(() => expect(give).toHaveBeenCalledTimes(1));
     expect(confirmAction).not.toHaveBeenCalled();
-    await pick(/Mystery Item/);
+    await waitFor(() => expect(giveButton()).toBeEnabled());
+    expect(tile(/Mystery Item/).className).toMatch(/active/);
     typeQuantity("1001");
     fireEvent.click(giveButton());
     await waitFor(() => expect(confirmAction).toHaveBeenCalledTimes(1));
@@ -229,7 +238,8 @@ describe("Give Items form (issue #435)", () => {
     await waitFor(() => expect(give).toHaveBeenCalledTimes(1));
     expect(giveButton().disabled).toBe(true);
     gate.resolve({ ok: true, results: [] });
-    await waitFor(() => expect(quantityInput().value).toBe("1"));
+    await waitFor(() => expect(giveButton()).toBeEnabled());
+    expect(quantityInput().value).toBe("5");
     expect(give).toHaveBeenCalledTimes(1);
   });
 
@@ -423,5 +433,44 @@ describe("One-off player reward forms (issue #453)", () => {
     await waitFor(() => expect(button.disabled).toBe(false));
     expect(input.value).toBe("4000000000");
     expect(select.value).toBe("0");
+  });
+});
+
+describe("resource grants", () => {
+  it("keeps the grade disabled in a queued resource edit and clears the draft on Add", async () => {
+    await openGiveItems();
+    await pick(/Salvaged Metal/);
+    typeQuantity("25");
+    fireEvent.click(addButton());
+    expect(quantityInput().value).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const grade = document.querySelector(".playerAdmin_itemsTable tbody select") as HTMLSelectElement;
+    expect(grade).toBeDisabled();
+    expect(grade.value).toBe("0");
+  });
+
+  it.each(["synthetic", ""])("keeps a repeat grant ready across a capacity refusal for player %s", async action => {
+    const give = vi.spyOn(playersApi, "giveItems")
+      .mockResolvedValueOnce({ ok: true, results: [] })
+      .mockRejectedValueOnce(new Error("Not enough backpack volume"))
+      .mockResolvedValueOnce({ ok: true, results: [] });
+    await openGiveItems(action);
+    await pick(/Sword/);
+    fireEvent.change(gradeSelect(), { target: { value: "4" } });
+    await pick(/Salvaged Metal/);
+    expect(gradeSelect()).toBeDisabled();
+    expect(gradeSelect().value).toBe("0");
+    typeQuantity("1000");
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await waitFor(() => expect(giveButton()).toBeEnabled());
+      fireEvent.click(giveButton());
+      await waitFor(() => expect(give).toHaveBeenCalledTimes(attempt));
+      await waitFor(() => expect(giveButton()).toBeEnabled());
+      expect(give.mock.calls[attempt - 1][1]).toEqual([expect.objectContaining({ itemId: "ScrapMetal", quantity: 1000, quality: 0 })]);
+      expect(quantityInput().value).toBe("1000");
+      expect(tile(/Salvaged Metal/).className).toMatch(/active/);
+    }
+    await pick(/Sword/);
+    expect(gradeSelect()).toBeEnabled();
   });
 });

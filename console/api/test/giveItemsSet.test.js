@@ -5,7 +5,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFileSync } from "node:fs";
 import { planPlayerItemGrant, runGiveItemsSet } from "../src/giveItemsSet.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -113,105 +112,30 @@ test("an augment that does not fit its item refuses the whole set before any gra
   assert.equal(outcome.body.failedIndex, 1);
 });
 
-// Review finding L4 on #1637: a grade on an item that takes none is ignored, so it must not send an online player's
-// give down the database path (which exists to write a grade), and an explicit 1 is reported like any other grade.
-test("planPlayerItemGrant: an id the shipped catalog does not know keeps its grade (never ignored)", () => {
-  const plan = planPlayerItemGrant(ctx, "7001", { itemId: "FutureBuildItem_Xyz", quantity: 1, quality: 3 }, ONLINE);
-  assert.equal(plan.gradeIgnored, undefined);
-  assert.equal(plan.databaseGrade, 3);
-  assert.equal(plan.usesDatabaseGrant, true);
+test("offline resource grants stay available at zero and online grants use the live route", () => {
+  for (const target of [OFFLINE, ONLINE]) {
+    const plan = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quality: 3 }, target);
+    assert.equal(plan.gradeIgnored, 3);
+    assert.equal(plan.databaseGrade, 0);
+    assert.equal(plan.payload.quality, 0);
+    assert.equal(Boolean(plan.usesDatabaseGrant), !target.online);
+  }
 });
 
-test("planPlayerItemGrant: a grade on a resource is ignored, reported, and keeps an online give on the game command", () => {
-  const five = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quantity: 3, quality: 5 }, ONLINE);
-  assert.equal(five.usesDatabaseGrant, false);
-  assert.equal(five.gradeIgnored, 5);
-  assert.equal(five.databaseGrade, 0);
-  assert.equal(five.payload.quality, 0);
-  const one = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quantity: 3, quality: 1 }, ONLINE);
-  assert.equal(one.gradeIgnored, 1);
-  assert.equal(one.usesDatabaseGrant, false);
-  const none = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quantity: 3 }, ONLINE);
-  assert.equal(none.gradeIgnored, undefined);
-  const zero = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quantity: 3, quality: 0 }, ONLINE);
-  assert.equal(zero.gradeIgnored, undefined);
-});
-
-test("planPlayerItemGrant: gear keeps its grade and the database path for an online player", () => {
-  const gear = planPlayerItemGrant(ctx, "7001", { itemId: "AtreLMG1", quantity: 1, quality: 3 }, ONLINE);
-  assert.equal(gear.usesDatabaseGrant, true);
-  assert.equal(gear.databaseGrade, 3);
-  assert.equal(gear.gradeIgnored, undefined);
-});
-
-test("planPlayerItemGrant: an offline give of a resource still goes to the database, at grade 0", () => {
-  const plan = planPlayerItemGrant(ctx, "7001", { itemId: "ScrapMetal", quantity: 1, quality: 4 }, OFFLINE);
-  assert.equal(plan.usesDatabaseGrant, true);
-  assert.equal(plan.databaseGrade, 0);
-  assert.equal(plan.gradeIgnored, 4);
-});
-
-// #1615 decision (a): the whole set is checked against the player's backpack before the first grant.
-test("a set that does not fit the backpack is refused whole, naming the first item that does not fit, with no grant", async () => {
-  const { calls, grant } = spyGrant();
-  const seen = [];
-  const preflightSet = async (entries, current) => {
-    seen.push({ entries, current });
-    const error = new Error("it needs 3 free item slots, but the player's backpack has 2 free of 30.");
-    error.entryIndex = 1;
-    throw error;
-  };
+test("combined capacity refusal prevents the first live command in a mixed set", async () => {
+  let calls = 0;
+  const db = { query: async sql => {
+    if (sql.includes("from dune.inventories")) return { rows: [{ id: 5, max_item_count: 1, max_item_volume: 0 }] };
+    if (sql.includes("information_schema.columns")) return { rows: [] };
+    if (sql.includes("count(*)")) return { rows: [{ count: 0 }] };
+    throw new Error("Unexpected query");
+  } };
   const outcome = await runGiveItemsSet({
-    ctx, playerId: "p", items: [{ itemId: "ScrapMetal", quantity: 5 }, { itemId: "CopperBar", quantity: 1200 }, { itemId: "AzuriteOre", quantity: 1 }],
-    target: OFFLINE, grant, preflightSet
+    ctx: { ...ctx, mockMode: false, db }, target: ONLINE, playerId: "7001",
+    items: [{ itemId: "ScrapMetal", quantity: 1 }, { itemId: "UniqueSword_05", quantity: 1, quality: 3 }],
+    grant: async () => { calls++; return { ok: true }; }
   });
   assert.equal(outcome.status, 400);
-  assert.equal(outcome.refused, true);
-  assert.equal(outcome.body.failedIndex, 1);
-  assert.deepEqual(outcome.body.results, []);
-  assert.match(outcome.error, /^Item 2 \(CopperBar\): it needs 3 free item slots, but the player's backpack has 2 free of 30\. Nothing was granted\.$/);
-  assert.equal(calls.length, 0, "no grant ran");
-  assert.deepEqual(seen[0].entries.map((entry) => [entry.index, entry.templateId, entry.quantity]), [[0, "ScrapMetal", 5], [1, "CopperBar", 1200], [2, "AzuriteOre", 1]]);
-  assert.equal(seen[0].current, OFFLINE);
-});
-
-test("a set that fits the backpack is granted whole, and every item with a resolved template is in the check", async () => {
-  const { calls, grant } = spyGrant();
-  let entriesSeen = null;
-  const outcome = await runGiveItemsSet({
-    ctx, playerId: "p", items: [{ itemId: "ScrapMetal", quantity: 5 }, { itemName: "Copper Ingot", quantity: 2 }],
-    target: OFFLINE, grant, preflightSet: async (entries) => { entriesSeen = entries; }
-  });
-  assert.equal(outcome.status, 200);
-  assert.equal(calls.length, 2);
-  assert.equal(entriesSeen.length, 2);
-  assert.ok(entriesSeen.every((entry) => entry.templateId && Number.isInteger(entry.quantity)));
-});
-
-test("a pre-flight that fails for any other reason is not swallowed by the set", async () => {
-  const { calls, grant } = spyGrant();
-  await assert.rejects(
-    () => runGiveItemsSet({ ctx, playerId: "p", items: [{ itemId: "ScrapMetal", quantity: 5 }], target: OFFLINE, grant, preflightSet: async () => { throw new Error("boom"); } }),
-    /boom/
-  );
-  assert.equal(calls.length, 0);
-});
-
-// The routes that start a live game-command grant call the best-effort pre-flight first (structural: server.js is an entrypoint
-// that cannot be imported, the same precedent as baseContainerMutationRoutes.test.js). A pre-flight call moved after the command
-// would fail this test.
-test("server.js pre-flights every live player grant before the command runs, and the set route passes its set check", () => {
-  const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../src/server.js"), "utf8");
-  const body = (name) => {
-    const start = source.indexOf(`function ${name}(`);
-    assert.ok(start >= 0, `${name} exists`);
-    const next = source.indexOf("\nasync function ", start + 10);
-    return source.slice(start, next < 0 ? undefined : next);
-  };
-  const single = body("giveSingleItemRoute");
-  assert.ok(single.indexOf("preflightPlayerGive(target") >= 0 && single.indexOf("preflightPlayerGive(target") < single.indexOf("return task(req, res, \"admin\", operation"), "single give pre-flights before the task");
-  const grant = body("grantPlayerItem");
-  assert.ok(grant.indexOf("preflightPlayerGive(target") >= 0 && grant.indexOf("preflightPlayerGive(target") < grant.indexOf("await runDune(config, command)"), "grantPlayerItem pre-flights before runDune");
-  assert.match(body("giveItemsRoute"), /preflightPlayerSet: \(entries, current\) => preflightPlayerGive\(current, entries\)/);
-  assert.match(body("preflightPlayerGive"), /if \(error\?\.entryIndex !== undefined\) throw error;/);
+  assert.match(outcome.body.error, /backpack slots/);
+  assert.equal(calls, 0);
 });

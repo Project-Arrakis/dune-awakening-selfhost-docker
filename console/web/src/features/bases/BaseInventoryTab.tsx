@@ -28,7 +28,8 @@ import {
 import { notAcceptedNotice } from "./notAccepted";
 import { confirmLargeQuantities } from "../../components/common/itemGiveRules";
 import { useItemGiveForm } from "../../components/common/useItemGiveForm";
-
+import { createPortal } from "react-dom";
+import { modalFocus } from "../../components/common/accessibility";
 // Mirrors FILLABLE_GROUPS in adminCatalog.js exactly -- both the Give and
 // Fill comboboxes must never offer an item the server would reject anyway.
 // Give was widened to this same restriction (issue #347 follow-up, per
@@ -38,7 +39,6 @@ import { useItemGiveForm } from "../../components/common/useItemGiveForm";
 // deliberately scoped tighter than the older, standalone Storage tab's own
 // Give Item action, which still accepts any catalog item unchanged.
 const FILLABLE_GROUPS = new Set(["refined_resource", "component", "raw_resource"]);
-
 type BaseInventoryTabProps = {
   baseId: string;
   baseName: string;
@@ -1314,7 +1314,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
             </div>}
       </div>
 
-      {openContainer && <div className="modal-overlay" role="presentation" onMouseDown={() => setContentsFor("")}>
+      {openContainer && createPortal(<div ref={modalFocus} className="modal-overlay" role="presentation" onMouseDown={() => setContentsFor("")}>
         <section
           className="confirm-modal bases-inventory-contents-modal"
           role="dialog"
@@ -1519,7 +1519,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
                 enforces. It stays visible for the whole form, not just at
                 submit time. */}
             <p className="muted bases-inventory-add-note">
-              Appends to the next free slot. Existing stacks are never topped up — this always creates a new slot. The item shows in game after the owning map restarts; added while the map runs, it can collide with a slot the game claims at the same moment.
+              Uses the highest free slot in a fixed grid. Existing stacks are never topped up.
             </p>
 
             <ItemCatalogSelector label="Select item to add" selected={addItem} onSelect={(picked) => { addForm.setItem(picked); setAddAugments([]); setAddAugmentGrade("1"); }} />
@@ -1539,7 +1539,8 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
               <label className="bases-inventory-add-field">
                 <span>Grade</span>
                 <ItemGradeSelect
-                  value={addGrade}
+                  disabled={addItem?.takesGrade === false}
+                  value={addItem?.takesGrade === false ? "0" : addGrade}
                   minGrade={catalogItemMinimumGrade(addItem)}
                   takesGrade={!catalogItemTakesNoGrade(addItem)}
                   onChange={setAddGrade}
@@ -1864,7 +1865,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
             <button onClick={() => setContentsFor("")}>Close</button>
           </div>}
         </section>
-      </div>}
+      </div>, document.body)}
     </div>
   );
 }

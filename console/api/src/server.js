@@ -20,7 +20,7 @@ import { bridgeActionStartsNewGeneration } from "./bridgeReadActions.js";
 import { buildSelfUpdateHelperDockerArgs, detectDockerSocketGid, mapWriteFlushTimeoutMs, TaskManager, publicTask } from "./tasks.js";
 import { preflight } from "./preflight.js";
 import { playerAccessParam } from "./playerAccessParam.js";
-import { buildDuneArgs, isDynamicServerService, parseVehicleList, runDockerLogs, runDune, validateLogServiceName } from "./runner.js";
+import { buildDuneArgs, isDynamicServerService, parseVehicleList, runDockerLogs, runDune, validateLogServiceName, validatePlayerId } from "./runner.js";
 // isReadOnlySql comes from db.js, NOT runner.js. runner's copy tests the raw
 // string, so a read-only SELECT behind a leading `-- note` or `/* */` header
 // does not start with a read keyword and classifies as a WRITE -- a 403 for
@@ -2293,6 +2293,11 @@ async function handleApi(req, res, path) {
   }
   if (path.match(/^\/api\/players\/[^/]+\/add-faction-reputation$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.add-faction-reputation", "ADD FACTION REPUTATION", (playerId, body) => duneDb.addFactionReputation(db, playerId, body, loadJourneyTagsData(config.repoRoot)));
   if (path.match(/^\/api\/players\/[^/]+\/repair-faction-reputation$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.repair-faction-reputation", "REPAIR FACTION REPUTATION", (playerId) => duneDb.repairFactionReputation(db, playerId, loadJourneyTagsData(config.repoRoot)));
+  if (path.match(/^\/api\/players\/[^/]+\/repair-third-ability-slot$/) && req.method === "POST") {
+    return playerDbMutation(req, res, path, "players.repair-third-ability-slot", "REPAIR THIRD ABILITY SLOT", (playerId) =>
+      duneDb.repairThirdAbilitySlot(db, playerId, () =>
+        runDune(config, buildDuneArgs("backupCreate"), { env: { DB_BACKUP_ORIGIN: "restore-safety" } })));
+  }
   if (path.match(/^\/api\/players\/[^/]+\/repair-landsraad-quests$/) && req.method === "POST") return playerLandsraadQuestRepairRoute(req, res, path);
   if (path.match(/^\/api\/players\/[^/]+\/character-recovery$/) && req.method === "POST") return playerCharacterRecoveryRoute(req, res, path);
   if (path.match(/^\/api\/players\/[^/]+\/character-recovery$/) && req.method === "GET") return dbPlayerRoute(res, path, duneDb.inspectDeletedCharacterRecovery);
@@ -2313,6 +2318,27 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/players\/[^/]+\/journey\/reset$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.journey.reset", "RESET JOURNEY NODE", (playerId, body) => editPlayerJourney(playerId, body, duneDb.resetJourneyNode));
   if (path.match(/^\/api\/players\/[^/]+\/tutorials\/complete$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.tutorials.complete", "COMPLETE TUTORIAL", (playerId, body) => duneDb.completeTutorial(db, playerId, body));
   if (path.match(/^\/api\/players\/[^/]+\/tutorials\/reset$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.tutorials.reset", "RESET TUTORIAL", (playerId, body) => duneDb.resetTutorial(db, playerId, body));
+  if (path.match(/^\/api\/players\/[^/]+\/repair-items$/)) {
+    if (bearer || config.mockMode || !evaluate(session, "players:repair")) return json(res, 403, { error: "Item repair requires a Console session with player repair permission." });
+    if (req.method === "GET") {
+      res.setHeader("Cache-Control", "no-store");
+      return dbJson(res, () => duneDb.previewInventoryRepair(db, decodeURIComponent(path.split("/")[3])));
+    }
+    if (req.method === "POST") {
+      return playerDbMutation(req, res, path, "players.repair-items", "REPAIR ITEMS", async (playerId, body) => {
+        if (inventoryRepairRunning) throw new Error("Another inventory repair is in progress.");
+        inventoryRepairRunning = true;
+        try {
+          return await duneDb.repairPlayerInventory(db, playerId, body.previewId, async () => {
+            await runDune(config, buildDuneArgs("backupCreate"), { env: { DB_BACKUP_ORIGIN: "restore-safety" } });
+          });
+        } finally {
+          inventoryRepairRunning = false;
+        }
+      });
+    }
+    return json(res, 405, { error: "Method not allowed." });
+  }
   if (path.match(/^\/api\/players\/[^/]+\/repair-gear$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.repair-gear", "REPAIR GEAR", (playerId) => duneDb.repairGear(db, playerId));
   if (path.match(/^\/api\/players\/[^/]+\/repair-vehicle-decay$/) && req.method === "POST") return playerVehicleDecayRepairRoute(req, res, path);
   if (path.match(/^\/api\/players\/[^/]+\/refuel-vehicle$/) && req.method === "POST") return playerDbMutation(req, res, path, "players.refuel-vehicle", "REFUEL VEHICLE", (playerId, body) => {
@@ -4967,6 +4993,9 @@ async function safeCommand(operation, payload = {}, cache = readCommandCache, ca
   }
 }
 
+// Single writer per Console process. Hold the slot through the backup and the SQL promise.
+let databaseWriteInProgress = false;
+
 async function databaseQuery(req, res) {
   const body = await readJson(req);
   const query = String(body.query || "");
@@ -4986,19 +5015,22 @@ async function databaseQuery(req, res) {
   // database:execute on top. First, so an unauthorized write never reaches the
   // rate-limit tick or the backup spawn below.
   if (!readOnly && !requireAction(req, res, "database:execute")) return;
-  if (!readOnly && !applyMutationRateLimit(req, res, "database.query.write")) return;
-  if (!config.mockMode && !readOnly) {
-    await runDune(config, buildDuneArgs("backupCreate"), { env: { DB_BACKUP_ORIGIN: "destructive-sql" } });
+  if (!readOnly && databaseWriteInProgress) {
+    audit(config, req, "database.query", { readOnly, refused: true, reason: "write_in_progress" });
+    return json(res, 409, { error: "Another write statement is still running. Wait for it to finish before running another write." });
   }
-  audit(config, req, "database.query", { readOnly, destructive: !readOnly });
-  // !readOnly rather than the unconditional `true` this used to pass, so a
-  // request authorized as read-only is also EXECUTED with writes refused.
-  // runSql re-classifies with the same db.js function used above, so the two
-  // decisions cannot disagree.
-  //
-  // enforceReadOnly is the actual guarantee: the read path runs inside a READ
-  // ONLY transaction, so Postgres refuses a write the classifier got wrong.
-  return dbJson(res, () => duneDb.runSql(db, query, !readOnly, { enforceReadOnly: true }));
+  if (!readOnly && !applyMutationRateLimit(req, res, "database.query.write")) return;
+  if (!readOnly) databaseWriteInProgress = true;
+  try {
+    if (!config.mockMode && !readOnly) {
+      await runDune(config, buildDuneArgs("backupCreate"), { env: { DB_BACKUP_ORIGIN: "destructive-sql" } });
+    }
+    audit(config, req, "database.query", { readOnly, destructive: !readOnly });
+    // Read queries still run in a PostgreSQL READ ONLY transaction.
+    return await dbJson(res, () => duneDb.runSql(db, query, !readOnly, { enforceReadOnly: true }));
+  } finally {
+    if (!readOnly) databaseWriteInProgress = false;
+  }
 }
 
 async function databaseExport(req, res) {
@@ -6583,8 +6615,11 @@ async function carePackageGrantRoute(req, res, path) {
   const playerId = decodeURIComponent(path.split("/")[4]);
   try {
     const body = await readJson(req);
-    const identity = await resolveCarePackagePlayerIdentity(playerId).catch(() => ({}));
-    const result = await grantCarePackage(config, playerId, { ...body, ...identity }, { db });
+    const { actionId, ...identity } = await resolveCarePackagePlayerIdentity(playerId);
+    // Only grant options come from the request. Recipient aliases must not override missing roster fields.
+    const result = await grantCarePackage(config, actionId, {
+      confirmation: body.confirmation, kitId: body.kitId, source: body.source, grantWhen: body.grantWhen, ...identity
+    }, { db });
     audit(config, req, "care-package.grant", { supported: true, playerId, ok: result.ok, grantId: result.id });
     return json(res, result.ok ? 200 : 207, result);
   } catch (error) {
@@ -6667,18 +6702,22 @@ async function carePackageClearHistoryRoute(req, res) {
 }
 
 async function resolveCarePackagePlayerIdentity(playerId) {
+  const target = validatePlayerId(playerId, { allowWildcard: false }).toLowerCase();
   const players = await duneDb.listAllPlayers(db, {});
   const rows = players.rows || [];
-  const target = String(playerId || "").toLowerCase();
-  const player = rows.find((row) => [row.action_player_id, row.funcom_id, row.fls_id, row.account_id, row.actor_id, row.player_pawn_id]
+  const matches = rows.filter((row) => [row.action_player_id, row.funcom_id, row.fls_id, row.account_id, row.actor_id, row.player_pawn_id]
     .some((value) => String(value || "").toLowerCase() === target));
-  if (!player) return {};
+  if (!matches.length) throw Object.assign(new Error("No player matches this ID. Select a player from the list."), { statusCode: 404 });
+  if (matches.length > 1) throw Object.assign(new Error("This ID matches more than one player. Use a unique player ID."), { statusCode: 409 });
+  const [player] = matches;
   return {
-    funcomId: player.funcom_id || player.fls_id || player.action_player_id || "",
-    flsId: player.fls_id || player.funcom_id || player.action_player_id || "",
+    actionId: String(player.action_player_id || player.funcom_id || player.fls_id || player.actor_id || player.player_pawn_id || player.account_id),
+    accountId: player.account_id || "",
+    funcomId: player.funcom_id || "",
+    flsId: player.fls_id || "",
     characterName: player.character_name || "",
     actorId: player.actor_id || player.player_pawn_id || "",
-    onlineStatus: player.online_status || ""
+    onlineStatus: player.actual_online_status || player.online_status || ""
   };
 }
 
@@ -6772,6 +6811,8 @@ function queryParams(url, names) {
   for (const name of names) out[name] = url.searchParams.get(name) || "";
   return out;
 }
+
+let inventoryRepairRunning = false;
 
 async function playerDbMutation(req, res, path, action, phrase, fn) {
   const playerId = decodeURIComponent(path.split("/")[3]);
@@ -7064,7 +7105,7 @@ async function inventoryUpdateRoute(req, res, path) {
 async function storageGiveItemRoute(req, res, path) {
   const storageId = decodeURIComponent(path.split("/")[3]);
   return directDbMutation(req, res, "storage.give-item", "GIVE ITEM TO STORAGE", async (body) => {
-    const resolved = resolveCatalogItem(config.repoRoot, body);
+    const resolved = resolveCatalogItem(config.repoRoot, body, { container: true });
     // itemVolume defaults to 0 for any item without catalogued volume data
     // (most weapons/gear/schematics), which giveItemToStorage treats as
     // "skip the volume check" -- the same as it always has for those items.
@@ -8104,7 +8145,7 @@ async function baseContainerItemAddRoute(req, res, path) {
     if (!safety.safe) throw new Error(safety.reason);
     // Spread order matters: the catalog-resolved id must win over whatever
     // templateId the client sent alongside an itemName.
-    const resolved = resolveCatalogItem(config.repoRoot, body);
+    const resolved = resolveCatalogItem(config.repoRoot, body, { container: true });
     // Per-unit volume for the container's volume limit (issue #1369), resolved
     // as Give does; 0 for an item with no catalogued volume skips the check.
     const itemVolume = resolved.volume || resolveItemVolume(config.repoRoot, resolved.itemId);
@@ -8808,14 +8849,11 @@ async function giveSingleItemRoute(req, res, path, operation) {
       ? resolveCatalogItem(config.repoRoot, { itemId: body.itemId })
       : resolveCatalogItem(config.repoRoot, { itemName: body.itemName });
     if (!itemRequiresDatabaseGrant(resolved) && !(body.augments && body.augments.length > 0)) {
-      const wanted = Number(body.quantity ?? 1);
-      if (resolved.itemId && Number.isInteger(wanted) && wanted >= 1 && wanted <= 1000000) {
+      if (!config.mockMode) {
         try {
-          await preflightPlayerGive(target, [{ templateId: resolved.itemId, quantity: wanted }]);
+          await duneDb.checkPlayerGrantCapacity(db, target.actorId, [{ templateId: resolved.itemId || body.itemName, quantity: body.quantity ?? 1 }]);
         } catch (error) {
-          const message = redact(`Nothing was given: ${error.message}`);
-          audit(config, req, operation === "adminGiveItemId" ? "players.give-item-id" : "players.give-item", { playerId, ok: false, error: message });
-          return json(res, 400, { ok: false, error: message });
+          return json(res, 400, { ok: false, error: redact(error.message) });
         }
       }
       return task(req, res, "admin", operation, { ...body, playerId });
@@ -8825,7 +8863,11 @@ async function giveSingleItemRoute(req, res, path, operation) {
     ? { itemId: body.itemId, quantity: body.quantity, quality: body.quality, grade: body.grade, durability: body.durability, augments: body.augments, augmentQuality: body.augmentQuality }
     : { itemName: body.itemName, quantity: body.quantity, quality: body.quality, grade: body.grade, durability: body.durability, augments: body.augments, augmentQuality: body.augmentQuality };
   try {
-    const result = await grantPlayerItem(playerId, item, target);
+    const plan = planPlayerItemGrant(grantContext(), playerId, item, target);
+    if (!config.mockMode && !plan.usesDatabaseGrant) {
+      await duneDb.checkPlayerGrantCapacity(db, target.actorId, [{ templateId: plan.resolved.itemId || item.itemName, quantity: plan.payload.quantity }]);
+    }
+    const result = await grantPlayerItem(playerId, item, target, plan);
     audit(config, req, operation === "adminGiveItemId" ? "players.give-item-id" : "players.give-item", { playerId, ok: result.ok, result });
     return json(res, result.ok ? 200 : 207, result);
   } catch (error) {
@@ -9089,7 +9131,7 @@ async function customizationGrantRoute(req, res, path) {
 }
 
 function grantContext() {
-  return { repoRoot: config.repoRoot, mockMode: config.mockMode };
+  return { db, repoRoot: config.repoRoot, mockMode: config.mockMode };
 }
 
 // Pre-flight for a player grant that does not write the database itself (an online player's live game-command grant) and
@@ -9107,7 +9149,8 @@ async function preflightPlayerGive(target, entries) {
 }
 
 async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGrant(grantContext(), playerId, item, target)) {
-  const { resolved, operation, rankedSchematic, usesDatabaseGrant, databaseGrade, gradeIgnored, payload } = plan;
+  const { resolved, operation, rankedSchematic, usesDatabaseGrant, databaseGrade, payload } = plan;
+  const gradeNotice = plan.gradeIgnored ? { gradeIgnored: plan.gradeIgnored, gradeNote: "This item takes no grade. Grade " + plan.gradeIgnored + " was ignored." } : {};
   const liveAugmentRefreshWarning = "Augments were written to the database. If the player was online, the weapon may need a relog before the augment slots appear in-game.";
   if (usesDatabaseGrant) {
     const result = config.mockMode
@@ -9119,9 +9162,10 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
           quality: databaseGrade,
           augments: payload.augments,
           augmentQuality: payload.augmentQuality
-        });
+        }, plan.transaction);
     return {
       ok: true,
+      ...gradeNotice,
       operation: "dbGiveItemToPlayer",
       item: { ...payload, quality: databaseGrade },
       gradeIgnored,
@@ -9134,18 +9178,12 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
     };
   }
   const command = buildDuneArgs(operation, payload);
-  if (config.mockMode) return { ok: true, operation, command, gradeIgnored };
-  if (resolved.itemId && Number.isInteger(Number(payload.quantity)) && Number(payload.quantity) >= 1 && Number(payload.quantity) <= 1000000) {
-    try {
-      await preflightPlayerGive(target, [{ templateId: resolved.itemId, quantity: Number(payload.quantity) }]);
-    } catch (error) {
-      throw new Error(`This item was not given: ${error.message}`);
-    }
-  }
+  if (config.mockMode) return { ok: true, operation, command, ...gradeNotice };
   const result = await runDune(config, command);
   const warning = liveItemGrantWarning(result);
   return {
     ok: liveItemGrantOk(result),
+    ...gradeNotice,
     published: liveItemGrantPublished(result),
     operation,
     item: payload,

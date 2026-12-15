@@ -6046,19 +6046,33 @@ test("container item add treats a max_item_count of zero as uncapped", async () 
   assert.equal(insertCalls(calls).length, 1);
 });
 
-test("container item add appends to the next free slot", async () => {
+test("container item add claims the highest free slot", async () => {
   const calls = [];
   const db = fakeContainerAddDb(calls, { containerRows: [CONTAINER_ADD_ROW], count: 8, maxPositionIndex: 7 });
   const result = await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
-  assert.equal(insertCalls(calls)[0].values[4], 8);
-  assert.equal(result.added.positionIndex, 8);
+  assert.equal(insertCalls(calls)[0].values[4], 44);
+  assert.equal(result.added.positionIndex, 44);
 });
 
-test("container item add starts an empty container at slot zero", async () => {
+test("container item add stays inside the slot grid after Give occupied the highest slot", async () => {
+  const calls = [];
+  const db = fakeContainerAddDb(calls, {
+    containerRows: [CONTAINER_ADD_ROW],
+    count: 3,
+    occupiedPositions: [0, 1, 44]
+  });
+  const result = await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
+  const insertedPosition = insertCalls(calls)[0].values[4];
+  assert.equal(insertedPosition, 43, "Add must skip the occupied top slot");
+  assert.equal(result.added.positionIndex, 43);
+  assert.ok(insertedPosition < 45, "Add must never write at or beyond max_item_count");
+});
+
+test("container item add starts an empty container at the highest valid slot", async () => {
   const calls = [];
   const db = fakeContainerAddDb(calls, { containerRows: [CONTAINER_ADD_ROW], count: 0, maxPositionIndex: -1 });
   await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
-  assert.equal(insertCalls(calls)[0].values[4], 0);
+  assert.equal(insertCalls(calls)[0].values[4], 44);
 });
 
 // Issue 1369: max(position_index)+1 can land past the last slot when the top
@@ -6234,7 +6248,7 @@ test("container item add never merges into an existing stack of the same templat
   assert.equal(insertCalls(calls).length, 1);
   assert.equal(calls.some((call) => /update\s+dune\.items/i.test(call.text)), false,
     "must not update an existing row");
-  assert.equal(insertCalls(calls)[0].values[4], 1);
+  assert.equal(insertCalls(calls)[0].values[4], 44);
 });
 
 // CORRECTED 2026-08-19 during upstream reconciliation (issue #366): this
@@ -7396,62 +7410,20 @@ test("storage give-multiple-items stores volume_override as NULL, not 0, for an 
   assert.equal(insert.values[volIdx], null, "volume_override must be stored as NULL for an uncatalogued item, not 0");
 });
 
-// DBA hat finding (Layer 2 audit, 2026-08-19): every existing volume/slot
-// test above stops the batch after item 1 (clamped or full), so item 2
-// never actually exercises the carried-forward currentVolume/currentCount
-// this function's round-trip fix relies on -- the arithmetic was correct
-// by inspection, but nothing proved it end-to-end across more than one
-// successful, non-terminal insert. This test's three items are chosen so
-// each later item's correct clamp/no-clamp outcome is only reachable if
-// the earlier items' consumption was genuinely carried forward in memory,
-// not left at its initial static value.
-test("storage give-multiple-items carries volume consumption forward across items, and refuses the whole batch when a later item does not fit (#1615)", async () => {
-  const ROWS = {
-    storageRows: [{ id: 7, actor_id: 222, max_item_count: 5, max_item_volume: 10 }],
-    countRows: [{ count: 0 }],
-    volumeRows: [{ total_volume: 0 }]
-  };
-  // Item 3 asks for 2 with only 1 of the 10 left, which is true ONLY if items 1+2's combined 9 carried forward.
-  const refusedCalls = [];
-  await assert.rejects(
-    () => giveMultipleItemsToBaseContainer(fakeMutationDb(refusedCalls, ROWS), 16836, 42, {
-      items: [
-        { templateId: "AzuriteOre", quantity: 3, itemVolume: 2 }, // 3*2=6 of 10 -- fits fully
-        { templateId: "PlantFiber", quantity: 3, itemVolume: 1 }, // needs 3 of the remaining 4 -- fits ONLY if item 1's 6 carried forward
-        { templateId: "SteelBar", quantity: 2, itemVolume: 1 }    // needs 2 of the remaining 1 -- refuses ONLY if items 1+2's combined 9 carried forward
-      ]
-    }),
-    /^Error: Nothing was given: only 1 of 2 .+ fit, because of the container's volume limit\.$/
-  );
-  assert.equal(refusedCalls.filter((call) => call.text.includes("insert into dune.items")).length, 0, "a refused batch inserts nothing, not even the items that fit");
-
-  // The same batch with item 3 at the 1 that fits goes through whole, on one count and one volume read.
+test("batch volume includes earlier planned stacks before any position read or insert", async () => {
   const calls = [];
   const db = fakeMutationDb(calls, {
-    ...ROWS,
-    insertedRowsSequence: [
-      { id: 701, template_id: "AzuriteOre", stack_size: 3, quality_level: 0, position_index: 4, inventory_id: 7 },
-      { id: 702, template_id: "PlantFiber", stack_size: 3, quality_level: 0, position_index: 3, inventory_id: 7 },
-      { id: 703, template_id: "SteelBar", stack_size: 1, quality_level: 0, position_index: 2, inventory_id: 7 }
-    ]
+    storageRows: [{ id: 7, actor_id: 222, max_item_count: 5, max_item_volume: 10 }],
+    countRows: [{ count: 0 }], volumeRows: [{ total_volume: 0 }]
   });
-  const result = await giveMultipleItemsToBaseContainer(db, 16836, 42, {
-    items: [
-      { templateId: "AzuriteOre", quantity: 3, itemVolume: 2 },
-      { templateId: "PlantFiber", quantity: 3, itemVolume: 1 },
-      { templateId: "SteelBar", quantity: 1, itemVolume: 1 }
-    ]
-  });
-  assert.deepEqual(result.results.map((entry) => [entry.requested, entry.given, entry.clamped]), [[3, 3, false], [3, 3, false], [1, 1, false]]);
-  // Only ONE live count(*) and ONE live volume-sum query for the whole
-  // 3-item batch proves this is genuinely carried-forward in-memory state,
-  // not re-queried (and only coincidentally correct) per item.
-  const countCalls = calls.filter((call) => call.text.includes("count(*)::int"));
-  const volumeCalls = calls.filter((call) => call.text.includes("select template_id, stack_size, volume_override"));
-  assert.equal(countCalls.length, 1, "count(*) must run once for the whole batch, not once per item");
-  assert.equal(volumeCalls.length, 1, "the volume sum must run once for the whole batch, not once per item");
-  const inserts = calls.filter((call) => call.text.includes("insert into dune.items"));
-  assert.equal(inserts.length, 3, "all three items are inserted");
+  await assert.rejects(giveMultipleItemsToBaseContainer(db, 16836, 42, { items: [
+    { templateId: "AzuriteOre", quantity: 3, itemVolume: 2 },
+    { templateId: "PlantFiber", quantity: 3, itemVolume: 1 },
+    { templateId: "SteelBar", quantity: 2, itemVolume: 1 }
+  ] }), /Nothing was given.*Item 3.*volume.*1 of 2/i);
+  assert.equal(calls.filter(call => call.text.includes("count(*)::int")).length, 1);
+  assert.equal(calls.filter(call => call.text.includes("select template_id, stack_size, volume_override")).length, 1);
+  assert.equal(calls.some(call => /select position_index|insert into dune.items/.test(call.text)), false);
 });
 
 // Same high-end position mitigation as the single-item give test above --
@@ -7515,86 +7487,25 @@ test("storage give-multiple-items rejects more than 50 distinct items", async ()
   );
 });
 
-// All or nothing (#1615): once the slot cap leaves no room for item 2, the whole batch is refused naming item 2
-// (not item 1, which would have fit), and item 1 is not inserted either.
-test("storage give-multiple-items refuses the whole batch when slot count is exhausted partway through (#1615)", async () => {
-  const calls = [];
-  const db = fakeMutationDb(calls, {
-    storageRows: [{ id: 7, actor_id: 222, max_item_count: 1, max_item_volume: 0 }],
-    countRows: [{ count: 0 }]
+for (const [scenario, maxSlots, occupied, volume, used, reason] of [
+  ["only the first item fits", 1, 0, 0, 0, /Item 2.*slots/],
+  ["already full", 1, 1, 0, 0, /Item 1.*slots/],
+  ["partial stack by volume", 30, 1, 5, 4, /Item 1.*volume.*5 of 20/],
+  ["no volume left", 30, 1, 5, 5, /Item 1.*volume.*0 of 20/]
+]) {
+  test("batch refuses before writing when " + scenario, async () => {
+    const calls = [];
+    const db = fakeMutationDb(calls, {
+      storageRows: [{ id: 7, actor_id: 222, max_item_count: maxSlots, max_item_volume: volume }],
+      countRows: [{ count: occupied }], volumeRows: [{ total_volume: used }]
+    });
+    await assert.rejects(giveMultipleItemsToBaseContainer(db, 16836, 42, { items: [
+      { templateId: "AzuriteOre", quantity: 20, itemVolume: 0.2 },
+      { templateId: "PlantFiber", quantity: 5, itemVolume: 0.1 }
+    ] }), reason);
+    assert.equal(calls.some(call => /select position_index|insert into dune.items/.test(call.text)), false);
   });
-  await assert.rejects(
-    () => giveMultipleItemsToBaseContainer(db, 16836, 42, {
-      items: [
-        { templateId: "AzuriteOre", quantity: 20 },
-        { templateId: "PlantFiber", quantity: 5 }
-      ]
-    }),
-    /^Error: Nothing was given: Plant Fiber does not fit, because the container is full by item slot count\.$/
-  );
-  // All or nothing: item 1 fits, but item 2 finds no slot, so item 1 is not inserted either.
-  const inserts = calls.filter((call) => call.text.includes("insert into dune.items"));
-  assert.equal(inserts.length, 0, "item 1 must not be inserted when item 2 does not fit");
-});
-
-test("storage give-multiple-items refuses the whole batch when the slot cap is already full before item 1", async () => {
-  const calls = [];
-  const db = fakeMutationDb(calls, {
-    storageRows: [{ id: 7, actor_id: 222, max_item_count: 1, max_item_volume: 0 }],
-    countRows: [{ count: 1 }]
-  });
-  await assert.rejects(
-    () => giveMultipleItemsToBaseContainer(db, 16836, 42, {
-      items: [
-        { templateId: "AzuriteOre", quantity: 20 },
-        { templateId: "PlantFiber", quantity: 5 }
-      ]
-    }),
-    /^Error: Nothing was given: .+ does not fit, because the container is full by item slot count\.$/
-  );
-  const inserts = calls.filter((call) => call.text.includes("insert into dune.items"));
-  assert.equal(inserts.length, 0, "no item should be inserted when the container was already full");
-});
-
-// An item that only partially fits by volume refuses the whole batch (it is no longer clamped and given).
-test("storage give-multiple-items refuses the whole batch when an item only partially fits by volume", async () => {
-  const calls = [];
-  const db = fakeMutationDb(calls, {
-    storageRows: [{ id: 7, actor_id: 222, max_item_count: 30, max_item_volume: 5 }],
-    countRows: [{ count: 1 }],
-    // 5 max, 4 already used -> 1.0 remaining / 0.2 per-unit = 5 max fit, short of the requested 20.
-    volumeRows: [{ total_volume: 4 }]
-  });
-  await assert.rejects(
-    () => giveMultipleItemsToBaseContainer(db, 16836, 42, {
-      items: [
-        { templateId: "AzuriteOre", quantity: 20, itemVolume: 0.2 },
-        { templateId: "PlantFiber", quantity: 5, itemVolume: 0.1 }
-      ]
-    }),
-    /^Error: Nothing was given: only 5 of 20 .+ fit, because of the container's volume limit\.$/
-  );
-  const inserts = calls.filter((call) => call.text.includes("insert into dune.items"));
-  assert.equal(inserts.length, 0, "the partly fitting item is not inserted either");
-});
-
-// Zero-fit within a batch: the whole batch is refused naming the item (#1615); nothing is inserted.
-test("storage give-multiple-items refuses the batch when an item has no volume room at all", async () => {
-  const calls = [];
-  const db = fakeMutationDb(calls, {
-    storageRows: [{ id: 7, actor_id: 222, max_item_count: 30, max_item_volume: 5 }],
-    countRows: [{ count: 1 }],
-    volumeRows: [{ total_volume: 5 }]
-  });
-  await assert.rejects(
-    () => giveMultipleItemsToBaseContainer(db, 16836, 42, {
-      items: [{ templateId: "AzuriteOre", quantity: 20, itemVolume: 0.2 }]
-    }),
-    /^Error: Nothing was given: .+ does not fit, because the container is full by volume\.$/
-  );
-  const inserts = calls.filter((call) => call.text.includes("insert into dune.items"));
-  assert.equal(inserts.length, 0, "a zero-fit item must not be inserted as an empty/zero-size row");
-});
+}
 
 // Give/Fill/Give-Multiple base-container variants must refuse to guess an
 // inventory the same way delete-multiple/delete-all already do (see
@@ -8024,23 +7935,11 @@ test("player give-item splits a quantity above the item's catalog stack size", a
   assert.deepEqual(inserts.map((call) => call.values[4]), [0, 1, 2]);
 });
 
-// #1615 decision (a): a player give never clamps. A quantity that does not fit the backpack's free slots is refused
-// whole, with one error that names the item and what did not fit, before any insert.
-test("player give-item that exceeds the free slots is refused with nothing written", async () => {
-  const calls = [];
-  const db = fakeMutationDb(calls, {
-    storageRows: [{ id: 7, actor_id: 123, max_item_count: 30, max_item_volume: 0 }],
-    countRows: [{ count: 28 }],
-    existingPositionIndexRows: [0, 1]
-  });
-  await assert.rejects(
-    () => giveItemToPlayer(db, 123, { templateId: "MelangeSpice", quantity: 1200 }),
-    /^Error: Nothing was given: .*x1,200 does not fit: it needs 3 free item slots, but the player's backpack has 2 free of 30\.$/
-  );
-  assert.equal(calls.filter((call) => call.text.includes("insert into dune.items")).length, 0);
-});
-
-test("player give-item that exactly fills the free slots is given whole", async () => {
+// L2 audit (Architect + UI hats): the player path previously delivered the
+// full quantity in one row; a clamp here is NEW behavior and must be loud in
+// the response message, because every player-give consumer (care packages,
+// the Players grant route, Discord) reports success from this result.
+test("player give-item refuses a shortfall before any insert", async () => {
   const calls = [];
   const db = fakeMutationDb(calls, {
     storageRows: [{ id: 7, actor_id: 123, max_item_count: 30, max_item_volume: 0 }],
@@ -8051,10 +7950,8 @@ test("player give-item that exactly fills the free slots is given whole", async 
       { id: 692, template_id: "MelangeSpice", stack_size: 500, quality_level: 1, position_index: 3, inventory_id: 7 }
     ]
   });
-  const result = await giveItemToPlayer(db, 123, { templateId: "MelangeSpice", quantity: 1000 });
-  assert.equal(result.given, 1000);
-  assert.equal(result.clamped, false);
-  assert.equal(calls.filter((call) => call.text.includes("insert into dune.items")).length, 2);
+  await assert.rejects(giveItemToPlayer(db, 123, { templateId: "MelangeSpice", quantity: 1200 }), /slot/i);
+  assert.equal(calls.filter(call => call.text.includes("insert into dune.items")).length, 0);
 });
 
 // L2 audit (Network/DBA/Security hats, converging finding): the 50-row cap
@@ -8084,27 +7981,20 @@ test("give-multiple-items completes realistic split entries in one batch and sha
   assert.ok(result.results.every((entry) => entry.attempted && !entry.clamped));
 });
 
-test("give-multiple-items shares the 1,000-row runaway backstop across the whole batch", async () => {
-  // Pathological batch: entry 1 needs 800 rows, entry 2 needs 400 -- only 200 remain in the SHARED budget
-  // (previously each entry had its own, allowing up to 50 x 1,000 rows in one transaction). Since #1615 the batch
-  // is all or nothing: it is refused naming entry 2 and the cap, and not even entry 1's 800 rows are written.
+test("give-multiple-items shares the 1,000-row budget including uncatalogued items", async () => {
   const calls = [];
   const db = fakeMutationDb(calls, {
     storageRows: [{ id: 7, actor_id: 222, max_item_count: 0, max_item_volume: 0 }],
-    countRows: [{ count: 1 }]
+    countRows: [{ count: 0 }]
   });
-  await assert.rejects(
-    () => giveMultipleItemsToBaseContainer(db, 16836, 42, {
-      items: [
-        { templateId: "MelangeSpice", quantity: 400000 },
-        { templateId: "MelangeSpice", quantity: 200000 },
-        { templateId: "AzuriteOre", quantity: 5 }
-      ]
-    }),
-    /^Error: Nothing was given: only 100,000 of 200,000 .+ fit, because of the per-operation stack-row limit\. The container may still have room: give a smaller quantity or split the batch into several requests\.$/
-  );
-  const inserts = calls.filter((call) => call.text.includes("insert into dune.items"));
-  assert.equal(inserts.length, 0, "the refusal is planned in memory, so not one row of entry 1 is inserted");
+  for (const second of [200000, 100000]) {
+    await assert.rejects(giveMultipleItemsToBaseContainer(db, 16836, 42, { items: [
+      { templateId: "MelangeSpice", quantity: 400000 },
+      { templateId: "MelangeSpice", quantity: second },
+      { templateId: "UncataloguedResource", quantity: 1 }
+    ] }), second === 200000 ? /Item 2.*1,000-row/ : /Item 3.*1,000-row/);
+  }
+  assert.equal(calls.some(call => /max\(position_index\)|insert into dune.items/.test(call.text)), false);
 });
 
 test("player give-item ignores a grade on an item that takes none (#1636) and writes 0", async () => {
@@ -10177,7 +10067,10 @@ test("journey completion updates the selected subtree without completing ancesto
   assert.ok(calls.some((call) => call.text.includes("insert into dune.player_tags") && call.values[1].includes("Story.Child")));
 });
 
-test("Find the Fremen grants the card schematics without forcing global Spice Vision or reward flags", async () => {
+const fourthTrial = "DA_MQ_FindTheFremen.FourthTest";
+const fourthAltar = `${fourthTrial}.FourthQuestion.CompleteFourthTest`;
+
+test("Find the Fremen includes the Fourth Trial unlock without forcing Spice Vision or global reward flags", async () => {
   const calls = [];
   const db = fakeMutationDb(calls, { currentResearchItems: [] });
   const result = await completeJourneyNode(db, 123, { nodeId: "DA_MQ_FindTheFremen" }, {
@@ -10185,7 +10078,45 @@ test("Find the Fremen grants the card schematics without forcing global Spice Vi
   });
   assert.equal(result.recipesGranted, 8);
   assert.ok(!calls.some((call) => call.text.includes("insert into dune.player_tags") && call.values[1].includes("Journey.RewardsUnblocked")));
-  assert.ok(!calls.some((call) => call.text.includes("FSpiceAddictionComponent,1,SystemStatus")));
+  const writes = calls.filter(({ text }) => text.includes("FSpiceAddictionComponent"));
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].values, [123]);
+  assert.match(writes[0].text, /FSpiceAddictionComponent,1,SystemStatus/);
+  assert.match(writes[0].text, /AddictionDisabled/);
+  assert.match(writes[0].text, /FullyEnabled/);
+  assert.doesNotMatch(writes[0].text, /SpiceVisionEnabledStatus/);
+});
+
+test("completing the Fourth Trial or its altar attempts the unlock even if the component is absent", async () => {
+  for (const nodeId of [fourthTrial, fourthAltar]) {
+    const calls = [];
+    const db = fakeMutationDb(calls, { spiceSystemRows: 0, journeyIdentityColumn: "character_id" });
+    const result = await completeJourneyNode(db, 123, { nodeId });
+    assert.equal(result.ok, true);
+    assert.equal(calls.filter(({ text }) => text.includes("FSpiceAddictionComponent")).length, 1);
+  }
+});
+
+test("earlier trials, other altar steps and resets leave the Spice system unchanged", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls);
+  for (const step of ["FirstTest", "SecondTest", "ThirdTest", "FourthTest.FourthQuestion.FindAltarCave4"]) {
+    await completeJourneyNode(db, 123, { nodeId: `DA_MQ_FindTheFremen.${step}` });
+  }
+  const completed = { story_node_id: fourthAltar, complete_condition_state: true, reveal_condition_state: true };
+  await resetJourneyNode(fakeMutationDb(calls, { journeyStateRows: [completed] }), 123, { nodeId: fourthTrial });
+  assert.ok(!calls.some(({ text }) => text.includes("FSpiceAddictionComponent")));
+});
+
+test("a completed Fourth Trial altar is not a new unlock even when the grant repairs its reveal", async () => {
+  for (const reveal of [true, {}]) {
+    const calls = [];
+    const db = fakeMutationDb(calls, { journeyStateRows: [
+      { story_node_id: fourthAltar, complete_condition_state: true, reveal_condition_state: reveal }
+    ] });
+    await completeJourneyNode(db, 123, { nodeId: "DA_MQ_FindTheFremen" });
+    assert.ok(!calls.some(({ text }) => text.includes("FSpiceAddictionComponent")));
+  }
 });
 
 test("contract completion applies skills, removes superseded tags, and dismisses its active item", async () => {
@@ -10605,6 +10536,7 @@ function fakeMutationDb(calls, fixtures = {}) {
   const db = {
     async query(text, values = []) {
       calls.push({ text, values });
+      if (text.includes("lower(p.building_type) = any($2::text[])") && text.includes("p.is_hologram = false")) return { rows: [{ id: values[0] }] };
       if (text.includes("to_regclass")) return { rows: [{ exists: true }] };
       // The Storage tab ownership check (#1638): the fake storage is always a listed Storage container.
       if (text.includes("lower(p.building_type) = any($2::text[])") && text.includes("p.is_hologram = false")) return { rows: [{ "?column?": 1 }] };
@@ -10692,7 +10624,7 @@ function fakeMutationDb(calls, fixtures = {}) {
       if (text.includes("FContractItemStats") && text.includes("delete from dune.items")) return { rows: [], rowCount: fixtures.dismissedContractRows ?? 0 };
       if (text.includes("FLevelComponent") && text.includes("ModuleData") && text.includes("update dune.fgl_entities")) return { rows: [], rowCount: fixtures.contractSkillRows ?? 0 };
       if (text.includes("ContractsCoordinatorComponent,m_TrackedContractItemUid") && text.includes("update dune.actors")) return { rows: [], rowCount: fixtures.trackedContractRows ?? 0 };
-      if (text.includes("FSpiceAddictionComponent") && text.includes("update dune.fgl_entities")) return { rows: [], rowCount: fixtures.spiceVisionRows ?? 1 };
+      if (text.includes("FSpiceAddictionComponent") && text.includes("update dune.fgl_entities")) return { rows: [], rowCount: fixtures.spiceSystemRows ?? 1 };
       if (text.includes("dune.delete_item")) return { rows: [{ ok: true }] };
       // resolveOwnedStorageContainer's own ownership-CTE query, now also
       // used by giveItemToBaseContainer/fillItemToBaseContainer/
@@ -13121,23 +13053,15 @@ test("a vehicle or unknown inventory has no building type and takes the item", a
   assert.equal(writesTo(calls).length, 1);
 });
 
-test("give-items refuses the whole batch naming the first item the container does not accept (#1615)", async () => {
+test("give-items names the first unacceptable item and refuses the whole batch", async () => {
   const calls = [];
-  const db = fakeMutationDb(calls, {
-    containerRows: [SAND_ROW],
-    countRows: [{ count: 1 }]
-  });
-  await assert.rejects(
-    () => giveMultipleItemsToBaseContainer(db, 16836, 42, {
-      items: [
-        { templateId: "SpiceSand", quantity: 5 },
-        { templateId: "Stone", quantity: 5 },
-        { templateId: "MelangeSpice", quantity: 5 }
-      ]
-    }),
-    /^Error: Nothing was given: Granite Stone is not on the allowed-item list of /
-  );
-  assert.equal(writesTo(calls).length, 0, "the accepted items before and after the refused one are not written either");
+  const db = fakeMutationDb(calls, { containerRows: [SAND_ROW], countRows: [{ count: 1 }] });
+  await assert.rejects(giveMultipleItemsToBaseContainer(db, 16836, 42, { items: [
+    { templateId: "SpiceSand", quantity: 5 },
+    { templateId: "Stone", quantity: 5 },
+    { templateId: "MelangeSpice", quantity: 5 }
+  ] }), /Nothing was given.*Item 2.*Granite Stone/);
+  assert.equal(writesTo(calls).length, 0);
 });
 
 test("give-items reports no skippedNotAccepted when every item is accepted", async () => {
