@@ -761,9 +761,9 @@ export const basesApi = {
       reason?: string;
     }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/give-items`,
       { method: "POST", body: JSON.stringify({ items, confirmation }) }),
-  // Fills a Storage-group container with a raw resource, refined resource,
-  // or component -- the same server-side allowlist the standalone Storage
-  // tab's Fill action already enforces (FILLABLE_GROUPS in adminCatalog.js).
+  // Fills a Storage-group container with any catalog item (a type-restricted
+  // container takes only the items on its own list; fill to capacity needs the
+  // item to have a stack size or a volume).
   // Same clamp-and-inform contract as giveContainerItem. `requested` is
   // null for a "Fill to Capacity" call (quantity: 0, no specific amount was
   // ever asked for to compare against) and a real number for "Fill
