@@ -13009,11 +13009,15 @@ function maxStackSizeForTemplate(templateId) {
   return stackSizeByLowerTemplateId.get(key.toLowerCase()) || 0;
 }
 
-// The stack size a container give or fill splits rows by. An item the catalog gives no stack size (unique gear,
+// The stack size a container give or fill splits rows by. A catalogued item with no stack size (unique gear,
 // contracts, vehicles, journey items) is treated as stack size 1, so a quantity becomes one row per unit, bounded by
 // the container's slots and the per-operation row cap, never one row of the whole quantity.
 function containerStackSize(templateId) {
-  return maxStackSizeForTemplate(templateId) || 1;
+  const known = maxStackSizeForTemplate(templateId);
+  if (known > 0) return known;
+  // Only a catalogued item: an id the catalog does not carry at all (a custom item) may well stack, so it keeps
+  // the single row of the whole quantity.
+  return adminItemMetadata().has(String(templateId || "")) ? 1 : 0;
 }
 
 // Fill to capacity needs something to fill against: a stack size (slots x stack) or a
