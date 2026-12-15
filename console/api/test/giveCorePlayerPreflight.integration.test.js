@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { giveItemToPlayer, planPlayerBackpackFit, preflightPlayerGive } from "../src/duneDb.js";
-import { withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
+import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
 import { BACKPACK, PLAYER_ACTOR, resetPlayerFixture, snapshotRows } from "../test-support/giveCoreGolden.js";
 
 // Fork issue #1615, behaviour step (a): a player give never clamps. The whole quantity must fit the backpack's free item
@@ -21,7 +21,7 @@ function inDatabase(name, run) {
 const backpack = (pool, assignments) => pool.query(`update dune.inventories set ${assignments} where id = ${BACKPACK}`);
 const backpackRows = async (pool) => (await snapshotRows(pool)).filter((row) => row.inventory_id === BACKPACK).map((row) => `${row.template_id}@${row.position_index}x${row.stack_size}`);
 const SEED = ["ScrapMetal@0x100", "MagnetiteOre@2x50"];
-const give = (db, templateId, quantity, extra = {}) => giveItemToPlayer(db, PLAYER_ACTOR, { templateId, quantity, ...extra });
+const give = (pool, templateId, quantity, extra = {}) => giveItemToPlayer(pgTransactionalDb(pool), PLAYER_ACTOR, { templateId, quantity, ...extra });
 
 inDatabase("real PostgreSQL (a): a quantity that needs more slots than are free is refused, nothing written", async (pool) => {
   await backpack(pool, "max_item_count = 4"); // 2 used, 2 free; ScrapMetal 1200 needs 3 rows
