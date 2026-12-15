@@ -2891,7 +2891,7 @@ describe("BaseInventoryTab", () => {
       await loaded();
       await openVaultContents();
       await openAddPanel();
-      await pickCatalogItem("ScrapMetal");
+      await pickCatalogItem("UniqueSword_05");
       expect(addGrade().disabled).toBe(false);
     });
 

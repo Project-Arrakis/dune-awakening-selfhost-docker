@@ -288,7 +288,9 @@ describe("Give Items form (issue #435)", () => {
     await waitFor(() => expect(give).toHaveBeenCalledTimes(1));
     expect(addButton().disabled).toBe(true);
     gate.resolve({ ok: true, results: [] });
-    await waitFor(() => expect(quantityInput().value).toBe("1"));
+    // The form keeps its values after a give so a second click repeats the grant; the given item is still not queued.
+    await waitFor(() => expect(giveButton()).toBeEnabled());
+    expect(quantityInput().value).toBe("5");
     expect(screen.queryByRole("button", { name: "Give Package" })).toBeNull();
   });
 
