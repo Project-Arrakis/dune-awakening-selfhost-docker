@@ -8695,12 +8695,23 @@ export async function unlockCraftingRecipe(db, id, { recipeId }) {
   });
 }
 
-const bundledResearchRecipeIds = new Set(JSON.parse(
-  readFileSync(new URL("./duneDb/researchRecipeNodes.json", import.meta.url), "utf8")
-).recipeIds);
+// The recipe ids that have a node in the game's tech tree (game 1.6.0 files). A missing or unreadable file gives an
+// empty set and a warning, like every other bundled data file: the research tests then fall back to observed keys.
+export function loadBundledResearchRecipeIds(url = new URL("./duneDb/researchRecipeNodes.json", import.meta.url)) {
+  try {
+    const ids = JSON.parse(readFileSync(url, "utf8")).recipeIds;
+    if (!Array.isArray(ids)) throw new Error("recipeIds is not a list");
+    return new Set(ids.map(String));
+  } catch (error) {
+    console.warn(`researchRecipeNodes.json could not be read (${error?.message || error}); research nodes are found from the database only.`);
+    return new Set();
+  }
+}
+const bundledResearchRecipeIds = loadBundledResearchRecipeIds();
 
-// Use the game's own node list on a fresh world. Keep consulting observed
-// research keys for recipes added by newer builds.
+// A recipe has a node when its id is in the bundled list of the game's own nodes, or when a character in this
+// database already holds its key (recipes added by a newer build). The list is the 1.6.0 tech tree, so a server on
+// an older build may be given an entry for a node its build does not have.
 async function recipeResearchKeys(db, recipeIds) {
   const bundled = new Set();
   const unverified = [];
@@ -8717,8 +8728,8 @@ async function recipeResearchKeys(db, recipeIds) {
 
 // #1582: the game keeps a research entry (ItemKey RCP_<recipe>, UnlockedState "Purchased") beside every learned recipe that has a
 // node in the tech tree. A recipe that is only in the recipe library shows as unknown in the game, and its schematic offers no
-// Research Schematic. A recipe has a node when some character in the game database holds that key (the same test the research
-// unlock uses to accept a key); patents, building sets and other recipes without a node get the library entry only.
+// Research Schematic. A recipe has a node when it is in the bundled node list or some character in the game database holds that
+// key (see recipeResearchKeys); patents, building sets and other recipes without a node get the library entry only.
 //
 // Marks the research entry of every recipe in `recipeIds` that has a node as Purchased, in one write to the character's row, which
 // the caller has locked and read (`state`: whether the character has the TechKnowledge component, and its list). Creates no

@@ -342,3 +342,18 @@ test("real PostgreSQL: the repair of a character without a TechKnowledge compone
     assert.equal((await readCharacter(pool, 115)).research, null);
   });
 });
+
+test("the bundled research node list loads, and a missing or broken file gives an empty set instead of stopping the API", async () => {
+  const { loadBundledResearchRecipeIds } = await import("../src/duneDb.js");
+  assert.ok(loadBundledResearchRecipeIds().has(WITH_NODE));
+  const warn = console.warn;
+  const warnings = [];
+  console.warn = (message) => warnings.push(String(message));
+  try {
+    assert.equal(loadBundledResearchRecipeIds(new URL("file:///nonexistent/researchRecipeNodes.json")).size, 0);
+    assert.equal(loadBundledResearchRecipeIds(new URL("../package.json", import.meta.url)).size, 0, "a file without recipeIds is refused");
+  } finally {
+    console.warn = warn;
+  }
+  assert.equal(warnings.length, 2);
+});
