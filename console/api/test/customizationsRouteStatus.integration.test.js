@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { withConsole } from "../test-support/appearanceConsole.js";
 import { PLAYER_A } from "../test-support/appearanceFixture.js";
 
-// Issue 1535: GET /api/players/{id}/customizations answered 400 with the error text for every failure, so a client
+// Issue #437: GET /api/players/{id}/customizations answered 400 with the error text for every failure, so a client
 // could not tell a bad request from a missing player or a server fault. Real server, real HTTP, real throwaway Postgres.
 
 const NO_SUCH_PLAYER = 987654;
@@ -18,7 +18,7 @@ test("real HTTP: customizations answers 200 for a player, 404 for an unknown one
     assert.equal(missing.status, 404, missing.text);
     assert.equal(typeof missing.body.error, "string");
 
-    for (const bad of ["abc", "0", "-5", "12abc", "%E0%A4", "1.5"]) {
+    for (const bad of ["abc", "0", "-5", "12abc", "%E0%A4", "1.5", "9007199254740992"]) {
       const response = await call("GET", `/api/players/${bad}/customizations`);
       assert.equal(response.status, 400, `${bad}: ${response.status} ${response.text}`);
       assert.equal(typeof response.body.error, "string", bad);

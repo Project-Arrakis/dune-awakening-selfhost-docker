@@ -17,16 +17,12 @@ type GamePictureProps = {
 // picture is decorative (empty alt). A row without a picture, or a file that fails to load,
 // shows the shared placeholder rather than a broken-image icon.
 export function GamePicture({ src, glyph = false, wide = false }: GamePictureProps) {
-  const [failed, setFailed] = useState(false);
-  // A new path starts over. This is done while rendering, not in an effect: a mount effect that
-  // cleared `failed` would run after a load error that arrived first and wipe it out.
-  const [seenSrc, setSeenSrc] = useState(src);
-  if (seenSrc !== src) {
-    setSeenSrc(src);
-    setFailed(false);
-  }
-  const shown = src && !failed ? src : GAME_PICTURE_FALLBACK;
   return <span className={`game-picture${glyph ? " glyph" : ""}${wide ? " wide" : ""}`}>
-    <img src={shown} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+    <PictureImage key={src || GAME_PICTURE_FALLBACK} src={src || GAME_PICTURE_FALLBACK} />
   </span>;
+}
+
+function PictureImage({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  return <img src={failed ? GAME_PICTURE_FALLBACK : src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />;
 }

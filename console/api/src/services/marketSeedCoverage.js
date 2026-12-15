@@ -1,4 +1,4 @@
-// Completeness check for the bundled Market Bot seed plan (issue 1579).
+// Completeness check for the bundled Market Bot seed plan (issue #440).
 //
 // Every item in the catalog (runtime/data/admin-items.json) must have a
 // recorded outcome: a row in the plan, a whole-source rule, or an entry in

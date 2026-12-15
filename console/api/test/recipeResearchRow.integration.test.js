@@ -10,7 +10,7 @@ import {
 } from "../src/duneDb.js";
 import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
 
-// #1582: learning a recipe through the console wrote the recipe library only. The game also keeps a research entry
+// #434: learning a recipe through the console wrote the recipe library only. The game also keeps a research entry
 // (ItemKey RCP_<recipe>, UnlockedState "Purchased") for every recipe that has a node in the tech tree; without it the
 // recipe shows as unknown in the game and the schematic offers no Research Schematic. These tests run the real SQL against
 // PostgreSQL: the whole-table scan for "does a node exist", the row locks and the two writes in one transaction.
@@ -36,11 +36,11 @@ const SCHEMA = `
   );
 `;
 
-// Both are in the recipe catalog; HealthPackRecipe and a vehicle module recipe have a node in the tech tree (the test database gives
-// a donor character the entries), the other vehicle module recipe is a catalog recipe the donor does not have a node for.
+// The health pack and vehicle module are in the bundled tech tree. The SMG
+// recipe is catalogued but its key is absent from the bundled tech tree.
 const WITH_NODE = "HealthPackRecipe";
 const WITH_NODE_TWO = "OrnithopterLightLocomotion_Unique_Speed_4_Recipe";
-const NO_NODE = "OrnithopterLightLocomotion_Unique_Speed_5_Recipe";
+const NO_NODE = "SMG_Unique_LargeMag_06_Recipe";
 const entry = (key, state, isNew = false) => ({ ItemKey: key, bIsNewEntry: isNew, UnlockedState: state });
 const recipe = (name, extra = {}) => ({ BaseRecipeId: { Name: name }, m_Source: "SchematicPickup", m_QualityLevel: 0, ...extra });
 
@@ -114,6 +114,36 @@ test("real PostgreSQL: a recipe with no tech tree node writes the library only",
     const stored = await readCharacter(pool, 103);
     assert.deepEqual(stored.recipes, [NO_NODE]);
     assert.deepEqual(stored.research, { RCP_SomethingElse: "Purchased" }, "no research row is invented");
+  });
+});
+
+test("real PostgreSQL: a fresh database can unlock and repair Water Cargo Container research", async (t) => {
+  await isolated(t, "dune_recipe_research_fresh", async (pool, db) => {
+    const recipeId = "WaterContainerVehicle_Recipe";
+    const itemKey = `RCP_${recipeId}`;
+    await addCharacter(pool, 101);
+
+    const unlocked = await unlockCraftingRecipe(db, 101, { recipeId });
+    assert.equal(unlocked.researchWritten, true);
+    assert.deepEqual((await readCharacter(pool, 101)).researchList, [entry(itemKey, "Purchased")]);
+
+    // Recreate the historical library-only grant with no other character
+    // holding this research key.
+    await pool.query(`update dune.actors set properties = jsonb_set(properties,
+      '{TechKnowledgePlayerComponent,m_TechKnowledge,m_TechKnowledgeData}', '[]'::jsonb) where id = 101`);
+    const preview = await inspectRecipeResearchRepairs(db, 101);
+    assert.deepEqual(preview.repairs, [{ recipeId, itemKey, state: "missing" }]);
+    assert.equal((await repairRecipeResearch(db, 101)).repairCount, 1);
+    assert.deepEqual((await readCharacter(pool, 101)).researchList, [entry(itemKey, "Purchased")]);
+  });
+});
+
+test("real PostgreSQL: a node observed in game data still works beyond the bundled list", async (t) => {
+  await isolated(t, "dune_recipe_research_observed", async (pool, db) => {
+    await addCharacter(pool, 101);
+    await addCharacter(pool, 900, { research: [entry(`RCP_${NO_NODE}`, "NotPurchased")] });
+    await unlockCraftingRecipe(db, 101, { recipeId: NO_NODE });
+    assert.deepEqual((await readCharacter(pool, 101)).researchList, [entry(`RCP_${NO_NODE}`, "Purchased")]);
   });
 });
 
@@ -287,6 +317,9 @@ test("real PostgreSQL: the repair skips a known recipe whose node the game keeps
 
     await addCharacter(pool, 114, { research: [], recipes: [recipe(WITH_NODE_TWO)], online: "Online" });
     await assert.rejects(() => repairRecipeResearch(db, 114), /offline/i);
+    // The route asks the preview to refuse an online character too, before it spends a backup; the plain preview still reads.
+    await assert.rejects(() => inspectRecipeResearchRepairs(db, 114, { forWrite: true }), /offline/i);
+    assert.equal((await inspectRecipeResearchRepairs(db, 114)).repairCount, 1);
     assert.deepEqual((await readCharacter(pool, 114)).researchList, []);
   });
 });

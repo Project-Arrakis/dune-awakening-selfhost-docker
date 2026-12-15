@@ -1,7 +1,7 @@
 # Market Bot seed plan: what it leaves out, and why
 
 The bundled seed plan (`runtime/data/market-seed-plan.json`) is generated, not hand-written, and it lists
-only some of the items in the catalog (`runtime/data/admin-items.json`). Until issue 1579 nothing recorded
+only some of the items in the catalog (`runtime/data/admin-items.json`). Until issue #440 nothing recorded
 which items were left out or why, so a game build could add items that never reached the Exchange without
 anyone noticing.
 
@@ -35,17 +35,21 @@ next regression of the same item. Every reason has a **decision**:
 3. Never list an item just to silence the test: pick the reason that is true. `legacy-unverified` is for
    "no reason was ever recorded", not for new items.
 
-## The 17 items issue 1579 named
+## The 17 items issue #440 named
 
 | Items | Decision | Why |
 |---|---|---|
-| Ammunition Chest, Industrial Cooling System, Isotope Generator, Medical Storage Bin, Mineral Vault, Rapid Refinery, Salvage Locker, Sand Silo, Schematic Archive | `unverified` (`building-set-unverified`) | The plan has no building-set rows and the exchange tree it is built from has no building-set folder. Unlike the other building sets, which the game tags for exclusion, these are untagged, so whether the exchange lists them is still to be checked in game. |
-| Assault Ornithopter Water Storage Schematic, Scout Ornithopter Water Storage Schematic, Buggy Water Storage Schematic, Buggy Ice Cutteray Mk6 Schematic | `excluded` (`no-source`) | No source anywhere in the build 1.6.0.1 game data: nothing gives them out, so there is nothing real to sell. Re-check when a build adds a source. |
-| Thermo-cap (`HeatConsumable`), Potent Thermo-cap (`B1C4_Unique_Consumable_T2`), Thermal Stabilizer (`B1C4_ThermalNeutralizer`), Vial of Pestilent Mien (`Halloween_Consumable`) | `candidate` (`consumable-candidate`) | Sourced consumables of a kind the plan already lists, not tagged by the game. Not added in this change: their exchange folder and price were not checked against the game build, and the plan is regenerated, not hand-edited. |
+| Ammunition Chest, Industrial Cooling System, Isotope Generator, Medical Storage Bin, Mineral Vault, Rapid Refinery, Salvage Locker, Sand Silo, Schematic Archive | `excluded` (`exchange-category`) | The 1.6.0.2 Exchange Consumables and Utility filters both exclude the native `Items.Consumables.BuildableSets` tag. The Exchange tree has no category for these patents. |
+| Assault Ornithopter Water Storage Schematic, Scout Ornithopter Water Storage Schematic, Buggy Water Storage Schematic, Buggy Ice Cutteray Mk6 Schematic | `excluded` (`no-source`) | No source was found in 1.6.0.1. The 1.6.0.2 loot and crafting tables still contain no reference to these schematic templates. Re-check when a build adds a source. |
+| Thermo-cap (`HeatConsumable`), Potent Thermo-cap (`B1C4_Unique_Consumable_T2`), Thermal Stabilizer (`B1C4_ThermalNeutralizer`) | Seeded | The 1.6.0.2 item and category tables place them under **Consumables → Utility**. The plan adds stock-grade stacks of 20 under the opt-in Polar Cap pack. Buyback stays below the verified Solari vendor price for Thermo-cap and Potent Thermo-cap. |
+| Vial of Pestilent Mien (`Halloween_Consumable`) | `excluded` (`ended-event`) | Its known source was the Scourge vendor, who took Blood Marks. Blood and Ice removed the remaining event currency. [Funcom patch notes](https://duneawakening.com/news/dune-awakening-blood-and-ice-expansion-patch-notes/) |
 
 Also recorded, from the same investigation: Glacial Ice and Processed Ice stay out on purpose
 (`ice-buyback-loop`: their vendor prices would let buyback pay for a free refining loop); the placeholder-named
 and NPC items are `placeholder`; every other item the game tags as not exchangeable is `game-excluded`.
+
+The [Easy Dune Admin generator](https://github.com/n00bgames/eda-exchange-bot/blob/868ae5b6fbbdcc8cb148098162785481b5aeddd0/scripts/generate-seed-plan.py)
+produced the three additional rows from the verified 1.6.0.2 item data. The plan retains its other listings.
 
 ## What the Exchange never carries (issue 1649)
 

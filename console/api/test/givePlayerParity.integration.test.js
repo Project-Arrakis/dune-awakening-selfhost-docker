@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { giveItemToPlayer, giveItemToStorage } from "../src/duneDb.js";
 import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
+import { INJECTED, failingOnInsert } from "../test-support/failingInsertDb.js";
 
 // Fork issue #1615 (one give path), the player path next to the Storage path.
 // Real PostgreSQL. The player's backpack is an inventory like a container's, so
@@ -68,17 +69,18 @@ async function shape(pool, { withVolume = false, withStats = false } = {}) {
 const empty = (pool) => pool.query("delete from dune.items where inventory_id = $1", [BACKPACK]);
 
 const CASES = [
-  { name: "one stack", request: { templateId: "ScrapMetal", quantity: 25, quality: 3 } },
-  { name: "a quantity that needs more than one stack", request: { templateId: "ScrapMetal", quantity: 4000, quality: 3 } }
+  { name: "one stack", request: { templateId: "ScrapMetal", quantity: 25, quality: 3 }, rows: 1 },
+  // The catalog stack size of ScrapMetal is 500, so 4000 is 8 stacks. If that catalog entry changes, `rows` fails first.
+  { name: "a quantity that needs more than one stack", request: { templateId: "ScrapMetal", quantity: 4000, quality: 3 }, rows: 8 }
 ];
 
-for (const { name, request } of CASES) {
+for (const { name, request, rows } of CASES) {
   test(`real PostgreSQL: player give and Storage give store the same rows for ${name}`, async (t) => {
     await withDatabase(t, async (pool) => {
       const db = pgTransactionalDb(pool);
       await giveItemToPlayer(db, PLAYER_ACTOR, request);
       const viaPlayer = await shape(pool);
-      assert.ok(viaPlayer.length > 0, "the player path stored something");
+      assert.equal(viaPlayer.length, rows, "the player path stored the expected number of stacks");
       await empty(pool);
       await giveItemToStorage(db, PLAYER_ACTOR, request, UNCHECKED);
       assert.deepEqual(await shape(pool), viaPlayer, "same item, same grade: same stored rows");
@@ -233,20 +235,13 @@ test("real PostgreSQL: KNOWN DIFFERENCE 2 (what is left of it): the default grad
   });
 });
 
-test("real PostgreSQL: a failure right after the first inserted row rolls the player give back completely", async (t) => {
-  await withDatabase(t, async (pool) => {
-    const real = pgTransactionalDb(pool);
-    const failing = {
-      query: real.query,
-      transaction: (fn) => real.transaction(async (tx) => fn({
-        query: async (text, values) => {
-          const result = await tx.query(text, values);
-          if (String(text).includes("insert into dune.items")) throw new Error("injected failure after the first inserted row");
-          return result;
-        }
-      }))
-    };
-    await assert.rejects(() => giveItemToPlayer(failing, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 25, quality: 3 }), /injected failure|transaction/i);
-    assert.deepEqual(await shape(pool), [], "a failed give leaves no partial rows");
+for (const [label, nth, request] of [["one stack, failing on row 1", 1, { templateId: "ScrapMetal", quantity: 25, quality: 3 }], ["several stacks, failing on stack 3", 3, { templateId: "ScrapMetal", quantity: 4000, quality: 3 }]]) {
+  test(`real PostgreSQL: a failure after inserted row ${nth} rolls the player give back completely (${label})`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      const { db, seen } = failingOnInsert(pool, nth);
+      await assert.rejects(() => giveItemToPlayer(db, PLAYER_ACTOR, request), new RegExp(INJECTED));
+      assert.equal(seen.fired, true, `the failure was injected after insert statement ${nth} (saw ${seen.inserts})`);
+      assert.deepEqual(await shape(pool), [], "a failed give leaves no partial rows");
+    });
   });
-});
+}

@@ -5,15 +5,21 @@ import { adminApi } from "../../api/admin";
 import { basesApi, type BaseContainerSlots, type BaseInventory } from "../../api/bases";
 import { loadFullCatalog } from "../../components/common/ItemCatalog";
 import { BaseInventoryTab } from "./BaseInventoryTab";
-// Only this file needs the real cascade: jsdom applies no CSS at all unless a
-// stylesheet is actually imported, so the column-hiding, header/body-split
-// and control-sizing assertions below would otherwise silently check nothing
-// against real rules. jsdom has no layout engine, so this only reaches
-// declared computed-style facts (display, position, explicit height/padding/
-// colour) -- not actual pixel geometry (rendered widths, "does the header
-// visually stay put while scrolling"), which stays a live-browser check.
-import "../../styles.css";
 import stylesheet from "../../styles.css?raw";
+
+// Load the real cascade only for computed-style assertions. Keeping it in
+// jsdom for every form test makes its accessibility queries run the whole
+// stylesheet repeatedly.
+function installTestStyles() {
+  const style = document.createElement("style");
+  style.dataset.baseInventoryTest = "";
+  style.textContent = stylesheet;
+  document.head.append(style);
+}
+
+afterEach(() => {
+  document.head.querySelector("style[data-base-inventory-test]")?.remove();
+});
 
 vi.mock("../../api/bases", () => ({
   basesApi: {
@@ -1416,6 +1422,7 @@ describe("BaseInventoryTab", () => {
     const toggle = panel.querySelector(".catalog-view-toggle")!;
     fireEvent.click(within(toggle as HTMLElement).getByRole("button", { name: /List view/i }));
     await waitFor(() => expect(panel.querySelector(".catalog-item-table")).toBeTruthy());
+    installTestStyles();
 
     // Item ID and Source dropped to fit this panel's ~500px width; Item Name
     // and Category stay. Regresses to crushed, character-wrapped columns if
@@ -1468,6 +1475,7 @@ describe("BaseInventoryTab", () => {
     const unscoped = document.createElement("div");
     unscoped.innerHTML = '<div class="augment-dropdown-control"></div>';
     document.body.appendChild(unscoped);
+    installTestStyles();
 
     try {
       const inPanel = getComputedStyle(scoped.querySelector(".augment-dropdown-control")!);
@@ -2473,9 +2481,9 @@ describe("BaseInventoryTab", () => {
     await waitFor(() => expect(onError).toHaveBeenCalledWith("database is unreachable"));
   });
 
-  // ---- Give/Add form reset and large-amount confirmation (issue 1580) ----
+  // ---- Give/Add form reset and large-amount confirmation (issue #435) ----
 
-  describe("give and add forms (issue 1580)", () => {
+  describe("give and add forms (issue #435)", () => {
     // Stack sizes the way the item table carries them: AzuriteOre stacks to 50, a sword (which only the Add
     // panel can pick) does not stack, and PlantFiber has no stack data at all (so the 1000 fallback applies).
     const STACKED_CATALOG = CATALOG_ITEMS.map((item) => {

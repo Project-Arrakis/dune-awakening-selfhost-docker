@@ -95,7 +95,7 @@ export function augmentUnavailableReason(item: AugmentableItem) {
   const kind = augmentItemKind(item);
   if (kind === "schematic") return "Schematics cannot be augmented.";
   if (kind === "other") return "This item type has no augment slots.";
-  if (inferItemTags(item).length === 0) return "No augment compatibility data is known for this item, so no augments are offered.";
+  if (inferItemTags(item).length === 0) return "No augments are offered: this item is not in the augment compatibility data.";
   return "";
 }
 
@@ -191,4 +191,9 @@ export function formatAugmentOptions(options: AugmentOption[], grade: unknown = 
     const summary = effects.map((effect) => effect.text).join("; ");
     return { ...option, displayName: summary ? `${option.name} (${summary})` : option.name, effects };
   });
+}
+
+export function vehiclePsuAugmentOptions(item: AugmentableItem, grade: number) {
+  const options = Object.entries(catalog.augments).map(([id, augment]) => ({ id, name: augment.name }));
+  return formatAugmentOptions(filterAugmentsForItem(item, options), grade);
 }

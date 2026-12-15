@@ -271,4 +271,18 @@ describe("Storage give and fill form (issue 1580)", () => {
     expect(nameInput().value).toBe("Sword");
     expect(quantityInput().value).toBe("1");
   });
+
+  it("does not show a list that finished loading for a container that is no longer open", async () => {
+    let finishFirst: (value: never) => void = () => {};
+    vi.mocked(worldDataApi.storageItems).mockReturnValueOnce(new Promise((resolve) => { finishFirst = resolve as never; }));
+    renderPanel();
+    fireEvent.click(await screen.findByText("Dev-1"));
+    vi.mocked(worldDataApi.storageItems).mockResolvedValueOnce({ rows: [{ template_id: "SecondContainerItem" }], capabilities: {} } as never);
+    fireEvent.click(await screen.findByText("Dev-2"));
+    await screen.findByText("SecondContainerItem");
+    finishFirst({ rows: [{ template_id: "FirstContainerItem" }], capabilities: {} } as never);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.queryByText("FirstContainerItem")).toBeNull();
+    expect(screen.getByText("SecondContainerItem")).toBeTruthy();
+  });
 });
