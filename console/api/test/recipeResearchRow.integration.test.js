@@ -1,4 +1,5 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import {
   inspectRecipeResearchRepairs,
@@ -229,7 +230,13 @@ test("real PostgreSQL: unlock all writes a research row for every recipe that ha
     assert.equal(`RCP_${NO_NODE}` in stored.research, false, "a recipe without a node gets no research row");
     assert.equal(stored.research.RCP_SomethingElse, "Purchased");
     assert.equal(stored.research.RCP_Gurney_Locked_Recipe, "ManuallyLocked", "an unrelated locked entry is left alone");
-    assert.equal(result.researchWritten, 2);
+    // Every catalogued recipe whose node is in the bundled tech tree gets a row; the count is what the library holds
+    // of that list, never more (the two donor nodes are inside it).
+    const bundled = new Set(JSON.parse(readFileSync(new URL("../src/duneDb/researchRecipeNodes.json", import.meta.url), "utf8")).recipeIds);
+    const expectedRows = stored.recipes.filter((id) => bundled.has(id)).length;
+    assert.ok(expectedRows >= 2);
+    assert.equal(result.researchWritten, expectedRows);
+    assert.equal(Object.keys(stored.research).filter((key) => key.startsWith("RCP_") && stored.research[key] === "Purchased" && bundled.has(key.slice(4))).length, expectedRows);
 
     // Running it again changes nothing.
     const before = JSON.stringify(stored);
