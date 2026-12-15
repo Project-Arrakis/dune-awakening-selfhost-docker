@@ -130,3 +130,63 @@ export const exchangeApi = {
   getConfig: () => api<ExchangeConfig>("/api/exchange/config"),
   saveConfig: (config: ExchangeConfig) => post<ExchangeConfig>("/api/exchange/config", config)
 };
+
+export type ExcludedListingRow = {
+  orderNumber: string;
+  templateId: string;
+  exchangeId: string;
+  unitsListed: string;
+  unitsRemaining: string;
+  pricePerUnit: string;
+  estimatedFee: string | null;
+  status: "ready" | "refused";
+  // Ready when no fee is refunded (a seller without a wallet blocks only the refund). Absent from an older server.
+  readyWithoutRefund?: boolean;
+  reason: string;
+};
+
+export type ExcludedListingsPreview = {
+  supported: boolean;
+  reason: string;
+  exchangeId?: string;
+  templateIds?: string[];
+  exclusionSet?: { state: "ok" | "degraded" | "unavailable"; gameBuild: string; gameCount: number; note: string };
+  fee?: { status: "known" | "unknown"; percent: string | null; source: string; reason: string; refundEnabled: boolean; note: string };
+  cancelCode?: { verified: boolean; build: number | null };
+  gameState?: { ready: boolean; reason: string };
+  jobRunning?: boolean;
+  limits?: { maxOrders: number; hardMaxOrders: number };
+  rows: ExcludedListingRow[];
+  totals: { ready: number; refused: number; unitsListed: string; unitsRemaining: string; estimatedFee: string };
+  confirmationPhrase?: string;
+  planHash: string;
+  // The plan hash of each mode, so the refund tick needs no new request.
+  planHashes?: { refund: string; withoutRefund: string };
+};
+
+export type ExcludedListingOutcome = ExcludedListingRow & { outcome: "done" | "skipped" | "failed" | "unknown" | "not-attempted"; fee?: string };
+
+export type ExcludedListingsResult = {
+  status: "done" | "partial" | "aborted" | "nothing";
+  done: number;
+  skipped: number;
+  failed: number;
+  unknown?: number;
+  notAttempted: number;
+  refused: number;
+  creditedSolari: string;
+  backup: { taken: boolean; name: string };
+  ledgerFile: string;
+  planHash: string;
+  rows: ExcludedListingOutcome[];
+  message: string;
+  warnings?: string[];
+};
+
+export const excludedListingsApi = {
+  preview: (params: { cancelWithoutFeeRefund?: boolean; refresh?: boolean } = {}) => {
+    const query = [params.cancelWithoutFeeRefund ? "cancelWithoutFeeRefund=1" : "", params.refresh ? "refresh=1" : ""].filter(Boolean).join("&");
+    return api<ExcludedListingsPreview>(`/api/exchange/excluded-listings${query ? `?${query}` : ""}`);
+  },
+  apply: (body: { confirmation: string; planHash: string; cancelWithoutFeeRefund: boolean; typedCount?: string }) => post<ExcludedListingsResult>("/api/exchange/excluded-listings/apply", body)
+};

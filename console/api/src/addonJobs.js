@@ -960,6 +960,9 @@ export function createAddonJobScheduler(config, options = {}) {
       } catch (error) {
         log.error(`Buyback sweep log cleanup failed: ${redact(error?.message || "Unexpected error.")}`);
       }
+      // The cleanup awaited: a manual run or the excluded-listings sweep may have taken the lock meanwhile, and a job
+      // started now would release it again in its finally block while the other work still runs.
+      if (running) return;
     }
     if (startedAt < nextAllowedAttemptAt) return;
 
@@ -1136,7 +1139,19 @@ export function createAddonJobScheduler(config, options = {}) {
     }
   }
 
-  return { tick, runNow, isRunning: () => running };
+  // Runs one exclusive job (the excluded listings sweep) under the same lock as seed, buyback and
+  // unseed: it can never overlap them, and none of them can start while it runs.
+  async function runExclusive(label, fn) {
+    if (running) throw Object.assign(new Error("An exchange scheduled job is already in progress."), { statusCode: 409 });
+    running = true;
+    try {
+      return await fn();
+    } finally {
+      running = false;
+    }
+  }
+
+  return { tick, runNow, runExclusive, isRunning: () => running };
 }
 
 async function executeBuybackRun(config, db, schedule, { runDuneImpl, trigger = "manual" } = {}) {

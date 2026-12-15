@@ -1345,7 +1345,7 @@ export function App() {
       return <LazyTabBoundary label="Loading Vehicles"><VehiclesPanel onError={setError} confirmAction={confirmDialog} formatMutationResult={formatMutationResult} focusRequest={vehicleFocusRequest} /></LazyTabBoundary>;
     }
     if (widgetId === "panel.exchange") {
-      return <LazyTabBoundary label="Loading Market Board"><ExchangePanel onError={setError} confirmAction={confirmDialog} formatMutationResult={formatMutationResult} /></LazyTabBoundary>;
+      return <LazyTabBoundary label="Loading Market Board"><ExchangePanel onError={setError} confirmAction={confirmDialog} formatMutationResult={formatMutationResult} canSweepExcludedListings={allowedActions.includes("exchange:sweep-read")} /></LazyTabBoundary>;
     }
     if (widgetId === "panel.landsraad") {
       return <LazyTabBoundary label="Loading Landsraad"><LandsraadPanel onError={setError} confirmAction={confirmDialog} restartGate={restartGateChoice} /></LazyTabBoundary>;
@@ -1549,7 +1549,7 @@ export function App() {
         {!redeploySetupOpen && !activeCustomDashboard && tab === "Bases" && !isPlayerTier && <LazyTabBoundary label="Loading Bases"><BasesPage onError={setError} confirmAction={confirmDialog} restartGate={restartGateChoice} formatMutationResult={formatMutationResult} focusRequest={baseFocusRequest} /></LazyTabBoundary>}
         {!redeploySetupOpen && !activeCustomDashboard && tab === "Vehicles" && isPlayerTier && <PlayerAssetsPage kind="vehicles" />}
         {!redeploySetupOpen && !activeCustomDashboard && tab === "Vehicles" && !isPlayerTier && <LazyTabBoundary label="Loading Vehicles"><VehiclesPanel onError={setError} confirmAction={confirmDialog} formatMutationResult={formatMutationResult} focusRequest={vehicleFocusRequest} /></LazyTabBoundary>}
-        {!redeploySetupOpen && !activeCustomDashboard && tab === "Exchange" && <LazyTabBoundary label="Loading Market Board"><ExchangePanel onError={setError} confirmAction={confirmDialog} formatMutationResult={formatMutationResult} /></LazyTabBoundary>}
+        {!redeploySetupOpen && !activeCustomDashboard && tab === "Exchange" && <LazyTabBoundary label="Loading Market Board"><ExchangePanel onError={setError} confirmAction={confirmDialog} formatMutationResult={formatMutationResult} canSweepExcludedListings={allowedActions.includes("exchange:sweep-read")} /></LazyTabBoundary>}
         {!redeploySetupOpen && !activeCustomDashboard && tab === "Landsraad" && <LazyTabBoundary label="Loading Landsraad"><LandsraadPanel onError={setError} confirmAction={confirmDialog} restartGate={restartGateChoice} /></LazyTabBoundary>}
         {!redeploySetupOpen && !activeCustomDashboard && tab === "Admin Tools" && <LazyTabBoundary label="Loading Admin Tools"><AdminToolsPanel onError={setError} confirmAction={confirmDialog} /></LazyTabBoundary>}
         {!redeploySetupOpen && !activeCustomDashboard && serverActivityEnabled && tab === "Server Activity" && <LazyTabBoundary label="Loading Server Activity"><ServerActivityPanel /></LazyTabBoundary>}

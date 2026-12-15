@@ -187,10 +187,28 @@ export function createDb(config) {
   // statements of this one transaction (node-pg takes it per query). Work that
   // legitimately outlasts the 15 s pool default, such as a large base export,
   // sets its own bound instead of loosening it for every console query.
+  // A checked-out connection that dies (a terminated backend, a Postgres restart, a
+  // dropped network) raises an 'error' event that nobody listens to once it left the
+  // pool, which would end the whole process. Every transaction therefore listens
+  // while it holds the connection: the failing query rejects as usual and the
+  // connection is destroyed, not reused. options.onClientError(error) additionally
+  // tells a caller that holds a connection idle for long (a run guard) at once.
+  //
+  // A connection is also destroyed (client.release(error)) when its rollback fails
+  // or the transaction ended in a client-side query timeout: the server may still be
+  // working on the statement, so the connection could come back from the pool with the
+  // old transaction open, and the next caller's commit would commit the old work.
   async function transaction(fn, options = {}) {
     if (databaseRestoreMaintenanceActive(repoRoot)) throw new Error(DATABASE_RESTORE_MAINTENANCE_MESSAGE);
     const queryTimeoutMs = Number(options?.queryTimeoutMs);
     const client = await pool.connect();
+    const callerListener = typeof options?.onClientError === "function" ? options.onClientError : null;
+    let discard = null;
+    const onClientError = (error) => {
+      discard = discard || error || new Error("The database connection reported an error.");
+      if (callerListener) { try { callerListener(error); } catch { /* the listener must not break the pool */ } }
+    };
+    client.on("error", onClientError);
     let ranDdl = false;
     try {
       await client.query("begin");
@@ -209,11 +227,20 @@ export function createDb(config) {
       if (ranDdl) schemaCache.invalidate();
       return result;
     } catch (error) {
-      try { await client.query("rollback"); } catch {}
+      if (/query read timeout/i.test(String(error?.message || ""))) {
+        // Do not queue a rollback behind a statement that may still be running: destroying the connection ends the transaction.
+        discard = discard || error;
+      } else {
+        try { await client.query("rollback"); } catch (rollbackError) { discard = discard || rollbackError; }
+      }
       if (ranDdl) schemaCache.invalidate();
-      throw transactionError(error);
+      // After the connection itself failed, pg answers every later query with "Client has encountered a connection error and is
+      // not queryable", which hides what happened: report the connection's own error (its cause) instead.
+      const notQueryable = /not queryable/i.test(String(error?.message || ""));
+      throw transactionError(notQueryable && discard && discard !== error ? discard : error);
     } finally {
-      client.release();
+      client.removeListener("error", onClientError);
+      client.release(discard || undefined);
     }
   }
 

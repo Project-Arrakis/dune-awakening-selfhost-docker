@@ -373,6 +373,11 @@ export const ROUTE_ACTIONS = {
   "GET /api/exchange/market/items/catalog":    "exchange:market",
   "POST /api/exchange/market/items":           "exchange:market-write",
 
+  // --- Exchange excluded listings sweep (#1651): previewed clean-up of player listings of items the Exchange never carries ---
+  // The preview reads only; apply cancels players' listings and credits fees, so it is its own write action.
+  "GET /api/exchange/excluded-listings":       "exchange:sweep-read",
+  "POST /api/exchange/excluded-listings/apply": "exchange:sweep-write",
+
   // --- Players (mutations) ---
   "POST /api/players/kick-all-online":         "players:kick-all",
 

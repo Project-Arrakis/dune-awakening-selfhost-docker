@@ -5069,6 +5069,18 @@
         ]
       }
     ],
+    ". Ledger:": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 178,
+        "nearby": [
+          "taken",
+          "none needed",
+          "Item",
+          "Order"
+        ]
+      }
+    ],
     ". Nothing is applied until you confirm.": [
       {
         "file": "console/web/src/components/SetupWizard.tsx",
@@ -5102,6 +5114,18 @@
           "these bases",
           "queued",
           "Each one is written when its map next restarts."
+        ]
+      }
+    ],
+    ". Refunded": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 176,
+        "nearby": [
+          "skipped,",
+          "failed",
+          "Solari.",
+          "Backup:"
         ]
       }
     ],
@@ -5496,6 +5520,18 @@
           ", without a password. The port is stored in the AMP instance at",
           "AMP on another server:",
           "choose \"On another server (SSH tunnel)\" and enter the SSH host, user and private key of the AMP server. The console opens the tunnel itself for each analysis and import, and reads the current database port from the AMP instance. AMP's database stays closed to the outside."
+        ]
+      }
+    ],
+    ") to confirm": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 163,
+        "nearby": [
+          "Confirmation phrase",
+          "Type the number of listings (",
+          "Listing count",
+          "Cancelling Listings"
         ]
       }
     ],
@@ -8594,7 +8630,7 @@
     "All Categories": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 286,
+        "line": 291,
         "nearby": [
           "Clear",
           "Category",
@@ -8770,7 +8806,7 @@
     "All Listings": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 25,
+        "line": 29,
         "nearby": [
           "Player Listings",
           "Bot Listings"
@@ -11666,6 +11702,18 @@
         ]
       }
     ],
+    "Backup:": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 178,
+        "nearby": [
+          ". Refunded",
+          "Solari.",
+          "taken",
+          "none needed"
+        ]
+      }
+    ],
     "backups": [
       {
         "file": "console/web/src/features/bases/BasesPage.tsx",
@@ -13101,19 +13149,19 @@
     "Bot Items": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 266,
+        "line": 270,
         "nearby": [
           "Market Bot settings",
           "Exchange",
           "Transactions",
-          "Read-only view of the CHOAM exchange."
+          "Excluded"
         ]
       }
     ],
     "Bot Listings": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 27,
+        "line": 31,
         "nearby": [
           "All Listings",
           "Player Listings",
@@ -13825,6 +13873,18 @@
         ]
       }
     ],
+    "Cancel code": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 122,
+        "nearby": [
+          "Listing fee",
+          "Unknown",
+          "Verified for this build",
+          "Not verified for this build"
+        ]
+      }
+    ],
     "Cancel Delete": [
       {
         "file": "console/web/src/features/bases/BasesPanel.tsx",
@@ -13844,6 +13904,18 @@
           "Cancel Queued Delete",
           "Loading Vehicles",
           "Vehicles"
+        ]
+      }
+    ],
+    "Cancel Listings": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 167,
+        "nearby": [
+          "Listing count",
+          "Cancelling Listings",
+          "Why the button is off",
+          "Sweep Result"
         ]
       }
     ],
@@ -14025,7 +14097,28 @@
         ]
       }
     ],
+    "Cancel without fee refund": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 110,
+        "nearby": [
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
+          "Refresh",
+          "Reading Listings",
+          "Unsupported by this game database."
+        ]
+      }
+    ],
     "Cancelled": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 18,
+        "nearby": [
+          "Each seller finds the item under Collected in the Exchange screen and the fee refund under Take Solari; nothing is delivered to a backpack. Open exchange windows may need to be reopened.",
+          "Skipped, nothing written",
+          "Failed, rolled back"
+        ]
+      },
       {
         "file": "console/web/src/features/adminTools/PlayerLoginMessages.tsx",
         "line": 8,
@@ -14034,6 +14127,30 @@
           "Failed",
           "Message on Next Login",
           "Send the same private message to each selected player on their next login."
+        ]
+      }
+    ],
+    "cancelled,": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 176,
+        "nearby": [
+          "Sweep Result",
+          "Result",
+          "skipped,",
+          "failed"
+        ]
+      }
+    ],
+    "Cancelling Listings": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 167,
+        "nearby": [
+          ") to confirm",
+          "Listing count",
+          "Cancel Listings",
+          "Why the button is off"
         ]
       }
     ],
@@ -14330,7 +14447,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 284,
+        "line": 289,
         "nearby": [
           "Search",
           "Clear",
@@ -17773,7 +17890,7 @@
     "Configure bots and blacklist": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 254,
+        "line": 258,
         "nearby": [
           "Loading Market Board",
           "Market Board",
@@ -17961,6 +18078,18 @@
           "Already stored",
           "Restart Now",
           "Players are online"
+        ]
+      }
+    ],
+    "Confirmation phrase": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 159,
+        "nearby": [
+          "Type",
+          "to confirm",
+          "Type the number of listings (",
+          ") to confirm"
         ]
       }
     ],
@@ -22752,7 +22881,7 @@
     "Discard and Leave": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 223,
+        "line": 227,
         "nearby": [
           "Bot Listings",
           "Discard Unsaved Changes?",
@@ -22882,7 +23011,7 @@
     "Discard Unsaved Changes?": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 222,
+        "line": 226,
         "nearby": [
           "Player Listings",
           "Bot Listings",
@@ -24375,6 +24504,16 @@
         ]
       }
     ],
+    "Each seller finds the item under Collected in the Exchange screen and the fee refund under Take Solari; nothing is delivered to a backpack. Open exchange windows may need to be reopened.": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 5,
+        "nearby": [
+          "Cancelled",
+          "Skipped, nothing written"
+        ]
+      }
+    ],
     "Earthy charcoal with saffron and olive silver.": [
       {
         "file": "console/web/src/themes/consolePalettes.ts",
@@ -25576,6 +25715,18 @@
         ]
       }
     ],
+    "Est. fee": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 134,
+        "nearby": [
+          "Units left",
+          "Price per unit",
+          "Status",
+          "Unknown"
+        ]
+      }
+    ],
     "Est. Rank": [
       {
         "file": "console/web/src/features/players/PlayerSummary.tsx",
@@ -25896,7 +26047,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 265,
+        "line": 269,
         "nearby": [
           "Market Bot: NPC market seeding and buyback",
           "Market Bot settings",
@@ -25912,6 +26063,16 @@
           "Party",
           "Showing",
           "of"
+        ]
+      },
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 134,
+        "nearby": [
+          "Item",
+          "Order",
+          "Units listed",
+          "Units left"
         ]
       },
       {
@@ -26024,6 +26185,18 @@
           "Exchange",
           "About Exchange Selection",
           "No Exchanges Found"
+        ]
+      }
+    ],
+    "Excluded": [
+      {
+        "file": "console/web/src/features/exchange/ExchangePanel.tsx",
+        "line": 272,
+        "nearby": [
+          "Bot Items",
+          "Transactions",
+          "Read-only view of the CHOAM exchange.",
+          "of {count0}"
         ]
       }
     ],
@@ -26669,6 +26842,16 @@
         ]
       },
       {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 176,
+        "nearby": [
+          "cancelled,",
+          "skipped,",
+          ". Refunded",
+          "Solari."
+        ]
+      },
+      {
         "file": "console/web/src/components/RestoreChecklist.tsx",
         "line": 64,
         "nearby": [
@@ -26795,6 +26978,18 @@
         "nearby": [
           "Retry",
           "Loading policies"
+        ]
+      }
+    ],
+    "Failed, rolled back": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 20,
+        "nearby": [
+          "Cancelled",
+          "Skipped, nothing written",
+          "Unknown, check this order",
+          "Not attempted"
         ]
       }
     ],
@@ -27561,7 +27756,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 315,
+        "line": 320,
         "nearby": [
           "Showing {count0}-{count1} of {count2} items.",
           "Rows",
@@ -28626,6 +28821,18 @@
           "Emotes",
           "Misc",
           "Resources"
+        ]
+      }
+    ],
+    "Game": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 123,
+        "nearby": [
+          "Verified for this build",
+          "Not verified for this build",
+          "Ready",
+          "Not ready"
         ]
       }
     ],
@@ -32554,7 +32761,7 @@
     "item": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 271,
+        "line": 276,
         "nearby": [
           "Read-only view of the CHOAM exchange.",
           "of {count0}",
@@ -32572,6 +32779,26 @@
           "Time",
           "Units",
           "Unit Price"
+        ]
+      },
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 134,
+        "nearby": [
+          "The refund is only the current listing's fee.",
+          "No player listings of excluded items.",
+          "Order",
+          "Exchange"
+        ]
+      },
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 182,
+        "nearby": [
+          "none needed",
+          ". Ledger:",
+          "Order",
+          "Units"
         ]
       },
       {
@@ -33759,7 +33986,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 319,
+        "line": 324,
         "nearby": [
           "of",
           "Next"
@@ -34393,7 +34620,7 @@
     "listed for the current filter.": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 271,
+        "line": 276,
         "nearby": [
           "of {count0}",
           "item",
@@ -34450,6 +34677,18 @@
         ]
       }
     ],
+    "Listing count": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 164,
+        "nearby": [
+          "Type the number of listings (",
+          ") to confirm",
+          "Cancelling Listings",
+          "Cancel Listings"
+        ]
+      }
+    ],
     "Listing Durability %": [
       {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
@@ -34462,7 +34701,29 @@
         ]
       }
     ],
+    "Listing fee": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 121,
+        "nearby": [
+          "Unsupported by this game database.",
+          "Sweep Conditions",
+          "Unknown",
+          "Cancel code"
+        ]
+      }
+    ],
     "Listings": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 124,
+        "nearby": [
+          "Ready",
+          "Not ready",
+          "ready,",
+          "refused"
+        ]
+      },
       {
         "file": "console/web/src/features/exchange/ExchangeTable.tsx",
         "line": 15,
@@ -35392,7 +35653,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 237,
+        "line": 241,
         "nearby": [
           "Discard and Leave",
           "Your unsaved Bot Item changes cannot be recovered.",
@@ -37157,7 +37418,7 @@
     "Market Board": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 252,
+        "line": 256,
         "nearby": [
           "Your unsaved Bot Item changes cannot be recovered.",
           "Loading Market Board",
@@ -37202,7 +37463,7 @@
     "Market Bot settings": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 258,
+        "line": 262,
         "nearby": [
           "Configure bots and blacklist",
           "Market Bot: NPC market seeding and buyback",
@@ -37238,7 +37499,7 @@
     "Market Bot: NPC market seeding and buyback": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 258,
+        "line": 262,
         "nearby": [
           "Configure bots and blacklist",
           "Market Bot settings",
@@ -39179,7 +39440,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 318,
+        "line": 323,
         "nearby": [
           "Page",
           "of",
@@ -39996,7 +40257,7 @@
     "No market listings match this filter.": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 304,
+        "line": 309,
         "nearby": [
           "Show",
           "Refresh",
@@ -40394,6 +40655,18 @@
         ]
       }
     ],
+    "No player listings of excluded items.": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 130,
+        "nearby": [
+          "refused",
+          "The refund is only the current listing's fee.",
+          "Item",
+          "Order"
+        ]
+      }
+    ],
     "No player matches that name.": [
       {
         "file": "console/web/src/features/players/DungeonRunsPanel.tsx",
@@ -40668,6 +40941,18 @@
           "Restores the selected character's saved data while preserving the current Funcom identity. A safety backup and Sietch restart are included.",
           "Deleted character to recover",
           "Items ·"
+        ]
+      }
+    ],
+    "No refund": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 150,
+        "nearby": [
+          "Ready",
+          "Ready to cancel",
+          "Type",
+          "to confirm"
         ]
       }
     ],
@@ -41145,6 +41430,18 @@
         ]
       }
     ],
+    "none needed": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 178,
+        "nearby": [
+          "Backup:",
+          "taken",
+          ". Ledger:",
+          "Item"
+        ]
+      }
+    ],
     "none selected": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
@@ -41189,6 +41486,18 @@
           "Waiting for Sample",
           "1 player online",
           "{count0} players online"
+        ]
+      }
+    ],
+    "Not attempted": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 22,
+        "nearby": [
+          "Failed, rolled back",
+          "Unknown, check this order",
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
+          "Refresh"
         ]
       }
     ],
@@ -41439,6 +41748,18 @@
         ]
       }
     ],
+    "Not ready": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 123,
+        "nearby": [
+          "Game",
+          "Ready",
+          "Listings",
+          "ready,"
+        ]
+      }
+    ],
     "Not Recorded Yet": [
       {
         "file": "console/web/src/features/server/ServerPanels.tsx",
@@ -41535,6 +41856,18 @@
           "Pieces ·",
           "Type",
           "All Types"
+        ]
+      }
+    ],
+    "Not verified for this build": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 122,
+        "nearby": [
+          "Cancel code",
+          "Verified for this build",
+          "Game",
+          "Ready"
         ]
       }
     ],
@@ -41874,9 +42207,9 @@
     "of {count0}": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 271,
+        "line": 276,
         "nearby": [
-          "Transactions",
+          "Excluded",
           "Read-only view of the CHOAM exchange.",
           "item",
           "listed for the current filter."
@@ -42942,6 +43275,26 @@
     ],
     "Order": [
       {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 134,
+        "nearby": [
+          "No player listings of excluded items.",
+          "Item",
+          "Exchange",
+          "Units listed"
+        ]
+      },
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 182,
+        "nearby": [
+          ". Ledger:",
+          "Item",
+          "Units",
+          "Outcome"
+        ]
+      },
+      {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
         "line": 278,
         "nearby": [
@@ -43050,6 +43403,16 @@
           "Server & Game Mode",
           "Global",
           "other"
+        ]
+      }
+    ],
+    "Outcome": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 182,
+        "nearby": [
+          "Order",
+          "Units"
         ]
       }
     ],
@@ -43747,7 +44110,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 317,
+        "line": 322,
         "nearby": [
           "First",
           "Previous",
@@ -45342,7 +45705,7 @@
     "Player Listings": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 26,
+        "line": 30,
         "nearby": [
           "All Listings",
           "Bot Listings",
@@ -45658,6 +46021,18 @@
           "Restart Now",
           "Queue Restart ({count0} min)",
           "Restart Immediately"
+        ]
+      }
+    ],
+    "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 103,
+        "nearby": [
+          "Unknown, check this order",
+          "Not attempted",
+          "Refresh",
+          "Cancel without fee refund"
         ]
       }
     ],
@@ -46455,7 +46830,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 316,
+        "line": 321,
         "nearby": [
           "Rows",
           "First",
@@ -46600,6 +46975,18 @@
           "Pricing",
           "Seed Price Multiplier",
           "Augment Pricing"
+        ]
+      }
+    ],
+    "Price per unit": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 134,
+        "nearby": [
+          "Units listed",
+          "Units left",
+          "Est. fee",
+          "Status"
         ]
       }
     ],
@@ -47860,10 +48247,10 @@
     "Read-only view of the CHOAM exchange.": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 271,
+        "line": 276,
         "nearby": [
-          "Bot Items",
           "Transactions",
+          "Excluded",
           "of {count0}",
           "item"
         ]
@@ -47941,6 +48328,18 @@
         ]
       }
     ],
+    "Reading Listings": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 114,
+        "nearby": [
+          "Refresh",
+          "Cancel without fee refund",
+          "Unsupported by this game database.",
+          "Sweep Conditions"
+        ]
+      }
+    ],
     "Reading setup details.": [
       {
         "file": "console/web/src/components/TaskProgress.tsx",
@@ -47974,6 +48373,26 @@
         ]
       },
       {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 123,
+        "nearby": [
+          "Not verified for this build",
+          "Game",
+          "Not ready",
+          "Listings"
+        ]
+      },
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 145,
+        "nearby": [
+          "Status",
+          "Unknown",
+          "Ready to cancel",
+          "No refund"
+        ]
+      },
+      {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
         "line": 647,
         "nearby": [
@@ -47989,6 +48408,18 @@
         "nearby": [
           "3.00 GB (Default)",
           "Loading"
+        ]
+      }
+    ],
+    "Ready to cancel": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 150,
+        "nearby": [
+          "Unknown",
+          "Ready",
+          "No refund",
+          "Type"
         ]
       }
     ],
@@ -48013,6 +48444,18 @@
           "Paste a new one only if you want to replace it.",
           "Paste your Funcom self-host token to continue to deployment.",
           "Discord Authentication (Optional)"
+        ]
+      }
+    ],
+    "ready,": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 124,
+        "nearby": [
+          "Not ready",
+          "Listings",
+          "refused",
+          "The refund is only the current listing's fee."
         ]
       }
     ],
@@ -49008,7 +49451,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 296,
+        "line": 301,
         "nearby": [
           "All Categories",
           "Show",
@@ -49024,6 +49467,16 @@
           "Clear",
           "Transaction recording is unsupported by the detected database schema.",
           "Loading Transactions"
+        ]
+      },
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 107,
+        "nearby": [
+          "Not attempted",
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
+          "Cancel without fee refund",
+          "Reading Listings"
         ]
       },
       {
@@ -49064,16 +49517,6 @@
           "Vehicles",
           "Vehicles shown",
           "Total Vehicles:"
-        ]
-      },
-      {
-        "file": "console/web/src/features/players/PlayersPanel.tsx",
-        "line": 430,
-        "nearby": [
-          "1 Month",
-          "2 Months",
-          "Search Character, FLS ID, Account ID, or Actor ID",
-          "Search"
         ]
       }
     ],
@@ -49385,6 +49828,18 @@
           "Write sweeps record purchases and eligible leftovers. Dry-run refreshes classify listings without buying anything or taking a backup. Results are capped at 1,000 rows, with up to 20 batches retained for five days. Codes: 0x0 bought or eligible; 0x1 price too high; 0x2 no reference price; 0x3 invalid price; 0x4 invalid stack; 0x5 sweep limit; 0x6 listing was locked by another sweep.",
           "Refresh Log (Dry-Run)",
           "Clearing…"
+        ]
+      }
+    ],
+    "refused": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 124,
+        "nearby": [
+          "Listings",
+          "ready,",
+          "The refund is only the current listing's fee.",
+          "No player listings of excluded items."
         ]
       }
     ],
@@ -52535,6 +52990,16 @@
         ]
       },
       {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 175,
+        "nearby": [
+          "Why the button is off",
+          "Sweep Result",
+          "cancelled,",
+          "skipped,"
+        ]
+      },
+      {
         "file": "console/web/src/features/exchange/MarketBotOverlay.tsx",
         "line": 272,
         "nearby": [
@@ -53200,7 +53665,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 310,
+        "line": 315,
         "nearby": [
           "No market listings match this filter.",
           "Showing {count0}-{count1} of {count2} items.",
@@ -55800,7 +56265,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 281,
+        "line": 286,
         "nearby": [
           "The Market Board is unsupported by the detected database schema.",
           "Search Item Name, Category, or Template",
@@ -56083,7 +56548,7 @@
     "Search Item Name, Category, or Template": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 279,
+        "line": 284,
         "nearby": [
           "listed for the current filter.",
           "The Market Board is unsupported by the detected database schema.",
@@ -58668,7 +59133,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 291,
+        "line": 296,
         "nearby": [
           "Category",
           "All Categories",
@@ -58972,7 +59437,7 @@
     "Showing {count0}-{count1} of {count2} items.": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 307,
+        "line": 312,
         "nearby": [
           "Refresh",
           "No market listings match this filter.",
@@ -59561,6 +60026,30 @@
         ]
       }
     ],
+    "skipped,": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 176,
+        "nearby": [
+          "Result",
+          "cancelled,",
+          "failed",
+          ". Refunded"
+        ]
+      }
+    ],
+    "Skipped, nothing written": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 19,
+        "nearby": [
+          "Each seller finds the item under Collected in the Exchange screen and the fee refund under Take Solari; nothing is delivered to a backpack. Open exchange windows may need to be reopened.",
+          "Cancelled",
+          "Failed, rolled back",
+          "Unknown, check this order"
+        ]
+      }
+    ],
     "Sleeping Until Needed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
@@ -59878,6 +60367,18 @@
           "Sampled",
           "Solari Credit",
           "Wallet Samples"
+        ]
+      }
+    ],
+    "Solari.": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 176,
+        "nearby": [
+          "failed",
+          ". Refunded",
+          "Backup:",
+          "taken"
         ]
       }
     ],
@@ -60853,6 +61354,16 @@
         ]
       },
       {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 134,
+        "nearby": [
+          "Price per unit",
+          "Est. fee",
+          "Unknown",
+          "Ready"
+        ]
+      },
+      {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
         "line": 946,
         "nearby": [
@@ -60889,16 +61400,6 @@
           "Players online",
           "Map",
           "Uptime"
-        ]
-      },
-      {
-        "file": "console/web/src/components/PortChecklist.tsx",
-        "line": 15,
-        "nearby": [
-          "Port",
-          "Protocol",
-          "Details",
-          "Run port checks to see listener status."
         ]
       }
     ],
@@ -61779,6 +62280,30 @@
         ]
       }
     ],
+    "Sweep Conditions": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 120,
+        "nearby": [
+          "Reading Listings",
+          "Unsupported by this game database.",
+          "Listing fee",
+          "Unknown"
+        ]
+      }
+    ],
+    "Sweep Result": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 174,
+        "nearby": [
+          "Cancel Listings",
+          "Why the button is off",
+          "Result",
+          "cancelled,"
+        ]
+      }
+    ],
     "Switching later sends you back to this step.": [
       {
         "file": "console/web/src/components/SetupWizard.tsx",
@@ -62089,6 +62614,18 @@
           "Status",
           "Result",
           "Action"
+        ]
+      }
+    ],
+    "taken": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 178,
+        "nearby": [
+          "Solari.",
+          "Backup:",
+          "none needed",
+          ". Ledger:"
         ]
       }
     ],
@@ -63643,7 +64180,7 @@
     "The Market Board is unsupported by the detected database schema.": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 272,
+        "line": 277,
         "nearby": [
           "item",
           "listed for the current filter.",
@@ -63899,6 +64436,18 @@
           "Start a dry run first: it executes everything and then rolls it back.",
           "Restart the map server (for example Survival) so it spawns bases placed in the world.",
           "Bases imported without an owner belong to the reserved Server identity. Assign them on the Bases page (Permissions or Base Backups)."
+        ]
+      }
+    ],
+    "The refund is only the current listing's fee.": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 127,
+        "nearby": [
+          "ready,",
+          "refused",
+          "No player listings of excluded items.",
+          "Item"
         ]
       }
     ],
@@ -65402,6 +65951,18 @@
         ]
       }
     ],
+    "to confirm": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 158,
+        "nearby": [
+          "No refund",
+          "Type",
+          "Confirmation phrase",
+          "Type the number of listings ("
+        ]
+      }
+    ],
     "to detect it.": [
       {
         "file": "console/web/src/components/SetupWizard.tsx",
@@ -65832,12 +66393,12 @@
     "Transactions": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 267,
+        "line": 271,
         "nearby": [
           "Exchange",
           "Bot Items",
-          "Read-only view of the CHOAM exchange.",
-          "of {count0}"
+          "Excluded",
+          "Read-only view of the CHOAM exchange."
         ]
       }
     ],
@@ -66249,6 +66810,16 @@
         ]
       },
       {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 158,
+        "nearby": [
+          "Ready to cancel",
+          "No refund",
+          "to confirm",
+          "Confirmation phrase"
+        ]
+      },
+      {
         "file": "console/web/src/features/settings/WebhooksSection.tsx",
         "line": 268,
         "nearby": [
@@ -66305,6 +66876,18 @@
           "Vehicle",
           "Access",
           "Owner"
+        ]
+      }
+    ],
+    "Type the number of listings (": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 163,
+        "nearby": [
+          "to confirm",
+          "Confirmation phrase",
+          ") to confirm",
+          "Listing count"
         ]
       }
     ],
@@ -66688,6 +67271,39 @@
           "Unit Price",
           "Total"
         ]
+      },
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 182,
+        "nearby": [
+          "Item",
+          "Order",
+          "Outcome"
+        ]
+      }
+    ],
+    "Units left": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 134,
+        "nearby": [
+          "Exchange",
+          "Units listed",
+          "Price per unit",
+          "Est. fee"
+        ]
+      }
+    ],
+    "Units listed": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 134,
+        "nearby": [
+          "Order",
+          "Exchange",
+          "Units left",
+          "Price per unit"
+        ]
       }
     ],
     "Unknown": [
@@ -66921,6 +67537,18 @@
           "Above Price Threshold",
           "Invalid Price or Empty Stack",
           "Market Reseed"
+        ]
+      }
+    ],
+    "Unknown, check this order": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 21,
+        "nearby": [
+          "Skipped, nothing written",
+          "Failed, rolled back",
+          "Not attempted",
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes."
         ]
       }
     ],
@@ -67348,6 +67976,18 @@
           "Not Installed",
           "Message of the Day saved. Players already online will become eligible again after 24 hours.",
           "Message of the Day saved. Players already online will receive it after their next map transfer or login."
+        ]
+      }
+    ],
+    "Unsupported by this game database.": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 116,
+        "nearby": [
+          "Cancel without fee refund",
+          "Reading Listings",
+          "Sweep Conditions",
+          "Listing fee"
         ]
       }
     ],
@@ -68655,6 +69295,18 @@
         ]
       }
     ],
+    "Verified for this build": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 122,
+        "nearby": [
+          "Unknown",
+          "Cancel code",
+          "Not verified for this build",
+          "Game"
+        ]
+      }
+    ],
     "Verify Generated Code": [
       {
         "file": "console/web/src/features/settings/SettingsPanel.tsx",
@@ -69889,6 +70541,18 @@
         ]
       }
     ],
+    "Why the button is off": [
+      {
+        "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
+        "line": 168,
+        "nearby": [
+          "Cancelling Listings",
+          "Cancel Listings",
+          "Sweep Result",
+          "Result"
+        ]
+      }
+    ],
     "Will be created": [
       {
         "file": "console/web/src/features/backups/ServerTransferImport.tsx",
@@ -70484,7 +71148,7 @@
     "Your unsaved Bot Item changes cannot be recovered.": [
       {
         "file": "console/web/src/features/exchange/ExchangePanel.tsx",
-        "line": 224,
+        "line": 228,
         "nearby": [
           "Discard Unsaved Changes?",
           "Discard and Leave",

@@ -110,7 +110,7 @@ export function isRestoreInProgress(error) {
 // Errors that mean "the database is busy or away, try again" and not "this
 // answer is broken". db.transaction rewraps every error as a plain Error, so the
 // SQLSTATE is lost and the message text is what is left to read.
-const UNAVAILABLE_MESSAGE = /Database restore is in progress|timeout exceeded when trying to connect|Connection terminated|terminating connection|the database system is (starting up|shutting down|in recovery mode)|too many (clients|connections)|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENOTFOUND/i;
+const UNAVAILABLE_MESSAGE = /Database restore is in progress|timeout exceeded when trying to connect|Connection terminated|terminating connection|Client has encountered a connection error|the database system is (starting up|shutting down|in recovery mode)|too many (clients|connections)|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENOTFOUND/i;
 export function isDatabaseUnavailable(error) {
   return /^(08|57P0[123]|53300)/.test(String(error?.code || "")) || UNAVAILABLE_MESSAGE.test(String(error?.message || ""));
 }
