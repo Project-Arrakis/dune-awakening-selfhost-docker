@@ -13113,10 +13113,11 @@ function planStackRows(totalQuantity, maxStack, slotsAvailable, rowCap = MAX_STA
 // with a quantity: any plan clamp is reported. For Fill to capacity a plan
 // bounded by the container's real slot capacity is "as much as fit", not a
 // clamp; only the per-operation stack-row cap is reported (L2 audit, UI hat
-// H-1).
-export function planContainerStacks(quantity, maxStack, { maxItemCount, currentCount, volumeClamped, toCapacity }) {
+// H-1). rowCap is the per-operation row budget still left; the batch passes its shared remaining budget,
+// every other caller the default.
+export function planContainerStacks(quantity, maxStack, { maxItemCount, currentCount, volumeClamped, toCapacity, rowCap = MAX_STACK_ROWS_PER_OPERATION }) {
   const slotsAvailable = maxItemCount > 0 ? maxItemCount - currentCount : Infinity;
-  const plan = planStackRows(quantity, maxStack, slotsAvailable);
+  const plan = planStackRows(quantity, maxStack, slotsAvailable, rowCap);
   let clamped = volumeClamped;
   let clampReason = clamped ? "volume" : null;
   if (plan.clamped && (!toCapacity || plan.clampReason === "stack-rows")) {
@@ -13837,39 +13838,10 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
       currentVolume = volume.currentVolume;
     }
 
-    // Occupied position_index state, mirroring createStackPositionClaimer's own
-    // two branches (see its comment for the collision-mitigation rationale)
-    // so this batch's own claims stay consistent with a single-item Give
-    // without re-running that function's query once per item.
-    const occupied = new Set();
-    let uncappedNextIndex = 0;
-    if (inventory.max_item_count > 0) {
-      const positionsRow = await tx.query("select position_index from dune.items where inventory_id = $1", [inventory.id]);
-      for (const row of positionsRow.rows) {
-        const idx = Number(row.position_index);
-        if (Number.isFinite(idx)) occupied.add(idx);
-      }
-    } else {
-      const maxRow = await tx.query("select coalesce(max(position_index), -1)::int + 1 as position_index from dune.items where inventory_id = $1", [inventory.id]);
-      uncappedNextIndex = Number(maxRow.rows[0]?.position_index || 0);
-    }
-    function claimPositionIndex() {
-      if (inventory.max_item_count <= 0) {
-        const idx = uncappedNextIndex;
-        uncappedNextIndex += 1;
-        return idx;
-      }
-      for (let idx = inventory.max_item_count - 1; idx >= 0; idx--) {
-        if (!occupied.has(idx)) {
-          occupied.add(idx);
-          return idx;
-        }
-      }
-      // Mirrors createStackPositionClaimer's own "throw rather than guess"
-      // fallback guard (2026-08-19 code-review fix) instead of silently
-      // returning an index at or beyond max_item_count.
-      throw new Error("Could not determine a safe item slot for this container -- its item slot indexes appear inconsistent. Please report this so it can be investigated.");
-    }
+    // One "high" claimer for the whole batch (see createStackPositionClaimer for the collision-mitigation
+    // rationale): its single position read happens here, before the item loop, and every item's rows claim from
+    // the same shared state, consistent with a single-item Give.
+    const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high");
 
     const results = [];
     let stopped = false;
@@ -13931,14 +13903,14 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
         continue;
       }
       let stackSize = entry.requestedQuantity;
-      let clamped = false;
+      let volumeClamped = false;
       if (inventory.max_item_volume > 0 && entry.itemVolumeNum > 0) {
         // volume_override is a PER-UNIT value -- see giveItemToBaseContainer's
         // 2026-08-19 correction comment. Total is volume_override * stack_size.
         const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, entry.itemVolumeNum);
         if (stackSize > maxFit) {
           stackSize = maxFit;
-          clamped = true;
+          volumeClamped = true;
         }
       }
       if (stackSize < 1) {
@@ -13953,38 +13925,27 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
         stopped = true;
         continue;
       }
-      // Per-item stack-limit split (issue #430) -- see planStackRows'
-      // comment. Each stack row consumes a slot from the batch's shared
-      // slot state AND the batch-wide row budget above.
-      const slotsAvailable = inventory.max_item_count > 0 ? inventory.max_item_count - currentCount : Infinity;
-      const plan = planStackRows(stackSize, maxStackSizeForTemplate(entry.resolvedTemplate), slotsAvailable, rowBudgetRemaining);
-      let clampReason = clamped ? "volume" : null;
-      if (plan.clamped) {
-        clamped = true;
-        clampReason = plan.clampReason;
-      }
-      const standaloneAugment = isStandaloneAugmentTemplate(entry.resolvedTemplate);
-      const rollPayloads = await loadAugmentRollPayloads(
-        tx,
-        standaloneAugment ? [entry.resolvedTemplate] : entry.augmentIds,
-        standaloneAugment ? entry.qualityLevel : entry.augmentQualityLevel,
-        { sourceTemplateId: entry.resolvedTemplate }
-      );
-      const stats = buildItemStats({ templateId: entry.resolvedTemplate, augments: entry.augmentIds, rollPayloads });
-      // CORRECTED 2026-08-19: volume_override must be the item's PER-UNIT
-      // volume, not entry.itemVolumeNum * stackSize -- see
-      // giveItemToBaseContainer's matching comment for the full explanation.
-      // High-end position mitigation -- see createStackPositionClaimer's own
-      // comment (also used by giveItemToBaseContainer) for why Give, unlike
-      // Fill, picks the highest unused slot instead of the lowest.
-      const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
+      // Per-item stack-limit split (issue #430) and clamp-reason rule, shared with the single-item paths: each
+      // stack row consumes a slot from the batch's shared slot state AND the batch-wide row budget above.
+      const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(entry.resolvedTemplate), {
+        maxItemCount: inventory.max_item_count,
+        currentCount,
+        volumeClamped,
+        toCapacity: false,
+        rowCap: rowBudgetRemaining
+      });
+      // Roll load, stats and one insert per planned stack: the shared insert tail. volume_override is the item's
+      // PER-UNIT volume (see giveItemToBaseContainer's 2026-08-19 correction), and the rows claim the batch's
+      // shared "high" slot state (see createStackPositionClaimer: Give picks the highest unused slot).
+      const insertedRows = await insertContainerStacks(tx, itemColumns, {
         inventoryId: inventory.id,
         templateId: entry.resolvedTemplate,
         qualityLevel: entry.qualityLevel,
-        stats,
+        augmentIds: entry.augmentIds,
+        augmentQualityLevel: entry.augmentQualityLevel,
         itemVolumeNum: entry.itemVolumeNum,
         stacks: plan.stacks,
-        claimPosition: () => claimPositionIndex()
+        makeClaimPosition: () => claimPosition
       });
       results.push({
         inserted: insertedRows[0],
