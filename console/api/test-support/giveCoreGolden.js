@@ -91,12 +91,13 @@ export function normalize(value) {
 }
 
 export async function snapshotRows(pool) {
+  // Ordered by the numeric columns (i.*), not by the text aliases of the select list.
   const { rows } = await pool.query(`
-    select inventory_id::text as inventory_id, template_id, stack_size::text as stack_size,
-           quality_level::text as quality_level, position_index::text as position_index,
-           stats, volume_override
-      from dune.items
-     order by inventory_id, position_index, id`);
+    select i.inventory_id::text as inventory_id, i.template_id, i.stack_size::text as stack_size,
+           i.quality_level::text as quality_level, i.position_index::text as position_index,
+           i.stats, i.volume_override
+      from dune.items i
+     order by i.inventory_id, i.position_index, i.id`);
   return foldRuns(rows.map((row) => ({
     inventory_id: Number(row.inventory_id),
     template_id: row.template_id,
