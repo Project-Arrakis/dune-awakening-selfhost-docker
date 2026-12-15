@@ -424,9 +424,9 @@ test("real PostgreSQL (1369): a taken top slot sends the new row to a free slot 
     assert.equal((await itemsIn(pool, CHEST_INVENTORY)).length, 4, "not full: 4 of 45");
 
     const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP);
-    assert.equal(result.added.positionIndex, 3, "the lowest free slot, not max+1 = 45");
+    assert.equal(result.added.positionIndex, 43, "the highest free slot inside the grid, not max+1 = 45");
     const indices = await indicesIn(pool, CHEST_INVENTORY);
-    assert.deepEqual(indices, [0, 1, 2, 3, CHEST_SLOTS - 1]);
+    assert.deepEqual(indices, [0, 1, 2, 43, CHEST_SLOTS - 1]);
     assert.ok(indices.every((index) => index < CHEST_SLOTS), "no row outside the slot grid");
   });
 });
@@ -438,7 +438,7 @@ test("real PostgreSQL (1369): rows already outside the grid do not push the new 
       insert into dune.items (inventory_id, template_id, stack_size, position_index, stats)
       values ($1, 'Filler', 1, 45, '{}'::jsonb), ($1, 'Filler', 1, 46, '{}'::jsonb), ($1, 'Filler', 1, 90, '{}'::jsonb)`, [CHEST_INVENTORY]);
     const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP);
-    assert.equal(result.added.positionIndex, 3);
+    assert.equal(result.added.positionIndex, CHEST_SLOTS - 1);
     assert.ok(result.added.positionIndex < CHEST_SLOTS);
   });
 });
@@ -603,6 +603,9 @@ test("real PostgreSQL (1369): a volume-capped container still limits an add when
     assert.equal(result.added.quantity, 20);
     assert.equal(result.clamped, true);
     assert.equal(result.clampReason, "volume");
+  });
+});
+
 test("Add skips occupied high slots and keeps low holes free", async t => {
   await withDatabase(t, async pool => {
     await pool.query("update dune.items set position_index=44 where inventory_id=$1 and position_index=1", [CHEST_INVENTORY]);
