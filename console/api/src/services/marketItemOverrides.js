@@ -11,6 +11,7 @@
 // unsafe-ids lookup below duplicates the few lines of plan-path resolution
 // addonSeedJob.js already duplicates into addonJobs.js for the same reason.
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { writeJsonAtomic, clampInt } from "../jsonStore.js";
@@ -159,24 +160,29 @@ function parseExchangeExclusions(text) {
     throw new Error(`${EXCHANGE_EXCLUSIONS_LABEL} has no valid "consoleAdditions" list`);
   }
   const game = idList(data.game, "game");
-  // An empty or shrunk list is damage, not "the game excludes less": a generator run that lost its input, or a file cut
-  // short at a clean boundary, must not quietly let every game-excluded item back onto the Exchange.
-  if (!game.length) throw new Error(`${EXCHANGE_EXCLUSIONS_LABEL} has no game ids (an empty list is not trusted)`);
+  // An empty list, or one whose length differs from the count its provenance records, is suspect: a generator run that lost
+  // its input, or a file cut short at a clean boundary. It is not trusted to replace a good list, but its ids are still
+  // enforced (never less than was listed), see loadExchangeExclusions.
+  let suspect = "";
   const recorded = data.provenance?.gameCount;
-  if (Number.isInteger(recorded) && recorded !== game.length) {
-    throw new Error(`${EXCHANGE_EXCLUSIONS_LABEL} lists ${game.length} game ids but its provenance records ${recorded}`);
-  }
+  if (!game.length) suspect = `${EXCHANGE_EXCLUSIONS_LABEL} has no game ids (an empty list is not trusted)`;
+  else if (Number.isInteger(recorded) && recorded !== game.length) suspect = `${EXCHANGE_EXCLUSIONS_LABEL} lists ${game.length} game ids but its provenance records ${recorded}`;
   return {
     game,
     gameGrantIds: idList(data.gameGrantIds, "gameGrantIds", { optional: true }),
     console: additions.map((entry) => entry.id.trim()),
-    build: typeof data.provenance?.gameBuild === "string" ? data.provenance.gameBuild : ""
+    build: typeof data.provenance?.gameBuild === "string" ? data.provenance.gameBuild : "",
+    suspect
   };
 }
 
-// The list as it is now. A file that cannot be read or has the wrong shape never replaces a list that was read
-// before: the last good one stays in force and the problem is kept for the status and logged once. With no good list
-// yet, only the built-in additions apply (stricter than nothing, never looser than before this list existed).
+// The list as it is now, fail closed:
+// - A file that reads and has the right shape but fails the count check (empty, shorter or longer than its recorded count)
+//   is enforced as listed, together with the last good list if there is one (the union, never less); the status says
+//   degraded. This holds right after a restart too, when there is no last good list in memory.
+// - A file that cannot be read, is not JSON or has invalid ids never replaces what was read before: the last good list
+//   (and the last suspect one) stay in force. With nothing read yet, only the built-in additions apply.
+// The problem is kept for the status and logged once per change.
 function loadExchangeExclusions(repoRoot) {
   const path = resolve(repoRoot, EXCHANGE_EXCLUSIONS_FILE);
   let entry = exchangeExclusionsCache.get(path);
@@ -190,7 +196,7 @@ function loadExchangeExclusions(repoRoot) {
   if (entry && entry.stamp === stamp) return entry;
   if (!entry) {
     if (exchangeExclusionsCache.size > 16) exchangeExclusionsCache.clear();
-    entry = { stamp, good: null, problem: "", reported: "" };
+    entry = { stamp, good: null, suspect: null, problem: "", reported: "" };
     exchangeExclusionsCache.set(path, entry);
   }
   entry.stamp = stamp;
@@ -205,8 +211,15 @@ function loadExchangeExclusions(repoRoot) {
     }
     if (text !== null) {
       try {
-        entry.good = parseExchangeExclusions(text);
-        entry.problem = "";
+        const parsed = parseExchangeExclusions(text);
+        if (parsed.suspect) {
+          entry.suspect = parsed;
+          entry.problem = parsed.suspect;
+        } else {
+          entry.good = parsed;
+          entry.suspect = null;
+          entry.problem = "";
+        }
       } catch (error) {
         // Only this module's own shape messages reach here (they name the file, never a path).
         entry.problem = error instanceof Error ? error.message : `${EXCHANGE_EXCLUSIONS_LABEL} is damaged`;
@@ -214,7 +227,9 @@ function loadExchangeExclusions(repoRoot) {
     }
   }
   if (entry.problem !== entry.reported) {
-    const using = entry.good ? "keeping the last good list" : "only the built-in Processed Ice and Solari rules apply";
+    const using = entry.suspect && entry.good ? "enforcing the listed ids together with the last good list"
+      : entry.suspect ? "enforcing the listed ids"
+        : entry.good ? "keeping the last good list" : "only the built-in Processed Ice and Solari rules apply";
     if (entry.problem) exchangeExclusionLog.warn(`[exchange exclusions] ${entry.problem}; ${using}.`);
     else exchangeExclusionLog.warn(`[exchange exclusions] ${EXCHANGE_EXCLUSIONS_LABEL} is readable again.`);
     entry.reported = entry.problem;
@@ -225,22 +240,31 @@ function loadExchangeExclusions(repoRoot) {
 // For the market bot status: whether the game's list is in force, and why not if it is not.
 export function readExchangeExclusionStatus(repoRoot) {
   const entry = loadExchangeExclusions(repoRoot);
+  const enforced = enforcedLists(entry);
+  const gameIds = new Set(enforced.flatMap((list) => [...list.game, ...list.gameGrantIds]));
+  const hasList = gameIds.size > 0;
   return {
-    state: entry.good ? (entry.problem ? "degraded" : "ok") : "unavailable",
+    state: hasList ? (entry.problem ? "degraded" : "ok") : "unavailable",
     usingLastGood: Boolean(entry.good && entry.problem),
     problem: entry.problem,
-    gameBuild: entry.good?.build || "",
-    gameCount: entry.good?.game.length || 0
+    gameBuild: (entry.suspect || entry.good)?.build || "",
+    gameCount: enforced.length ? Math.max(...enforced.map((list) => list.game.length)) : 0,
+    // Changes whenever the enforced ids change, so a notice about changed exclusions can show again.
+    version: createHash("sha1").update([...gameIds, ...enforced.flatMap((list) => list.console)].sort().join("\n")).digest("hex").slice(0, 8)
   };
+}
+
+// What is in force: the last good list and the last suspect one (both, so the result is never less than either).
+function enforcedLists(entry) {
+  return [entry.good, entry.suspect].filter(Boolean);
 }
 
 // id -> "console" | "game": the built-in additions, plus the game list, its grant ids and the file's additions.
 function exchangeExclusionSources(repoRoot) {
   const sources = new Map(CONSOLE_EXCHANGE_ADDITION_IDS.map((id) => [id, "console"]));
-  const good = loadExchangeExclusions(repoRoot).good;
-  if (good) {
-    for (const id of [...good.game, ...good.gameGrantIds]) if (!sources.has(id)) sources.set(id, "game");
-    for (const id of good.console) sources.set(id, "console");
+  for (const list of enforcedLists(loadExchangeExclusions(repoRoot))) {
+    for (const id of [...list.game, ...list.gameGrantIds]) if (!sources.has(id)) sources.set(id, "game");
+    for (const id of list.console) sources.set(id, "console");
   }
   return sources;
 }

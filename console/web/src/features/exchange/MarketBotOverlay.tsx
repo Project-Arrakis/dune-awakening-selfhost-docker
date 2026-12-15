@@ -24,12 +24,18 @@ import { invalidSeedPlanCsvMessage } from "./seedPlanCsvGuard";
 // reference price. Schedules run inside the console API process (no page needs
 // to stay open); every write is preceded by a database backup.
 
-// The one-time notice after the Exchange exclusions changed (issue 1655): a browser remembers that it was dismissed or acted on.
-const RESEED_NOTICE_KEY = "market-bot-exclusions-reseed-notice-dismissed";
+// The notice after the Exchange exclusions changed (issue 1655). A browser remembers, per exchange and per version of the
+// exclusion list, that it was dismissed or that a reseed of that exchange ran, so a later change shows it again and a
+// reseed of one exchange does not hide it for another.
+const RESEED_NOTICE_PREFIX = "market-bot-exclusions-reseed-notice";
 
-function reseedNoticeDismissed() {
+function reseedNoticeKey(version: string, exchangeId: string) {
+  return `${RESEED_NOTICE_PREFIX}:${version}:${exchangeId}`;
+}
+
+function reseedNoticeDismissed(version: string, exchangeId: string) {
   try {
-    return window.localStorage.getItem(RESEED_NOTICE_KEY) === "1";
+    return window.localStorage.getItem(reseedNoticeKey(version, exchangeId)) === "1";
   } catch {
     return false;
   }
@@ -303,7 +309,7 @@ export function MarketBotOverlay({ onClose, onError, confirmAction }: MarketBotO
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
-  const [reseedNoticeHidden, setReseedNoticeHidden] = useState(reseedNoticeDismissed);
+  const [, setReseedNoticeTick] = useState(0); // re-render after the browser stored a dismissal
   const [probeResult, setProbeResult] = useState<MarketProbeResult | null>(null);
   const [logBatches, setLogBatches] = useState<MarketBuybackLogBatch[]>([]);
 
@@ -569,13 +575,16 @@ export function MarketBotOverlay({ onClose, onError, confirmAction }: MarketBotO
     });
   }
 
-  function dismissReseedNotice() {
-    try {
-      window.localStorage.setItem(RESEED_NOTICE_KEY, "1");
-    } catch {
-      // A browser that cannot store it shows the notice again next time.
+  function dismissReseedNotice(exchangeIds: string[]) {
+    const version = status?.exchangeExclusions?.version || "0";
+    for (const id of exchangeIds) {
+      try {
+        window.localStorage.setItem(reseedNoticeKey(version, id), "1");
+      } catch {
+        // A browser that cannot store it shows the notice again next time.
+      }
     }
-    setReseedNoticeHidden(true);
+    setReseedNoticeTick((tick) => tick + 1);
   }
 
   async function runSeedNow() {
@@ -586,7 +595,7 @@ export function MarketBotOverlay({ onClose, onError, confirmAction }: MarketBotO
     if (!confirmed) return;
     await run("run-seed", async () => {
       const result = await marketBotApi.runSeed();
-      dismissReseedNotice();
+      dismissReseedNotice([String(result.exchangeId || status?.seed.exchangeId || "")]);
       return `Reseed finished: ${result.listingCount ?? "0"} listings on exchange ${result.exchangeId ?? "?"}.${skippedSuffix(result)}`;
     });
   }
@@ -701,6 +710,8 @@ export function MarketBotOverlay({ onClose, onError, confirmAction }: MarketBotO
   const selectedPlan = planCatalog.find((plan) => plan.id === selectedPlanId) || planCatalog.find((plan) => plan.active) || planCatalog[0];
   const selectedIsReadOnly = selectedPlan?.readOnly !== false && selectedPlan?.source !== "custom";
   const selectedIsActive = Boolean(selectedPlan?.active || selectedPlan?.id === status?.plans?.activePlanId);
+  const exclusionsVersion = status?.exchangeExclusions?.version || "0";
+  const reseedNoticeExchanges = exchanges.filter((exchange) => exchange.botOrders > 0 && !reseedNoticeDismissed(exclusionsVersion, exchange.exchangeId)).map((exchange) => exchange.exchangeId);
   const planReady = status?.plan.available === true;
   const showBot = Boolean(!loading && supported && (planReady || planCatalog.length));
   const savedBuybackExchange = status?.buyback.exchangeId || "";
@@ -722,13 +733,13 @@ export function MarketBotOverlay({ onClose, onError, confirmAction }: MarketBotO
             {status.exchangeExclusions && status.exchangeExclusions.state !== "ok" && (
               <p className="market-bot-notice" role="status">{exclusionListLine(status.exchangeExclusions.state, status.exchangeExclusions.problem)}</p>
             )}
-            {!reseedNoticeHidden && !status.seed.enabled && exchanges.some((exchange) => exchange.botOrders > 0) && (
+            {!status.seed.enabled && reseedNoticeExchanges.length > 0 && (
               <div className="market-bot-notice" role="status">
                 <strong>Exclusions changed: reseed to apply</strong>
                 <p>The Market Bot now lists exactly what the game allows on the Exchange. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself.</p>
                 <div className="confirm-modal-actions market-bot-actions">
                   <button onClick={() => setActiveTab("reseed")}>Open Reseed</button>
-                  <button onClick={dismissReseedNotice}>Dismiss</button>
+                  <button onClick={() => dismissReseedNotice(reseedNoticeExchanges)}>Dismiss</button>
                 </div>
               </div>
             )}

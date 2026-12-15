@@ -395,7 +395,7 @@ export function importMarketSeedPlanFromCsv(config, { csvText, name, planId, fil
     // With no good exclusion list the game's items cannot be told apart from the plan's own unsafe ones, so a file that
     // would normally import with a warning can be refused here: say why.
     if (error instanceof Error && /^CSV includes unsafe template id/.test(error.message) && readExchangeExclusionStatus(config.repoRoot).state === "unavailable") {
-      throw new Error(`${error.message} The game's exclusion list is unavailable (see the market bot status), so items it would normally leave out with a warning are refused instead.`);
+      throw new Error(`${error.message} The game's exclusion list is unavailable (see the market bot status), so a row for an item that list would leave out with a warning may be refused here instead.`);
     }
     throw error;
   }

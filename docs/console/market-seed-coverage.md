@@ -68,14 +68,19 @@ apart on purpose:
 The Console additions are also built into `console/api/src/services/marketItemOverrides.js`
 (`CONSOLE_EXCHANGE_ADDITION_IDS`), so a missing or damaged file cannot let a currency in; a test fails if that list and
 the file's `consoleAdditions` differ, if any id in the file is not a catalog id, or if an addition has no reason. The
-plan's own `unsafe_template_ids` (ids of NPC-only variants that are not catalog items) still apply as well. Since issue
-1655 the plan's list holds no catalog item the game does not tag: the bot excludes exactly the game's list plus the
-Console additions (see "Aligned with the game" below).
+plan's own `unsafe_template_ids` (mostly ids of NPC-only variants that are not catalog items) still apply as well. Since
+issue 1655 the only catalog items on it that the game does not tag are four with a recorded reason (see "Aligned with
+the game" below).
 
-**If the file is missing, damaged or the wrong shape**, the list that was read last stays in force (a bad edit never
-shrinks it), the problem is logged once and reported as `exchangeExclusions` in the market bot status (`ok`,
-`degraded` or `unavailable`); with no good list yet only the built-in Processed Ice and Solari rules apply. The two
-items the old plan seeded are also in the plan's own unsafe list, so they stay out even then.
+**If the file is damaged**, the Console fails closed as far as it can. A file that reads and has the right shape but
+fails the count check (no game ids, or a different number of ids than its `provenance.gameCount`) is enforced as
+listed, together with the list read last if there is one (the union, never less), also right after a restart; the status
+says `degraded`. A file that is missing, cannot be read, is not JSON or has invalid ids never replaces what was read
+before in the same run (the last good list stays in force); after a restart there is nothing read yet, the status says
+`unavailable`, and only the built-in Processed Ice and Solari rules and the plan's own unsafe list apply. The problem is
+logged once per change and reported as `exchangeExclusions` (`state`, `problem`, a `version` that changes with the
+list) in the market bot status API and as one line in the Market Bot panel. The two items the old plan seeded are also
+in the plan's own unsafe list, so they stay out even then.
 
 **CSV plans.** A CSV row for an excluded item (for example from an export made before this list existed) is left out
 and the import answers with a warning naming the ids; only an id in the plan's own unsafe list (without being
@@ -88,28 +93,32 @@ Exchange code reads the list. Player listings and the CHOAM terminals are not ch
 ### Aligned with the game (issue 1655)
 
 Until issue 1655 the plan's own unsafe list kept 32 catalog items out that the game does not tag (it was stricter than
-the game). Each was checked against the game data and taken off the list; none stays excluded. 25 are made by a game
-recipe (Chromium Buggy and Sandbike parts, the Polar PSU Mk6 parts, the Ice Cutteray Mk6 buggy part and three Combat
-clothing pieces) and 7 have no recipe (the two corpse items, one schematic and four elite NPC weapons).
+the game). Each was checked against the game data. 25 are made by a game recipe (Chromium Buggy and Sandbike parts, the
+Polar PSU Mk6 parts, the Ice Cutteray Mk6 buggy part and three clothing pieces) and 7 have no recipe (the two corpse
+items, one schematic and four elite NPC weapons). Now:
 
-- **Priced rows.** The plan prices an item from the game's vendor price: for the standard (non-unique) equippable rows
-  the price is the vendor price times 5 cut to two significant digits (243 of 342 such rows match exactly; the rest sit
-  one step higher, so the plan's own tier table is not fully recoverable from the data), and unique items follow other
-  tiers. The generator that applies the rule is not in this repository, so this is the rule read back from the shipped
-  rows, not from its source. Ten of the
-  items have a vendor price, so the shipped plan got a row each, copied from the existing row whose game vendor price is
-  the same and priced identically: the six Polar PSU Mk6 parts follow the Mk6 PSU of their vehicle, and the four elite
-  NPC weapons follow the Mk6 weapon of their family. The other 22 have no vendor price in the game data (the Chromium
-  parts, the Ice Cutteray, the clothing, the corpses and the schematic), so no price was invented: they have no row and
-  are listed in `market-seed-exclusions.json` as `no-price-source` candidates until a source exists. The plan
-  generator is not in this repository, so these rows were added to the plan file by hand.
+- **28 are allowed again** (off the plan's unsafe list). The bot excludes the game's list, the Console additions, and
+  four items below, and nothing else among catalog items. The plan's list still holds ids that are not catalog items
+  (NPC-only variants); of its 437 ids, 80 are catalog items: 76 the game tags, plus the four below.
+- **4 stay excluded, with a recorded reason (`bot-only-exclusion`)**: three clothing pieces whose catalog name is the
+  placeholder `XX_Cut` (no localised name) and `Corpse`, an unreleased resource. The plan's own generation notes exclude
+  both kinds. This is the one reasoned departure from "exactly the game's list". A test fails if any other catalog item
+  is on the plan's list without being game-tagged.
+- **No item got a plan row.** The plan prices rows from the game's vendor prices. The six Polar PSU Mk6 parts show a
+  base price in the game table, but no vendor sells those exact items (only their unique schematics are sold, for
+  Processed Ice or House Scrip) and the game tags them as not buyable from vendors, so a Solari price is not shown by the
+  data. The Chromium parts and the rest have no vendor price at all. These 24 are recorded as `no-price-source`
+  candidates. The four elite NPC weapons have a base price but no catalog name, volume, stack size or tier, and the game
+  gives them to no player (not sold, not in loot), so the bot would be their only source: recorded as `not-seeded`. They
+  are not on the exclusion list, so an operator can still add one.
 - **Counts.** The game table has 2150 ids tagged `Items.ExcludeFromExchange` (244 of them also `HideFromExchange`).
   660 of them are catalog ids and one more (the Desert Mechanic Set 2 patent) matches a catalog id through its grant id,
   so 660 + 1 = 661 catalog ids in `game` (the game's own spelling of the one grant id is in `gameGrantIds`); 1489 are
   not catalog items.
 - **Existing listings.** Listings the bot already put on the market stay until a reseed. If no reseed schedule is on
-  and the bot has listings, the Market Bot panel shows a one-time notice (kept in the browser, cleared by dismissing it
-  or by running a reseed from the panel) that points at the Reseed tab. Nothing runs by itself.
+  and an exchange has bot listings, the Market Bot panel shows a notice (remembered in the browser per exchange and per
+  version of the exclusion list; dismissing it, or running a reseed of that exchange from the panel, clears it) that
+  points at the Reseed tab. Nothing runs by itself.
 
 To refresh it after a game update (the item table path is private; the `--check` form reports a stale file):
 

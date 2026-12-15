@@ -54,7 +54,15 @@
     },
     "no-price-source": {
       "decision": "candidate",
-      "text": "Allowed on the Exchange by the game (it does not tag the item) and no longer on the bot's own unsafe list (issue 1655), but there is no price source for it in the game data (no vendor price; the item is not sold by any vendor), and the plan prices rows from the game's vendor prices, so no price was invented. Add a row, priced by the plan's rule, once a source exists. The plan is regenerated, not hand-edited."
+      "text": "Allowed on the Exchange by the game and no longer on the bot's own unsafe list (issue 1655), but no vendor sells this exact item for Solari: it has no vendor price, or only a base price field while the game tags it as not buyable from vendors (the Polar PSU Mk6 parts come from recipes and journey objectives; only their unique schematics are sold, for Processed Ice or House Scrip). The plan prices rows from vendor prices, so no price was invented and no row was added. Add a row, priced by the plan's rule, once a real price source exists."
+    },
+    "bot-only-exclusion": {
+      "decision": "excluded",
+      "text": "Kept off the Exchange by the bot's own unsafe list although the game does not tag the item (issue 1655). This is the one reasoned departure from mirroring the game's list: three items have the placeholder catalog name XX_Cut (no localised name) and Corpse is an unreleased resource; the plan's own generation notes exclude both kinds."
+    },
+    "not-seeded": {
+      "decision": "excluded",
+      "text": "NPC item with no catalog name, volume, stack size or tier (the catalog name is the raw id). The game does not tag it off the Exchange, so it is not on the exclusion list and an operator can still add it, but the plan has no row for it: the game tags it as neither sold by vendors nor in loot, so the bot would be its only source on every server (issue 1655)."
     }
   },
   "items": {
@@ -678,6 +686,7 @@
       "BuggyBoost_7",
       "BuggyChassis_7",
       "BuggyEngine_7",
+      "BuggyGenerator_PolarCap_6",
       "BuggyHullBackExtra_7",
       "BuggyHullBack_7",
       "BuggyHullFront_7",
@@ -685,18 +694,31 @@
       "BuggyLocomotion_7",
       "BuggyMining_Polarcap_6",
       "ChoamStaticCompactorSchematic",
-      "Combat_Heavy_B1C4_Unique_Top1",
-      "Combat_Light_B1C4_Unique_Helmet1",
-      "Combat_Light_B1C4_Unique_Top1",
-      "Corpse",
       "Mouse_Corpse",
+      "OrnithopterLightGenerator_PolarCap_6",
+      "OrnithopterMediumGenerator_PolarCap_6",
+      "OrnithopterTransportGenerator_PolarCap_6",
       "SandbikeBoost_7",
       "SandbikeChassis_7",
       "SandbikeEngine_7",
+      "SandbikeGenerator_PolarCap_6",
       "SandbikeHull_7",
       "SandbikeInventory_7",
       "SandbikeLocomotion_7",
-      "SandbikeScanner_7"
+      "SandbikeScanner_7",
+      "TreadwheelGenerator_PolarCap_6"
+    ],
+    "bot-only-exclusion": [
+      "Combat_Heavy_B1C4_Unique_Top1",
+      "Combat_Light_B1C4_Unique_Helmet1",
+      "Combat_Light_B1C4_Unique_Top1",
+      "Corpse"
+    ],
+    "not-seeded": [
+      "HarkArEliteNPC",
+      "ScattergunEliteNPC",
+      "SmugDmrParaNPC",
+      "SmugShotEliteNPC"
     ]
   }
 }
