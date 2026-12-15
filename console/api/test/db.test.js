@@ -8092,7 +8092,7 @@ test("give-multiple-items shares the 1,000-row runaway backstop across the whole
         { templateId: "AzuriteOre", quantity: 5 }
       ]
     }),
-    /^Error: Nothing was given: only 100,000 of 200,000 .+ fit, because of the per-operation stack-row limit\.$/
+    /^Error: Nothing was given: only 100,000 of 200,000 .+ fit, because of the per-operation stack-row limit\. The container may still have room: give a smaller quantity or split the batch into several requests\.$/
   );
   const inserts = calls.filter((call) => call.text.includes("insert into dune.items"));
   assert.equal(inserts.length, 0, "the refusal is planned in memory, so not one row of entry 1 is inserted");
