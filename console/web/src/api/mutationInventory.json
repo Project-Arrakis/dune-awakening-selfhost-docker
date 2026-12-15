@@ -213,7 +213,6 @@
     "features/settings/SettingsPanel.tsx#SettingsPanel.saveDiscordOAuth POST"
   ],
   "workflow": [
-    "App.tsx#App.login POST",
     "App.tsx#App.logoutAfterPasswordChange POST",
     "api/addons.ts#addonTestingApi.approve POST",
     "api/addons.ts#addonTestingApi.bridge POST",
