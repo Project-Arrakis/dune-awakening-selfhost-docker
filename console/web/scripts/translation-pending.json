@@ -282,6 +282,7 @@
     "Excluded",
     "Order",
     "Unknown, check this order",
-    "The list is being refreshed: wait for it before cancelling."
+    "The list is being refreshed: wait for it before cancelling.",
+    "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel."
   ]
 }

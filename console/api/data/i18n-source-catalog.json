@@ -5072,7 +5072,7 @@
     ". Ledger:": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 170,
+        "line": 178,
         "nearby": [
           "taken",
           "none needed",
@@ -5120,7 +5120,7 @@
     ". Refunded": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 169,
+        "line": 176,
         "nearby": [
           "skipped,",
           "failed",
@@ -5526,7 +5526,7 @@
     ") to confirm": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 156,
+        "line": 163,
         "nearby": [
           "Confirmation phrase",
           "Type the number of listings (",
@@ -11705,7 +11705,7 @@
     "Backup:": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 170,
+        "line": 178,
         "nearby": [
           ". Refunded",
           "Solari.",
@@ -13876,7 +13876,7 @@
     "Cancel code": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 115,
+        "line": 122,
         "nearby": [
           "Listing fee",
           "Unknown",
@@ -13910,7 +13910,7 @@
     "Cancel Listings": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 160,
+        "line": 167,
         "nearby": [
           "Listing count",
           "Cancelling Listings",
@@ -14100,9 +14100,9 @@
     "Cancel without fee refund": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 103,
+        "line": 110,
         "nearby": [
-          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item stays with the seller, and the listing fee is refunded to their exchange wallet. A backup is always taken before anything changes.",
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
           "Refresh",
           "Reading Listings",
           "Unsupported by this game database."
@@ -14133,7 +14133,7 @@
     "cancelled,": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 169,
+        "line": 176,
         "nearby": [
           "Sweep Result",
           "Result",
@@ -14145,7 +14145,7 @@
     "Cancelling Listings": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 160,
+        "line": 167,
         "nearby": [
           ") to confirm",
           "Listing count",
@@ -18084,7 +18084,7 @@
     "Confirmation phrase": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 152,
+        "line": 159,
         "nearby": [
           "Type",
           "to confirm",
@@ -25709,7 +25709,7 @@
     "Est. fee": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 127,
+        "line": 134,
         "nearby": [
           "Units left",
           "Price per unit",
@@ -26058,7 +26058,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 127,
+        "line": 134,
         "nearby": [
           "Item",
           "Order",
@@ -26822,7 +26822,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 169,
+        "line": 176,
         "nearby": [
           "cancelled,",
           "skipped,",
@@ -28806,7 +28806,7 @@
     "Game": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 116,
+        "line": 123,
         "nearby": [
           "Verified for this build",
           "Not verified for this build",
@@ -32764,7 +32764,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 127,
+        "line": 134,
         "nearby": [
           "The refund is only the current listing's fee.",
           "No player listings of excluded items.",
@@ -32774,7 +32774,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 174,
+        "line": 182,
         "nearby": [
           "none needed",
           ". Ledger:",
@@ -34661,7 +34661,7 @@
     "Listing count": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 157,
+        "line": 164,
         "nearby": [
           "Type the number of listings (",
           ") to confirm",
@@ -34685,7 +34685,7 @@
     "Listing fee": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 114,
+        "line": 121,
         "nearby": [
           "Unsupported by this game database.",
           "Sweep Conditions",
@@ -34697,7 +34697,7 @@
     "Listings": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 117,
+        "line": 124,
         "nearby": [
           "Ready",
           "Not ready",
@@ -40640,7 +40640,7 @@
     "No player listings of excluded items.": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 123,
+        "line": 130,
         "nearby": [
           "refused",
           "The refund is only the current listing's fee.",
@@ -40929,7 +40929,7 @@
     "No refund": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 143,
+        "line": 150,
         "nearby": [
           "Ready",
           "Ready to cancel",
@@ -41415,7 +41415,7 @@
     "none needed": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 170,
+        "line": 178,
         "nearby": [
           "Backup:",
           "taken",
@@ -41478,7 +41478,7 @@
         "nearby": [
           "Failed, rolled back",
           "Unknown, check this order",
-          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item stays with the seller, and the listing fee is refunded to their exchange wallet. A backup is always taken before anything changes.",
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
           "Refresh"
         ]
       }
@@ -41733,7 +41733,7 @@
     "Not ready": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 116,
+        "line": 123,
         "nearby": [
           "Game",
           "Ready",
@@ -41844,7 +41844,7 @@
     "Not verified for this build": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 115,
+        "line": 122,
         "nearby": [
           "Cancel code",
           "Verified for this build",
@@ -43246,7 +43246,7 @@
     "Order": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 127,
+        "line": 134,
         "nearby": [
           "No player listings of excluded items.",
           "Item",
@@ -43256,7 +43256,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 174,
+        "line": 182,
         "nearby": [
           ". Ledger:",
           "Item",
@@ -43379,7 +43379,7 @@
     "Outcome": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 174,
+        "line": 182,
         "nearby": [
           "Order",
           "Units"
@@ -45994,10 +45994,10 @@
         ]
       }
     ],
-    "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item stays with the seller, and the listing fee is refunded to their exchange wallet. A backup is always taken before anything changes.": [
+    "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 96,
+        "line": 103,
         "nearby": [
           "Unknown, check this order",
           "Not attempted",
@@ -46951,7 +46951,7 @@
     "Price per unit": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 127,
+        "line": 134,
         "nearby": [
           "Units listed",
           "Units left",
@@ -48301,7 +48301,7 @@
     "Reading Listings": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 107,
+        "line": 114,
         "nearby": [
           "Refresh",
           "Cancel without fee refund",
@@ -48344,7 +48344,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 116,
+        "line": 123,
         "nearby": [
           "Not verified for this build",
           "Game",
@@ -48354,7 +48354,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 138,
+        "line": 145,
         "nearby": [
           "Status",
           "Unknown",
@@ -48384,7 +48384,7 @@
     "Ready to cancel": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 143,
+        "line": 150,
         "nearby": [
           "Unknown",
           "Ready",
@@ -48420,7 +48420,7 @@
     "ready,": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 117,
+        "line": 124,
         "nearby": [
           "Not ready",
           "Listings",
@@ -49441,10 +49441,10 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 100,
+        "line": 107,
         "nearby": [
           "Not attempted",
-          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item stays with the seller, and the listing fee is refunded to their exchange wallet. A backup is always taken before anything changes.",
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
           "Cancel without fee refund",
           "Reading Listings"
         ]
@@ -49804,7 +49804,7 @@
     "refused": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 117,
+        "line": 124,
         "nearby": [
           "Listings",
           "ready,",
@@ -52961,7 +52961,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 168,
+        "line": 175,
         "nearby": [
           "Why the button is off",
           "Sweep Result",
@@ -59999,7 +59999,7 @@
     "skipped,": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 169,
+        "line": 176,
         "nearby": [
           "Result",
           "cancelled,",
@@ -60343,7 +60343,7 @@
     "Solari.": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 169,
+        "line": 176,
         "nearby": [
           "failed",
           ". Refunded",
@@ -61325,7 +61325,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 127,
+        "line": 134,
         "nearby": [
           "Price per unit",
           "Est. fee",
@@ -62253,7 +62253,7 @@
     "Sweep Conditions": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 113,
+        "line": 120,
         "nearby": [
           "Reading Listings",
           "Unsupported by this game database.",
@@ -62265,7 +62265,7 @@
     "Sweep Result": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 167,
+        "line": 174,
         "nearby": [
           "Cancel Listings",
           "Why the button is off",
@@ -62590,7 +62590,7 @@
     "taken": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 170,
+        "line": 178,
         "nearby": [
           "Solari.",
           "Backup:",
@@ -64400,7 +64400,7 @@
     "The refund is only the current listing's fee.": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 120,
+        "line": 127,
         "nearby": [
           "ready,",
           "refused",
@@ -65912,7 +65912,7 @@
     "to confirm": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 151,
+        "line": 158,
         "nearby": [
           "No refund",
           "Type",
@@ -66769,7 +66769,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 151,
+        "line": 158,
         "nearby": [
           "Ready to cancel",
           "No refund",
@@ -66840,7 +66840,7 @@
     "Type the number of listings (": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 156,
+        "line": 163,
         "nearby": [
           "to confirm",
           "Confirmation phrase",
@@ -67232,7 +67232,7 @@
       },
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 174,
+        "line": 182,
         "nearby": [
           "Item",
           "Order",
@@ -67243,7 +67243,7 @@
     "Units left": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 127,
+        "line": 134,
         "nearby": [
           "Exchange",
           "Units listed",
@@ -67255,7 +67255,7 @@
     "Units listed": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 127,
+        "line": 134,
         "nearby": [
           "Order",
           "Exchange",
@@ -67506,7 +67506,7 @@
           "Skipped, nothing written",
           "Failed, rolled back",
           "Not attempted",
-          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item stays with the seller, and the listing fee is refunded to their exchange wallet. A backup is always taken before anything changes."
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes."
         ]
       }
     ],
@@ -67940,7 +67940,7 @@
     "Unsupported by this game database.": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 109,
+        "line": 116,
         "nearby": [
           "Cancel without fee refund",
           "Reading Listings",
@@ -69256,7 +69256,7 @@
     "Verified for this build": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 115,
+        "line": 122,
         "nearby": [
           "Unknown",
           "Cancel code",
@@ -70502,7 +70502,7 @@
     "Why the button is off": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
-        "line": 161,
+        "line": 168,
         "nearby": [
           "Cancelling Listings",
           "Cancel Listings",
