@@ -147,6 +147,16 @@ CVE-2026-76844 exp:2027-01-07  # zlib1g -- gz_write() heap overflow after a fail
 # (same date as every .trivyignore-fs.yaml entry). Tracked in #1180, which stays open until it is re-triaged.
 CVE-2026-77214 exp:2027-01-07  # libexpat1 -- XML_ParseBuffer heap over-read; no fix in Debian
 
+# Added 2026-12-15 (found on PR checks run after 20:08 UTC; main was green at 19:34 UTC, so this is an advisory that
+# reached the scanner database in between, unrelated to any diff). Tracked in #1687 and in #1180.
+# CVE-2026-91094: dpkg 1.22.22, Debian 13, trivy status `affected`, no fixed version. It is a directory traversal
+# when `dpkg-source` unpacks a 3.0 (quilt) SOURCE package whose tarball carries a hostile `.pc` directory. This image
+# never unpacks Debian source packages: `git grep -i -E "dpkg-source|apt(-get)? source|dpkg -i|dpkg --install|dpkg-deb|dpkg -x"`
+# over console, runtime/scripts, Dockerfiles returns nothing, and the image only runs `apt-get install` of binary
+# packages from the Debian archive. Not checked: anything an operator runs by hand inside the container. Short
+# expiry on purpose (14 days, not the 2027-01-07 re-triage date): remove the line when Debian publishes a fixed dpkg.
+CVE-2026-91094 exp:2026-12-29  # dpkg -- dpkg-source quilt directory traversal; not reachable here; no fix in Debian
+
 # Added 2026-10-09 (found on PR #1194, unrelated to its diff: advisories published after main's last green run).
 # Each was checked for a fix first. All expire 2027-01-07, the date of the standing re-triage in #1180.
 #  - Docker CLI 29.7.2 -> 29.9.0 (Dockerfile): the CLI's own stdlib findings are gone (pinned trivy 0.73, no ignore file).
