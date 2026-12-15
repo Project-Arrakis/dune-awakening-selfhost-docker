@@ -13106,7 +13106,7 @@ function planStackRows(totalQuantity, maxStack, slotsAvailable, rowCap = MAX_STA
 }
 
 // Stack plan plus clamp-reason rule shared by the four single-item container
-// give/fill paths (issue #1615). Each stack row consumes its own slot, so the
+// give/fill paths and the batch give (issue #1615). Each stack row consumes its own slot, so the
 // plan is bounded by the container's remaining slots (maxItemCount 0 means
 // uncapped) as well as the per-operation row cap. volumeClamped is the
 // caller's pre-plan volume clamp. toCapacity is false for Give and for Fill
@@ -13129,7 +13129,7 @@ export function planContainerStacks(quantity, maxStack, { maxItemCount, currentC
 
 // L2 audit H-1 fix (DBA hat), generalized: for a slot-capped inventory,
 // every split path claims positions from a ONE-TIME occupied-set read (the
-// same query and pigeonhole guard the batch path's claimPositionIndex uses)
+// same query and pigeonhole guard the batch path uses through this same claimer)
 // -- Give claims the HIGHEST free in-range slots (the 2026-08-19 collision
 // mitigation: the engine claims low slots at restart), Fill and player Give
 // claim the LOWEST -- so no path can ever write a row at or beyond
@@ -13178,10 +13178,10 @@ function stackOutcomeMessage(verb, templateId, plan, requestedQuantity, clamped,
   return `Only ${plan.total} of the requested ${requestedQuantity} x ${templateId} fit the container's ${axis} and was ${verb}${stackNote}.`;
 }
 
-// Shared insert loop for the four container give/fill paths: one dune.items
+// Shared insert loop for the container give/fill paths and the batch give: one dune.items
 // row per planned stack, each claiming its own position index via the
 // caller's own convention (createStackPositionClaimer "high" for Give,
-// lowest-next-free for Fill, claimPositionIndex for the batch path). Returns
+// lowest-next-free for Fill, one shared "high" claimer for the whole batch). Returns
 // the inserted rows in insertion order.
 async function insertPlannedStackRows(tx, itemColumns, { inventoryId, templateId, qualityLevel, stats, itemVolumeNum, stacks, claimPosition }) {
   const rows = [];
@@ -13229,9 +13229,10 @@ async function loadGiveItemStats(tx, { templateId, qualityLevel, augmentIds, aug
 // makeClaimPosition is awaited AFTER the roll load and BEFORE the inserts:
 // Give passes a thunk that creates its "high" claimer there (its position
 // query runs after the roll queries, as before); Fill creates its "low"
-// claimer before calling this and passes a thunk returning it.
+// claimer before calling this and passes a thunk returning it; the batch creates one "high" claimer before its
+// item loop and passes a thunk returning it for every item.
 // INTERNAL: exported for its unit tests only. It writes item rows and does no ownership, lock or capacity
-// check of its own; only the four give/fill functions above may call it, after their own checks.
+// check of its own; only the four give/fill functions above and the batch give may call it, after their own checks.
 export async function insertContainerStacks(tx, itemColumns, { inventoryId, templateId, qualityLevel, augmentIds, augmentQualityLevel, itemVolumeNum, stacks, makeClaimPosition }) {
   const stats = await loadGiveItemStats(tx, { templateId, qualityLevel, augmentIds, augmentQualityLevel });
   return insertPlannedStackRows(tx, itemColumns, {
