@@ -257,7 +257,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
   async function requestDestructiveControlsVisible(): Promise<boolean> {
     if (destructiveControlsVisible) return true;
     const confirmed = await confirmAction(
-      "Given and filled items are inserted directly into the database and are NOT visible in-game until the Survival server restarts -- there is no way to make them appear without one. Strongly consider configuring an automated Daily Restart from Admin Tools \u2192 Schedule Server Restart \u2192 Daily Restart before relying on Give/Fill regularly, so given/filled items do not sit invisible indefinitely. Delete Selected and Delete All are also revealed by this toggle -- both permanently destroy items from the database with no undo.",
+      "Given, filled and added items are inserted directly into the database and are NOT visible in-game until the Survival server restarts -- there is no way to make them appear without one. Strongly consider configuring an automated Daily Restart from Admin Tools \u2192 Schedule Server Restart \u2192 Daily Restart before relying on Give/Fill regularly, so given, filled and added items do not sit invisible indefinitely. Delete Selected and Delete All are also revealed by this toggle -- both permanently destroy items from the database with no undo.",
       {
         title: "Show Give / Fill / Delete Controls",
         confirmLabel: "Show Controls",
@@ -469,9 +469,9 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
   // every container that permitted deletion at all.
   const bulkDeleteAllowed = deleteAllowed && destructiveControlsVisible;
 
-  // Same shape and the same fail-closed default as the delete gate above. The
-  // server re-checks this immediately before the write regardless.
-  const addAllowed = slots?.group === "storage" && slots?.addSafety?.safe === true;
+  // Adding no longer waits for the owning map to stop (fork #1615): only the Storage-group rule gates it, the
+  // same as Give and Fill. The server re-checks that rule immediately before the write regardless.
+  const addAllowed = slots?.group === "storage";
   const addUnavailableReason = slots?.found && !addAllowed
     ? slots.group !== "storage"
       ? "Adding items is available only for Storage containers. Crafting and Refining contents are read-only to protect active jobs."
@@ -1085,7 +1085,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
             earlier this same session -- deletion, Give, and Fill are all
             equally unaffected by whether the map is running today. */}
         <p className="bases-inventory-note muted">
-          A database snapshot, not a live view. Adding an item via "Add Item to Container" requires the owning map to be safely stopped first; Give, Fill, and deletion do not, but none of these changes are reflected in-game until the Survival server restarts.
+          A database snapshot, not a live view. None of Add Item to Container, Give, Fill or deletion needs the owning map stopped, but none of these changes are reflected in-game until the Survival server restarts.
         </p>
 
         {/* summary-stats/summary-stat are the app's stat tiles, shared with
@@ -1377,9 +1377,8 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
           </p>}
           {addNotice && <p className="bases-inventory-delete-notice" role="status">{addNotice}</p>}
           {addError && <p className="bases-inventory-amount-error" role="alert">{addError}</p>}
-          {/* Suppressed when the delete gate already said the same thing --
-              both fire on a running map, and two near-identical sentences read
-              as a stutter rather than as two independent gates. */}
+          {/* Suppressed when the delete gate already said the same thing, so two
+              near-identical sentences do not read as a stutter. */}
           {addUnavailableReason && !deleteUnavailableReason && <p className="bases-inventory-amount-error" role="status">
             {addUnavailableReason}
           </p>}
@@ -1521,7 +1520,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
                 enforces. It stays visible for the whole form, not just at
                 submit time. */}
             <p className="muted bases-inventory-add-note">
-              Appends to the next free slot. Existing stacks are never topped up — this always creates a new slot.
+              Appends to the next free slot. Existing stacks are never topped up — this always creates a new slot. The item shows in game after the owning map restarts; added while the map runs, it can collide with a slot the game claims at the same moment.
             </p>
 
             <ItemCatalogSelector label="Select item to add" selected={addItem} onSelect={(picked) => { addForm.setItem(picked); setAddAugments([]); setAddAugmentGrade("1"); }} />

@@ -30,6 +30,7 @@ import { buildDuneArgs, isDynamicServerService, parseVehicleList, runDockerLogs,
 // execution decision from diverging.
 import { createDb, hasExecutableStatement, isReadOnlySql, quoteIdentifier } from "./db.js";
 import * as duneDb from "./duneDb.js";
+import { addSafetyFromProbe } from "./baseContainerAddSafety.js";
 import { audit, installAuditShutdownHooks, recordAdminHistory } from "./audit.js";
 import { redact } from "./redact.js";
 import { buildingUnlockStatus, buildingUnlockStatusOf, customizationGrantGroups, customizationGrantStatus, customizationsListAnswer, isBuildingUnlockItem, isCustomizationGrantItem, itemRequiresDatabaseGrant, listBuildingUnlockItems, planBulkBuildingUnlockGrant, listCatalogItems, listCustomizationGrantItems, planCustomizationGrant, resolveCatalogItem, resolveFillableCatalogItem, resolveItemVolume } from "./adminCatalog.js";
@@ -7943,11 +7944,9 @@ async function baseContainerSlotsRoute(res, path) {
   }
   try {
     const slots = await duneDb.baseContainerSlots(db, baseId, placeableId);
-    // deleteSafety and addSafety are deliberately resolved via two separate
-    // functions with two separate policies (see baseContainerAddSafety's own
-    // comment above) -- not one shared resolve the way this used to work,
-    // since Add (upstream's route) still requires a stopped map and
-    // Delete/Give/Fill (this fork's #347 work) no longer do. deleteSafety
+    // deleteSafety and addSafety are resolved via two separate functions: neither checks whether the map is
+    // running any more (see src/baseContainerAddSafety.js for Add; the Delete/Give/Fill (#347) rationale is in
+    // baseContainerDeleteSafety's comment); both still enforce the Storage-group rule. deleteSafety
     // keeps its name rather than being generalised: it is read across the
     // API client, the tab, four test files and two docs pages, and an
     // additive twin buys everything a rename would without needing a
@@ -7962,38 +7961,17 @@ async function baseContainerSlotsRoute(res, path) {
   }
 }
 
-// Add and Delete are gated by two DELIBERATELY DIFFERENT policies, not one
-// shared decision tree, and that is intentional -- not an oversight left
-// over from a merge. Add is upstream's own route (`addBaseContainerItem`,
-// upstream PR #172) and keeps upstream's original map-safety requirement
-// exactly as upstream designed it: a specific inventory row may move,
-// merge, or disappear before a deferred operation runs, so upstream chose
-// to refuse the write until the owning map is verified safely stopped.
-// Delete/Give/Fill (this fork's own #347 work, below) removed that same
-// requirement after live testing (corrected 2026-08-19, see
-// baseContainerDeleteSafety's own comment) found the underlying premise
-// does not hold for this fork's implementation: the live game engine only
-// reads/claims a container's item rows from Postgres at server startup, so
-// a database-side write while the map stays running is durably correct
-// immediately and simply invisible in-game until the next restart -- not a
-// live-sync hazard. Rather than retroactively impose that finding onto
-// upstream's own route (which upstream's own docs and design rationale
-// still assume the opposite), the two policies are kept explicitly separate
-// here, one per route family, so a future re-sync with upstream does not
-// have to re-litigate which one is "right" -- they are both right, for the
-// route each one governs.
+// Add used to keep upstream's map-safety requirement (refuse unless the owning map was verified stopped).
+// Fork issue #1615, operator decision 2026-12-15: it no longer does, matching Delete/Give/Fill (see
+// baseContainerDeleteSafety's comment): the live game engine reads a container's item rows from Postgres at map
+// start, so a database-side add while the map runs is durably correct at once and visible in game only after the
+// map restarts. The verdict is built by addSafetyFromProbe (src/baseContainerAddSafety.js); only the
+// Storage-group rule still refuses.
 
-// ---- Add (upstream's addBaseContainerItem route only) ----
+// ---- Add (addBaseContainerItem) ----
 
-const BASE_CONTAINER_ADD_WORDING = {
-  group: "Adding items is available only for Storage containers. Crafting and Refining contents are read-only to protect active jobs.",
-  unsupported: "The console cannot verify that this base's map is safely stopped, so adding items is disabled.",
-  running: "adding stored items",
-  failed: "The console could not verify that this base's map is safely stopped, so adding items is disabled."
-};
-
-// Resolves the live-map state for the add-item safety check only. Delete
-// below does not call this -- see baseContainerDeleteSafety.
+// Resolves the live-map state of the add-item verdict. It is reported for display only and never refuses an add
+// (see src/baseContainerAddSafety.js); Delete below does not call this -- see baseContainerDeleteSafety.
 async function resolveBaseContainerAddSafety(baseId, group = "storage") {
   if (group && group !== "storage") return { groupOk: false };
   try {
@@ -8012,27 +7990,7 @@ async function resolveBaseContainerAddSafety(baseId, group = "storage") {
 }
 
 async function baseContainerAddSafety(baseId, group = "storage") {
-  const resolved = await resolveBaseContainerAddSafety(baseId, group);
-  const wording = BASE_CONTAINER_ADD_WORDING;
-  if (!resolved.groupOk) {
-    return { safe: false, known: true, map: "", partitionId: 0, reason: wording.group };
-  }
-  const map = resolved.map || "";
-  const partitionId = resolved.partitionId || 0;
-  if (!resolved.known) {
-    return {
-      safe: false,
-      known: false,
-      map: resolved.threw ? "" : map,
-      partitionId: resolved.threw ? 0 : partitionId,
-      reason: resolved.threw ? wording.failed : wording.unsupported
-    };
-  }
-  if (!resolved.writeSafeNow) {
-    const location = `${map || "This base's map"}${partitionId ? ` · Partition ${partitionId}` : ""}`;
-    return { safe: false, known: true, map, partitionId, reason: `${location} is running. Stop that map before ${wording.running}.` };
-  }
-  return { safe: true, known: true, map, partitionId, reason: "" };
+  return addSafetyFromProbe(await resolveBaseContainerAddSafety(baseId, group));
 }
 
 // ---- Delete/Give/Fill (this fork's #347 work) ----
@@ -8128,12 +8086,8 @@ async function baseContainerItemDeleteRoute(req, res, path) {
 // phrase. The phrase is deliberately distinct from "GIVE ITEM TO STORAGE" so a
 // client replaying a give-item body cannot satisfy this gate.
 //
-// Same stopped-map rule as the delete above (upstream's original design,
-// preserved for this route only -- see baseContainerAddSafety's own comment
-// for why this route keeps the map check while Give/Fill/Delete below do
-// not), re-checked inside the mutation immediately before the write for the
-// same reason: disabling the UI alone is never a security or consistency
-// boundary.
+// No stopped-map requirement (see baseContainerAddSafety's comment); the Storage-group rule is re-checked inside
+// the mutation immediately before the write: disabling the UI alone is never a security or consistency boundary.
 async function baseContainerItemAddRoute(req, res, path) {
   const parts = path.split("/");
   const baseId = Number(decodeURIComponent(parts[3]));
@@ -8216,10 +8170,7 @@ async function baseContainerAllItemsDeleteRoute(req, res, path) {
 // INC-2026-07-31-001, inserted rows are simply not visible in-game until the
 // Survival server restarts; that is a visibility gap, not a live-sync
 // hazard. baseContainerDeleteSafety's own map-liveness check was removed
-// 2026-08-19 for the same reason (see its comment) -- neither Give/Fill nor
-// Delete require a stopped map now (Add, above, is the one exception that
-// still does -- it is upstream's own route/design, kept as upstream shipped
-// it).
+// 2026-08-19 for the same reason (see its comment); Add stopped requiring a stopped map too (#1615, 2026-12-15).
 //
 // Ownership verification previously happened here, via a separate,
 // unlocked baseContainerOwnedStorageId() call to baseContainerSlots()
