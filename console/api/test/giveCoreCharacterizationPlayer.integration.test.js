@@ -17,7 +17,7 @@ const SETUPS = {
   slotLimited: backpack("max_item_count = 4"),
   fullSlots: backpack("max_item_count = 2"),
   unlimited: backpack("max_item_count = 0"),
-  // A volume limit far below what is in the backpack: the player give does not check volume.
+  // A volume limit far below what is in the backpack: since #1615 (a) the player give checks volume and refuses.
   tinyVolume: backpack("max_item_volume = 1"),
   online: (pool) => pool.query(`update dune.player_state set online_status = 'Online' where player_pawn_id = ${PLAYER_ACTOR}`)
 };
@@ -25,10 +25,10 @@ const SETUPS = {
 const CASES = [
   ["resource-25", "roomy", { templateId: "ScrapMetal", quantity: 25 }],
   ["resource-1200-several-stacks", "roomy", { templateId: "ScrapMetal", quantity: 1200 }],
-  ["resource-1200-slot-limited", "slotLimited", { templateId: "ScrapMetal", quantity: 1200 }],
+  ["resource-1200-slot-limited-refuses", "slotLimited", { templateId: "ScrapMetal", quantity: 1200 }],
   ["resource-1200-unlimited", "unlimited", { templateId: "ScrapMetal", quantity: 1200 }],
-  ["resource-5-full-slots", "fullSlots", { templateId: "ScrapMetal", quantity: 5 }],
-  ["resource-100-no-volume-check", "tinyVolume", { templateId: "ScrapMetal", quantity: 100 }],
+  ["resource-5-full-slots-refuses", "fullSlots", { templateId: "ScrapMetal", quantity: 5 }],
+  ["resource-100-volume-limit-refuses", "tinyVolume", { templateId: "ScrapMetal", quantity: 100 }],
   ["resource-grade-3-ignored", "roomy", { templateId: "ScrapMetal", quantity: 5, quality: 3 }],
   ["resource-grade-0", "roomy", { templateId: "ScrapMetal", quantity: 5, quality: 0 }],
   ["no-catalog-volume-30", "roomy", { templateId: "Polarcap_ColdProtection_Consumable_T2", quantity: 30 }],

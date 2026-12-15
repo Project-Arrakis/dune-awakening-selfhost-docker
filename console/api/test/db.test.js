@@ -8024,11 +8024,23 @@ test("player give-item splits a quantity above the item's catalog stack size", a
   assert.deepEqual(inserts.map((call) => call.values[4]), [0, 1, 2]);
 });
 
-// L2 audit (Architect + UI hats): the player path previously delivered the
-// full quantity in one row; a clamp here is NEW behavior and must be loud in
-// the response message, because every player-give consumer (care packages,
-// the Players grant route, Discord) reports success from this result.
-test("player give-item clamped by free slots reports the shortfall in its own message", async () => {
+// #1615 decision (a): a player give never clamps. A quantity that does not fit the backpack's free slots is refused
+// whole, with one error that names the item and what did not fit, before any insert.
+test("player give-item that exceeds the free slots is refused with nothing written", async () => {
+  const calls = [];
+  const db = fakeMutationDb(calls, {
+    storageRows: [{ id: 7, actor_id: 123, max_item_count: 30, max_item_volume: 0 }],
+    countRows: [{ count: 28 }],
+    existingPositionIndexRows: [0, 1]
+  });
+  await assert.rejects(
+    () => giveItemToPlayer(db, 123, { templateId: "MelangeSpice", quantity: 1200 }),
+    /^Error: Nothing was given: .*x1,200 does not fit: it needs 3 free item slots, but the player's backpack has 2 free of 30\.$/
+  );
+  assert.equal(calls.filter((call) => call.text.includes("insert into dune.items")).length, 0);
+});
+
+test("player give-item that exactly fills the free slots is given whole", async () => {
   const calls = [];
   const db = fakeMutationDb(calls, {
     storageRows: [{ id: 7, actor_id: 123, max_item_count: 30, max_item_volume: 0 }],
@@ -8039,13 +8051,10 @@ test("player give-item clamped by free slots reports the shortfall in its own me
       { id: 692, template_id: "MelangeSpice", stack_size: 500, quality_level: 1, position_index: 3, inventory_id: 7 }
     ]
   });
-  const result = await giveItemToPlayer(db, 123, { templateId: "MelangeSpice", quantity: 1200 });
+  const result = await giveItemToPlayer(db, 123, { templateId: "MelangeSpice", quantity: 1000 });
   assert.equal(result.given, 1000);
-  assert.equal(result.requested, 1200);
-  assert.equal(result.clamped, true);
-  assert.match(String(result.message), /1[,]?000 of the requested 1[,]?200/, "the message itself must state the shortfall -- consumers display it verbatim");
-  const inserts = calls.filter((call) => call.text.includes("insert into dune.items"));
-  assert.equal(inserts.length, 2);
+  assert.equal(result.clamped, false);
+  assert.equal(calls.filter((call) => call.text.includes("insert into dune.items")).length, 2);
 });
 
 // L2 audit (Network/DBA/Security hats, converging finding): the 50-row cap

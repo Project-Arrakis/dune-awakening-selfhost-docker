@@ -483,9 +483,8 @@ export async function grantCarePackage(config, playerId, body = {}, context = {}
               augmentQuality: payload.augmentQuality,
               allowOnlinePreAugmented: source === "manual"
             });
-        // A clamped grant (per-item stack limit x free-slot budget, issue
-        // #430) must surface here -- care-package summaries otherwise
-        // report full delivery for a partial one.
+        // The database give no longer clamps (#1615): a quantity that does not fit the backpack is refused and lands in
+        // the catch below as a failed item. This warning stays for a result that still reports a clamp.
         const clampWarning = result?.clamped ? `Only ${result.given} of the requested ${item.quantity} could be granted (limited by the player's free inventory slots and the item's stack size).` : "";
         const relogWarning = result?.requiresRelog ? "Relog required before the item appears correctly." : "";
         const combinedWarning = [clampWarning, relogWarning, itemNote].filter(Boolean).join(" ");
