@@ -6299,18 +6299,6 @@
         ]
       }
     ],
-    "A database snapshot, not a live view. Adding an item via \"Add Item to Container\" requires the owning map to be safely stopped first; Give, Fill, and deletion do not, but none of these changes are reflected in-game until the Survival server restarts.": [
-      {
-        "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1088,
-        "nearby": [
-          "Retry",
-          "Base inventory is unsupported by the detected schema.",
-          "Items",
-          "Distinct"
-        ]
-      }
-    ],
     "A database snapshot, not a live view. Deleting does not require the map to be stopped, but the change is not reflected in-game until the affected map server restarts.": [
       {
         "file": "console/web/src/features/vehicles/VehicleStorageOverlay.tsx",
@@ -6319,6 +6307,18 @@
           "Delete Stack",
           "Enter an amount between 1 and",
           "Close"
+        ]
+      }
+    ],
+    "A database snapshot, not a live view. None of Add Item to Container, Give, Fill or deletion needs the owning map stopped, but none of these changes are reflected in-game until the Survival server restarts.": [
+      {
+        "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
+        "line": 1088,
+        "nearby": [
+          "Retry",
+          "Base inventory is unsupported by the detected schema.",
+          "Items",
+          "Distinct"
         ]
       }
     ],
@@ -12196,7 +12196,7 @@
         "nearby": [
           "Loading base inventory…",
           "Retry",
-          "A database snapshot, not a live view. Adding an item via \"Add Item to Container\" requires the owning map to be safely stopped first; Give, Fill, and deletion do not, but none of these changes are reflected in-game until the Survival server restarts.",
+          "A database snapshot, not a live view. None of Add Item to Container, Give, Fill or deletion needs the owning map stopped, but none of these changes are reflected in-game until the Survival server restarts.",
           "Items"
         ]
       }
@@ -23390,7 +23390,7 @@
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
         "line": 1095,
         "nearby": [
-          "A database snapshot, not a live view. Adding an item via \"Add Item to Container\" requires the owning map to be safely stopped first; Give, Fill, and deletion do not, but none of these changes are reflected in-game until the Survival server restarts.",
+          "A database snapshot, not a live view. None of Add Item to Container, Give, Fill or deletion needs the owning map stopped, but none of these changes are reflected in-game until the Survival server restarts.",
           "Items",
           "Containers",
           "Slots used"
@@ -33106,7 +33106,7 @@
         "line": 1094,
         "nearby": [
           "Base inventory is unsupported by the detected schema.",
-          "A database snapshot, not a live view. Adding an item via \"Add Item to Container\" requires the owning map to be safely stopped first; Give, Fill, and deletion do not, but none of these changes are reflected in-game until the Survival server restarts.",
+          "A database snapshot, not a live view. None of Add Item to Container, Give, Fill or deletion needs the owning map stopped, but none of these changes are reflected in-game until the Survival server restarts.",
           "Distinct",
           "Containers"
         ]
@@ -52890,7 +52890,7 @@
           "Container",
           "Loading base inventory…",
           "Base inventory is unsupported by the detected schema.",
-          "A database snapshot, not a live view. Adding an item via \"Add Item to Container\" requires the owning map to be safely stopped first; Give, Fill, and deletion do not, but none of these changes are reflected in-game until the Survival server restarts."
+          "A database snapshot, not a live view. None of Add Item to Container, Give, Fill or deletion needs the owning map stopped, but none of these changes are reflected in-game until the Survival server restarts."
         ]
       },
       {
