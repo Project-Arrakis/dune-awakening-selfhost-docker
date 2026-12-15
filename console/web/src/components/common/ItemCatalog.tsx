@@ -19,7 +19,6 @@ export type CatalogItem = {
   // From the item table, when it has them (see resolveItemStackSize in the API).
   // The give forms ask before sending a quantity above the stack size.
   stackSize?: number;
-  takesGrade?: boolean;
   volume?: number;
   // From the API (itemTakesGrade): false for an item a grade means nothing on, such as a resource.
   // Absent from an older API, which leaves the grade picker as it was.

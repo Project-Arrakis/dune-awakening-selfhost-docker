@@ -166,7 +166,9 @@
 | `players.refillWater` | one-off | unaudited |
 | `players.repairFactionReputation` | one-off | unaudited |
 | `players.repairGear` | one-off | unaudited |
+| `players.repairItems` | one-off | unaudited |
 | `players.repairLandsraadQuests` | one-off | unaudited |
+| `players.repairThirdAbilitySlot` | one-off | unaudited |
 | `players.repairLoginQueue` | one-off | unaudited |
 | `players.repairVehicleDecay` | one-off | unaudited |
 | `players.resetAllSpecializationKeystones` | destructive | unaudited |
