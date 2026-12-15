@@ -110,7 +110,7 @@ test("F1: the ledger's prepared line carries the wallet balance in both modes", 
 // ---------------------------------------------------------------------------------------------
 
 async function terminateGuard(pool) {
-  const found = await pool.query("select pid from pg_locks where locktype = 'advisory' and objid = $1 and granted", [RUN_GUARD_KEY]);
+  const found = await pool.query("select pid from pg_locks where locktype = 'advisory' and objid = $1 and granted and database = (select oid from pg_database where datname = current_database())", [RUN_GUARD_KEY]);
   assert.equal(found.rows.length, 1, "the run guard is held by one backend");
   await pool.query("select pg_terminate_backend($1)", [found.rows[0].pid]);
 }

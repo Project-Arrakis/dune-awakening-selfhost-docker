@@ -299,7 +299,7 @@ test("F5: the plan hash covers the ready rows in full and only the ids of refuse
   assert.notEqual(changed((plan) => { plan.rows[1].orderId = "3"; }), hash, "which listings are refused is");
   assert.notEqual(changed((plan) => { plan.rows.push({ ...refused, orderId: "4" }); }), hash);
   assert.notEqual(changed((plan) => { plan.rows[0].itemPrice = "4"; }), hash, "a ready row is covered in full");
-  assert.equal(changed((plan) => { plan.feeStatus = "unknown"; plan.feePercent = null; plan.rows[0].fee = ""; plan.cancelWithoutFeeRefund = true; plan.rows[0].fee = ""; }) === hash, false, "the mode is part of it");
+  assert.notEqual(changed((plan) => { plan.cancelWithoutFeeRefund = true; }), hash, "the mode alone, nothing else changed, is part of the hash");
   // without a refund the fee (and whether it could be read) is irrelevant
   const noRefund = { ...structuredClone(base), cancelWithoutFeeRefund: true };
   const noRefundHash = planHashOf(noRefund);
