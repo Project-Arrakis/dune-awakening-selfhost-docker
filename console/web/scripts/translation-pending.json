@@ -235,6 +235,7 @@
     "Exclusion list changed",
     "Open Reseed",
     "The list of items the bot may list has changed. If you use a custom plan or added items of your own, reseed to apply it; with the bundled plan nothing changes. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself.",
-    "A database snapshot, not a live view. None of Add Item to Container, Give, Fill or deletion needs the owning map stopped, but none of these changes are reflected in-game until the Survival server restarts."
+    "A database snapshot, not a live view. None of Add Item to Container, Give, Fill or deletion needs the owning map stopped, but none of these changes are reflected in-game until the Survival server restarts.",
+    "Appends to the next free slot. Existing stacks are never topped up — this always creates a new slot. The item shows in game after the owning map restarts; added while the map runs, it can collide with a slot the game claims at the same moment."
   ]
 }

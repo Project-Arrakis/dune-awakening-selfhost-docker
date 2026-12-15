@@ -35,13 +35,13 @@ test("crafting and refining containers still refuse, with the group wording", ()
   assert.match(BASE_CONTAINER_ADD_GROUP_REFUSAL, /only for Storage containers/);
 });
 
-test("the add route builds its verdict through addSafetyFromProbe and still refuses on an unsafe verdict", () => {
+test("the add route builds its verdict through addSafetyFromProbe and carries no map-state refusal text", () => {
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
   const source = readFileSync(resolve(repoRoot, "console/api/src/server.js"), "utf8");
   assert.match(source, /return addSafetyFromProbe\(await resolveBaseContainerAddSafety\(baseId, group\)\)/);
   const start = source.indexOf("async function baseContainerItemAddRoute(");
   const body = source.slice(start, source.indexOf("\n}\n", start));
   assert.match(body, /await baseContainerAddSafety\(baseId\)/);
-  assert.match(body, /if \(!safety\.safe\) throw new Error\(safety\.reason\)/);
+  assert.doesNotMatch(body, /writeSafeNow|baseRefillTarget|queueSupported/, "the add route must not read the map state itself");
   assert.doesNotMatch(source, /is running\. Stop that map before/, "the stopped-map refusal text must be gone");
 });

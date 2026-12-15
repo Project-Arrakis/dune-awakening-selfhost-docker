@@ -7970,8 +7970,8 @@ async function baseContainerSlotsRoute(res, path) {
 
 // ---- Add (addBaseContainerItem) ----
 
-// Resolves the live-map state for the add-item safety check only. Delete
-// below does not call this -- see baseContainerDeleteSafety.
+// Resolves the live-map state of the add-item verdict. It is reported for display only and never refuses an add
+// (see src/baseContainerAddSafety.js); Delete below does not call this -- see baseContainerDeleteSafety.
 async function resolveBaseContainerAddSafety(baseId, group = "storage") {
   if (group && group !== "storage") return { groupOk: false };
   try {

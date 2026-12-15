@@ -191,6 +191,12 @@ row is durably correct at once and appears in game after the owning map restarts
 (`{ safe, known, map, partitionId, reason }`); `addSafetyFromProbe()` in `src/baseContainerAddSafety.js` builds it,
 and only the Storage-group rule still sets `safe: false`.
 
+Same caveat as Fill: the add takes `max(position_index) + 1` (or the lowest free slot when that is past the grid),
+the slot a live in-game deposit tends to claim next, so an add while the map runs can collide with a slot the game
+claims at the same moment, and the row that loses that race is orphaned on the next restart (see the Fill
+collision warning in this document). Give mitigates this by taking the highest free slots; Add does not.
+Moving Add to the same claimer is a separate decision. The Add panel says so.
+
 ## Deletion, Give, and Fill do not require a stopped map
 
 None of the delete routes (`DELETE …/items/{itemId}`, Delete Selected, Delete All), nor Give or Fill

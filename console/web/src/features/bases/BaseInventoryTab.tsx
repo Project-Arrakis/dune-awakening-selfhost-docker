@@ -1377,9 +1377,8 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
           </p>}
           {addNotice && <p className="bases-inventory-delete-notice" role="status">{addNotice}</p>}
           {addError && <p className="bases-inventory-amount-error" role="alert">{addError}</p>}
-          {/* Suppressed when the delete gate already said the same thing --
-              both fire on a running map, and two near-identical sentences read
-              as a stutter rather than as two independent gates. */}
+          {/* Suppressed when the delete gate already said the same thing, so two
+              near-identical sentences do not read as a stutter. */}
           {addUnavailableReason && !deleteUnavailableReason && <p className="bases-inventory-amount-error" role="status">
             {addUnavailableReason}
           </p>}
@@ -1521,7 +1520,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
                 enforces. It stays visible for the whole form, not just at
                 submit time. */}
             <p className="muted bases-inventory-add-note">
-              Appends to the next free slot. Existing stacks are never topped up — this always creates a new slot.
+              Appends to the next free slot. Existing stacks are never topped up — this always creates a new slot. The item shows in game after the owning map restarts; added while the map runs, it can collide with a slot the game claims at the same moment.
             </p>
 
             <ItemCatalogSelector label="Select item to add" selected={addItem} onSelect={(picked) => { addForm.setItem(picked); setAddAugments([]); setAddAugmentGrade("1"); }} />
