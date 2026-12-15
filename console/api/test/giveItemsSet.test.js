@@ -149,3 +149,48 @@ test("planPlayerItemGrant: an offline give of a resource still goes to the datab
   assert.equal(plan.databaseGrade, 0);
   assert.equal(plan.gradeIgnored, 4);
 });
+
+// #1615 decision (a): the whole set is checked against the player's backpack before the first grant.
+test("a set that does not fit the backpack is refused whole, naming the first item that does not fit, with no grant", async () => {
+  const { calls, grant } = spyGrant();
+  const seen = [];
+  const preflightSet = async (entries, current) => {
+    seen.push({ entries, current });
+    const error = new Error("it needs 3 free item slots, but the player's backpack has 2 free of 30.");
+    error.entryIndex = 1;
+    throw error;
+  };
+  const outcome = await runGiveItemsSet({
+    ctx, playerId: "p", items: [{ itemId: "ScrapMetal", quantity: 5 }, { itemId: "CopperBar", quantity: 1200 }, { itemId: "AzuriteOre", quantity: 1 }],
+    target: OFFLINE, grant, preflightSet
+  });
+  assert.equal(outcome.status, 400);
+  assert.equal(outcome.refused, true);
+  assert.equal(outcome.body.failedIndex, 1);
+  assert.deepEqual(outcome.body.results, []);
+  assert.match(outcome.error, /^Item 2 \(CopperBar\): it needs 3 free item slots, but the player's backpack has 2 free of 30\. Nothing was granted\.$/);
+  assert.equal(calls.length, 0, "no grant ran");
+  assert.deepEqual(seen[0].entries.map((entry) => [entry.index, entry.templateId, entry.quantity]), [[0, "ScrapMetal", 5], [1, "CopperBar", 1200], [2, "AzuriteOre", 1]]);
+  assert.equal(seen[0].current, OFFLINE);
+});
+
+test("a set that fits the backpack is granted whole, and an item known only by name is left out of the check", async () => {
+  const { calls, grant } = spyGrant();
+  let entriesSeen = null;
+  const outcome = await runGiveItemsSet({
+    ctx, playerId: "p", items: [{ itemId: "ScrapMetal", quantity: 5 }, { itemName: "Copper Ingot", quantity: 2 }],
+    target: OFFLINE, grant, preflightSet: async (entries) => { entriesSeen = entries; }
+  });
+  assert.equal(outcome.status, 200);
+  assert.equal(calls.length, 2);
+  assert.ok(entriesSeen.length >= 1 && entriesSeen.every((entry) => entry.templateId));
+});
+
+test("a pre-flight that fails for any other reason is not swallowed by the set", async () => {
+  const { calls, grant } = spyGrant();
+  await assert.rejects(
+    () => runGiveItemsSet({ ctx, playerId: "p", items: [{ itemId: "ScrapMetal", quantity: 5 }], target: OFFLINE, grant, preflightSet: async () => { throw new Error("boom"); } }),
+    /boom/
+  );
+  assert.equal(calls.length, 0);
+});

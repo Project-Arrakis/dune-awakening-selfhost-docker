@@ -8837,7 +8837,8 @@ async function giveItemsRoute(req, res, path) {
     recordAdminHistory: (entry) => recordAdminHistory(config, entry),
     redact,
     grantContext: grantContext(),
-    grant: grantPlayerItem
+    grant: grantPlayerItem,
+    preflightPlayerSet: (entries, current) => preflightPlayerGive(current, entries)
   }, req, res, path);
 }
 
@@ -8856,6 +8857,15 @@ async function giveSingleItemRoute(req, res, path, operation) {
       ? resolveCatalogItem(config.repoRoot, { itemId: body.itemId })
       : resolveCatalogItem(config.repoRoot, { itemName: body.itemName });
     if (!itemRequiresDatabaseGrant(resolved) && !(body.augments && body.augments.length > 0)) {
+      if (resolved.itemId) {
+        try {
+          await preflightPlayerGive(target, [{ templateId: resolved.itemId, quantity: Number(body.quantity ?? 1) }]);
+        } catch (error) {
+          const message = redact(`Nothing was given: ${error.message}`);
+          audit(config, req, operation === "adminGiveItemId" ? "players.give-item-id" : "players.give-item", { playerId, ok: false, error: message });
+          return json(res, 400, { ok: false, error: message });
+        }
+      }
       return task(req, res, "admin", operation, { ...body, playerId });
     }
   }
@@ -9130,6 +9140,20 @@ function grantContext() {
   return { repoRoot: config.repoRoot, mockMode: config.mockMode };
 }
 
+// Pre-flight for a player grant that does not write the database itself (an online player's live game-command grant) and
+// for a whole Give Multiple Items set before its first grant (fork issue #1615, decision (a)): refuse when the stored
+// backpack row shows the quantity cannot fit, so nothing is attempted. BEST EFFORT: it reads the database row without a lock, and
+// the game may hold items the database does not show yet; a read that fails or finds no backpack row lets the grant go on.
+// Throws an Error carrying entryIndex when an entry does not fit; any other failure is swallowed.
+async function preflightPlayerGive(target, entries) {
+  if (config.mockMode || !target?.actorId) return;
+  try {
+    await duneDb.preflightPlayerGive(db, target.actorId, entries.map(({ templateId, quantity }) => ({ templateId, quantity })));
+  } catch (error) {
+    if (error?.entryIndex !== undefined) throw error;
+  }
+}
+
 async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGrant(grantContext(), playerId, item, target)) {
   const { resolved, operation, rankedSchematic, usesDatabaseGrant, databaseGrade, gradeIgnored, payload } = plan;
   const liveAugmentRefreshWarning = "Augments were written to the database. If the player was online, the weapon may need a relog before the augment slots appear in-game.";
@@ -9159,6 +9183,13 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
   }
   const command = buildDuneArgs(operation, payload);
   if (config.mockMode) return { ok: true, operation, command, gradeIgnored };
+  if (resolved.itemId) {
+    try {
+      await preflightPlayerGive(target, [{ templateId: resolved.itemId, quantity: Number(payload.quantity) }]);
+    } catch (error) {
+      throw new Error(`Nothing was given: ${error.message}`);
+    }
+  }
   const result = await runDune(config, command);
   const warning = liveItemGrantWarning(result);
   return {
