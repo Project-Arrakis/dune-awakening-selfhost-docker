@@ -211,9 +211,7 @@ export function createDb(config) {
     } catch (error) {
       try { await client.query("rollback"); } catch {}
       if (ranDdl) schemaCache.invalidate();
-      const safeError = new Error(redactDbError(error));
-      if (error?.severity === undefined && error?.statusCode === 400) safeError.statusCode = 400;
-      throw safeError;
+      throw transactionError(error);
     } finally {
       client.release();
     }
@@ -327,4 +325,15 @@ export function rowsResult(result) {
     rowCount: normalized?.rowCount ?? rows.length,
     command: normalized?.command || ""
   };
+}
+
+// What a failed transaction rethrows: the redacted message, plus the `code` of an
+// application error (e.g. stored_owner_online) so callers can still branch on it.
+// A Postgres error is recognised by its `severity` and keeps no code, as before.
+export function transactionError(error) {
+  const wrapped = new Error(redactDbError(error));
+  if (typeof error?.code === "string" && error.severity === undefined) wrapped.code = error.code;
+  // A refusal the application raised on purpose (a rule error, HTTP 4xx) keeps its status so the route can answer with it.
+  if (error?.severity === undefined && Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) wrapped.statusCode = error.statusCode;
+  return wrapped;
 }
