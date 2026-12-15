@@ -723,12 +723,13 @@ export const basesApi = {
   // one confirmation and one server-side transaction -- not N sequential
   // calls, which would let some items succeed and others fail on the same
   // click. Capped at 50 distinct items per batch by the backend.
-  // Never rejects on hitting a capacity limit: once one item in the batch
-  // does not fully fit (clamped, or zero room), the batch stops there --
-  // every requested item still appears in `results`, including ones never
-  // attempted because an earlier item already stopped the batch
-  // (`attempted: false`). `inserted` is only present on items that were
-  // actually given a row (`given > 0`).
+  // All or nothing (#1615): if any item does not fully fit, or the container
+  // does not accept it, the server answers 400 with one error naming the
+  // first such item and writes nothing, so a successful response has every
+  // item given in full (`given === requested`, `clamped: false`). The
+  // `clamped`/`attempted`/`notAccepted` fields and `skippedNotAccepted` are
+  // kept in the type for a response from an older server, which stopped at
+  // the first item that did not fit and skipped refused items.
   giveContainerItems: (baseId: string, placeableId: string, items: { itemName?: string; itemId?: string; quantity: number }[], confirmation: string) =>
     api<{
       supported: boolean;

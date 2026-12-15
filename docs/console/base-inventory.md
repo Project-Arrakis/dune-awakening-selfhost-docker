@@ -690,20 +690,18 @@ correction hold 1 per unit, ten times the game's 0.1, so they still count ten ti
 the console's capacity numbers until the row is corrected; only new gives and fills use 0.1. Correct them once
 with the repair script below.
 
-**Give Multiple's batch-clamping design is deliberately left-to-right, not best-effort.** Once one item in
-the batch does not fully fit (clamped, or reduced all the way to zero), the batch **stops there** —
-`giveMultipleItemsToBaseContainer` does not skip ahead to try whether a later, smaller item in the same batch
-might have had room. This is a design choice for predictability, not a limitation: an operator reading a
-per-item breakdown top-to-bottom should be able to reason about "gave everything up to X, then stopped,"
-rather than "gave some subset of the batch in an order that does not match what was typed." Like the
-single-item functions, **the batch never throws just because it hit a capacity limit** — it returns
-`ok: true` with `results: [...]`, one entry per requested item, each carrying `requested`/`given`/`clamped`/
-`attempted`/`reason`. An item never reached because an earlier one already stopped the batch is still
-present in `results`, with `attempted: false`, so the response always accounts for every requested item,
-not just the ones that got a row inserted. This is a real backend contract change from an earlier version,
-which threw on hitting a cap and relied on the transaction rolling back to prove no partial inserts
-happened — the current version has no rollback to reason about, because a capacity limit is no longer an
-error condition, and the response's `results` array is the accounting instead.
+**Give Multiple is all or nothing (fork issue #1615, operator decision 2026-12-15).** The whole batch is planned
+in memory first, left to right, against the container's remaining slots, its remaining volume and the shared
+1,000-row operation budget, and only then written. If any item does not fit whole (it would be clamped by
+volume, slots or the row budget, there is no room at all, or a type-restricted container does not accept it) the
+batch is **refused with one error** that names the first such item and what did not fit ("Nothing was given:
+only 10 of 50 Salvaged Metal fit, because of the container's volume limit."), HTTP 400, and **nothing is
+written**: not even the items before it that would have fit. The refusal is thrown before the slot read, the
+roll-payload loads and every insert, so it runs no write statement. On success every item is given in full:
+each entry of `results` has `given === requested`, `clamped: false`, `attempted: true`, and `skippedNotAccepted`
+is never present. This replaces the earlier left-to-right "give as much as fits, then stop" contract, which
+returned `ok: true` with partial per-item results. The single-item Give and Fill (and Fill to Capacity) still
+clamp to what fits and report it; only the batch refuses.
 
 **Fill offers two distinct actions, not one quantity field with a hidden meaning.** "Fill Amount" sends the
 operator's typed quantity (clamped as above if it does not fully fit). "Fill to Capacity" sends the
@@ -795,9 +793,10 @@ actor id; a vehicle has no building type and is never restricted.
   case variant of a catalogued id follows that item's rule.
 - **Response:** a refused item is reported in `skippedNotAccepted: [{ templateId, name, reason }]`, with
   `ok: true` and nothing changed. A single-item Give/Fill/Add returns `given: 0` (Give/Fill) and a
-  "was not given/filled/added ... Nothing was changed." `message`; Give Multiple skips the refused rows
-  (`notAccepted: true` in `results`) and still gives the rest. The tab names the skipped items in one
-  notice (`console/web/src/features/bases/notAccepted.ts`).
+  "was not given/filled/added ... Nothing was changed." `message`; Give Multiple refuses the whole batch with
+  one error naming the item (see "Give Multiple is all or nothing"), so its response never carries
+  `skippedNotAccepted`. The tab names a single item's skip in one notice
+  (`console/web/src/features/bases/notAccepted.ts`).
 - Whether the game keeps or removes an item the database already holds in a restricted container is
   unverified.
 

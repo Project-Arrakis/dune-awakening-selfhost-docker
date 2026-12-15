@@ -929,10 +929,9 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
         if (!response.supported || !response.result?.ok) {
           throw new Error(response.error || response.reason || "The items could not be given.");
         }
-        // A batch never throws on hitting a capacity limit either -- it
-        // stops there, and every requested item appears in results
-        // (attempted or not). Summarize exactly what happened rather than
-        // claiming uniform success when the batch may have stopped partway.
+        // The server now refuses a batch whole when any item does not fit (the error is thrown above), so a
+        // success has every item given in full. The partial-result wording below only serves a response from an
+        // older server, which stopped at the first item that did not fit.
         const results = response.result.results;
         const stoppedAt = results.find((entry) => entry.clamped || (entry.attempted && entry.given === 0));
         const givenCount = results.filter((entry) => entry.given > 0).length;
