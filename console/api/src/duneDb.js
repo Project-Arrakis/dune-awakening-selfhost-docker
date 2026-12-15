@@ -13846,11 +13846,10 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
     const results = [];
     let stopped = false;
     let stopReason = "Batch stopped after an earlier item did not fully fit.";
-    // The 50-row cap is shared by the WHOLE batch (L2 audit, converging
-    // Network/DBA/Security finding): previously each entry got its own
-    // 50-row budget, letting a 50-entry batch insert up to 2,500 rows in
-    // one transaction under the inventory lock. A batch of 50 unsplit
-    // entries still fits exactly (one row each).
+    // The per-operation row cap (MAX_STACK_ROWS_PER_OPERATION) is shared by the WHOLE batch (L2 audit,
+    // converging Network/DBA/Security finding): each entry used to get its own budget, so a 50-entry batch could
+    // insert up to 50 times the cap in one transaction under the inventory lock. A batch of 50 unsplit entries
+    // fits easily (one row each).
     let rowBudgetRemaining = MAX_STACK_ROWS_PER_OPERATION;
     // Items the container refuses are reported by name and never stop the
     // batch: they take no slot or volume, so later items are still tried.
