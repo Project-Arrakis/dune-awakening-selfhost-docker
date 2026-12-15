@@ -77,7 +77,7 @@ inDatabase("real PostgreSQL (a): an item with no known volume skips the volume c
   const result = await give(pool, "Polarcap_ColdProtection_Consumable_T2", 30);
   assert.equal(result.given, 30);
   await backpack(pool, "max_item_count = 3");
-  await assert.rejects(() => give(pool, "Polarcap_ColdProtection_Consumable_T2", 30), /needs 1 free item slot/);
+  await assert.rejects(() => give(pool, "Polarcap_ColdProtection_Consumable_T2", 30), /needs \d free item slots?, but the player's backpack has 0 free of 3/);
 });
 
 inDatabase("real PostgreSQL (a): more than the per-operation stack-row cap is refused naming the cap", async (pool) => {
