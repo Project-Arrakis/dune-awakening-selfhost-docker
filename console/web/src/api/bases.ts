@@ -197,6 +197,9 @@ export type BaseInventoryContainer = {
   // Lowercase dune.placeables.building_type (e.g. "spicesilo_placeable"); picks the game
   // picture. Absent from an older API.
   buildingType?: string;
+  // The item ids a type-restricted container takes (Schematic Archive, Mineral Vault, Sand Silo,
+  // Salvage Locker, Medical Storage Bin, Ammunition Chest); null or absent for any other container.
+  acceptedItemIds?: string[] | null;
   group: BaseInventoryGroupKey;
   usedSlots: number;
   maxSlots: number;
