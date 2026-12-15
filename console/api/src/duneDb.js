@@ -13078,6 +13078,31 @@ export function quantityThatFitsByVolume(maxVolume, currentVolume, unitVolume) {
   return Math.max(0, Math.floor(Math.max(0, max - current) / unit));
 }
 
+// Volume clamp shared by Give (Storage and base container) and Fill with an
+// explicit quantity (issue #1615): a quantity that exceeds the container's
+// remaining volume is clamped to what fits; genuinely zero room is refused.
+// Fill to capacity uses fillToCapacityQuantity below instead (different
+// refusal text, no clamp).
+export function clampQuantityToVolume(requestedQuantity, { maxVolume, currentVolume, unitVolume, templateId }) {
+  const maxFit = quantityThatFitsByVolume(maxVolume, currentVolume, unitVolume);
+  if (requestedQuantity > maxFit) {
+    if (maxFit < 1) {
+      throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${maxVolume.toFixed(1)} used, no room for even 1 unit of ${templateId})`);
+    }
+    return { quantity: maxFit, clamped: true };
+  }
+  return { quantity: requestedQuantity, clamped: false };
+}
+
+// Fill to capacity (quantity 0): as much as the remaining volume holds
+// (the caller passes 1000000 when the container has no volume limit),
+// capped at 1000000; no room at all is refused.
+export function fillToCapacityQuantity(volumeRemaining) {
+  const quantity = Math.min(volumeRemaining, 1000000);
+  if (quantity < 1) throw new Error("Container is full (no volume remaining)");
+  return quantity;
+}
+
 // FIX (found during upstream PR #182 post-merge review, 2026-08-20):
 // every Give/Fill insert site computed itemVolumeNum as `Number(itemVolume)
 // || 0` (see each function's own param default below) and then wrote that
@@ -13152,15 +13177,7 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
       // stack_size, summed across rows, never volume_override alone.
       const volume = await inventoryVolumeState(tx, inventory.id);
       requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
+      ({ quantity: stackSize, clamped } = clampQuantityToVolume(stackSize, { maxVolume: inventory.max_item_volume, currentVolume: volume.currentVolume, unitVolume: itemVolumeNum, templateId: resolvedTemplate }));
     }
     // Per-item stack-limit split (issue #430) -- see planStackRows' comment.
     // Each stack row consumes its own slot, so the plan is bounded by the
@@ -13273,15 +13290,7 @@ export async function giveItemToBaseContainer(db, baseId, placeableId, { itemNam
     if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
       const volume = await inventoryVolumeState(tx, inventory.id);
       requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
+      ({ quantity: stackSize, clamped } = clampQuantityToVolume(stackSize, { maxVolume: inventory.max_item_volume, currentVolume: volume.currentVolume, unitVolume: itemVolumeNum, templateId: resolvedTemplate }));
     }
     // Per-item stack-limit split (issue #430) -- see planStackRows' comment.
     const slotsAvailable = inventory.max_item_count > 0 ? inventory.max_item_count - currentCount : Infinity;
@@ -13391,8 +13400,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
         requireCompleteInventoryVolume(volume);
         volumeRemaining = quantityThatFitsByVolume(inventory.max_item_volume, volume.currentVolume, itemVolumeNum);
       }
-      stackSize = Math.min(volumeRemaining, 1000000);
-      if (stackSize < 1) throw new Error("Container is full (no volume remaining)");
+      stackSize = fillToCapacityQuantity(volumeRemaining);
     } else if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
       // An explicit quantity that would exceed the container's remaining
       // volume is clamped to whatever actually fits, not rejected outright
@@ -13401,15 +13409,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
       // retry. Genuinely zero room is still a real rejection.
       const volume = await inventoryVolumeState(tx, inventory.id);
       requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
+      ({ quantity: stackSize, clamped } = clampQuantityToVolume(stackSize, { maxVolume: inventory.max_item_volume, currentVolume: volume.currentVolume, unitVolume: itemVolumeNum, templateId: resolvedTemplate }));
     }
     // Per-item stack-limit split (issue #430) -- see planStackRows' comment.
     // Clamp semantics for fill-to-capacity (L2 audit, UI hat H-1): a fill
@@ -13513,20 +13513,11 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
         requireCompleteInventoryVolume(volume);
         volumeRemaining = quantityThatFitsByVolume(inventory.max_item_volume, volume.currentVolume, itemVolumeNum);
       }
-      stackSize = Math.min(volumeRemaining, 1000000);
-      if (stackSize < 1) throw new Error("Container is full (no volume remaining)");
+      stackSize = fillToCapacityQuantity(volumeRemaining);
     } else if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
       const volume = await inventoryVolumeState(tx, inventory.id);
       requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
+      ({ quantity: stackSize, clamped } = clampQuantityToVolume(stackSize, { maxVolume: inventory.max_item_volume, currentVolume: volume.currentVolume, unitVolume: itemVolumeNum, templateId: resolvedTemplate }));
     }
     // Per-item stack-limit split (issue #430) -- see planStackRows' comment
     // and fillItemToStorage's matching clamp/position notes.
