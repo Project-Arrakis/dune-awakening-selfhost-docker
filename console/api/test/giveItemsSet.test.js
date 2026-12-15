@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { planPlayerItemGrant, runGiveItemsSet } from "../src/giveItemsSet.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -193,4 +194,23 @@ test("a pre-flight that fails for any other reason is not swallowed by the set",
     /boom/
   );
   assert.equal(calls.length, 0);
+});
+
+// The routes that start a live game-command grant call the best-effort pre-flight first (structural: server.js is an entrypoint
+// that cannot be imported, the same precedent as baseContainerMutationRoutes.test.js). A pre-flight call moved after the command
+// would fail this test.
+test("server.js pre-flights every live player grant before the command runs, and the set route passes its set check", () => {
+  const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../src/server.js"), "utf8");
+  const body = (name) => {
+    const start = source.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, `${name} exists`);
+    const next = source.indexOf("\nasync function ", start + 10);
+    return source.slice(start, next < 0 ? undefined : next);
+  };
+  const single = body("giveSingleItemRoute");
+  assert.ok(single.indexOf("preflightPlayerGive(target") >= 0 && single.indexOf("preflightPlayerGive(target") < single.indexOf("return task(req, res, \"admin\", operation"), "single give pre-flights before the task");
+  const grant = body("grantPlayerItem");
+  assert.ok(grant.indexOf("preflightPlayerGive(target") >= 0 && grant.indexOf("preflightPlayerGive(target") < grant.indexOf("await runDune(config, command)"), "grantPlayerItem pre-flights before runDune");
+  assert.match(body("giveItemsRoute"), /preflightPlayerSet: \(entries, current\) => preflightPlayerGive\(current, entries\)/);
+  assert.match(body("preflightPlayerGive"), /if \(error\?\.entryIndex !== undefined\) throw error;/);
 });
