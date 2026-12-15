@@ -218,8 +218,15 @@ export function checkCatalogItemName(repoRoot, itemName) {
 // or none is limited by slots and stack size only.
 export function resolveContainerCatalogItem(repoRoot, query = {}) {
   const resolved = resolveCatalogItem(repoRoot, query, { container: true });
-  if (resolved.source === "manual" && !typedContainerListsItem(resolved.itemId)) {
-    throw new Error(`No item found for: ${resolved.itemId}`);
+  const { byId } = loadAdminItemsCatalog(repoRoot);
+  // The catalog lookup by id ignores case (an engine template id's case is not stable), so a case variant of a
+  // catalogued id is that item and carries the catalog's spelling, volume and stack size.
+  if (resolved.source === "manual" && !typedContainerListsItem(resolved.itemId)) throw new Error(`No item found for: ${resolved.itemId}`);
+  // The picker hides these (listCatalogItems), and the server refuses them too: patent tokens that are progression
+  // unlocks, actor customization ids that are not inventory templates, and ended-event items.
+  const row = byId.get(resolved.catalogId || resolved.itemId);
+  if (row && ((isBuildingUnlockItem(row) && !isSharedCatalogBuildingItem(row)) || isDirectCustomizationUnlock(row) || isEndedEventItem(row, repoRoot))) {
+    throw new Error(`${resolved.name || resolved.itemId} is not an item that can be given to a container.`);
   }
   return resolved;
 }

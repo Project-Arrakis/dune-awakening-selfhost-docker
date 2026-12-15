@@ -130,3 +130,14 @@ test("fill to capacity needs a stack size or a volume, either one", () => {
   assert.doesNotThrow(() => requireFillToCapacityBasis("SteelBar", 0), "a known stack size is enough");
   assert.doesNotThrow(() => requireFillToCapacityBasis(NO_BASIS, 0.5), "a known volume is enough");
 });
+
+// An item with no catalogued stack size is split one unit per row (stack size 1), never written as one row of the
+// whole quantity.
+inDatabase("real PostgreSQL (b): an item with no catalogued stack size gives one row per unit", async (pool) => {
+  assert.equal(Boolean(CATALOG.get(NO_BASIS)?.stackSize), false);
+  const result = await giveItemToBaseContainer(pgTransactionalDb(pool), BUILDING_ACTOR, CHEST, { templateId: NO_BASIS, quantity: 3, itemVolume: 0 });
+  assert.equal(result.given, 3);
+  const rows = (await chestRows(pool)).filter((row) => row.startsWith(`${NO_BASIS}@`));
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every((row) => row.endsWith("x1")), rows.join(","));
+});

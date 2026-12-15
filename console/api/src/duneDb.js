@@ -13009,6 +13009,13 @@ function maxStackSizeForTemplate(templateId) {
   return stackSizeByLowerTemplateId.get(key.toLowerCase()) || 0;
 }
 
+// The stack size a container give or fill splits rows by. An item the catalog gives no stack size (unique gear,
+// contracts, vehicles, journey items) is treated as stack size 1, so a quantity becomes one row per unit, bounded by
+// the container's slots and the per-operation row cap, never one row of the whole quantity.
+function containerStackSize(templateId) {
+  return maxStackSizeForTemplate(templateId) || 1;
+}
+
 // Fill to capacity needs something to fill against: a stack size (slots x stack) or a
 // volume (the volume left). An item with neither -- unique gear, contracts, journey items -- would
 // otherwise become one row of a million units, so it is refused and an explicit quantity asked for.
@@ -13429,7 +13436,7 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
     }
     // Per-item stack-limit split (issue #430) -- see planContainerStacks'
     // and planStackRows' comments.
-    const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity: false });
+    const { plan, clamped, clampReason } = planContainerStacks(stackSize, containerStackSize(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity: false });
     // CORRECTED 2026-08-19 (real live in-game bug, see
     // docs/incidents/INC-2026-08-19-VOLUME-OVERRIDE-DOUBLE-MULTIPLIED.md):
     // volume_override must be the item's PER-UNIT volume, not
@@ -13530,7 +13537,7 @@ export async function giveItemToBaseContainer(db, baseId, placeableId, { itemNam
     }
     // Per-item stack-limit split (issue #430) -- see planContainerStacks'
     // and planStackRows' comments.
-    const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity: false });
+    const { plan, clamped, clampReason } = planContainerStacks(stackSize, containerStackSize(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity: false });
     const insertedRows = await insertContainerStacks(tx, itemColumns, {
       inventoryId: inventory.id,
       templateId: resolvedTemplate,
@@ -13645,7 +13652,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
     // the per-operation stack-row cap must say so, because the container
     // still has room and "as much as fit" would be a lie. planContainerStacks
     // applies that rule through its toCapacity parameter.
-    const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity });
+    const { plan, clamped, clampReason } = planContainerStacks(stackSize, containerStackSize(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity });
     // Fill creates its claimer before the roll load (Give creates it after).
     const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "low");
     // CORRECTED 2026-08-19 (real live in-game bug, see
@@ -13740,7 +13747,7 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
     }
     // Per-item stack-limit split (issue #430) -- see planContainerStacks'
     // comment and fillItemToStorage's matching clamp/position notes.
-    const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity });
+    const { plan, clamped, clampReason } = planContainerStacks(stackSize, containerStackSize(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity });
     // Fill creates its claimer before the roll load (Give creates it after).
     const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "low");
     const insertedRows = await insertContainerStacks(tx, itemColumns, {
@@ -13901,7 +13908,7 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
       if (stackSize < 1) throw doesNotFit("the container volume limit", 0);
       // Per-item stack-limit split (issue #430) and clamp-reason rule, shared with the single-item paths: each
       // stack row consumes a slot from the batch's shared slot state AND the batch-wide row budget above.
-      const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(entry.resolvedTemplate), {
+      const { plan, clamped, clampReason } = planContainerStacks(stackSize, containerStackSize(entry.resolvedTemplate), {
         maxItemCount: inventory.max_item_count,
         currentCount,
         volumeClamped,

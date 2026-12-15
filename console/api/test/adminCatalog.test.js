@@ -697,6 +697,22 @@ test("resolveContainerCatalogItem accepts an item outside the old three groups",
   assert.equal(resolveContainerCatalogItem(root, { itemId: "CupOfWater" }).itemId, "CupOfWater");
 });
 
+test("resolveContainerCatalogItem continues with the catalog's own spelling for a case variant of a catalogued id", () => {
+  const root = fixtureRepo();
+  const item = resolveContainerCatalogItem(root, { itemId: "steelbar" });
+  assert.equal(item.itemId, "SteelBar");
+  assert.equal(item.volume, 1.0, "volume and stack size follow the catalogued item, not a manual id");
+});
+
+test("resolveContainerCatalogItem refuses the items the picker hides (customization ids, ended events)", () => {
+  const root = fixtureRepo();
+  const file = join(root, "runtime/data/admin-items.json");
+  const rows = JSON.parse(readFileSync(file, "utf8"));
+  rows.push({ id: "Swatch_Halloween2026", name: "Halloween Swatch", category: "customization", source: "Items" });
+  writeFileSync(file, JSON.stringify(rows));
+  assert.throws(() => resolveContainerCatalogItem(root, { itemId: "Swatch_Halloween2026" }), /is not an item that can be given to a container/);
+});
+
 test("resolveContainerCatalogItem rejects an id the catalog does not carry", () => {
   const root = fixtureRepo();
   assert.throws(

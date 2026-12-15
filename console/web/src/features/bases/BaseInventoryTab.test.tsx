@@ -51,7 +51,7 @@ vi.mock("../../api/admin", () => ({
 const IMAGE = "/images/items/image-unavailable.png";
 
 // Small, realistic catalog fixture -- real fillable groups on AzuriteOre/
-// PlantFiber/SteelBar/Stone (matching FILLABLE_GROUPS in adminCatalog.js),
+// PlantFiber/SteelBar/Stone (the groups the old fill filter used),
 // and a non-fillable weapon so the Fill combobox's group filtering has
 // something real to exclude. Stone/MagnetiteOre are the templates SLOTS'
 // own default fixture uses -- Stone is included here so

@@ -8239,16 +8239,8 @@ async function baseContainerGiveItemRoute(req, res, path) {
   if (baseDeletePending(baseId)) return json(res, 409, { error: BASE_DELETE_PENDING_MESSAGE });
   if (await baseBackedUp(baseId)) return json(res, 409, { error: BASE_BACKED_UP_MESSAGE });
   return directDbMutation(req, res, "bases.container-give-item", "GIVE ITEM TO STORAGE", async (body) => {
-    // Restricted to raw_resource/refined_resource/component (issue #347
-    // follow-up, per explicit operator direction, found via a real catalog
-    // item -- "Robe of the Sisterhood" -- appearing in the Give combobox
-    // despite being clothing): this Base Inventory tab's Give action is
-    // scoped the same as Fill, using resolveContainerCatalogItem() instead of
-    // the unrestricted resolveCatalogItem(). This does NOT apply to the
-    // older, standalone Storage tab's own Give Item action
-    // (storageGiveItemRoute), which intentionally keeps accepting any
-    // catalog item -- a separate, pre-existing feature this change does not
-    // touch.
+    // Any catalog item (issue 1615 item b): resolveContainerCatalogItem() refuses an id the catalog does not carry and
+    // the items the picker hides; a type-restricted container's own list is checked in the write layer.
     const resolved = resolveContainerCatalogItem(config.repoRoot, body);
     const itemVolume = resolved.volume || resolveItemVolume(config.repoRoot, resolved.itemId);
     return duneDb.giveItemToBaseContainer(db, baseId, placeableId, { ...body, templateId: resolved.itemId, itemVolume });
@@ -8275,8 +8267,7 @@ async function baseContainerGiveItemsRoute(req, res, path) {
     if (!Array.isArray(body?.items) || body.items.length < 1 || body.items.length > 50) {
       throw new Error("Give Multiple Items requires 1-50 items");
     }
-    // Same raw_resource/refined_resource/component restriction as
-    // baseContainerGiveItemRoute above -- see its comment for why.
+    // Same item rule as baseContainerGiveItemRoute above.
     const items = body.items.map((item) => {
       const resolved = resolveContainerCatalogItem(config.repoRoot, item);
       const itemVolume = resolved.volume || resolveItemVolume(config.repoRoot, resolved.itemId);

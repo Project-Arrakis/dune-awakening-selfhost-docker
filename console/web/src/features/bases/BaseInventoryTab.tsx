@@ -392,7 +392,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
   // refusal names a few of them. Any other container has no list (null) and takes any catalog item.
   const acceptedIds = useMemo(() => {
     const ids = openContainer?.acceptedItemIds;
-    return ids && ids.length > 0 ? new Set(ids.map((id) => id.toLowerCase())) : undefined;
+    return ids ? new Set(ids.map((id) => id.toLowerCase())) : undefined;
   }, [openContainer]);
   const containerAccepts = useMemo((): ContainerAccepts | undefined => {
     if (!acceptedIds) return undefined;
