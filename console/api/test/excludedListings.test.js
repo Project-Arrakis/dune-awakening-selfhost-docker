@@ -41,7 +41,7 @@ function repoWith(files) {
 test("the exclusion set is the game-excluded items plus Processed Ice and Solaris Coin, and never Glacial Ice", (t) => {
   // The shared Exchange exclusion reader: the game list, its grant ids and the Console additions.
   const root = repoWith({
-    "runtime/data/market-exchange-exclusions.json": JSON.stringify({ game: ["ContractThing", "Other_Patent"], gameGrantIds: ["GrantTagged"], consoleAdditions: [{ id: "ProcessedIce", reason: "currency" }, { id: "ExtraCurrency", reason: "test" }] }),
+    "runtime/data/market-exchange-exclusions.json": JSON.stringify({ game: ["ContractThing", "Other_Patent"], gameGrantIds: ["GrantTagged"], consoleAdditions: [{ id: "ProcessedIce", reason: "currency" }, { id: "ExtraCurrency", reason: "test" }], provenance: { gameCount: 2 } }),
     // The older seed-plan exclusions (NPC-only variants, ice loop ids) are NOT listing exclusions.
     "runtime/data/market-seed-exclusions.json": JSON.stringify({ items: { "game-excluded": ["OldSeedListOnly"], "ice-buyback-loop": ["GlacialIce", "ProcessedIce"], placeholder: ["NpcOnly"] } })
   });
@@ -55,7 +55,7 @@ test("the exclusion set is the game-excluded items plus Processed Ice and Solari
 
 test("an id that is only in the Market Bot's unsafe list is not swept; a game-tagged id and the two currencies are", (t) => {
   const root = repoWith({
-    "runtime/data/market-exchange-exclusions.json": JSON.stringify({ game: ["GameTagged"], consoleAdditions: [] }),
+    "runtime/data/market-exchange-exclusions.json": JSON.stringify({ game: ["GameTagged"], consoleAdditions: [], provenance: { gameCount: 1 } }),
     "runtime/data/market-seed-plan.json": JSON.stringify({ unsafe_template_ids: ["BotOnlyVariant"], rows: [] })
   });
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -66,7 +66,7 @@ test("an id that is only in the Market Bot's unsafe list is not swept; a game-ta
 });
 
 test("the game list status says when the list is unavailable, so the preview can say so", (t) => {
-  const good = repoWith({ "runtime/data/market-exchange-exclusions.json": JSON.stringify({ game: ["GameTagged"], consoleAdditions: [], provenance: { gameBuild: "9.9.9.9" } }) });
+  const good = repoWith({ "runtime/data/market-exchange-exclusions.json": JSON.stringify({ game: ["GameTagged"], consoleAdditions: [], provenance: { gameBuild: "9.9.9.9", gameCount: 1 } }) });
   const missing = mkdtempSync(join(tmpdir(), "excluded-set-"));
   const damaged = repoWith({ "runtime/data/market-exchange-exclusions.json": "{ not json" });
   t.after(() => { for (const root of [good, missing, damaged]) rmSync(root, { recursive: true, force: true }); });
