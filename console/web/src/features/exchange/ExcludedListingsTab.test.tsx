@@ -85,6 +85,7 @@ describe("ExcludedListingsTab", () => {
     let finish: (value: ExcludedListingsPreview) => void = () => {};
     vi.mocked(excludedListingsApi.preview).mockReturnValueOnce(new Promise<ExcludedListingsPreview>((resolve) => { finish = resolve; }));
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(excludedListingsApi.preview).toHaveBeenLastCalledWith({ refresh: true });
     await waitFor(() => expect((screen.getByRole("button", { name: "Cancel Listings" }) as HTMLButtonElement).disabled).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "Cancel Listings" }));
     expect(excludedListingsApi.apply).not.toHaveBeenCalled();
@@ -167,6 +168,7 @@ describe("ExcludedListingsTab", () => {
     vi.mocked(excludedListingsApi.preview).mockResolvedValue(preview());
     render(<ExcludedListingsTab onError={vi.fn()} />);
     expect(await screen.findByText(/waits in the exchange inventory until the seller collects it/)).toBeTruthy();
+    expect(screen.getByText(/to be checked in the game before the first real run/)).toBeTruthy();
     expect(screen.queryByText(/stays with the seller/)).toBeNull();
     expect(screen.getByText(/refund is an estimate/i)).toBeTruthy();
   });

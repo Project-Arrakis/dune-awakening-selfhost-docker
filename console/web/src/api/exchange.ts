@@ -184,6 +184,9 @@ export type ExcludedListingsResult = {
 };
 
 export const excludedListingsApi = {
-  preview: (params: { cancelWithoutFeeRefund?: boolean } = {}) => api<ExcludedListingsPreview>(`/api/exchange/excluded-listings${params.cancelWithoutFeeRefund ? "?cancelWithoutFeeRefund=1" : ""}`),
+  preview: (params: { cancelWithoutFeeRefund?: boolean; refresh?: boolean } = {}) => {
+    const query = [params.cancelWithoutFeeRefund ? "cancelWithoutFeeRefund=1" : "", params.refresh ? "refresh=1" : ""].filter(Boolean).join("&");
+    return api<ExcludedListingsPreview>(`/api/exchange/excluded-listings${query ? `?${query}` : ""}`);
+  },
   apply: (body: { confirmation: string; planHash: string; cancelWithoutFeeRefund: boolean; typedCount?: string }) => post<ExcludedListingsResult>("/api/exchange/excluded-listings/apply", body)
 };

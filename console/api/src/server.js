@@ -4932,12 +4932,14 @@ function excludedListingsContext() {
 
 async function excludedListingsPreviewRoute(req, res, url) {
   // Each preview reads the fee setting of every partition (one process each) unless the last minute's read is reused, and writes an audit row.
-  if (!applyMutationRateLimit(req, res, "exchange.sweep.preview")) return;
+  if (!applyMutationRateLimit(req, res, "exchange.sweep.preview", "previews")) return;
   try {
     const plan = await previewExcludedListings(excludedListingsContext(), {
       exchangeId: url.searchParams.get("exchangeId") || "",
       cancelWithoutFeeRefund: url.searchParams.get("cancelWithoutFeeRefund") === "1",
-      cacheFee: true
+      cacheFee: true,
+      // The Refresh button: read the fee setting again instead of reusing the last minute's read.
+      refresh: url.searchParams.get("refresh") === "1"
     });
     audit(config, req, "exchange.sweep", { op: "preview", ready: plan.totals?.ready, refused: plan.totals?.refused, ok: true });
     return json(res, 200, plan, { "cache-control": "private, no-store" });
@@ -10036,7 +10038,7 @@ async function handleOAuthCallback(req, res) {
   return html(res, 200, oauthReturnPage());
 }
 
-function applyMutationRateLimit(req, res, scope) {
+function applyMutationRateLimit(req, res, scope, what = "admin changes") {
   const sessionId = req.authSession?.id || "anonymous";
   // [Layer 3 integration audit fix, MEDIUM, issue #1040] For a request that
   // arrived over the Discord write bridge's Unix-domain-socket listener
@@ -10055,7 +10057,7 @@ function applyMutationRateLimit(req, res, scope) {
   const key = `${scope}:${sessionId}:${remoteIp}`;
   const limit = mutationRateLimiter.check(key);
   if (!limit.allowed) {
-    json(res, 429, { error: `Too many admin changes. Wait ${limit.retryAfterSeconds}s, then try again.` }, { "retry-after": String(limit.retryAfterSeconds) });
+    json(res, 429, { error: `Too many ${what}. Wait ${limit.retryAfterSeconds}s, then try again.` }, { "retry-after": String(limit.retryAfterSeconds) });
     return false;
   }
   mutationRateLimiter.record(key);

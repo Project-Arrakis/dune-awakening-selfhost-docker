@@ -410,10 +410,12 @@ async function loadFeeEntries(ctx, deps, partitionRows) {
 
 // The fee setting. The preview (the screen, Refresh) may use a read from the last minute; apply never does. A fee that could not
 // be read is never kept, so the next look tries again.
-async function readFeeSetting(ctx, deps, partitionRows, { exchangeId, useCache }) {
-  const key = exchangeId || "all";
+async function readFeeSetting(ctx, deps, partitionRows, { exchangeId, useCache, refresh = false }) {
+  // One entry per exchange and per set of partitions: a fee read for other partitions is not this one's.
+  const key = `${exchangeId || "all"}|${(partitionRows || []).map((p) => `${p.partition_id}:${p.map}:${p.server_id}`).join(",")}`;
   const at = Number(deps.now());
-  if (useCache) {
+  if (refresh) deps.feeCache.delete(key);
+  if (useCache && !refresh) {
     const hit = deps.feeCache.get(key);
     if (hit && at - hit.at >= 0 && at - hit.at < FEE_CACHE_MS) return hit.fee;
   }
@@ -442,7 +444,7 @@ export async function previewExcludedListings(ctx, options = {}) {
   const templateIds = excludedListingTemplateIds(config.repoRoot);
   const partitionRows = await readPartitionRows(db);
   const gameState = judgeGameState(partitionRows);
-  const fee = await readFeeSetting(ctx, deps, partitionRows || [], { exchangeId, useCache: options.cacheFee === true });
+  const fee = await readFeeSetting(ctx, deps, partitionRows || [], { exchangeId, useCache: options.cacheFee === true, refresh: options.refresh === true });
   const cancelCode = verifiedCancelCode(config.repoRoot, { table: deps.cancelCodeTable });
   const query = SELECT_LISTINGS.replace("%EXCHANGE%", exchangeId ? "and o.exchange_id = $2::bigint" : "");
   const result = await db.query(query, exchangeId ? [templateIds, exchangeId] : [templateIds]);
@@ -508,6 +510,36 @@ const ORDER_SNAPSHOT = `
   left join dune.items i on i.id = o.item_id
   where o.id = $1::bigint`;
 
+// What the game's cancel may write: the order's own rows (checked one by one below) and nothing else in the exchange tables.
+// The footprint is taken before and after the cancel: the row counts of the orders and completed tables (a new payment row of
+// anyone shows there), and a digest of the seller's OTHER listings, their sell rows and items, and of any completed row that
+// points back at this order (source or original order id; to_jsonb keeps this working if the game build names them differently).
+// A change by someone else's transaction on the seller's own rows in the same moment looks like the cancel's doing: the order is
+// then rolled back and reported, never guessed at.
+const FOOTPRINT = `
+  select (select count(*) from dune.dune_exchange_orders)::text as orders_total,
+         (select count(*) from dune.dune_exchange_fulfilled_orders)::text as fulfilled_total,
+         (select coalesce(md5(string_agg(to_jsonb(o)::text, '|' order by o.id)), '') from dune.dune_exchange_orders o
+           where o.owner_id = $2::bigint and o.id <> $1::bigint) as seller_orders,
+         (select coalesce(md5(string_agg(to_jsonb(s)::text, '|' order by s.order_id)), '') from dune.dune_exchange_sell_orders s
+           join dune.dune_exchange_orders o on o.id = s.order_id where o.owner_id = $2::bigint and o.id <> $1::bigint) as seller_sells,
+         (select coalesce(md5(string_agg(to_jsonb(i)::text, '|' order by i.id)), '') from dune.items i
+           join dune.dune_exchange_orders o on o.item_id = i.id where o.owner_id = $2::bigint and o.id <> $1::bigint) as seller_items,
+         (select coalesce(md5(string_agg(to_jsonb(f)::text, '|' order by to_jsonb(f)::text)), '') from dune.dune_exchange_fulfilled_orders f
+           where f.order_id <> $1::bigint
+             and (f.order_id in (select o.id from dune.dune_exchange_orders o where o.owner_id = $2::bigint)
+                  or (to_jsonb(f)->>'source_order_id') = $1::text or (to_jsonb(f)->>'original_order_id') = $1::text)) as seller_fulfilled`;
+
+function footprintDiffers(before, after) {
+  if (after.orders_total !== before.orders_total) return "dune_exchange_orders (rows were added or removed)";
+  if (BigInt(after.fulfilled_total) !== BigInt(before.fulfilled_total) + 1n) return "dune_exchange_fulfilled_orders (not exactly one new row)";
+  if (after.seller_orders !== before.seller_orders) return "dune_exchange_orders (the seller's other listings)";
+  if (after.seller_sells !== before.seller_sells) return "dune_exchange_sell_orders (the seller's other listings)";
+  if (after.seller_items !== before.seller_items) return "items (the seller's other listed items)";
+  if (after.seller_fulfilled !== before.seller_fulfilled) return "dune_exchange_fulfilled_orders (rows of the seller's other orders or pointing at this one)";
+  return "";
+}
+
 function snapshotDiffers(snapshot, row, templateIds) {
   const order = snapshot.order;
   const sell = snapshot.sell_order;
@@ -556,7 +588,9 @@ async function sweepOneOrder(ctx, row, { code, refund, templateIds, ledger }) {
       // of the game's cancel exactly as it went in (a cancel that touched it would make the Console's own credit a double one).
       const wallet = await tx.query(`select solari_balance::text as balance from dune.dune_exchange_users where owner_id = $1::bigint for update`, [row.ownerId]);
       if (fee !== "0" && wallet.rows.length === 0) return { outcome: "skipped", reason: "The seller has no exchange wallet, so the fee cannot be refunded." };
+      if (wallet.rows.length > 0 && wallet.rows[0].balance === null) return { outcome: "skipped", reason: "The seller's exchange wallet has no balance value (NULL), so it cannot be checked or credited. Nothing was written." };
       const balanceBefore = wallet.rows.length > 0 ? wallet.rows[0].balance : "";
+      const footprintBefore = (await tx.query(FOOTPRINT, [orderId, row.ownerId])).rows[0];
 
       // The ledger line goes in, and is flushed to disk, BEFORE the game's cancel runs: if it cannot be written, nothing is changed.
       try {
@@ -587,6 +621,9 @@ async function sweepOneOrder(ctx, row, { code, refund, templateIds, ledger }) {
       if (afterItem.item.stack_size !== snapshot.item.stack_size || afterItem.item.template_id !== snapshot.item.template_id) throw new Error("The game's cancel changed the item stack or template: rolled back.");
       const walletAfter = (await tx.query(`select solari_balance::text as balance from dune.dune_exchange_users where owner_id = $1::bigint`, [row.ownerId])).rows;
       if ((walletAfter.length > 0 ? walletAfter[0].balance : "") !== balanceBefore) throw new Error("The seller's wallet changed by the cancel (the game's cancel must not touch it, the Console credits the fee itself): rolled back.");
+      const footprintAfter = (await tx.query(FOOTPRINT, [orderId, row.ownerId])).rows[0];
+      const wrote = footprintDiffers(footprintBefore, footprintAfter);
+      if (wrote) throw new Error(`The game's cancel wrote other rows beyond the order's own completion (${wrote}): rolled back.`);
 
       let balanceAfter = balanceBefore;
       if (fee !== "0") {
@@ -662,7 +699,8 @@ async function withRunGuard(db, work) {
           alive: async () => {
             if (lost) return false;
             try { await tx.query("select 1"); return true; } catch (error) { lost = String(error?.message || "the guard connection failed"); return false; }
-          }
+          },
+          reason: () => redact(lost).slice(0, 160)
         };
         try { value = await work(guard); } catch (error) { captured = error; }
         finished = true;
@@ -678,7 +716,7 @@ async function withRunGuard(db, work) {
   if (outcome === "busy") throw new ExcludedListingsRefusal("sweep-running", "Another excluded-listings sweep is already running (from another Console process). Wait until it has finished.", 409);
   if (captured) throw captured;
   if (lost && value && typeof value === "object") {
-    value.warnings = [...(Array.isArray(value.warnings) ? value.warnings : []), "Guard lost during the run; a second sweep could have started. Check that no other sweep ran at the same time before running again."];
+    value.warnings = [...(Array.isArray(value.warnings) ? value.warnings : []), `Guard lost during the run; a second sweep could have started. Check that no other sweep ran at the same time before running again. Reason: ${redact(lost).slice(0, 160)}.`];
   }
   return value;
 }
@@ -745,7 +783,7 @@ async function applyLocked(ctx, deps, body, code, actor, guard) {
     if (!stopped && guard && !(await guard.alive())) {
       stopped = true;
       guardLost = true;
-      try { ledger.append({ kind: "guard", status: "lost" }); } catch { /* best effort */ }
+      try { ledger.append({ kind: "guard", status: "lost", reason: guard.reason() }); } catch { /* best effort */ }
     }
     if (stopped) {
       results.push({ ...publicRow(row), outcome: "not-attempted", reason: guardLost ? "The run guard was lost (guard lost), so no further order was started. Check that no other sweep is running, then run it again." : "An earlier order failed, so the run stopped. Fix the cause and run it again." });

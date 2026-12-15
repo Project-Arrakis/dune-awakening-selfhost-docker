@@ -34,12 +34,12 @@ export function ExcludedListingsTab({ onError }: Props) {
 
   // The server answers once for both modes (its rows say which are ready without a refund, and it gives each mode's plan hash),
   // so the refund tick is worked out here and never asks again: each ask makes the server read the fee of every partition.
-  const load = useCallback(async () => {
+  const load = useCallback(async (refresh = false) => {
     const current = ++requestId.current;
     setLoading(true);
     onError("");
     try {
-      const next = await excludedListingsApi.preview({});
+      const next = await excludedListingsApi.preview(refresh ? { refresh: true } : {});
       if (requestId.current === current) setPreview(next);
     } catch (error) {
       if (requestId.current === current) { setPreview(null); onError(errorText(error)); }
@@ -100,11 +100,11 @@ export function ExcludedListingsTab({ onError }: Props) {
   return (
     <div className="excluded-listings">
       <p className="action-help-note">
-        Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game&apos;s own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.
+        Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game&apos;s own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.
       </p>
 
       <div className="action-row">
-        <button onClick={() => void load()} disabled={loading || applying}>Refresh</button>
+        <button onClick={() => void load(true)} disabled={loading || applying}>Refresh</button>
         <label className="excluded-listings-check">
           <input type="checkbox" checked={withoutRefund} onChange={(event) => setWithoutRefund(event.target.checked)} disabled={applying} />
           Cancel without fee refund

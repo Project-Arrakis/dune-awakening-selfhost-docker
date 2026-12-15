@@ -129,8 +129,16 @@ test("the apply route is rate limited like every other admin change", async (t) 
 test("F8: the preview is rate limited too (each one reads the fee settings of every partition), separately from apply", async (t) => {
   await withConsole(t, async ({ call, cookie }) => {
     const statuses = [];
-    for (let n = 0; n < 30; n += 1) statuses.push((await call("GET", "/api/exchange/excluded-listings", { cookie })).status);
+    let limited = null;
+    for (let n = 0; n < 30; n += 1) {
+      const answer = await call("GET", "/api/exchange/excluded-listings", { cookie });
+      statuses.push(answer.status);
+      if (answer.status === 429 && !limited) limited = answer;
+    }
     assert.equal(statuses[0], 200);
     assert.ok(statuses.includes(429), `a 429 appears: ${statuses.join(",")}`);
+    // L6: a read is not an "admin change": its refusal has its own words.
+    assert.match(JSON.stringify(limited.body ?? limited.json ?? limited.text ?? ""), /Too many previews/);
+    assert.doesNotMatch(JSON.stringify(limited.body ?? limited.json ?? limited.text ?? ""), /admin changes/);
   });
 });

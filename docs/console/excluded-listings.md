@@ -12,8 +12,10 @@ can list.
 > ships empty, so apply is refused on every game build. Before any cancel code is added, the
 > cancel and a concurrent buy by a second player must be exercised with the game's REAL functions
 > on a test server with an operator in the game, and the result read back from the game, including
-> the seller's exchange wallet before and after the cancel (the Console assumes the cancel does not
-> touch it, and rolls the order back if it does). That test is arranged by the maintainers and is
+> every `dune_exchange_*` row of the seller before and after the cancel: orders, sell orders,
+> completed orders (any row that points back at the cancelled order), users (the wallet) and
+> the items. The Console assumes the cancel writes nothing but the order's own completion, and
+> rolls the order back if it does. That test is arranged by the maintainers and is
 > not part of this tool. Until then everything below that says
 > what the game does with a cancel is the Console's expectation, checked by the Console after every
 > cancel, not a verified fact. The tests of this repository use a stand-in for the game's cancel
@@ -47,7 +49,7 @@ Anything else is never selected, whatever its price or age.
 
 ## Preview (dry run)
 
-`GET /api/exchange/excluded-listings` writes nothing. For every selected order it shows the
+`GET /api/exchange/excluded-listings` writes nothing to the game database (the Console keeps an audit row of each call). For every selected order it shows the
 order number, the item, units listed and remaining, the per-unit price, the estimated listing
 fee, and either **ready** or **refused** with the reason. It shows no seller identifier of any
 kind: not a name, not an id, not a hash of the id (a hash of a small whole number can be
@@ -107,13 +109,16 @@ Then, in this order:
 
 1. **Ledger file.** The ledger file is created first (mode 600; a new folder is created mode 700, an
    existing folder such as the market-bot one keeps its mode, so the file's own mode is what protects
-   it). Its entry in the folder is flushed to disk. If it cannot be created, nothing is changed. The
+   it). Its entry in the folder is flushed to disk (best effort: a folder cannot be flushed on Windows). If it cannot be created, nothing is changed. The
    ledger is also written when the backup fails (the run is recorded as refused).
 2. **Backup.** A database backup is taken. There is no switch to skip it. If it fails, nothing is changed.
 3. **One transaction per order.** Each transaction waits at most 5 seconds for any lock and
-   30 seconds for any statement (the database pool's own, shorter client-side query timeout is lifted
-   for these transactions so the 30 seconds is what applies); an order that times out is rolled back
-   whole and skipped. The seller's exchange wallet is locked and read too, **in both modes**. The whole
+   30 seconds for any statement (for the statements of these transactions the database pool's own,
+   shorter client-side query timeout is replaced by one that is 5 seconds longer, so the server's 30
+   seconds is what applies; beginning, committing and rolling back keep the pool default); an order
+   that times out is rolled back whole and skipped. A connection that timed out on the client side is
+   destroyed, never handed to the next caller, so the server rolls the order back when the connection
+   closes. The seller's exchange wallet is locked and read too, **in both modes**. The whole
    listing is locked (the order, its sell order and its item row, `FOR UPDATE SKIP LOCKED`); if any of
    the three is held by something else the order is skipped as busy. The listing is checked again
    against the preview (including the order's revision number, when the game has one). The
@@ -123,7 +128,14 @@ Then, in this order:
    the never-purge time, there is **exactly one** completed row with the verified code, no sell
    order row is left, the item still exists with the same stack and template, and **the seller's
    wallet is exactly as it was before the cancel** (a cancel that credited or debited it would make the
-   Console's own credit a double one). Any other result rolls the order back and stops the run. The fee is credited to the seller's exchange wallet, the "applied" ledger line is
+   Console's own credit a double one), and **no other exchange row changed**: the number of rows in the
+   orders table is the same, the completed table has exactly one more row, and the seller's other
+   listings, their sell rows and items, and any completed row that points back at this order are
+   unchanged (a cancel that paid the seller through a new order and completed row would otherwise pass
+   every other check and double the credit). A write by someone else's transaction to the seller's own
+   other rows in the same moment looks the same and also rolls the order back; run it again. A wallet
+   with no balance value (NULL) is skipped before anything is written. Any other result rolls the order
+   back and stops the run. The fee is credited to the seller's exchange wallet, the "applied" ledger line is
    written, and the transaction commits; the "committed" line follows.
 4. The run stops on the first failure. Orders after it are reported as not attempted. Running
    it again is safe: finished orders are no longer selected.
@@ -145,7 +157,11 @@ and the operator must check the order in the game and in the fulfilled-orders ta
   the guard's connection is still alive; if it is not (a database that kills idle transactions, a
   pooler, the network), no further order is started, the orders already committed are reported as
   usual, and the result carries the warning "Guard lost during the run; a second sweep could have
-  started". The same warning appears when only the guard's final close fails after a complete run.
+  started", followed by the reason the database connection gave (the ledger line of the loss carries it
+  too). The same warning appears when only the guard's final close fails after a complete run. A
+  database connection of an order that dies (a Postgres restart, a terminated backend, a network drop)
+  no longer ends the Console process: the order is reported failed (or unknown when the commit was under
+  way), the connection is destroyed and the run stops.
 
 ### The cancel code
 
@@ -157,8 +173,8 @@ is added only after the code is read from a real in-game cancel on that build (s
 
 ## What a seller sees
 
-Each seller finds the item under **Collected** in the Exchange screen and the fee refund under
-**Take Solari**. Nothing is delivered to a backpack. Open exchange windows may need to be
+Expected, and to be checked in the game before the first real run: each seller finds the item under
+**Collected** in the Exchange screen and the fee refund under **Take Solari**. Nothing is delivered to a backpack. Open exchange windows may need to be
 reopened. The result panel repeats this.
 
 ## The way back: backup, ledger and what undoing means
@@ -190,8 +206,8 @@ the result checks, the ledger, the refusal rules and the estimate label.
 
 ## Access
 
-Both routes need the owner or admin tier (`exchange:sweep-read`, `exchange:sweep-write`). They
-are interactive-only: no API key can be granted them, at any level. Apply is audited and
-rate-limited. The default admin policy grants `exchange:*`, so admins hold both actions; a custom
+Both routes are interactive-only: no API key can be granted them, at any level
+(`exchange:sweep-read`, `exchange:sweep-write`). Owner and admin hold them by default. Apply and the
+preview are both audited and rate-limited (a rate-limited preview answers "Too many previews"). The default admin policy grants `exchange:*`, so admins hold both actions; a custom
 tier policy that allows `exchange:*` (or `*`) gets them as well when it upgrades, because
 policies match by pattern. Remove them from such a tier with an explicit deny.
