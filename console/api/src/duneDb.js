@@ -8696,7 +8696,7 @@ export async function unlockCraftingRecipe(db, id, { recipeId }) {
 }
 
 // The recipe ids that have a node in the game's tech tree (game 1.6.0 files). A missing or unreadable file gives an
-// empty set and a warning, like every other bundled data file: the research tests then fall back to observed keys.
+// empty set and a warning, like every other bundled data file: nodes are then found from observed keys only.
 export function loadBundledResearchRecipeIds(url = new URL("./duneDb/researchRecipeNodes.json", import.meta.url)) {
   try {
     const ids = JSON.parse(readFileSync(url, "utf8")).recipeIds;
