@@ -158,7 +158,7 @@ export function BaseWaterTab({ baseId, autoRefill, refreshToken, onCargoChange }
                 <dd>{container.count.toLocaleString()}</dd>
                 <dt>Water Volume</dt>
                 {container.capacityKnown === false
-                  ? <dd>{waterVolumeFormat.format(container.stored / 1000)} L (capacity unknown)</dd>
+                  ? <dd>{`${waterVolumeFormat.format(container.stored / 1000)} L`} (capacity unknown)</dd>
                   : <>
                     <dd>{waterVolume(container.stored, container.capacity)}</dd>
                     <dt>Water Fill</dt>

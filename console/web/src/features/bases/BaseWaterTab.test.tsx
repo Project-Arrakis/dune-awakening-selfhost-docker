@@ -128,10 +128,10 @@ describe("BaseWaterTab capacity unknown", () => {
     render(<BaseWaterTab baseId="1006" autoRefill={AUTO_REFILL} />);
 
     expect(await screen.findByText("Small Insulated Cistern")).toBeInTheDocument();
-    expect(screen.getByText("300 (capacity unknown)")).toBeInTheDocument();
+    expect(screen.getByText("0.3 L (capacity unknown)")).toBeInTheDocument();
     expect(screen.queryByText("300 / 0")).toBeNull();
     // Only the known card draws a fill bar and a percent.
     expect(screen.getAllByText("Water Fill")).toHaveLength(1);
-    expect(screen.getByText("1,250 / 5,000")).toBeInTheDocument();
+    expect(screen.getByText("1.25 / 5 L")).toBeInTheDocument();
   });
 });
