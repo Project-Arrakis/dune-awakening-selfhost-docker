@@ -225,7 +225,7 @@ test("offline Give validates the combined backpack demand before writing any row
     }
     await pool.query("update dune.inventories set max_item_volume=0.30");
     const result = await give([1, 1]);
-    assert.equal(result.status, 200);
+    assert.equal(result.status, 200, JSON.stringify(result.data));
     assert.equal(result.data.results[0].gradeIgnored, 4);
     assert.deepEqual((await pool.query("select quality_level::int as grade from dune.items")).rows, [{ grade: 0 }, { grade: 0 }]);
   }, BACKPACK_SCHEMA);
@@ -240,7 +240,8 @@ test("repeat a 1000 granite grant after unloading the backpack, with no partial 
     const give = () => request("/api/players/71001/give-items", { items: [{ itemId: "Stone", quantity: 1000, quality: 0 }] });
     const contents = async () => (await pool.query("select stack_size::int as qty, quality_level::int as grade from dune.items where template_id='Stone'")).rows;
     for (let i = 0; i < 5; i++) {
-      assert.equal((await give()).status, 200);
+      const first = await give();
+      assert.equal(first.status, 200, JSON.stringify(first.data));
       if (i === 0) assert.equal((await give()).status, 400);
       assert.deepEqual(await contents(), [{ qty: 500, grade: 0 }, { qty: 500, grade: 0 }]);
       await pool.query("delete from dune.items where inventory_id=9001");
