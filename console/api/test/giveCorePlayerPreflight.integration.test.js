@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { giveItemToPlayer, planPlayerBackpackFit, preflightPlayerGive } from "../src/duneDb.js";
+import { giveItemToPlayer, planPlayerBackpackFit, playerGiveItemUnitVolume, preflightPlayerGive } from "../src/duneDb.js";
 import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
 import { BACKPACK, PLAYER_ACTOR, resetPlayerFixture, snapshotRows } from "../test-support/giveCoreGolden.js";
 
@@ -124,7 +124,16 @@ test("planPlayerBackpackFit accumulates slots and volume and names the first ent
   );
 });
 
-test("planPlayerBackpackFit says when items of unknown volume make the real room smaller", () => {
+test("planPlayerBackpackFit: a backpack holding an item of unknown volume is refused exactly, and warned about in the best-effort check", () => {
   const state = { maxItemCount: 0, maxItemVolume: 20, currentCount: 3, currentVolume: 19.9, unknownTemplates: ["Mystery_Item"] };
-  assert.throws(() => planPlayerBackpackFit(state, [{ templateId: "ScrapMetal", quantity: 10 }]), /items of unknown volume, so the real room is smaller/);
+  assert.throws(() => planPlayerBackpackFit(state, [{ templateId: "ScrapMetal", quantity: 10 }]), /holds an item with no known volume, so its free volume cannot be calculated safely/);
+  assert.throws(() => planPlayerBackpackFit(state, [{ templateId: "ScrapMetal", quantity: 10 }], { live: true }), /items of unknown volume, so the real room is smaller/);
+  // An item with zero or unknown volume is not constrained by volume at all, even in that backpack: only slots and stack size apply.
+  assert.doesNotThrow(() => planPlayerBackpackFit(state, [{ templateId: "Polarcap_ColdProtection_Consumable_T2", quantity: 10 }]));
+});
+
+test("playerGiveItemUnitVolume is the single rule: positive catalog volume constrains, zero or unknown does not", () => {
+  assert.equal(playerGiveItemUnitVolume("ScrapMetal"), 0.15);
+  assert.equal(playerGiveItemUnitVolume("Polarcap_ColdProtection_Consumable_T2"), 0);
+  assert.equal(playerGiveItemUnitVolume("No_Such_Template_Xyz"), 0);
 });

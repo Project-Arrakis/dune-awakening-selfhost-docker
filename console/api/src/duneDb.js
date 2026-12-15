@@ -17123,6 +17123,14 @@ export async function flushWaterRefills(db, repoRoot, { now = Date.now, ignoreRe
 // (options.mergeable, a Set of template ids) is not refused for slots, because it may merge instead of taking a new slot.
 // entries: [{ templateId, quantity }] in the order they will be given; slots and volume accumulate across entries.
 // Throws an Error (with entryIndex) at the FIRST entry that does not fit. Returns the planned stack rows per entry.
+// The ONE place that decides whether volume constrains a player give of this item (operator decision, 2026-12-15, same rule as the
+// container give): the catalog's per-unit volume when it is positive; 0 when the item's volume is zero or unknown, which means volume
+// does not constrain it and only the slot and stack-size checks apply.
+export function playerGiveItemUnitVolume(templateId) {
+  const unit = resolvedItemUnitVolume(templateId, null);
+  return unit !== null && unit > 0 ? unit : 0;
+}
+
 export function planPlayerBackpackFit(state, entries, { live = false, mergeable = new Set() } = {}) {
   const maxItemCount = Number(state.maxItemCount) || 0;
   const maxItemVolume = Number(state.maxItemVolume) || 0;
@@ -17148,18 +17156,23 @@ export function planPlayerBackpackFit(state, entries, { live = false, mergeable 
       const free = Math.max(0, maxItemCount - currentCount);
       refuse(`it needs ${rows.toLocaleString("en-US")} free item slot${rows === 1 ? "" : "s"}, but the player's backpack has ${free.toLocaleString("en-US")} free of ${maxItemCount.toLocaleString("en-US")}.`);
     }
-    const unitVolume = resolvedItemUnitVolume(templateId, null);
-    let volume = 0;
-    if (unitVolume !== null && unitVolume > 0) {
-      volume = unitVolume * quantity;
-      if (maxItemVolume > 0 && quantityThatFitsByVolume(maxItemVolume, currentVolume, unitVolume) < quantity) {
+    // BOTH checks apply and the give fails if EITHER fails (the container give's rule): the slot check above, and this volume check,
+    // which only constrains an item with a positive catalog volume (see playerGiveItemUnitVolume).
+    const unitVolume = playerGiveItemUnitVolume(templateId);
+    const volumeChecked = maxItemVolume > 0 && unitVolume > 0;
+    const volume = unitVolume * quantity;
+    if (volumeChecked) {
+      // As in the container give: a backpack holding an item of unknown volume has a volume total that cannot be calculated, so the
+      // exact (database) path refuses; the best-effort live check can only warn that the real room is smaller.
+      if (heldUnknown && !live) refuse("the player's backpack holds an item with no known volume, so its free volume cannot be calculated safely.");
+      if (quantityThatFitsByVolume(maxItemVolume, currentVolume, unitVolume) < quantity) {
         const free = Math.max(0, maxItemVolume - currentVolume);
         refuse(`it needs ${fmt(volume)} volume, but the player's backpack has ${fmt(free)} free of ${fmt(maxItemVolume)}${heldUnknown ? " (and it holds items of unknown volume, so the real room is smaller)" : ""}.`);
       }
     }
     currentCount += rows;
     currentVolume += volume;
-    planned.push({ templateId, quantity, stacks: plan.stacks, volume, volumeChecked: maxItemVolume > 0 && unitVolume !== null && unitVolume > 0 });
+    planned.push({ templateId, quantity, stacks: plan.stacks, volume, volumeChecked });
   }
   return { planned, state: { maxItemCount, maxItemVolume, currentCount, currentVolume, volumeIncomplete: heldUnknown } };
 }
