@@ -175,7 +175,7 @@ test("a set that does not fit the backpack is refused whole, naming the first it
   assert.equal(seen[0].current, OFFLINE);
 });
 
-test("a set that fits the backpack is granted whole, and an item known only by name is left out of the check", async () => {
+test("a set that fits the backpack is granted whole, and every item with a resolved template is in the check", async () => {
   const { calls, grant } = spyGrant();
   let entriesSeen = null;
   const outcome = await runGiveItemsSet({
@@ -184,7 +184,8 @@ test("a set that fits the backpack is granted whole, and an item known only by n
   });
   assert.equal(outcome.status, 200);
   assert.equal(calls.length, 2);
-  assert.ok(entriesSeen.length >= 1 && entriesSeen.every((entry) => entry.templateId));
+  assert.equal(entriesSeen.length, 2);
+  assert.ok(entriesSeen.every((entry) => entry.templateId && Number.isInteger(entry.quantity)));
 });
 
 test("a pre-flight that fails for any other reason is not swallowed by the set", async () => {

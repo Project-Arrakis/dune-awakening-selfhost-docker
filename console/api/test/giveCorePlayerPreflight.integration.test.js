@@ -93,16 +93,22 @@ inDatabase("real PostgreSQL (a): a refused augmented give writes no augment slot
   assert.equal(JSON.stringify(await snapshotRows(pool)), before, "no row of any table changed");
 });
 
-inDatabase("real PostgreSQL (a): the best-effort pre-flight refuses the same sets without taking a lock", async (pool) => {
-  await backpack(pool, "max_item_count = 4, max_item_volume = 40");
+inDatabase("real PostgreSQL (a): the best-effort pre-flight refuses a set that needs more slots, and lets a merge into a partial stack pass", async (pool) => {
+  await backpack(pool, "max_item_count = 3, max_item_volume = 1000"); // 2 used, 1 free
   const fits = await preflightPlayerGive(pool, PLAYER_ACTOR, [{ templateId: "ScrapMetal", quantity: 66 }]);
   assert.equal(fits.checked, true);
-  // 66 ScrapMetal fit by volume alone; with the next item the SET needs a third row but only 2 are free.
+  // ScrapMetal 100 of 500 is a partial stack, so a live ScrapMetal give may merge into it and needs no new slot; each AzuriteOre needs one.
   await assert.rejects(
-    () => preflightPlayerGive(pool, PLAYER_ACTOR, [{ templateId: "ScrapMetal", quantity: 10 }, { templateId: "MagnetiteOre", quantity: 1 }, { templateId: "MagnetiteOre", quantity: 1 }]),
-    (error) => error.entryIndex === 2 && /needs 1 free item slot, but the player's backpack has 0 free of 4/.test(error.message)
+    () => preflightPlayerGive(pool, PLAYER_ACTOR, [{ templateId: "ScrapMetal", quantity: 10 }, { templateId: "AzuriteOre", quantity: 1 }, { templateId: "AzuriteOre", quantity: 1 }]),
+    (error) => error.entryIndex === 2 && /needs 1 free item slot, but the player's backpack has 0 free of 3/.test(error.message)
   );
   assert.deepEqual(await preflightPlayerGive(pool, 999999, [{ templateId: "ScrapMetal", quantity: 1 }]), { checked: false });
+});
+
+inDatabase("real PostgreSQL (a): the best-effort pre-flight does not apply the stack-row cap (the console inserts no rows)", async (pool) => {
+  await backpack(pool, "max_item_count = 0, max_item_volume = 0");
+  const result = await preflightPlayerGive(pool, PLAYER_ACTOR, [{ templateId: "ScrapMetal", quantity: 1000000 }]);
+  assert.equal(result.checked, true);
 });
 
 // The pure planner: slots and volume accumulate across entries and the first entry that does not fit is the one named.

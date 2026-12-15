@@ -17118,15 +17118,18 @@ export async function flushWaterRefills(db, repoRoot, { now = Date.now, ignoreRe
 // counted, so the volume check uses only the volume that is known, which is a LOWER bound: a give that already
 // exceeds the limit on that bound is refused, one that fits on it is allowed (the real room may be smaller).
 // state: { maxItemCount, maxItemVolume, currentCount, currentVolume, unknownTemplates }
+// options.live (the best-effort check of a live game-command grant, where the console inserts no rows and the game may merge into a
+// partial stack it already holds): the row cap is not applied, and an entry whose template has a partial stack in the backpack
+// (options.mergeable, a Set of template ids) is not refused for slots, because it may merge instead of taking a new slot.
 // entries: [{ templateId, quantity }] in the order they will be given; slots and volume accumulate across entries.
 // Throws an Error (with entryIndex) at the FIRST entry that does not fit. Returns the planned stack rows per entry.
-export function planPlayerBackpackFit(state, entries) {
+export function planPlayerBackpackFit(state, entries, { live = false, mergeable = new Set() } = {}) {
   const maxItemCount = Number(state.maxItemCount) || 0;
   const maxItemVolume = Number(state.maxItemVolume) || 0;
   let currentCount = Number(state.currentCount) || 0;
   let currentVolume = Number(state.currentVolume) || 0;
   const heldUnknown = Array.isArray(state.unknownTemplates) && state.unknownTemplates.length > 0;
-  const fmt = (value) => Number(Number(value).toFixed(2)).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const fmt = (value) => Number(Number(value).toFixed(3)).toLocaleString("en-US", { maximumFractionDigits: 3 });
   const planned = [];
   for (const [entryIndex, entry] of entries.entries()) {
     const templateId = String(entry.templateId || "");
@@ -17138,8 +17141,9 @@ export function planPlayerBackpackFit(state, entries) {
       throw error;
     };
     const plan = planStackRows(quantity, maxStackSizeForTemplate(templateId), Infinity);
-    if (plan.clamped) refuse(`it needs more than ${MAX_STACK_ROWS_PER_OPERATION} stack rows. Give a smaller quantity or split it into several grants.`);
-    const rows = plan.stacks.length;
+    if (plan.clamped && !live) refuse(`it needs more than ${MAX_STACK_ROWS_PER_OPERATION.toLocaleString("en-US")} stack rows. Give a smaller quantity or split it into several grants.`);
+    const mayMerge = live && mergeable.has(templateId);
+    const rows = mayMerge ? 0 : (plan.clamped ? Math.ceil(quantity / Math.max(1, maxStackSizeForTemplate(templateId) || quantity)) : plan.stacks.length);
     if (maxItemCount > 0 && currentCount + rows > maxItemCount) {
       const free = Math.max(0, maxItemCount - currentCount);
       refuse(`it needs ${rows.toLocaleString("en-US")} free item slot${rows === 1 ? "" : "s"}, but the player's backpack has ${free.toLocaleString("en-US")} free of ${maxItemCount.toLocaleString("en-US")}.`);
@@ -17190,8 +17194,15 @@ export async function preflightPlayerGive(db, playerActorId, entries) {
     order by id
     limit 1`, [target]);
   if (!inventory.rows[0]) return { checked: false };
-  const state = await readPlayerBackpackState(db, inventory.rows[0], null);
-  const { planned } = planPlayerBackpackFit(state, entries);
+  const itemColumns = await columnsFor(db, "items");
+  const state = await readPlayerBackpackState(db, inventory.rows[0], itemColumns);
+  // A partial stack of the same template may take the quantity instead of a new slot (the game may merge a live give).
+  const held = await db.query("select template_id, stack_size from dune.items where inventory_id = $1", [inventory.rows[0].id]);
+  const mergeable = new Set(held.rows.filter((row) => {
+    const max = maxStackSizeForTemplate(String(row.template_id || ""));
+    return max > 0 && Number(row.stack_size) < max;
+  }).map((row) => String(row.template_id)));
+  const { planned } = planPlayerBackpackFit(state, entries, { live: true, mergeable });
   return { checked: true, planned };
 }
 

@@ -8808,9 +8808,10 @@ async function giveSingleItemRoute(req, res, path, operation) {
       ? resolveCatalogItem(config.repoRoot, { itemId: body.itemId })
       : resolveCatalogItem(config.repoRoot, { itemName: body.itemName });
     if (!itemRequiresDatabaseGrant(resolved) && !(body.augments && body.augments.length > 0)) {
-      if (resolved.itemId) {
+      const wanted = Number(body.quantity ?? 1);
+      if (resolved.itemId && Number.isInteger(wanted) && wanted >= 1 && wanted <= 1000000) {
         try {
-          await preflightPlayerGive(target, [{ templateId: resolved.itemId, quantity: Number(body.quantity ?? 1) }]);
+          await preflightPlayerGive(target, [{ templateId: resolved.itemId, quantity: wanted }]);
         } catch (error) {
           const message = redact(`Nothing was given: ${error.message}`);
           audit(config, req, operation === "adminGiveItemId" ? "players.give-item-id" : "players.give-item", { playerId, ok: false, error: message });
@@ -9134,11 +9135,11 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
   }
   const command = buildDuneArgs(operation, payload);
   if (config.mockMode) return { ok: true, operation, command, gradeIgnored };
-  if (resolved.itemId) {
+  if (resolved.itemId && Number.isInteger(Number(payload.quantity)) && Number(payload.quantity) >= 1 && Number(payload.quantity) <= 1000000) {
     try {
       await preflightPlayerGive(target, [{ templateId: resolved.itemId, quantity: Number(payload.quantity) }]);
     } catch (error) {
-      throw new Error(`Nothing was given: ${error.message}`);
+      throw new Error(`This item was not given: ${error.message}`);
     }
   }
   const result = await runDune(config, command);
