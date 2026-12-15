@@ -6001,7 +6001,7 @@ test("container item add takes the inventory lock before reading capacity and po
   // before the lock would let two adders compute the same next index.
   const lockAt = calls.findIndex((call) => call.text.includes("for update of inv"));
   const countAt = calls.findIndex((call) => call.text.includes("count(*)::int as count"));
-  const positionAt = calls.findIndex((call) => call.text.includes("max(position_index)"));
+  const positionAt = calls.findIndex((call) => call.text === "select position_index from dune.items where inventory_id = $1");
   assert.ok(lockAt >= 0 && countAt > lockAt, "capacity read must follow the lock");
   assert.ok(positionAt > lockAt, "position read must follow the lock");
 });
@@ -6238,7 +6238,7 @@ test("container item add reads the volume only after taking the inventory lock",
   });
   await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
   const lockAt = calls.findIndex((call) => call.text.includes("for update of inv"));
-  const volumeAt = calls.findIndex((call) => /select template_id, stack_size, (volume_override|null::real as volume_override)? from dune\.items/.test(call.text));
+  const volumeAt = calls.findIndex((call) => /select template_id, stack_size(, volume_override)? from dune\.items/.test(call.text));
   assert.ok(lockAt >= 0 && volumeAt > lockAt, "volume read must follow the lock");
 });
 

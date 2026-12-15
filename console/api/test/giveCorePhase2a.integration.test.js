@@ -54,7 +54,7 @@ const LABELS = [
   ["playerLock", /where actor_id = \$1 and inventory_type = 0[\s\S]*for update/],
   ["playerResolve", /from dune\.actors a\s+left join dune\.player_state/],
   ["count", /select count\(\*\)::int as count from dune\.items where inventory_id = \$1/],
-  ["volume", /select template_id, stack_size, (?:volume_override|null::real as volume_override) from dune\.items where inventory_id = \$1/],
+  ["volume", /select template_id, stack_size(?:, volume_override)? from dune\.items where inventory_id = \$1/],
   ["positions", /^\s*select position_index from dune\.items where inventory_id = \$1\s*$/],
   ["maxPosition", /coalesce\(max\(position_index\), -1\)::int \+ 1/],
   ["rollPayload", /stats \? 'FAugmentItemStats'/],

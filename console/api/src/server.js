@@ -9153,7 +9153,6 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
       ...gradeNotice,
       operation: "dbGiveItemToPlayer",
       item: { ...payload, quality: databaseGrade },
-      gradeIgnored,
       result,
       warning: result?.requiresRelog
         ? (rankedSchematic
@@ -9172,7 +9171,6 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
     published: liveItemGrantPublished(result),
     operation,
     item: payload,
-    gradeIgnored,
     stdout: result.stdout,
     stderr: result.stderr,
     exitCode: result.code,
