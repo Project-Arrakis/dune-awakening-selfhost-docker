@@ -14102,7 +14102,7 @@
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
         "line": 110,
         "nearby": [
-          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
           "Refresh",
           "Reading Listings",
           "Unsupported by this game database."
@@ -41478,7 +41478,7 @@
         "nearby": [
           "Failed, rolled back",
           "Unknown, check this order",
-          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
           "Refresh"
         ]
       }
@@ -45994,7 +45994,7 @@
         ]
       }
     ],
-    "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.": [
+    "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.": [
       {
         "file": "console/web/src/features/exchange/ExcludedListingsTab.tsx",
         "line": 103,
@@ -49444,7 +49444,7 @@
         "line": 107,
         "nearby": [
           "Not attempted",
-          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
           "Cancel without fee refund",
           "Reading Listings"
         ]
@@ -67506,7 +67506,7 @@
           "Skipped, nothing written",
           "Failed, rolled back",
           "Not attempted",
-          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. The item is not moved: it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes."
+          "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes."
         ]
       }
     ],
