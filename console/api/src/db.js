@@ -234,7 +234,10 @@ export function createDb(config) {
         try { await client.query("rollback"); } catch (rollbackError) { discard = discard || rollbackError; }
       }
       if (ranDdl) schemaCache.invalidate();
-      throw transactionError(error);
+      // After the connection itself failed, pg answers every later query with "Client has encountered a connection error and is
+      // not queryable", which hides what happened: report the connection's own error (its cause) instead.
+      const notQueryable = /not queryable/i.test(String(error?.message || ""));
+      throw transactionError(notQueryable && discard && discard !== error ? discard : error);
     } finally {
       client.removeListener("error", onClientError);
       client.release(discard || undefined);

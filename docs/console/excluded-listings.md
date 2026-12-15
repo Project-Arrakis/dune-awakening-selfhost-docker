@@ -15,7 +15,9 @@ can list.
 > every `dune_exchange_*` row of the seller before and after the cancel: orders, sell orders,
 > completed orders (any row that points back at the cancelled order), users (the wallet) and
 > the items. The Console assumes the cancel writes nothing but the order's own completion, and
-> rolls the order back if it does. That test is arranged by the maintainers and is
+> rolls the order back if it does. Before that test, run `EXPLAIN` on the Console's footprint queries
+> (`FOOTPRINT_DIGEST` and `WRITTEN_BY_THIS_TRANSACTION` in the service) on a realistically sized
+> exchange, because they run while the seller's wallet row is locked. That test is arranged by the maintainers and is
 > not part of this tool. Until then everything below that says
 > what the game does with a cancel is the Console's expectation, checked by the Console after every
 > cancel, not a verified fact. The tests of this repository use a stand-in for the game's cancel
@@ -128,12 +130,16 @@ Then, in this order:
    the never-purge time, there is **exactly one** completed row with the verified code, no sell
    order row is left, the item still exists with the same stack and template, and **the seller's
    wallet is exactly as it was before the cancel** (a cancel that credited or debited it would make the
-   Console's own credit a double one), and **no other exchange row changed**: the number of rows in the
-   orders table is the same, the completed table has exactly one more row, and the seller's other
-   listings, their sell rows and items, and any completed row that points back at this order are
-   unchanged (a cancel that paid the seller through a new order and completed row would otherwise pass
-   every other check and double the credit). A write by someone else's transaction to the seller's own
-   other rows in the same moment looks the same and also rolls the order back; run it again. A wallet
+   Console's own credit a double one), and **the cancel wrote nothing else in the exchange tables**: the
+   rows that carry this transaction's own id (`xmin`) in the orders, sell-order, completed-order and
+   wallet tables are only the order's own row and its own completed row (a cancel that paid the seller
+   through a new order and completed row would otherwise pass every other check and double the credit),
+   and the seller's other listings, their sell rows and items are unchanged. Other players listing,
+   buying or expiring orders while the cancel runs is not counted against it, because only rows this
+   transaction wrote are looked at; the transaction id is `txid_current()` cut to 32 bits. Rows written
+   inside a subtransaction (a plpgsql block with an `EXCEPTION` part) carry another id and are only
+   seen through the seller digests. A write by someone else's transaction to the seller's own other
+   rows in the same moment still looks like the cancel's and rolls the order back; run it again. A wallet
    with no balance value (NULL) is skipped before anything is written. Any other result rolls the order
    back and stops the run. The fee is credited to the seller's exchange wallet, the "applied" ledger line is
    written, and the transaction commits; the "committed" line follows.
@@ -161,7 +167,10 @@ and the operator must check the order in the game and in the fulfilled-orders ta
   too). The same warning appears when only the guard's final close fails after a complete run. A
   database connection of an order that dies (a Postgres restart, a terminated backend, a network drop)
   no longer ends the Console process: the order is reported failed (or unknown when the commit was under
-  way), the connection is destroyed and the run stops.
+  way), the connection is destroyed and the run stops, with the connection's own error as the reason. A
+  commit that times out on the client side is ambiguous for every caller of the shared database helper
+  (the operation may be reported as failed although the commit happened); that is not new, and the sweep
+  reports it as unknown.
 
 ### The cancel code
 

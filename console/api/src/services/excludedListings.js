@@ -511,32 +511,40 @@ const ORDER_SNAPSHOT = `
   where o.id = $1::bigint`;
 
 // What the game's cancel may write: the order's own rows (checked one by one below) and nothing else in the exchange tables.
-// The footprint is taken before and after the cancel: the row counts of the orders and completed tables (a new payment row of
-// anyone shows there), and a digest of the seller's OTHER listings, their sell rows and items, and of any completed row that
-// points back at this order (source or original order id; to_jsonb keeps this working if the game build names them differently).
-// A change by someone else's transaction on the seller's own rows in the same moment looks like the cancel's doing: the order is
-// then rolled back and reported, never guessed at.
-const FOOTPRINT = `
-  select (select count(*) from dune.dune_exchange_orders)::text as orders_total,
-         (select count(*) from dune.dune_exchange_fulfilled_orders)::text as fulfilled_total,
-         (select coalesce(md5(string_agg(to_jsonb(o)::text, '|' order by o.id)), '') from dune.dune_exchange_orders o
+// Two checks, neither of which counts whole tables (the game is live, so players list, buy and expire orders all the time and
+// a table-wide count would blame the cancel for them):
+//  - WRITTEN BY THIS TRANSACTION: a row version made by this transaction carries its transaction id in xmin, so after the cancel
+//    the exchange tables are asked for rows with that xmin. Allowed: the order's own row (updated) and its own completed row;
+//    anything else (another order, a sell row, another completed row, any wallet) is the cancel writing where it must not.
+//    The id is txid_current() cut to 32 bits, which works on every supported Postgres (pg_current_xact_id()::xid needs 13).
+//    Limit: rows written inside a subtransaction (a plpgsql block with EXCEPTION) carry the subtransaction's id and are not seen
+//    here; the seller digests below still are. The scans are sequential (xmin has no index) over the small exchange tables only,
+//    never the items table.
+//  - DELETED OR CHANGED BY ANYONE: a digest of the seller's OTHER listings, their sell rows and their items before and after.
+//    A write by someone else's transaction to those rows in the same moment looks like the cancel's doing: the order is then
+//    rolled back and reported, never guessed at.
+const FOOTPRINT_DIGEST = `
+  select (select coalesce(md5(string_agg(to_jsonb(o)::text, '|' order by o.id)), '') from dune.dune_exchange_orders o
            where o.owner_id = $2::bigint and o.id <> $1::bigint) as seller_orders,
          (select coalesce(md5(string_agg(to_jsonb(s)::text, '|' order by s.order_id)), '') from dune.dune_exchange_sell_orders s
            join dune.dune_exchange_orders o on o.id = s.order_id where o.owner_id = $2::bigint and o.id <> $1::bigint) as seller_sells,
          (select coalesce(md5(string_agg(to_jsonb(i)::text, '|' order by i.id)), '') from dune.items i
-           join dune.dune_exchange_orders o on o.item_id = i.id where o.owner_id = $2::bigint and o.id <> $1::bigint) as seller_items,
-         (select coalesce(md5(string_agg(to_jsonb(f)::text, '|' order by to_jsonb(f)::text)), '') from dune.dune_exchange_fulfilled_orders f
-           where f.order_id <> $1::bigint
-             and (f.order_id in (select o.id from dune.dune_exchange_orders o where o.owner_id = $2::bigint)
-                  or (to_jsonb(f)->>'source_order_id') = $1::text or (to_jsonb(f)->>'original_order_id') = $1::text)) as seller_fulfilled`;
+           join dune.dune_exchange_orders o on o.item_id = i.id where o.owner_id = $2::bigint and o.id <> $1::bigint) as seller_items`;
+const OWN_XID = `select (txid_current() & 4294967295)::text as xid`;
+const WRITTEN_BY_THIS_TRANSACTION = `
+  select (select count(*)::int from dune.dune_exchange_orders t where t.xmin = $2::xid and t.id <> $1::bigint) as orders,
+         (select count(*)::int from dune.dune_exchange_sell_orders t where t.xmin = $2::xid) as sells,
+         (select count(*)::int from dune.dune_exchange_fulfilled_orders t where t.xmin = $2::xid and t.order_id <> $1::bigint) as fulfilled,
+         (select count(*)::int from dune.dune_exchange_users t where t.xmin = $2::xid) as users`;
 
-function footprintDiffers(before, after) {
-  if (after.orders_total !== before.orders_total) return "dune_exchange_orders (rows were added or removed)";
-  if (BigInt(after.fulfilled_total) !== BigInt(before.fulfilled_total) + 1n) return "dune_exchange_fulfilled_orders (not exactly one new row)";
+function footprintDiffers(before, after, written) {
+  if (written.orders > 0) return "dune_exchange_orders (rows other than the order's own)";
+  if (written.sells > 0) return "dune_exchange_sell_orders (a sell row written)";
+  if (written.fulfilled > 0) return "dune_exchange_fulfilled_orders (a completed row of another order)";
+  if (written.users > 0) return "dune_exchange_users (a wallet written before the Console's own credit)";
   if (after.seller_orders !== before.seller_orders) return "dune_exchange_orders (the seller's other listings)";
   if (after.seller_sells !== before.seller_sells) return "dune_exchange_sell_orders (the seller's other listings)";
   if (after.seller_items !== before.seller_items) return "items (the seller's other listed items)";
-  if (after.seller_fulfilled !== before.seller_fulfilled) return "dune_exchange_fulfilled_orders (rows of the seller's other orders or pointing at this one)";
   return "";
 }
 
@@ -590,7 +598,8 @@ async function sweepOneOrder(ctx, row, { code, refund, templateIds, ledger }) {
       if (fee !== "0" && wallet.rows.length === 0) return { outcome: "skipped", reason: "The seller has no exchange wallet, so the fee cannot be refunded." };
       if (wallet.rows.length > 0 && wallet.rows[0].balance === null) return { outcome: "skipped", reason: "The seller's exchange wallet has no balance value (NULL), so it cannot be checked or credited. Nothing was written." };
       const balanceBefore = wallet.rows.length > 0 ? wallet.rows[0].balance : "";
-      const footprintBefore = (await tx.query(FOOTPRINT, [orderId, row.ownerId])).rows[0];
+      const ownXid = (await tx.query(OWN_XID)).rows[0].xid;
+      const footprintBefore = (await tx.query(FOOTPRINT_DIGEST, [orderId, row.ownerId])).rows[0];
 
       // The ledger line goes in, and is flushed to disk, BEFORE the game's cancel runs: if it cannot be written, nothing is changed.
       try {
@@ -621,8 +630,9 @@ async function sweepOneOrder(ctx, row, { code, refund, templateIds, ledger }) {
       if (afterItem.item.stack_size !== snapshot.item.stack_size || afterItem.item.template_id !== snapshot.item.template_id) throw new Error("The game's cancel changed the item stack or template: rolled back.");
       const walletAfter = (await tx.query(`select solari_balance::text as balance from dune.dune_exchange_users where owner_id = $1::bigint`, [row.ownerId])).rows;
       if ((walletAfter.length > 0 ? walletAfter[0].balance : "") !== balanceBefore) throw new Error("The seller's wallet changed by the cancel (the game's cancel must not touch it, the Console credits the fee itself): rolled back.");
-      const footprintAfter = (await tx.query(FOOTPRINT, [orderId, row.ownerId])).rows[0];
-      const wrote = footprintDiffers(footprintBefore, footprintAfter);
+      const footprintAfter = (await tx.query(FOOTPRINT_DIGEST, [orderId, row.ownerId])).rows[0];
+      const writtenHere = (await tx.query(WRITTEN_BY_THIS_TRANSACTION, [orderId, ownXid])).rows[0];
+      const wrote = footprintDiffers(footprintBefore, footprintAfter, writtenHere);
       if (wrote) throw new Error(`The game's cancel wrote other rows beyond the order's own completion (${wrote}): rolled back.`);
 
       let balanceAfter = balanceBefore;

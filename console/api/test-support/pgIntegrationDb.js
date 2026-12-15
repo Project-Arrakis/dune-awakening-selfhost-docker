@@ -37,10 +37,13 @@ export function pgConnectionConfig(database = "dune") {
 export function pgTransactionalDb(pool) {
   return {
     query: (text, values = []) => pool.query(text, values),
-    // Like the production db.js: no listener on the checked-out connection unless the caller passes options.onClientError.
-    // A connection that dies while a transaction holds it then raises an unhandled 'error' event, exactly as in production
-    // (it must not be hidden here: that hid a crash of the Console process in the first versions of the sweep).
+    // NOT like the production db.js in two ways (both are listed under "Not checked" in the pull request): production always
+    // listens for errors of the checked-out connection (this helper only does for a caller that passes options.onClientError, so
+    // a dying connection here is as loud as it was before production listened, never silently swallowed), and production has the
+    // pool's client-side query timeout and the restore-maintenance check, which this helper does not. It does destroy a connection
+    // whose rollback failed (release(error)), as production does. Order-path crash tests therefore go through the real createDb.
     async transaction(fn, options = {}) {
+      let discard;
       const client = await pool.connect();
       const onClientError = typeof options?.onClientError === "function" ? options.onClientError : null;
       if (onClientError) client.on("error", onClientError);
@@ -50,11 +53,11 @@ export function pgTransactionalDb(pool) {
         await client.query("commit");
         return result;
       } catch (error) {
-        await client.query("rollback").catch(() => {});
+        await client.query("rollback").catch((rollbackError) => { discard = rollbackError; });
         throw transactionError(error);
       } finally {
         if (onClientError) client.removeListener("error", onClientError);
-        client.release();
+        client.release(discard);
       }
     }
   };
