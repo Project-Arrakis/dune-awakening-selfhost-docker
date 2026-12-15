@@ -746,4 +746,32 @@ describe("MarketBotOverlay", () => {
     expect(await screen.findByLabelText("Seed Plan")).toBeInTheDocument();
     expect(screen.queryByText("Exclusions changed: reseed to apply")).not.toBeInTheDocument();
   });
+
+  it("shows the reseed notice again when the exclusion list changes (new version)", async () => {
+    const withVersion = (version: string) => statusFixture({ exchangeExclusions: { state: "ok", usingLastGood: false, problem: "", gameBuild: "9", gameCount: 661, version } });
+    vi.mocked(marketBotApi.status).mockResolvedValue(withVersion("aaaa0001"));
+    const first = render(<MarketBotOverlay onClose={vi.fn()} onError={vi.fn()} confirmAction={vi.fn().mockResolvedValue(true)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Dismiss" }));
+    first.unmount();
+    renderOverlay();
+    expect(await screen.findByLabelText("Seed Plan")).toBeInTheDocument();
+    expect(screen.queryByText("Exclusions changed: reseed to apply")).not.toBeInTheDocument();
+    document.body.innerHTML = "";
+    vi.mocked(marketBotApi.status).mockResolvedValue(withVersion("bbbb0002"));
+    renderOverlay();
+    expect(await screen.findByText("Exclusions changed: reseed to apply")).toBeInTheDocument();
+  });
+
+  it("a reseed of one exchange does not hide the notice for another exchange with bot listings", async () => {
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ seed: { ...statusFixture().seed, exchangeId: "42" } }));
+    vi.mocked(marketBotApi.exchanges).mockResolvedValue({ ...EXCHANGES, rows: EXCHANGES.rows.map((row) => ({ ...row, botOrders: 5 })) });
+    vi.mocked(marketBotApi.runSeed).mockResolvedValue({ status: "seeded", listingCount: "10", exchangeId: "42" });
+    renderOverlay();
+    expect(await screen.findByText("Exclusions changed: reseed to apply")).toBeInTheDocument();
+    await selectTab("Reseed");
+    fireEvent.click(await screen.findByRole("button", { name: "Run Reseed Now" }));
+    await waitFor(() => expect(marketBotApi.runSeed).toHaveBeenCalled());
+    expect(await screen.findByText(/Reseed finished/)).toBeInTheDocument();
+    expect(screen.getByText("Exclusions changed: reseed to apply")).toBeInTheDocument();
+  });
 });

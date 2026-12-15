@@ -70,6 +70,36 @@ test("the generator refuses to rewrite when the previous output is damaged, and 
   assert.equal(flag.status, 2, "a missing value is a usage error");
 });
 
+test("the generator refuses a previous output that parses but is not an object with a consoleAdditions list", () => {
+  for (const damaged of ["null", "[]", "{}", '{"consoleAdditions": "x"}']) {
+    withFiles(({ dir, generate }) => {
+      writeFileSync(join(dir, "out.json"), damaged);
+      const run = generate();
+      assert.notEqual(run.status, 0, `previous output ${damaged}`);
+      assert.match(run.stderr, /consoleAdditions/);
+      assert.equal(readFileSync(join(dir, "out.json"), "utf8"), damaged);
+    });
+  }
+});
+
+test("the generator refuses a list much smaller than the previous one unless --allow-shrink is given", () => {
+  withFiles(({ dir, generate, read }) => {
+    const previousGame = Array.from({ length: 20 }, (_, index) => `Old_${index}`);
+    writeFileSync(join(dir, "out.json"), JSON.stringify({ consoleAdditions: [{ id: "ProcessedIce", reason: "Console addition: currency" }], game: previousGame }));
+    const refused = generate();
+    assert.notEqual(refused.status, 0, "2 ids after 20 is a shrink of 90 percent");
+    assert.match(refused.stderr, /allow-shrink/);
+    assert.deepEqual(read().game, previousGame, "the old file is untouched");
+    const allowed = generate("--allow-shrink");
+    assert.equal(allowed.status, 0, allowed.stderr);
+    assert.deepEqual(read().game, ["GrantX2", "Tagged_01"]);
+  });
+  withFiles(({ dir, generate }) => {
+    writeFileSync(join(dir, "out.json"), JSON.stringify({ consoleAdditions: [], game: ["Old_1", "Old_2"] }));
+    assert.equal(generate().status, 0, "a same-size list is not a shrink");
+  });
+});
+
 test("the generator writes atomically and --check reports a stale or a current file", () => {
   withFiles(({ dir, generate }) => {
     assert.equal(generate("--check").status, 1, "a file that was never generated is stale");

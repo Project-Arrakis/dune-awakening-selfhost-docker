@@ -372,6 +372,62 @@ test("the exchange documentation says excluded CSV rows are left out with a warn
   assert.doesNotMatch(doc, /exclusion list \(see \[market-seed-coverage\.md\]\(market-seed-coverage\.md\)\), are rejected/);
 });
 
+// ---- #1655 review round 3: a list that parses but fails the count check is still enforced (fail closed) ----
+
+test("a list that parses but disagrees with its recorded count is enforced as listed, also right after a restart, and the status says degraded", () => {
+  const status = need("readExchangeExclusionStatus");
+  const original = overrides.exchangeExclusionLog.warn;
+  overrides.exchangeExclusionLog.warn = () => {};
+  try {
+    // A fresh repo path is a restart: nothing was read before.
+    withRepo((repo) => {
+      writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ provenance: { gameBuild: "9.9.9", gameCount: 1 }, consoleAdditions: [], game: [GAME_SAMPLE, "SecondTagged"] }));
+      const ids = readUnsafeTemplateIds(repo);
+      assert.ok(ids.includes(GAME_SAMPLE) && ids.includes("SecondTagged"), "all listed ids are enforced although the count says 1");
+      assert.equal(status(repo).state, "degraded");
+      assert.equal(status(repo).usingLastGood, false, "there was no last good list");
+      assert.match(status(repo).problem, /lists 2 game ids but its provenance records 1/);
+    });
+    withRepo((repo) => {
+      writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ provenance: { gameBuild: "9.9.9", gameCount: 3 }, consoleAdditions: [], game: [GAME_SAMPLE, "SecondTagged"] }));
+      assert.ok(readUnsafeTemplateIds(repo).includes("SecondTagged"), "a shrunk list still enforces the ids it has");
+      assert.equal(status(repo).state, "degraded");
+    });
+    withRepo((repo) => {
+      writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ provenance: { gameCount: 0 }, consoleAdditions: [], game: [] }));
+      assert.equal(status(repo).state, "unavailable", "an empty list with nothing read before enforces nothing from the game");
+    });
+    withRepo((repo) => {
+      assert.ok(readUnsafeTemplateIds(repo).includes(GAME_SAMPLE));
+      writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ provenance: { gameCount: 2 }, consoleAdditions: [], game: ["Replacement1", "Replacement2"] }));
+      const ids = readUnsafeTemplateIds(repo);
+      assert.ok(ids.includes("Replacement1") && ids.includes("Replacement2"), "a consistent new list is taken");
+      assert.equal(ids.includes(GAME_SAMPLE), false, "and replaces the old one");
+      assert.equal(status(repo).state, "ok");
+    });
+    withRepo((repo) => {
+      assert.ok(readUnsafeTemplateIds(repo).includes(GAME_SAMPLE));
+      writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ provenance: { gameCount: 5 }, consoleAdditions: [], game: ["OnlyOne"] }));
+      const ids = readUnsafeTemplateIds(repo);
+      assert.ok(ids.includes(GAME_SAMPLE) && ids.includes("OnlyOne"), "inconsistent: the union of the last good list and the listed ids");
+      assert.equal(status(repo).state, "degraded");
+      assert.equal(status(repo).usingLastGood, true);
+    });
+  } finally {
+    overrides.exchangeExclusionLog.warn = original;
+  }
+});
+
+test("the status carries a version that changes when the list changes", () => {
+  const status = need("readExchangeExclusionStatus");
+  withRepo((repo) => {
+    const first = status(repo).version;
+    assert.match(first, /^[0-9a-f]{8}$/);
+    writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ consoleAdditions: [], game: [GAME_SAMPLE, "AnotherOne"] }));
+    assert.notEqual(status(repo).version, first);
+  });
+});
+
 // ---- Review findings: previous-release exports, a damaged list, grant ids, clearing an old override ----
 
 test("a damaged, half-written or wrong-shape exclusions file keeps the last good list, is reported, and is logged once per change", () => {
