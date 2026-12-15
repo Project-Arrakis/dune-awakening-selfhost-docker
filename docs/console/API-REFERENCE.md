@@ -841,10 +841,11 @@ above, and stored water belongs to the water route. Its `containers[].items[]` i
 slot — `GET /api/bases/{baseId}/containers/{placeableId}` is the per-slot view,
 fetched one container at a time because slots roughly triple the response.
 
-`POST …/containers/{placeableId}/items` (Add Item to Container, upstream's own
-route) is refused unless `baseRefillTarget` can verify that the owning map is
-safely stopped — an unknown state fails closed, and the route repeats the
-check immediately before the write. It needs `bases:add-item`, not
+`POST …/containers/{placeableId}/items` (Add Item to Container) does not need a
+stopped map: like Give, Fill and Delete it writes to the database at once and
+the item shows in game after the owning map restarts. Only the Storage-group
+rule refuses (`addSafety.safe` is `false` for Crafting and Refining
+containers); `addSafety.map` and `partitionId` are informational. It needs `bases:add-item`, not
 `bases:mutate`. The add never merges into an existing stack and always
 appends to `max(position_index) + 1`; the caller cannot pick a slot.
 

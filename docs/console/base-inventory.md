@@ -181,15 +181,15 @@ all, so its absence is deliberate.
 into a base at all, so it cannot be read as consent to fabricate them. The same two base preconditions
 apply — a queued delete or a backed-up base rejects with `409`.
 
-## Why adding a stored item requires a stopped map
+## Adding a stored item does not require a stopped map
 
-Adding is not queued: a specific inventory row may move, merge, or disappear before a deferred operation
-runs. Instead, the add route refuses the write until it can verify the owning map is safely down. This is
-upstream's own route (`addBaseContainerItem`, upstream PR #172) and this fork keeps its original design
-rationale exactly as upstream shipped it, rather than retroactively applying this fork's own later delete/
-Give/Fill findings (below) to a route this fork did not author. See "Deletion, Give, and Fill do not
-require a stopped map" for why those other write paths reached a different, evidence-based conclusion for
-themselves specifically.
+Adding is a plain insert of one row (`addBaseContainerItem`, upstream PR #172's route) and, since fork issue
+#1615 (operator decision 2026-12-15), it no longer waits for the owning map to stop. Upstream's design refused
+the write until the map was verified safely down; this fork's own evidence for Delete, Give and Fill (below)
+applies to Add as well: the live game engine reads a container's item rows from Postgres at map start, so the
+row is durably correct at once and appears in game after the owning map restarts. `addSafety` keeps its shape
+(`{ safe, known, map, partitionId, reason }`); `addSafetyFromProbe()` in `src/baseContainerAddSafety.js` builds it,
+and only the Storage-group rule still sets `safe: false`.
 
 ## Deletion, Give, and Fill do not require a stopped map
 
@@ -223,16 +223,11 @@ kept as-is on every caller, so this stays a single, easy-to-find place to reintr
 a real live-sync hazard is ever found for deletion specifically. Give and Fill were never gated on map
 state at all (see "Why Give/Fill do not require a stopped map" below).
 
-`addSafety`, by contrast, is upstream's own gate and is unaffected by any of the above — it still resolves
-from a real liveness probe (`baseContainerAddSafety()`, `resolveBaseContainerAddSafety()`) and still
-refuses the write when the map is running or unverifiable. The container GET response carries both
-`deleteSafety` and `addSafety` side by side with the same shape, but they are deliberately **not**
-structurally derived from one shared resolve any more — see the comment above
-`BASE_CONTAINER_ADD_WORDING` in `server.js` for why the two policies are kept explicitly separate rather
-than unified. The overlay disables the Add control and explains why when the map is running or its state
-cannot be verified; the delete/Give/Fill controls are never disabled for this reason. Each route repeats
-its own check (or lack thereof) immediately before changing the database, so a stale or hand-built request
-cannot bypass the UI.
+`addSafety` (see "Adding a stored item does not require a stopped map" above) carries the same shape as
+`deleteSafety` and is built the same way: only the Storage-group rule refuses. The overlay disables the Add
+control only for non-Storage containers (and when the container is full); no control is disabled because a map is
+running. Each route repeats its own check immediately before changing the database, so a stale or hand-built
+request cannot bypass the UI.
 
 Every write covered by this document is limited to plain **Storage** containers. Refinery and fabricator
 inventories are visible but read-only because the game's crafting state can reference their item rows;
