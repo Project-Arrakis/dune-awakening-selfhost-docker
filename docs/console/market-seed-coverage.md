@@ -73,14 +73,14 @@ issue 1655 the only catalog items on it that the game does not tag are four with
 the game" below).
 
 **If the file is damaged**, the Console fails closed as far as it can. A file that reads and has the right shape but
-fails the count check (no game ids, or a different number of ids than its `provenance.gameCount`) is enforced as
-listed, together with the list read last if there is one (the union, never less), also right after a restart; the status
-says `degraded`. A file that is missing, cannot be read, is not JSON or has invalid ids never replaces what was read
+fails the count check (no game ids, no integer `provenance.gameCount`, or a different number of ids than it) is enforced
+as listed, together with the list read last if there is one and any earlier file that failed the check (the union,
+never less), also right after a restart; the status says `degraded`. The check needs the `provenance.gameCount` field,
+so a hand-written file without it is degraded, not ok. A file that is missing, cannot be read, is not JSON or has invalid ids never replaces what was read
 before in the same run (the last good list stays in force); after a restart there is nothing read yet, the status says
 `unavailable`, and only the built-in Processed Ice and Solari rules and the plan's own unsafe list apply. The problem is
 logged once per change and reported as `exchangeExclusions` (`state`, `problem`, a `version` that changes with the
-list) in the market bot status API and as one line in the Market Bot panel. The two items the old plan seeded are also
-in the plan's own unsafe list, so they stay out even then.
+list) in the market bot status API and as one line in the Market Bot panel. Processed Ice and Solari stay out even then, because they are built in.
 
 **CSV plans.** A CSV row for an excluded item (for example from an export made before this list existed) is left out
 and the import answers with a warning naming the ids; only an id in the plan's own unsafe list (without being
@@ -118,13 +118,19 @@ items, one schematic and four elite NPC weapons). Now:
 - **Existing listings.** Listings the bot already put on the market stay until a reseed. If no reseed schedule is on
   and an exchange has bot listings, the Market Bot panel shows a notice (remembered in the browser per exchange and per
   version of the exclusion list; dismissing it, or running a reseed of that exchange from the panel, clears it) that
-  points at the Reseed tab. Nothing runs by itself.
+  points at the Reseed tab. The notice says a reseed is needed only with a custom plan or items added by the operator:
+the bundled plan has the same rows as before. Nothing runs by itself.
 
 To refresh it after a game update (the item table path is private; the `--check` form reports a stale file):
 
 ```
 node scripts/market-exchange-exclusions.mjs --items <game item table json> --build <game build>
 ```
+
+Exit codes: 0 done (or current with `--check`), 1 stale (`--check` only), 2 usage error, 3 the input is not usable and
+nothing was written (not the item table, no tagged items, a damaged previous output, or a list more than 10 percent
+smaller than the previous one unless `--allow-shrink`; the shrink check is skipped when the previous output has no
+game ids, and a missing output is a first run).
 
 ## What this does not do
 

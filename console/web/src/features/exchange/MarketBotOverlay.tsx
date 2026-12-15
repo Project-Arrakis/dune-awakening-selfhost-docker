@@ -41,9 +41,11 @@ function reseedNoticeDismissed(version: string, exchangeId: string) {
   }
 }
 
-function exclusionListLine(state: "ok" | "degraded" | "unavailable", problem: string) {
-  if (state === "degraded") return `Exchange exclusion list is damaged: the last good list is in use. ${problem}`.trim();
-  if (state === "unavailable") return `Exchange exclusion list is unavailable: only Processed Ice and Solari are kept off the Exchange. ${problem}`.trim();
+function exclusionListLine(state: "ok" | "degraded" | "unavailable", problem: string, usingLastGood: boolean) {
+  if (state === "degraded") {
+    return `Exchange exclusion list is damaged: ${usingLastGood ? "the last good list is in use" : "the ids listed in the file are in use"}. ${problem}`.trim();
+  }
+  if (state === "unavailable") return `Exchange exclusion list is unavailable: only Processed Ice, Solari and the plan's own unsafe list are kept off the Exchange. ${problem}`.trim();
   return "";
 }
 
@@ -731,12 +733,12 @@ export function MarketBotOverlay({ onClose, onError, confirmAction }: MarketBotO
         {showBot && status && (
           <div className="market-bot-shell">
             {status.exchangeExclusions && status.exchangeExclusions.state !== "ok" && (
-              <p className="market-bot-notice" role="status">{exclusionListLine(status.exchangeExclusions.state, status.exchangeExclusions.problem)}</p>
+              <p className="market-bot-notice" role="status">{exclusionListLine(status.exchangeExclusions.state, status.exchangeExclusions.problem, status.exchangeExclusions.usingLastGood)}</p>
             )}
             {!status.seed.enabled && reseedNoticeExchanges.length > 0 && (
               <div className="market-bot-notice" role="status">
-                <strong>Exclusions changed: reseed to apply</strong>
-                <p>The Market Bot now lists exactly what the game allows on the Exchange. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself.</p>
+                <strong>Exclusion list changed</strong>
+                <p>The list of items the bot may list has changed. If you use a custom plan or added items of your own, reseed to apply it; with the bundled plan nothing changes. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself.</p>
                 <div className="confirm-modal-actions market-bot-actions">
                   <button onClick={() => setActiveTab("reseed")}>Open Reseed</button>
                   <button onClick={() => dismissReseedNotice(reseedNoticeExchanges)}>Dismiss</button>

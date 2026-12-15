@@ -3,7 +3,7 @@
 // Exchange. Run it after every game update, once the item catalog (runtime/data/admin-items.json) is updated:
 //
 //   node scripts/market-exchange-exclusions.mjs --items <path to the private game item table, items.json> --build 1.6.0.1
-//   node scripts/market-exchange-exclusions.mjs --items <path> --build 1.6.0.1 --check     (exit 1 if the file is stale)
+//   node scripts/market-exchange-exclusions.mjs --items <path> --build 1.6.0.1 --check     (exit 1 if the file is stale, 3 if the table is not usable)
 //
 // Optional: --catalog <path> and --out <path> replace the catalog and output files (used by the tests). --allow-shrink
 // accepts a list more than 10 percent smaller than the previous one (otherwise refused). The output is written to a
@@ -37,9 +37,11 @@ if (!itemsPath || !build) {
   process.exit(2);
 }
 
+// Exit codes: 0 done or current, 1 stale (--check) or a refused write, 2 usage, 3 the input is not usable (wrong table, 0 ids,
+// damaged previous output, a shrink): in --check mode this separates "regenerate it" (1) from "look at the table" (3).
 function refuse(message) {
   console.error(`market-exchange-exclusions.mjs: ${message}`);
-  process.exit(1);
+  process.exit(3);
 }
 
 const gameItems = JSON.parse(readFileSync(itemsPath, "utf8"));

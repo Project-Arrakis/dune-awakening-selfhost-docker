@@ -166,7 +166,8 @@ function parseExchangeExclusions(text) {
   let suspect = "";
   const recorded = data.provenance?.gameCount;
   if (!game.length) suspect = `${EXCHANGE_EXCLUSIONS_LABEL} has no game ids (an empty list is not trusted)`;
-  else if (Number.isInteger(recorded) && recorded !== game.length) suspect = `${EXCHANGE_EXCLUSIONS_LABEL} lists ${game.length} game ids but its provenance records ${recorded}`;
+  else if (!Number.isInteger(recorded)) suspect = `${EXCHANGE_EXCLUSIONS_LABEL} does not record a game count in its provenance, so its length cannot be checked`;
+  else if (recorded !== game.length) suspect = `${EXCHANGE_EXCLUSIONS_LABEL} lists ${game.length} game ids but its provenance records ${recorded}`;
   return {
     game,
     gameGrantIds: idList(data.gameGrantIds, "gameGrantIds", { optional: true }),
@@ -213,7 +214,8 @@ function loadExchangeExclusions(repoRoot) {
       try {
         const parsed = parseExchangeExclusions(text);
         if (parsed.suspect) {
-          entry.suspect = parsed;
+          // Two suspect files in a row: the ids of the first stay enforced too (never less than was listed).
+          entry.suspect = entry.suspect ? unionLists(entry.suspect, parsed) : parsed;
           entry.problem = parsed.suspect;
         } else {
           entry.good = parsed;
@@ -251,6 +253,15 @@ export function readExchangeExclusionStatus(repoRoot) {
     gameCount: enforced.length ? Math.max(...enforced.map((list) => list.game.length)) : 0,
     // Changes whenever the enforced ids change, so a notice about changed exclusions can show again.
     version: createHash("sha1").update([...gameIds, ...enforced.flatMap((list) => list.console)].sort().join("\n")).digest("hex").slice(0, 8)
+  };
+}
+
+function unionLists(older, newer) {
+  return {
+    ...newer,
+    game: [...new Set([...older.game, ...newer.game])],
+    gameGrantIds: [...new Set([...older.gameGrantIds, ...newer.gameGrantIds])],
+    console: [...new Set([...older.console, ...newer.console])]
   };
 }
 

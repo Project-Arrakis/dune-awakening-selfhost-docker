@@ -232,8 +232,8 @@
     "No augment in the catalog matches this item type.",
     "This item type has no augment slots.",
     "No augment compatibility data is known for this item, so no augments are offered.",
-    "Exclusions changed: reseed to apply",
+    "Exclusion list changed",
     "Open Reseed",
-    "The Market Bot now lists exactly what the game allows on the Exchange. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself."
+    "The list of items the bot may list has changed. If you use a custom plan or added items of your own, reseed to apply it; with the bundled plan nothing changes. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself."
   ]
 }
