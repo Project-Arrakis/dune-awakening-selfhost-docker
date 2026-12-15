@@ -12154,6 +12154,12 @@ function resolveGiveGrade(templateId, quality, { defaultGrade = 0, label = "grad
   return { qualityLevel: 0, gradeIgnored: requested === 0 || requested === defaultGrade ? undefined : requested };
 }
 
+// The response fields a container write adds when the grade asked for was ignored (same shape as the player grant's gradeNotice).
+function gradeNoticeFor(gradeIgnored) {
+  if (gradeIgnored === undefined) return {};
+  return { gradeIgnored, gradeNote: "This item takes no grade. Grade " + gradeIgnored + " was ignored." };
+}
+
 function augmentRollPayloadFromStats(stats) {
   const augmentStats = stats?.FAugmentItemStats;
   if (!Array.isArray(augmentStats) || !augmentStats[1] || typeof augmentStats[1] !== "object") return null;
@@ -13359,6 +13365,7 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
   const resolvedTemplate = containerTemplateId(templateId || itemId || itemName);
   const requestedQuantity = intParam(quantity, "quantity", 1, 1000000);
   const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
+  const gradeNotice = gradeNoticeFor(gradeIgnored);
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -13487,6 +13494,7 @@ export async function giveItemToBaseContainer(db, baseId, placeableId, { itemNam
   const resolvedTemplate = containerTemplateId(templateId || itemId || itemName);
   const requestedQuantity = intParam(quantity, "quantity", 1, 1000000);
   const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
+  const gradeNotice = gradeNoticeFor(gradeIgnored);
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -13559,6 +13567,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
   const requestedQuantity = stackSize;
   const toCapacity = stackSize === 0;
   const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
+  const gradeNotice = gradeNoticeFor(gradeIgnored);
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -13687,6 +13696,7 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
   const requestedQuantity = stackSize;
   const toCapacity = stackSize === 0;
   const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
+  const gradeNotice = gradeNoticeFor(gradeIgnored);
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -13819,6 +13829,7 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
     const resolvedTemplate = containerTemplateId(item.templateId || item.itemId || item.itemName || "");
     const requestedQuantity = intParam(item.quantity ?? 1, "quantity", 1, 1000000);
     const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, item.quality ?? 0, { label: "quality" });
+    const gradeNotice = gradeNoticeFor(gradeIgnored);
     const augmentIds = validateAugmentIds(item.augments || []);
     const augmentQualityLevel = normalizeAugmentQuality(item.augmentQuality ?? 1);
     validateAugmentsForTemplate(resolvedTemplate, augmentIds);
@@ -13827,6 +13838,7 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
       requestedQuantity,
       qualityLevel,
       gradeIgnored,
+      gradeNotice,
       augmentIds,
       augmentQualityLevel,
       itemVolumeNum: Number(item.itemVolume) || 0
@@ -13843,7 +13855,7 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
     };
 
     const countRow = await tx.query("select count(*)::int as count from dune.items where inventory_id = $1", [inventory.id]);
-    const currentCount = Number(countRow.rows[0]?.count || 0);
+    let currentCount = Number(countRow.rows[0]?.count || 0);
 
     let currentVolume = 0;
     if (inventory.max_item_volume > 0) {
@@ -16422,6 +16434,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
   // other path and the entire UI treat grade as 0-5 -- and widening it here
   // would let the console write a grade the game has no meaning for.
   const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { defaultGrade: 0 });
+  const gradeNotice = gradeNoticeFor(gradeIgnored);
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
