@@ -13053,6 +13053,8 @@ async function insertPlannedStackRows(tx, itemColumns, { inventoryId, templateId
 // Give passes a thunk that creates its "high" claimer there (its position
 // query runs after the roll queries, as before); Fill creates its "low"
 // claimer before calling this and passes a thunk returning it.
+// INTERNAL: exported for its unit tests only. It writes item rows and does no ownership, lock or capacity
+// check of its own; only the four give/fill functions above may call it, after their own checks.
 export async function insertContainerStacks(tx, itemColumns, { inventoryId, templateId, qualityLevel, augmentIds, augmentQualityLevel, itemVolumeNum, stacks, makeClaimPosition }) {
   const standaloneAugment = isStandaloneAugmentTemplate(templateId);
   const rollPayloads = await loadAugmentRollPayloads(

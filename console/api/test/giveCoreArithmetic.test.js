@@ -195,6 +195,9 @@ test("insertContainerStacks loads augment rolls before it asks for the position 
   assert.deepEqual(stats.FAugmentedItemStats[1].AppliedAugmentQualities, [4]);
 });
 
+// The grade a standalone augment is rolled at (qualityLevel, not augmentQualityLevel) only selects the roll in
+// loadAugmentRollPayloads; it does not reach the stored stats of a standalone augment, so this test pins the
+// queries and the stat shape, and the characterization scenario standalone-augment-grade-3 pins the stored row.
 test("insertContainerStacks loads a standalone augment's own roll at the item grade", async () => {
   const log = [];
   const inserts = [];
