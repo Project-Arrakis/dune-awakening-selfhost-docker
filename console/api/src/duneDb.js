@@ -16580,14 +16580,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
     if (maxVolume > 0 && itemVolumeNum > 0) {
       const volume = await inventoryVolumeState(tx, inventoryId, { hasVolumeOverride: (await columnsFor(tx, "items")).has("volume_override") });
       requireCompleteInventoryVolume(volume);
-      const maxFit = quantityThatFitsByVolume(maxVolume, volume.currentVolume, itemVolumeNum);
-      if (placedQuantity > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${volume.currentVolume.toFixed(1)}/${maxVolume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        placedQuantity = maxFit;
-        volumeClamped = true;
-      }
+      ({ quantity: placedQuantity, clamped: volumeClamped } = clampQuantityToVolume(placedQuantity, { maxVolume, currentVolume: volume.currentVolume, unitVolume: itemVolumeNum, templateId: resolvedTemplate }));
     }
 
     // Safe against a concurrent add despite there being no unique constraint
