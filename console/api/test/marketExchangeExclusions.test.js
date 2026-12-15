@@ -41,6 +41,7 @@ function withRepo(run, { exclusions = true, plan = true } = {}) {
     }
     if (exclusions) {
       writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({
+        provenance: { gameBuild: "9.9.9", gameCount: 1 },
         consoleAdditions: [{ id: "ProcessedIce", reason: "Console addition: currency" }],
         game: [GAME_SAMPLE]
       }));
@@ -91,7 +92,7 @@ test("the generated file is read at run time: its game ids and any Console addit
   withRepo((repo) => {
     const ids = readUnsafeTemplateIds(repo);
     assert.ok(ids.includes(GAME_SAMPLE), "a game-tagged item is unsafe");
-    writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ consoleAdditions: [{ id: "FutureCurrency", reason: "Console addition: x" }], game: ["AnotherTagged"] }));
+    writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ provenance: { gameCount: 1 }, consoleAdditions: [{ id: "FutureCurrency", reason: "Console addition: x" }], game: ["AnotherTagged"] }));
     const next = readUnsafeTemplateIds(repo);
     assert.ok(next.includes("FutureCurrency") && next.includes("AnotherTagged"), "an edit to the file takes effect");
     assert.equal(next.includes(GAME_SAMPLE), false);
@@ -418,12 +419,44 @@ test("a list that parses but disagrees with its recorded count is enforced as li
   }
 });
 
+test("two wrong-count files in a row: the ids of the first stay enforced; a file without a recorded count is degraded too", () => {
+  const status = need("readExchangeExclusionStatus");
+  const original = overrides.exchangeExclusionLog.warn;
+  overrides.exchangeExclusionLog.warn = () => {};
+  try {
+    withRepo((repo) => {
+      const file = join(repo, EXCLUSIONS);
+      writeFileSync(file, JSON.stringify({ provenance: { gameCount: 9 }, consoleAdditions: [], game: ["FirstSuspect"] }));
+      assert.ok(readUnsafeTemplateIds(repo).includes("FirstSuspect"));
+      writeFileSync(file, JSON.stringify({ provenance: { gameCount: 9 }, consoleAdditions: [], game: ["SecondSuspect", "ThirdSuspect"] }));
+      const ids = readUnsafeTemplateIds(repo);
+      assert.ok(ids.includes("FirstSuspect") && ids.includes("SecondSuspect") && ids.includes("ThirdSuspect"), "never less than was listed before");
+      assert.equal(status(repo).state, "degraded");
+      writeFileSync(file, JSON.stringify({ provenance: { gameCount: 1 }, consoleAdditions: [], game: ["Fresh"] }));
+      const healed = readUnsafeTemplateIds(repo);
+      assert.ok(healed.includes("Fresh"));
+      assert.equal(healed.includes("FirstSuspect"), false, "a consistent file replaces the suspect ones");
+      assert.equal(status(repo).state, "ok");
+    });
+    for (const provenance of [undefined, {}, { gameCount: "3" }, { gameCount: 1.5 }]) {
+      withRepo((repo) => {
+        writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ ...(provenance === undefined ? {} : { provenance }), consoleAdditions: [], game: ["NoCount"] }));
+        assert.ok(readUnsafeTemplateIds(repo).includes("NoCount"), "its ids are enforced");
+        assert.equal(status(repo).state, "degraded", `provenance ${JSON.stringify(provenance)}`);
+        assert.match(status(repo).problem, /does not record a game count/);
+      });
+    }
+  } finally {
+    overrides.exchangeExclusionLog.warn = original;
+  }
+});
+
 test("the status carries a version that changes when the list changes", () => {
   const status = need("readExchangeExclusionStatus");
   withRepo((repo) => {
     const first = status(repo).version;
     assert.match(first, /^[0-9a-f]{8}$/);
-    writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ consoleAdditions: [], game: [GAME_SAMPLE, "AnotherOne"] }));
+    writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ provenance: { gameCount: 2 }, consoleAdditions: [], game: [GAME_SAMPLE, "AnotherOne"] }));
     assert.notEqual(status(repo).version, first);
   });
 });
@@ -456,7 +489,7 @@ test("a damaged, half-written or wrong-shape exclusions file keeps the last good
       assert.ok(readUnsafeTemplateIds(repo).includes(GAME_SAMPLE), "a list with a non-text id is wrong-shape too");
       assert.equal(status(repo).state, "degraded");
       const before = messages.length;
-      writeFileSync(file, JSON.stringify({ consoleAdditions: [], game: [GAME_SAMPLE, "AnotherTagged"] }));
+      writeFileSync(file, JSON.stringify({ provenance: { gameCount: 2 }, consoleAdditions: [], game: [GAME_SAMPLE, "AnotherTagged"] }));
       assert.ok(readUnsafeTemplateIds(repo).includes("AnotherTagged"));
       assert.equal(status(repo).state, "ok");
       assert.equal(messages.length, before + 1, "recovery is logged once");
