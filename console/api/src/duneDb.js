@@ -8703,7 +8703,7 @@ export function loadBundledResearchRecipeIds(url = new URL("./duneDb/researchRec
     if (!Array.isArray(ids)) throw new Error("recipeIds is not a list");
     return new Set(ids.map(String));
   } catch (error) {
-    console.warn(`researchRecipeNodes.json could not be read (${error?.message || error}); research nodes are found from the database only.`);
+    console.warn(`researchRecipeNodes.json could not be read (${error instanceof Error ? error.message : "unreadable"}); research nodes are found from the database only.`);
     return new Set();
   }
 }
