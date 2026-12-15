@@ -8829,8 +8829,7 @@ async function giveItemsRoute(req, res, path) {
     recordAdminHistory: (entry) => recordAdminHistory(config, entry),
     redact,
     grantContext: grantContext(),
-    grant: grantPlayerItem,
-    preflightPlayerSet: (entries, current) => preflightPlayerGive(current, entries)
+    grant: grantPlayerItem
   }, req, res, path);
 }
 
@@ -9132,20 +9131,6 @@ async function customizationGrantRoute(req, res, path) {
 
 function grantContext() {
   return { db, repoRoot: config.repoRoot, mockMode: config.mockMode };
-}
-
-// Pre-flight for a player grant that does not write the database itself (an online player's live game-command grant) and
-// for a whole Give Multiple Items set before its first grant (fork issue #1615, decision (a)): refuse when the stored
-// backpack row shows the quantity cannot fit, so nothing is attempted. BEST EFFORT: it reads the database row without a lock, and
-// the game may hold items the database does not show yet; a read that fails or finds no backpack row lets the grant go on.
-// Throws an Error carrying entryIndex when an entry does not fit; any other failure is swallowed.
-async function preflightPlayerGive(target, entries) {
-  if (config.mockMode || !target?.actorId) return;
-  try {
-    await duneDb.preflightPlayerGive(db, target.actorId, entries.map(({ templateId, quantity }) => ({ templateId, quantity })));
-  } catch (error) {
-    if (error?.entryIndex !== undefined) throw error;
-  }
 }
 
 async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGrant(grantContext(), playerId, item, target)) {

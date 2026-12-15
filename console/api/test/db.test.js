@@ -5793,12 +5793,12 @@ function fakeContainerAddDb(calls, fixtures = {}) {
     containerRows = [],
     count = 0,
     maxPositionIndex = -1,
+    occupiedPositions = null,
     augmentRollRows = [],
     insertedRows = null,
     itemColumns = ["id", "inventory_id", "stack_size", "position_index", "template_id", "stats", "quality_level"],
     tables = null,
-    // Issue 1369: every occupied position (the lowest-free-slot read) and the
-    // rows the volume total is summed from.
+    // Every occupied position (occupiedPositions as numbers, or positionRows as rows) and the rows the volume total is summed from.
     positionRows = [],
     volumeRows = []
   } = fixtures;
@@ -5825,8 +5825,13 @@ function fakeContainerAddDb(calls, fixtures = {}) {
     }
     if (text.includes("requested_claims")) return { rows: containerRows };
     if (text.includes("count(*)::int as count")) return { rows: [{ count }] };
+    if (text.includes("select position_index from dune.items where inventory_id")) {
+      const positions = occupiedPositions
+        || (positionRows.length ? positionRows.map((row) => (typeof row === "object" ? row.position_index : row))
+          : Array.from({ length: Math.max(0, maxPositionIndex + 1) }, (_, position_index) => position_index));
+      return { rows: positions.map((position_index) => ({ position_index })) };
+    }
     if (text.includes("max(position_index)")) return { rows: [{ position_index: maxPositionIndex + 1 }] };
-    if (text.includes("select position_index from dune.items where inventory_id")) return { rows: positionRows };
     // The add reads the column only when the schema has it; without it the same query selects null::real instead.
     if (/select template_id, stack_size, (volume_override|null::real as volume_override) from dune\.items/.test(text)) return { rows: volumeRows };
     if (text.includes("FAugmentItemStats")) return { rows: augmentRollRows };
@@ -6078,24 +6083,22 @@ test("container item add starts an empty container at the highest valid slot", a
 // Issue 1369: max(position_index)+1 can land past the last slot when the top
 // slot is taken while the container is not full (Storage Give claims the
 // highest free slots). The row must stay inside the grid.
-test("container item add falls back to the lowest free slot when max+1 would leave the grid", async () => {
+test("container item add takes the highest free slot when the top slot is taken", async () => {
   const calls = [];
   const db = fakeContainerAddDb(calls, {
     containerRows: [CONTAINER_ADD_ROW], count: 4, maxPositionIndex: 44,
     positionRows: [{ position_index: 0 }, { position_index: 1 }, { position_index: 2 }, { position_index: 44 }]
   });
   const result = await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
-  assert.equal(insertCalls(calls)[0].values[4], 3);
-  assert.equal(result.added.positionIndex, 3);
+  assert.equal(insertCalls(calls)[0].values[4], 43);
+  assert.equal(result.added.positionIndex, 43);
 });
 
-test("container item add keeps max+1 while it is inside the grid", async () => {
+test("container item add takes the one free top slot when the rest are occupied", async () => {
   const calls = [];
   const db = fakeContainerAddDb(calls, { containerRows: [CONTAINER_ADD_ROW], count: 8, maxPositionIndex: 43 });
   await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
   assert.equal(insertCalls(calls)[0].values[4], 44);
-  assert.equal(calls.some((call) => call.text.includes("select position_index from dune.items")), false,
-    "the occupied-slot read is only needed when max+1 leaves the grid");
 });
 
 test("container item add never picks an occupied slot, even for duplicate or out-of-range rows", async () => {
@@ -6105,18 +6108,18 @@ test("container item add never picks an occupied slot, even for duplicate or out
     positionRows: [0, 0, 1, 2, 45, 90].map((position_index) => ({ position_index }))
   });
   await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
-  assert.equal(insertCalls(calls)[0].values[4], 3);
+  assert.equal(insertCalls(calls)[0].values[4], 44);
 });
 
 test("container item add never writes a negative slot when every existing index is below -1", async () => {
   const calls = [];
-  // max(position_index) = -3 gives -3 + 1 = -2, which is outside the grid.
+  // Negative indexes are not slots of the grid: the highest free in-range slot is still taken.
   const db = fakeContainerAddDb(calls, {
     containerRows: [CONTAINER_ADD_ROW], count: 2, maxPositionIndex: -3,
     positionRows: [{ position_index: -3 }, { position_index: -5 }]
   });
   await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
-  assert.equal(insertCalls(calls)[0].values[4], 0);
+  assert.equal(insertCalls(calls)[0].values[4], 44);
 });
 
 test("container item add refuses rather than write outside the grid when no in-range slot is free", async () => {

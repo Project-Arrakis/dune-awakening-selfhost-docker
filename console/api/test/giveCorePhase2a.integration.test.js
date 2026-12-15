@@ -112,7 +112,7 @@ inDatabase("real PostgreSQL (2a gap 3): a batch with an item a typed container r
   const { db, labelled, statements } = recording(pool);
   await assert.rejects(
     () => batch(db, [{ templateId: "SpiceSand", quantity: 5, itemVolume: 0.15 }, { templateId: "SpiceResidue", quantity: 3, itemVolume: 0.08 }]),
-    /^Error: Nothing was given: Spice Sand is not on the allowed-item list of /
+    /^Error: Nothing was given\. Item 1 is not allowed\. Spice Sand \(SpiceSand\) is not on the allowed-item list of /
   );
   assert.deepEqual(labelled(), ["baseLock", "count", "volume"]);
   assert.deepEqual(await snapshotRows(pool), before, "a refused batch writes nothing");
@@ -182,7 +182,7 @@ inDatabase("real PostgreSQL (2a gap 4): batch with a volume clamp then a slot cl
   await chest(pool, "max_item_count = 5, max_item_volume = 495");
   await assert.rejects(
     () => batch(pgTransactionalDb(pool), [SCRAP(3000), SCRAP(5)]),
-    /^Error: Nothing was given: only 1,000 of 3,000 Salvaged Metal fit, because of the container's item slot count\.$/
+    /^Error: Nothing was given\. Item 1 \(Salvaged Metal\) exceeds free slots\. Only 1000 of 3000 fit\.$/
   );
   assert.deepEqual(await chestRows(pool), SEED_ROWS, "nothing was written");
 });
@@ -193,7 +193,7 @@ inDatabase("real PostgreSQL (2a gap 4): batch with a volume clamp the slots do n
   await chest(pool, "max_item_count = 5, max_item_volume = 240");
   await assert.rejects(
     () => batch(pgTransactionalDb(pool), [SCRAP(3000), SCRAP(5)]),
-    /^Error: Nothing was given: only 300 of 3,000 Salvaged Metal fit, because of the container's volume limit\.$/
+    /^Error: Nothing was given\. Item 1 \(Salvaged Metal\) exceeds the container volume limit\. Only 300 of 3000 fit\.$/
   );
   assert.deepEqual(await chestRows(pool), SEED_ROWS, "nothing was written");
 });
