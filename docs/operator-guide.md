@@ -250,9 +250,8 @@ Claim Editor not covered here):
 - **Water** — restores stored water only, for cisterns and windtraps. Same refill mechanism as Power, queued to the next safe window.
 - **Inventory** — a database snapshot of everything stored at the base,
   with the ability to open a storage container and Give, Fill or Delete
-  items. These do not need a stopped map, but changes do not show in-game
-  until the Survival server restarts; only **Add Item to Container**
-  requires the owning map to be safely stopped. See
+  items, or Add Item to Container. None of these need a stopped map, but
+  changes do not show in-game until the Survival server restarts. See
   [`docs/console/base-inventory.md`](console/base-inventory.md) for what
   counts as "storage" and the safety boundaries.
 - **Sub-Fief Permissions** — edit who owns the base and who it's shared
