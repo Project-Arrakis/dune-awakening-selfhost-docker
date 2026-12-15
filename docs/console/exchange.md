@@ -158,8 +158,11 @@ Exchange Bot addon drives through the scheduler bridge, now first-class):
   with only those columns: extra metadata, SQL/JSON/HTML, spreadsheet formulas,
   and non-numeric cells are rejected. Missing fields are filled from the bundled
   catalog; a `template_id` without a grade expands every bundled grade of that
-  item. Unsafe template ids, and every item in the Exchange exclusion list (see
-  [market-seed-coverage.md](market-seed-coverage.md)), are rejected.
+  item. A row for a template id in the plan's own unsafe list refuses the whole
+  file. A row for an item in the Exchange exclusion list (see
+  [market-seed-coverage.md](market-seed-coverage.md)) is left out with a warning
+  that names it, so an export from an earlier release still imports; when the
+  exclusion list itself is unavailable the refusal says so.
 - **Category multipliers** (1–5x, default 1 = no change) additionally scale the
   seeded prices of three endgame categories on top of the base price multiplier:
   **augments & augment schematics** (matched by template, so the augment pricing

@@ -71,7 +71,7 @@ export type MarketBotStatus = {
   settings?: MarketBotSettings;
   contentPacks?: MarketContentPack[];
   /** Whether the game's Exchange exclusion list is in force: ok, degraded (last good list kept) or unavailable. */
-  exchangeExclusions?: { state: "ok" | "degraded" | "unavailable"; usingLastGood: boolean; problem: string; gameBuild: string; gameCount: number };
+  exchangeExclusions?: { state: "ok" | "degraded" | "unavailable"; usingLastGood: boolean; problem: string; gameBuild: string; gameCount: number; version?: string };
   commodityStackCatalog?: CommodityStackItem[];
   commodityStackGroups?: CommodityStackGroup[];
   reason?: string;

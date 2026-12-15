@@ -283,6 +283,9 @@
     "Order",
     "Unknown, check this order",
     "The list is being refreshed: wait for it before cancelling.",
-    "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes."
+    "Players can list some items on the Exchange that should never be there (Processed Ice, Solaris Coin and the items the game marks as not exchangeable). This tab finds those player listings, shows them first, and can cancel them through the game's own cancel. Expected, and to be checked in the game before the first real run: the item is not moved, it waits in the exchange inventory until the seller collects it, and the listing fee is refunded to their exchange wallet (the refund is an estimate, worked out from the fee setting). A backup is always taken before anything changes.",
+    "Exclusion list changed",
+    "Open Reseed",
+    "The list of items the bot may list has changed. If you use a custom plan or added items of your own, reseed to apply it; with the bundled plan nothing changes. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself."
   ]
 }
