@@ -67,6 +67,42 @@ test("M3: a change to ANOTHER seller's listing by someone else while the sweep r
   });
 });
 
+test("F1 (round four): inserts, a purge and a purchase by OTHER transactions in the middle of a cancel are not the cancel's doing: the order still succeeds", async (t) => {
+  const extra = `
+    insert into dune.dune_exchange_orders (id, exchange_id, access_point_id, owner_id, is_npc_order, expiration_time, template_id, item_price, item_id) values
+      (30, 77, 1, 300, false, 1, 'WaterBottle', 5, null), (31, 77, 1, 300, false, 5000, 'WaterBottle', 6, null);
+    insert into dune.dune_exchange_sell_orders values (31, 3, 6);`;
+  await withSweepDb(t, async ({ pool, ctx }) => {
+    const busy = { ...ctx, deps: { ...ctx.deps, faultInjection: async (name, info) => {
+      if (name !== "afterCancel" || info.orderId !== "11") return;
+      // each statement commits on its own connection while the order's transaction is open
+      await pool.query("insert into dune.dune_exchange_orders (id, exchange_id, access_point_id, owner_id, is_npc_order, expiration_time, template_id, item_price) values (40, 77, 1, 400, false, 9000, 'WaterBottle', 7)");
+      await pool.query("delete from dune.dune_exchange_orders where id = 30");
+      await pool.query("delete from dune.dune_exchange_sell_orders where order_id = 31; insert into dune.dune_exchange_fulfilled_orders (order_id, completion_type, stack_size) values (31, 1, 3); update dune.dune_exchange_users set solari_balance = solari_balance + 18 where owner_id = 300");
+    } } };
+    const result = await apply(busy, await previewExcludedListings(busy, {}));
+    assert.deepEqual(result.rows.map((row) => row.outcome), ["done", "done", "done"], JSON.stringify(result.rows.map((row) => row.reason)));
+  }, { extra });
+});
+
+test("F1 (round four): a cancel that pays ANOTHER wallet, or writes a completed row for another order, is rolled back", async (t) => {
+  await withSweepDb(t, async ({ pool, ctx }) => {
+    await replaceCancel(pool, `${STANDARD_CANCEL}
+      update dune.dune_exchange_users set solari_balance = solari_balance + 1 where owner_id = 300;`);
+    const result = await apply(ctx, await previewExcludedListings(ctx, {}));
+    assert.deepEqual([result.done, result.failed], [0, 1]);
+    assert.match(result.rows[0].reason, /dune_exchange_users|other rows|beyond/i);
+    assert.equal(await balanceOf(pool, 300), "9000000000000");
+  });
+  await withSweepDb(t, async ({ pool, ctx }) => {
+    await replaceCancel(pool, `${STANDARD_CANCEL}
+      insert into dune.dune_exchange_fulfilled_orders (order_id, completion_type, stack_size, source_order_id) values (14, 1, 1, in_order_id);`);
+    const result = await apply(ctx, await previewExcludedListings(ctx, {}));
+    assert.deepEqual([result.done, result.failed], [0, 1]);
+    assert.match(result.rows[0].reason, /dune_exchange_fulfilled_orders|other rows|beyond/i);
+  });
+});
+
 // ---------------------------------------------------------------------------------------------
 // L1: a wallet with no balance value
 // ---------------------------------------------------------------------------------------------

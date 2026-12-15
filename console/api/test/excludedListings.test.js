@@ -288,6 +288,12 @@ test("RBAC: separate read and write actions, admin tiers only, never a key level
   assert.equal(SWEEP_CONFIRMATION_PHRASE, "CANCEL EXCLUDED LISTINGS");
 });
 
+test("F4: a connection that is not queryable any more is 'database unavailable' for every caller that classifies errors", async () => {
+  const { isDatabaseUnavailable } = await import("../src/appearance.js");
+  assert.equal(isDatabaseUnavailable(new Error("Client has encountered a connection error and is not queryable")), true);
+  assert.equal(isDatabaseUnavailable(new Error("syntax error at or near x")), false);
+});
+
 test("F5: the plan hash covers the ready rows in full and only the ids of refused rows, and not the fee status", () => {
   const { planHashOf } = excludedListingsInternals;
   const ready = { orderId: "1", ownerId: "9", templateId: "ProcessedIce", itemId: "5", itemPrice: "3", initialStack: "2", remainingStack: "2", expirationTime: "7", exchangeId: "77", revision: "1", status: "ready", reason: "", fee: "1" };
@@ -300,6 +306,11 @@ test("F5: the plan hash covers the ready rows in full and only the ids of refuse
   assert.notEqual(changed((plan) => { plan.rows.push({ ...refused, orderId: "4" }); }), hash);
   assert.notEqual(changed((plan) => { plan.rows[0].itemPrice = "4"; }), hash, "a ready row is covered in full");
   assert.notEqual(changed((plan) => { plan.cancelWithoutFeeRefund = true; }), hash, "the mode alone, nothing else changed, is part of the hash");
+  // F7: with every fee unknown (no fee field counts in either mode) the mode flag ALONE must still change the hash
+  const unknownBase = structuredClone(base);
+  unknownBase.feeStatus = "unknown"; unknownBase.feePercent = null; unknownBase.rows.forEach((row) => { row.fee = ""; });
+  const flipped = structuredClone(unknownBase); flipped.cancelWithoutFeeRefund = true;
+  assert.notEqual(planHashOf(flipped), planHashOf(unknownBase), "only cancelWithoutFeeRefund differs, and the hash differs");
   // without a refund the fee (and whether it could be read) is irrelevant
   const noRefund = { ...structuredClone(base), cancelWithoutFeeRefund: true };
   const noRefundHash = planHashOf(noRefund);

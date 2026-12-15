@@ -118,6 +118,9 @@ test("M1: the connection of an order's transaction is terminated after the cance
     const result = await run(hooked, await plan(hooked));
     assert.deepEqual(result.rows.map((row) => row.outcome), ["failed", "not-attempted", "not-attempted"], JSON.stringify(result.rows.map((row) => row.reason)));
     assert.equal(result.status, "aborted");
+    // F4: the reason names what happened to the connection, not pg's follow-up "not queryable"
+    assert.match(result.rows[0].reason, /terminating connection|connection terminated|administrator command/i);
+    assert.doesNotMatch(result.rows[0].reason, /not queryable/i);
     assert.equal((await pool.query("select count(*)::int as n from dune.dune_exchange_fulfilled_orders where completion_type = $1", [TEST_CODE])).rows[0].n, 0, "nothing of order 11 was committed");
     assert.equal((await pool.query("select solari_balance::text as b from dune.dune_exchange_users where owner_id = 100")).rows[0].b, "1000");
     assert.equal((await pool.query("select count(*)::int as n from dune.dune_exchange_sell_orders where order_id = 11")).rows[0].n, 1);
@@ -164,6 +167,8 @@ test("M2: after a client-side query timeout (and a rollback that cannot get thro
   });
 });
 
+// Note: this one passes without the M2 fix too (pg-pool itself drops a client that errored); it guards the process survival and
+// the reuse of the pool after a dead connection, the destroy-on-timeout half is the test above.
 test("M2: a connection error during a transaction does not end the process and the dead connection is not reused", async (t) => {
   await withProductionDb(t, async ({ pool, db }) => {
     await assert.rejects(db.transaction(async (tx) => {
