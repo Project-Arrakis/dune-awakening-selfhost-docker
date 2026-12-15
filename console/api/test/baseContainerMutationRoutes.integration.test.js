@@ -412,7 +412,7 @@ test("real HTTP: give-items rejects a batch above the real 50-item cap without i
   });
 });
 
-test("real HTTP: fill-item accepts a fillable resource and rejects a non-fillable one", async (t) => {
+test("real HTTP: fill-item accepts a resource and a clothing item and rejects an id the catalog does not carry", async (t) => {
   await withServer(t, async ({ pool, call }) => {
     const fillable = await call("POST", `/api/bases/${BUILDING_ACTOR}/containers/${CHEST}/fill-item`, {
       confirmation: "FILL ITEM TO STORAGE",
@@ -422,14 +422,14 @@ test("real HTTP: fill-item accepts a fillable resource and rejects a non-fillabl
     assert.equal(fillable.status, 200, JSON.stringify(fillable.body));
     assert.equal(fillable.body?.result?.ok, true);
 
-    // A weapon is outside the old three groups and is now accepted; an id the catalog does not carry is
+    // A piece of clothing is outside the old three groups and is now accepted; an id the catalog does not carry is
     // refused by the real resolveContainerCatalogItem() call.
-    const weapon = await call("POST", `/api/bases/${BUILDING_ACTOR}/containers/${CHEST}/fill-item`, {
+    const clothing = await call("POST", `/api/bases/${BUILDING_ACTOR}/containers/${CHEST}/fill-item`, {
       confirmation: "FILL ITEM TO STORAGE",
-      itemId: "SilverSword_Ranger",
+      itemId: "Combat_Light_Unique_BeneGeserit_Top",
       quantity: 1
     });
-    assert.equal(weapon.status, 200, JSON.stringify(weapon.body));
+    assert.equal(clothing.status, 200, JSON.stringify(clothing.body));
     const unknown = await call("POST", `/api/bases/${BUILDING_ACTOR}/containers/${CHEST}/fill-item`, {
       confirmation: "FILL ITEM TO STORAGE",
       itemId: "NotInTheCatalog_Invented",
@@ -440,7 +440,7 @@ test("real HTTP: fill-item accepts a fillable resource and rejects a non-fillabl
 
     const rows = await itemsIn(pool, CHEST * 10);
     assert.ok(rows.some((row) => row.template_id === "AzuriteOre"));
-    assert.ok(rows.some((row) => row.template_id === "SilverSword_Ranger"));
+    assert.ok(rows.some((row) => row.template_id === "Combat_Light_Unique_BeneGeserit_Top"));
     assert.equal(rows.some((row) => row.template_id === "NotInTheCatalog_Invented"), false);
   });
 });
