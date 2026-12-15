@@ -13045,6 +13045,34 @@ async function insertPlannedStackRows(tx, itemColumns, { inventoryId, templateId
   return rows;
 }
 
+// Shared tail of the four single-item container give/fill paths (issue
+// #1615): load the augment roll payloads (a standalone augment rolls itself
+// at the item's own grade; any other item rolls its applied augments at the
+// augment grade), build the stats, then insert one row per planned stack.
+// makeClaimPosition is awaited AFTER the roll load and BEFORE the inserts:
+// Give passes a thunk that creates its "high" claimer there (its position
+// query runs after the roll queries, as before); Fill creates its "low"
+// claimer before calling this and passes a thunk returning it.
+export async function insertContainerStacks(tx, itemColumns, { inventoryId, templateId, qualityLevel, augmentIds, augmentQualityLevel, itemVolumeNum, stacks, makeClaimPosition }) {
+  const standaloneAugment = isStandaloneAugmentTemplate(templateId);
+  const rollPayloads = await loadAugmentRollPayloads(
+    tx,
+    standaloneAugment ? [templateId] : augmentIds,
+    standaloneAugment ? qualityLevel : augmentQualityLevel,
+    { sourceTemplateId: templateId }
+  );
+  const stats = buildItemStats({ templateId, augments: augmentIds, rollPayloads });
+  return insertPlannedStackRows(tx, itemColumns, {
+    inventoryId,
+    templateId,
+    qualityLevel,
+    stats,
+    itemVolumeNum,
+    stacks,
+    claimPosition: await makeClaimPosition()
+  });
+}
+
 // Game-created rows normally leave volume_override NULL, which means "use the
 // template's catalog volume" rather than zero. Capacity checks must therefore
 // resolve each occupied stack instead of summing only explicit overrides.
@@ -13203,14 +13231,6 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
     // Per-item stack-limit split (issue #430) -- see planContainerStacks'
     // and planStackRows' comments.
     const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity: false });
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
     // CORRECTED 2026-08-19 (real live in-game bug, see
     // docs/incidents/INC-2026-08-19-VOLUME-OVERRIDE-DOUBLE-MULTIPLIED.md):
     // volume_override must be the item's PER-UNIT volume, not
@@ -13228,14 +13248,15 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
     // read-side sums (baseInventory, baseContainerListStorage,
     // baseContainerSlots) multiply volume_override * stack_size to compute
     // a total, matching this corrected per-unit convention.
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
+    const insertedRows = await insertContainerStacks(tx, itemColumns, {
       inventoryId: inventory.id,
       templateId: resolvedTemplate,
       qualityLevel,
-      stats,
+      augmentIds,
+      augmentQualityLevel,
       itemVolumeNum,
       stacks: plan.stacks,
-      claimPosition: await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high")
+      makeClaimPosition: () => createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high")
     });
     return {
       ok: true,
@@ -13309,22 +13330,15 @@ export async function giveItemToBaseContainer(db, baseId, placeableId, { itemNam
     // Per-item stack-limit split (issue #430) -- see planContainerStacks'
     // and planStackRows' comments.
     const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity: false });
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
+    const insertedRows = await insertContainerStacks(tx, itemColumns, {
       inventoryId: inventory.id,
       templateId: resolvedTemplate,
       qualityLevel,
-      stats,
+      augmentIds,
+      augmentQualityLevel,
       itemVolumeNum,
       stacks: plan.stacks,
-      claimPosition: await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high")
+      makeClaimPosition: () => createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high")
     });
     return {
       ok: true,
@@ -13428,15 +13442,8 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
     // still has room and "as much as fit" would be a lie. planContainerStacks
     // applies that rule through its toCapacity parameter.
     const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity });
+    // Fill creates its claimer before the roll load (Give creates it after).
     const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "low");
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
     // CORRECTED 2026-08-19 (real live in-game bug, see
     // docs/incidents/INC-2026-08-19-VOLUME-OVERRIDE-DOUBLE-MULTIPLIED.md):
     // volume_override must be the item's PER-UNIT volume, not
@@ -13449,14 +13456,15 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
     // volume_override * stack_size to get a correct running total, so
     // storing the per-unit value here keeps every subsequent fill/give
     // against this container correct too.
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
+    const insertedRows = await insertContainerStacks(tx, itemColumns, {
       inventoryId: inventory.id,
       templateId: resolvedTemplate,
       qualityLevel,
-      stats,
+      augmentIds,
+      augmentQualityLevel,
       itemVolumeNum,
       stacks: plan.stacks,
-      claimPosition
+      makeClaimPosition: () => claimPosition
     });
     return {
       ok: true,
@@ -13526,23 +13534,17 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
     // Per-item stack-limit split (issue #430) -- see planContainerStacks'
     // comment and fillItemToStorage's matching clamp/position notes.
     const { plan, clamped, clampReason } = planContainerStacks(stackSize, maxStackSizeForTemplate(resolvedTemplate), { maxItemCount: inventory.max_item_count, currentCount, volumeClamped, toCapacity });
+    // Fill creates its claimer before the roll load (Give creates it after).
     const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "low");
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
+    const insertedRows = await insertContainerStacks(tx, itemColumns, {
       inventoryId: inventory.id,
       templateId: resolvedTemplate,
       qualityLevel,
-      stats,
+      augmentIds,
+      augmentQualityLevel,
       itemVolumeNum,
       stacks: plan.stacks,
-      claimPosition
+      makeClaimPosition: () => claimPosition
     });
     return {
       ok: true,
