@@ -366,9 +366,13 @@ test("real HTTP: give-items batches several real inserts in one call", async (t)
 // genuinely carried forward in memory. Every requested quantity stays at or
 // under each item's curated 500 stack size, so no row splits into multiple
 // stacks here -- that behavior has its own dedicated coverage elsewhere.
-test("real HTTP: give-items correctly clamps a later item based on earlier items' real, carried-forward volume consumption", async (t) => {
+test("real HTTP: give-items carries earlier items' real volume consumption forward, and refuses the whole batch when a later item does not fit", async (t) => {
   await withServer(t, async ({ pool, getOutput, call }) => {
-    const { status, body } = await call("POST", `/api/bases/${BUILDING_ACTOR}/containers/${CHEST}/give-items`, {
+    const before = (await itemsIn(pool, CHEST * 10)).length;
+    // 500 remaining after the 135-volume seed; item 1 consumes 100*0.5=50 and item 2 300*0.1=30, leaving 285 for
+    // item 3 (1.0/unit). Item 3 asks for 400: the batch is all or nothing (#1615), so it answers 400 naming the
+    // 285 that fit (proof the earlier items' volume was carried forward) and writes nothing, not even items 1 and 2.
+    const refused = await call("POST", `/api/bases/${BUILDING_ACTOR}/containers/${CHEST}/give-items`, {
       confirmation: "GIVE ITEMS TO STORAGE",
       items: [
         { itemId: "SteelBar", quantity: 100 },
@@ -376,20 +380,22 @@ test("real HTTP: give-items correctly clamps a later item based on earlier items
         { itemId: "T6RefinedResourceA", quantity: 400 }
       ]
     });
+    assert.equal(refused.status, 400, `unexpected status ${refused.status}. Server output:\n${getOutput()}`);
+    assert.match(refused.body?.error || "", /^Nothing was given: only 285 of 400 .+ fit, because of the container's volume limit\.$/);
+    assert.equal((await itemsIn(pool, CHEST * 10)).length, before, "a refused batch writes nothing");
+
+    // The same batch with item 3 at exactly the 285 that fit goes through whole.
+    const { status, body } = await call("POST", `/api/bases/${BUILDING_ACTOR}/containers/${CHEST}/give-items`, {
+      confirmation: "GIVE ITEMS TO STORAGE",
+      items: [
+        { itemId: "SteelBar", quantity: 100 },
+        { itemId: "FremenComponent1", quantity: 300 },
+        { itemId: "T6RefinedResourceA", quantity: 285 }
+      ]
+    });
     assert.equal(status, 200, `unexpected status ${status}. Server output:\n${getOutput()}`);
     assert.equal(body?.result?.ok, true);
-    const results = body.result.results;
-    // 500 remaining after the 135-volume seed; item 1 consumes 100*0.5=50.
-    assert.equal(results[0].given, 100, "item 1 fits fully after the seeded stacks' real 135 volume");
-    assert.equal(results[0].clamped, false);
-    // 365-50=315 remaining; item 2 consumes 300*0.1=30, well inside it.
-    assert.equal(results[1].given, 300, "item 2 sees item 1's just-inserted 50 volume and still fits fully");
-    assert.equal(results[1].clamped, false);
-    // 315-30=285 remaining; item 3 (1.0/unit) requests 400, clamps to 285.
-    assert.equal(results[2].given, 285, "item 3 sees the seeded 135 plus items 1+2's 80 volume and clamps to the real remaining 285");
-    assert.equal(results[2].clamped, true);
-    assert.equal(results[2].clampReason, "volume");
-
+    assert.deepEqual(body.result.results.map((entry) => [entry.requested, entry.given, entry.clamped]), [[100, 100, false], [300, 300, false], [285, 285, false]]);
     const rows = await itemsIn(pool, CHEST * 10);
     assert.ok(rows.some((row) => row.template_id === "SteelBar" && Number(row.stack_size) === 100));
     assert.ok(rows.some((row) => row.template_id === "FremenComponent1" && Number(row.stack_size) === 300));
