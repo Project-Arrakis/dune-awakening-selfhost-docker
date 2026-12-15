@@ -322,9 +322,21 @@ export function PlayerDetailTab({
       <div className="panel-title"><strong>Edit Inventory Item</strong></div>
       <div className="database-edit-grid inventory-edit-grid">
         {editableColumns.map((column) => {
-          const isDisabled = column === "current_durability" ? !canEditDurability : column === "max_durability";
+          // Same item rule as the give (#1646): the API says whether the item takes a grade and whether the game's table gives it durability.
+          const takesDurability = row.takes_durability !== false;
+          const isDisabled = column === "current_durability" ? !canEditDurability || !takesDurability : column === "max_durability";
           const isDurability = column === "current_durability" || column === "max_durability";
           if (column === "quality_level") {
+            if (row.takes_grade === false) {
+              // An item that takes no grade can only sit at 0. A row stored before the rule may already hold a grade: it can keep it or be cleared.
+              const held = Number(row.quality_level) || 0;
+              return <label key={column}>Grade
+                <select className="package-item-durability-input" value={editValues[column] ?? String(held)} onChange={(event) => setEditValues({ ...editValues, [column]: event.target.value })}>
+                  <option value="0">0</option>
+                  {held !== 0 && <option value={String(held)}>{held}</option>}
+                </select>
+              </label>;
+            }
             return <label key={column}>Grade
               <ItemGradeSelect value={editValues[column] || "0"} minGrade={0} onChange={(value) => setEditValues({ ...editValues, [column]: value })} />
             </label>;

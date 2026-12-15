@@ -373,8 +373,17 @@ export async function tablePreview(db, schema, table, limit = 50, offset = 0, fi
 }
 
 export async function updateTableRow(db, schema, table, rowId, values = {}) {
+  // The caller may already hold a transaction (the inventory edit does): then it calls applyTableRowUpdate directly.
+  if (schema === "dune" && table === "items" && typeof db.transaction === "function") {
+    return db.transaction((tx) => applyTableRowUpdate(tx, schema, table, rowId, values));
+  }
+  return applyTableRowUpdate(db, schema, table, rowId, values);
+}
+
+async function applyTableRowUpdate(db, schema, table, rowId, values = {}) {
   assertIdentifier(schema, "schema");
   assertIdentifier(table, "table");
+  // An item edit reads the row under FOR UPDATE and writes it in the same transaction (#1646), so the rule is judged on the row that is then written.
   const safe = quoteQualified(schema, table);
   const rowRef = await rowReference(db, schema, table, rowId);
   const columns = await tableColumns(db, schema, table);
@@ -387,6 +396,9 @@ export async function updateTableRow(db, schema, table, rowId, values = {}) {
     return updateCurrencyBalanceViaGameFunction(db, safe, rowRef, values);
   }
 
+  if (schema === "dune" && table === "items" && entries.some(([key]) => ITEM_RULE_COLUMNS.has(key))) {
+    await assertItemRowEditAllowed(db, safe, rowRef, Object.fromEntries(entries));
+  }
   const itemEditMessage = schema === "dune" && table === "items" ? await manualItemEditMessage(db, safe, rowRef) : undefined;
   const assignments = entries.map(([key], index) => `${quoteIdentifier(key)} = $${index + 1}`);
   const params = entries.map(([key, value]) => normalizeEditableValue(value, editable.get(key)));
@@ -1076,6 +1088,118 @@ async function updateCurrencyBalanceViaGameFunction(db, safeTable, rowRef, value
     ? `Currency balance was ${direction} in the database and the known game balance function was called. This player is online, so the running server may keep showing the old value until the player relogs or the affected map/server is restarted.`
     : `Currency balance was ${direction} in the database and will be loaded when the player next joins.`;
   return { ok: true, updatedRows: 1, schema: "dune", table: "player_virtual_currency_balances", message };
+}
+
+// Fork issue #1646: an edit follows the same item rule as a give: one rule, judged on the row as it will END up (the
+// template, grade and durability it will have after the write), so re-typing a row cannot get round it. A value the
+// row already holds on an unchanged template is never refused, so an old row can still be edited (its stack size) and
+// cleared; nothing already stored is rewritten. Only an id the shipped catalog (and, for durability, the shipped list)
+// knows is judged: an id they do not know (a newer game build, a modded item) is never refused beyond the 0 to 5 range.
+const ITEM_RULE_COLUMNS = new Set(["template_id", "quality_level", "stats"]);
+// The four keys a durability record carries. DecayedDurability is written by repair gear and read by repairTarget, so it counts.
+const DURABILITY_KEYS = ["MaxDurability", "DecayedMaxDurability", "CurrentDurability", "DecayedDurability"];
+
+function editRuleError(message) {
+  const error = new Error(message);
+  error.statusCode = 400;
+  return error;
+}
+
+function durabilityRecordOf(stats) {
+  const record = stats?.FItemStackAndDurabilityStats?.[1];
+  return record && typeof record === "object" ? record : {};
+}
+
+function sameDurabilityRecord(a, b) {
+  // Unchanged means the same value of the same type: the string "100" is not the number 100.
+  return DURABILITY_KEYS.every((key) => a[key] === b[key]);
+}
+
+// A grade is a whole number 0 to 5 given as a number or a numeric string. Anything else ("", null, true, [5], 2.5) is a
+// client error here, never an unchanged value (Number("") is 0) and never a database error.
+function strictGrade(value) {
+  const isNumber = typeof value === "number" && Number.isInteger(value);
+  const isNumericString = typeof value === "string" && /^\s*-?\d+\s*$/.test(value);
+  const grade = isNumber ? value : isNumericString ? Number(value) : NaN;
+  if (!Number.isInteger(grade)) throw editRuleError("Invalid grade: use a whole number from 0 to 5.");
+  return grade;
+}
+
+export function assertItemGradeEditAllowed({ templateId, currentGrade, nextGrade, templateChanged = false }) {
+  const grade = strictGrade(nextGrade);
+  // A value the row already holds is never refused (an old row can be edited and cleared); the 0 to 5 range applies to a change.
+  if (!templateChanged && grade === Number(currentGrade)) return;
+  if (grade < 0 || grade > 5) throw editRuleError("Invalid grade: use a whole number from 0 to 5.");
+  if (grade !== 0 && adminItemMetadata().has(String(templateId || "")) && !itemTakesGrade(templateId)) {
+    throw editRuleError(`${templateId || "This item"} takes no grade, so it cannot be set to grade ${grade}. Leave the grade at 0.`);
+  }
+}
+
+export function assertItemDurabilityEditAllowed({ before, after, templateChanged = false }) {
+  const was = durabilityRecordOf(before.stats);
+  const now = durabilityRecordOf(after.stats);
+  if (!templateChanged && sameDurabilityRecord(was, now)) return;
+  const label = after.templateId || "This item";
+  const judgedTemplate = itemDurabilityKnownNone(after.templateId) || itemDurabilityJudged(after.templateId);
+  // The four durability values are numbers (or absent): true, "60", [60] and null are client errors on a judged item.
+  if (judgedTemplate && DURABILITY_KEYS.some((key) => now[key] !== undefined && !(typeof now[key] === "number" && Number.isFinite(now[key])))) {
+    throw editRuleError(`${label}: durability values must be numbers.`);
+  }
+  if (itemDurabilityKnownNone(after.templateId)) {
+    if (DURABILITY_KEYS.some((key) => Number(now[key] ?? 0) !== 0)) {
+      throw editRuleError(`${label} has no durability in the game's item table, so its durability cannot be set.`);
+    }
+    return;
+  }
+  if (!itemDurabilityJudged(after.templateId)) return;
+  const num = (record, key) => Number(record[key] ?? 0);
+  // The stored maximum is what the row holds (MaxDurability, or DecayedMaxDurability when that is zero), the same as the
+  // inventory route. Only a row that holds none may be given the game's 100.
+  const storedMax = (record) => (num(record, "MaxDurability") > 0 ? num(record, "MaxDurability") : num(record, "DecayedMaxDurability"));
+  // On a template change the caps never come from the old row's stats (a record written under an unjudged id would otherwise
+  // set its own limit): they are those of a row that holds no stored maximum.
+  const cap = !templateChanged && storedMax(was) > 0 ? storedMax(was) : 100;
+  const refuse = (what) => { throw editRuleError(`${label}: ${what}`); };
+  for (const key of DURABILITY_KEYS) {
+    const value = num(now, key);
+    if (!Number.isFinite(value) || value < 0) refuse("durability values must be numbers from 0 up.");
+  }
+  if (num(now, "MaxDurability") > cap) refuse("the maximum durability is set by the game when the item is created and cannot be raised.");
+  const decayedCap = !templateChanged && num(was, "DecayedMaxDurability") > 0 ? num(was, "DecayedMaxDurability") : cap;
+  if (num(now, "DecayedMaxDurability") > decayedCap) refuse("the decayed maximum durability cannot be raised.");
+  const nowMax = storedMax(now);
+  if (num(now, "CurrentDurability") > nowMax || num(now, "DecayedDurability") > nowMax) {
+    refuse(`current durability must be between 0 and the stored maximum (${nowMax}).`);
+  }
+}
+
+async function assertItemRowEditAllowed(db, safeTable, rowRef, values) {
+  const result = await db.query(`
+    select it.template_id, it.quality_level, it.stats
+    from ${safeTable} it
+    where ${rowWhereSql(rowRef, 0, "it")}
+    limit 1
+    for update`, rowRef.params);
+  const found = result.rows[0];
+  if (!found) return;
+  const has = (key) => Object.prototype.hasOwnProperty.call(values, key);
+  if (has("template_id") && (typeof values.template_id !== "string" || !values.template_id.trim())) throw editRuleError("The template id cannot be empty.");
+  const nextTemplate = has("template_id") ? values.template_id : found.template_id;
+  const templateChanged = nextTemplate !== found.template_id;
+  let nextStats = found.stats;
+  if (has("stats")) {
+    try {
+      nextStats = typeof values.stats === "string" ? JSON.parse(values.stats) : values.stats;
+    } catch {
+      throw editRuleError("The stats value is not valid JSON.");
+    }
+  }
+  if (has("quality_level") || templateChanged) {
+    assertItemGradeEditAllowed({ templateId: nextTemplate, currentGrade: found.quality_level, nextGrade: has("quality_level") ? values.quality_level : found.quality_level, templateChanged });
+  }
+  if (has("stats") || templateChanged) {
+    assertItemDurabilityEditAllowed({ before: { templateId: found.template_id, stats: found.stats }, after: { templateId: nextTemplate, stats: nextStats }, templateChanged });
+  }
 }
 
 async function manualItemEditMessage(db, safeTable, rowRef) {
@@ -3152,6 +3276,10 @@ function mapInventoryItemRows(rows) {
       item_name: metadata?.name || "",
       category: metadata?.category || "",
       source: metadata?.source || "",
+      // Same item rule as the give and the edit (#1646): the edit cell offers only what the API would accept.
+      // null = not judged (an id the shipped catalog or durability list does not know), so the web keeps full controls
+      takes_grade: itemMetadataKnown(row.template_id) ? itemTakesGrade(row.template_id) : null,
+      takes_durability: itemDurabilityJudged(row.template_id) ? !itemDurabilityKnownNone(row.template_id) : null,
       augments: extractAugmentIdsFromStats(stats)
     };
   });
@@ -11886,7 +12014,7 @@ export async function updateInventoryItem(db, playerId, itemId, values) {
   return db.transaction(async (tx) => {
     const player = await resolvePlayerMutationTarget(tx, playerId);
     const owned = await tx.query(`
-      select i.id, i.stats
+      select i.id, i.template_id, i.quality_level, i.stats
       from dune.items i
       join dune.inventories inv on inv.id = i.inventory_id
       where i.id = $1 and inv.actor_id = $2
@@ -11894,7 +12022,14 @@ export async function updateInventoryItem(db, playerId, itemId, values) {
     if (!owned.rows[0]) throw new Error("Inventory item was not found in the selected player's directly-owned inventory");
 
     const hasCurrent = Object.prototype.hasOwnProperty.call(nextValues, "current_durability") && nextValues.current_durability !== null && nextValues.current_durability !== "";
-    if (hasCurrent) {
+    // An unchanged value writes nothing into the stats (so a no-durability item never gains CurrentDurability 0).
+    const durabilityChanges = hasCurrent && (() => {
+      const record = owned.rows[0].stats?.FItemStackAndDurabilityStats?.[1] || {};
+      const max = Number(record.MaxDurability) !== 0 && Number.isFinite(Number(record.MaxDurability)) ? Number(record.MaxDurability) : Number(record.DecayedMaxDurability) || 0;
+      const held = Number.isFinite(Number(record.CurrentDurability)) && record.CurrentDurability !== undefined ? Number(record.CurrentDurability) : max;
+      return Number(nextValues.current_durability) !== held;
+    })();
+    if (durabilityChanges) {
       const stats = owned.rows[0].stats || {};
       const durability = { ...(stats.FItemStackAndDurabilityStats?.[1] || {}) };
       const maxDurability = Number(durability.MaxDurability);
@@ -11902,6 +12037,12 @@ export async function updateInventoryItem(db, playerId, itemId, values) {
         ? durability.MaxDurability
         : durability.DecayedMaxDurability;
       const storedMax = numberParam(storedMaxValue, "stored max durability", 0);
+      const storedCurrent = Number.isFinite(Number(durability.CurrentDurability)) ? Number(durability.CurrentDurability) : storedMax;
+      const requestedCurrent = Number(nextValues.current_durability);
+      // Same item rule as the give: an item the game's table gives no durability takes none. An unchanged old value stays.
+      if (!(Number.isFinite(requestedCurrent) && requestedCurrent === storedCurrent) && itemDurabilityKnownNone(owned.rows[0].template_id)) {
+        throw new Error(`${owned.rows[0].template_id || "This item"} has no durability in the game's item table, so its durability cannot be set.`);
+      }
       const nextCurrent = numberParam(nextValues.current_durability, "current durability", 0, storedMax);
       durability.CurrentDurability = nextCurrent;
       nextValues.stats = { ...stats, FItemStackAndDurabilityStats: [stats.FItemStackAndDurabilityStats?.[0] || [], durability] };
@@ -11910,7 +12051,7 @@ export async function updateInventoryItem(db, playerId, itemId, values) {
     delete nextValues.max_durability;
 
     const rowId = JSON.stringify({ pk: { id: safeItemId } });
-    return updateTableRow(tx, "dune", "items", rowId, nextValues);
+    return applyTableRowUpdate(tx, "dune", "items", rowId, nextValues);
   });
 }
 
@@ -12331,6 +12472,22 @@ function durableItemIds() {
   if (ids.size === 0) console.warn("runtime/data/item-durability.json is missing or empty: new items get their durability from the old name guess.");
   durableItemIdsCache = ids;
   return ids;
+}
+
+// True only when the shipped list and catalog both know the item and the game's table gives it no durability.
+// An id they do not know (a newer game build) is never judged, and with no list at all nothing is.
+function itemMetadataKnown(templateId) {
+  return adminItemMetadata().has(String(templateId || ""));
+}
+
+export function itemDurabilityJudged(templateId) {
+  return durableItemIds().size > 0 && adminItemMetadata().has(String(templateId || ""));
+}
+
+export function itemDurabilityKnownNone(templateId) {
+  const id = String(templateId || "");
+  const durable = durableItemIds();
+  return durable.size > 0 && adminItemMetadata().has(id) && !durable.has(id);
 }
 
 // For tests: forget the loaded list so the next call reads it again.
@@ -16822,7 +16979,7 @@ export async function repairGear(db, id) {
     const player = await resolvePlayerMutationTarget(tx, id);
     if (String(player.onlineStatus).toLowerCase() === "online") throw new Error("Repair gear requires the player to be offline so live state cannot overwrite the DB change");
     const items = await tx.query(`
-      select i.id, i.stats
+      select i.id, i.template_id, i.stats
       from dune.items i
       join dune.inventories inv on inv.id = i.inventory_id
       where inv.actor_id = $1 and inv.inventory_type in (0, 1, 14, 15, 27, 30)
@@ -16832,6 +16989,8 @@ export async function repairGear(db, id) {
       const stats = row.stats || {};
       const durability = stats.FItemStackAndDurabilityStats?.[1];
       if (!durability || typeof durability !== "object") continue;
+      // The game's item table gives some items no durability (a resource): an old row that carries stats for one stays as it is.
+      if (itemDurabilityKnownNone(row.template_id)) continue;
       const target = repairTarget(durability);
       if (!target) continue;
       durability.CurrentDurability = target;

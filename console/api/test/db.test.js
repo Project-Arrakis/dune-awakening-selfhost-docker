@@ -6963,7 +6963,7 @@ test("inventory update verifies ownership then applies the validated column chan
       calls.push({ text, values });
       if (text.includes("to_regclass")) return { rows: [{ exists: true }] };
       if (text.includes("from dune.actors a")) return { rows: [{ actor_id: 123, account_id: 44, controller_id: 55, player_state_id: 5, online_status: "Offline" }] };
-      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99 }] };
+      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, template_id: "AtreLMG1", quality_level: 0 }] };
       if (text.includes("pg_index")) return { rows: [{ name: "id" }] };
       if (text.includes("information_schema.columns")) return { rows: [{ name: "id" }, { name: "quality_level" }] };
       return { rows: [], rowCount: 1 };
@@ -6985,7 +6985,7 @@ test("inventory update strips template_id even if explicitly submitted", async (
       calls.push({ text, values });
       if (text.includes("to_regclass")) return { rows: [{ exists: true }] };
       if (text.includes("from dune.actors a")) return { rows: [{ actor_id: 123, account_id: 44, controller_id: 55, player_state_id: 5, online_status: "Offline" }] };
-      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, stats: { FCustomizationStats: [[], {}], FItemStackAndDurabilityStats: [[], {}] } }] };
+      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, template_id: "AtreLMG1", quality_level: 0, stats: { FCustomizationStats: [[], {}], FItemStackAndDurabilityStats: [[], {}] } }] };
       if (text.includes("pg_index")) return { rows: [{ name: "id" }] };
       if (text.includes("information_schema.columns")) return { rows: [{ name: "id" }, { name: "template_id" }, { name: "quality_level" }] };
       return { rows: [], rowCount: 1 };
@@ -7005,7 +7005,7 @@ test("inventory update whitelists editable columns and rejects id, inventory_id,
       calls.push({ text, values });
       if (text.includes("to_regclass")) return { rows: [{ exists: true }] };
       if (text.includes("from dune.actors a")) return { rows: [{ actor_id: 123, account_id: 44, controller_id: 55, player_state_id: 5, online_status: "Offline" }] };
-      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, stats: { FCustomizationStats: [[], {}], FItemStackAndDurabilityStats: [[], {}] } }] };
+      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, template_id: "AtreLMG1", quality_level: 0, stats: { FCustomizationStats: [[], {}], FItemStackAndDurabilityStats: [[], {}] } }] };
       if (text.includes("pg_index")) return { rows: [{ name: "id" }] };
       if (text.includes("information_schema.columns")) return { rows: [{ name: "id" }, { name: "inventory_id" }, { name: "template_id" }, { name: "stats" }, { name: "quality_level" }] };
       return { rows: [], rowCount: 1 };
@@ -7030,7 +7030,7 @@ test("inventory update repairs a specialization-crafted item to its stored 200 d
       calls.push({ text, values });
       if (text.includes("to_regclass")) return { rows: [{ exists: true }] };
       if (text.includes("from dune.actors a")) return { rows: [{ actor_id: 123, account_id: 44, controller_id: 55, player_state_id: 5, online_status: "Offline" }] };
-      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, stats: { FItemStackAndDurabilityStats: [[], { CurrentDurability: 100, MaxDurability: 200 }] } }] };
+      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, template_id: "AtreLMG1", quality_level: 0, stats: { FItemStackAndDurabilityStats: [[], { CurrentDurability: 100, MaxDurability: 200 }] } }] };
       if (text.includes("pg_index")) return { rows: [{ name: "id" }] };
       if (text.includes("information_schema.columns")) return { rows: [{ name: "id" }, { name: "stats", data_type: "jsonb" }] };
       return { rows: [], rowCount: 1 };
@@ -7052,7 +7052,7 @@ test("inventory update uses DecayedMaxDurability when legacy MaxDurability is ze
       calls.push({ text, values });
       if (text.includes("to_regclass")) return { rows: [{ exists: true }] };
       if (text.includes("from dune.actors a")) return { rows: [{ actor_id: 123, account_id: 44, controller_id: 55, player_state_id: 5, online_status: "Offline" }] };
-      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, stats: { FItemStackAndDurabilityStats: [[], { CurrentDurability: 100, MaxDurability: 0, DecayedMaxDurability: 200 }] } }] };
+      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, template_id: "AtreLMG1", quality_level: 0, stats: { FItemStackAndDurabilityStats: [[], { CurrentDurability: 100, MaxDurability: 0, DecayedMaxDurability: 200 }] } }] };
       if (text.includes("pg_index")) return { rows: [{ name: "id" }] };
       if (text.includes("information_schema.columns")) return { rows: [{ name: "id" }, { name: "stats", data_type: "jsonb" }] };
       return { rows: [], rowCount: 1 };
@@ -7091,7 +7091,7 @@ test("inventory update preserves the existing DecayedMaxDurability while changin
       calls.push({ text, values });
       if (text.includes("to_regclass")) return { rows: [{ exists: true }] };
       if (text.includes("from dune.actors a")) return { rows: [{ actor_id: 123, account_id: 44, controller_id: 55, player_state_id: 5, online_status: "Offline" }] };
-      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, stats: { FCustomizationStats: [[], { color: "sand" }], FItemStackAndDurabilityStats: [[], { CurrentDurability: 50, DecayedMaxDurability: 80 }] } }] };
+      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, template_id: "AtreLMG1", quality_level: 0, stats: { FCustomizationStats: [[], { color: "sand" }], FItemStackAndDurabilityStats: [[], { CurrentDurability: 50, DecayedMaxDurability: 80 }] } }] };
       if (text.includes("pg_index")) return { rows: [{ name: "id" }] };
       if (text.includes("information_schema.columns")) return { rows: [{ name: "id" }, { name: "stats", data_type: "jsonb" }] };
       return { rows: [], rowCount: 1 };
@@ -7114,7 +7114,7 @@ test("inventory update treats explicit null durability values as not provided", 
       calls.push({ text, values });
       if (text.includes("to_regclass")) return { rows: [{ exists: true }] };
       if (text.includes("from dune.actors a")) return { rows: [{ actor_id: 123, account_id: 44, controller_id: 55, player_state_id: 5, online_status: "Offline" }] };
-      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, stats: { FCustomizationStats: [[], {}], FItemStackAndDurabilityStats: [[], {}] } }] };
+      if (text.includes("where i.id = $1 and inv.actor_id = $2")) return { rows: [{ id: 99, template_id: "AtreLMG1", quality_level: 0, stats: { FCustomizationStats: [[], {}], FItemStackAndDurabilityStats: [[], {}] } }] };
       if (text.includes("pg_index")) return { rows: [{ name: "id" }] };
       if (text.includes("information_schema.columns")) return { rows: [{ name: "id" }, { name: "quality_level" }] };
       return { rows: [], rowCount: 1 };
@@ -12858,6 +12858,13 @@ test("transactionError keeps an application error's code but never a Postgres SQ
   assert.equal(transactionError(app).code, "stored_owner_online");
   const pg = Object.assign(new Error("duplicate key"), { code: "23505", severity: "ERROR" });
   assert.equal(transactionError(pg).code, undefined);
+});
+
+test("transactionError keeps the HTTP 4xx status of an application refusal, never one from a Postgres error", async () => {
+  const { transactionError } = await import("../src/db.js");
+  assert.equal(transactionError(Object.assign(new Error("takes no grade"), { statusCode: 400 })).statusCode, 400);
+  assert.equal(transactionError(Object.assign(new Error("boom"), { statusCode: 500 })).statusCode, undefined);
+  assert.equal(transactionError(Object.assign(new Error("dup"), { statusCode: 400, severity: "ERROR" })).statusCode, undefined);
 });
 
 // #1235: bulk unlocks for the Crafting and Research tabs.

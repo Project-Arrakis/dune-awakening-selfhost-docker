@@ -333,5 +333,7 @@ export function rowsResult(result) {
 export function transactionError(error) {
   const wrapped = new Error(redactDbError(error));
   if (typeof error?.code === "string" && error.severity === undefined) wrapped.code = error.code;
+  // A refusal the application raised on purpose (a rule error, HTTP 4xx) keeps its status so the route can answer with it.
+  if (error?.severity === undefined && Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500) wrapped.statusCode = error.statusCode;
   return wrapped;
 }
