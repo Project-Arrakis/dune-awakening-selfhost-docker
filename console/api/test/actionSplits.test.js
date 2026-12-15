@@ -74,6 +74,7 @@ const EXPECTED = [
 
   ["POST", p("/repair-gear"), "players:repair"],
   ["POST", p("/repair-faction-reputation"), "players:repair"],
+  ["POST", p("/repair-third-ability-slot"), "players:repair"],
   ["POST", p("/repair-landsraad-quests"), "players:repair"],
   ["POST", p("/repair-login-queue"), "players:repair"],
   ["POST", p("/repair-vehicle-decay"), "players:repair"],

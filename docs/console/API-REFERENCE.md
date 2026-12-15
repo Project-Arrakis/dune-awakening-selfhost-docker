@@ -674,6 +674,7 @@ The bulk routes (`research-items/unlock-all`, `crafting-recipes/unlock-all`, `bu
 | POST | `/api/players/{playerId}/building-unlocks/grant` | Grant one Building Set. No-op if already owned or pending; `status` is `Delivered` (online) or `Pending`. A set whose research entry the game keeps locked is refused with `409` and `code: "research_locked_by_game"` | `itemId`, `confirmation: "GRANT BUILDING UNLOCK"` |
 | POST | `/api/players/{playerId}/building-unlocks/grant-all` | Deliver every non-experimental building set the player does not own or have pending (offline player only); sets whose research entry the game keeps locked are skipped and counted in `lockedSkipped` (see [the game lock](#the-game-lock-409)); per-item failures are reported, not fatal | `confirmation` (`GRANT ALL BUILDING UNLOCKS`) |
 | POST | `/api/players/{playerId}/repair-faction-reputation` | Resynchronise faction reputation and vendor access. The player must be offline | `confirmation: "REPAIR FACTION REPUTATION"` |
+| POST | `/api/players/{playerId}/repair-third-ability-slot` | Check the offline character's Fourth Trial altar and restore only a missing Spice unlock. Requires `players:repair`. Backs up before writing. Returns `backupCreated` and `result.repairCount` (0 or 1). | `confirmation: "REPAIR THIRD ABILITY SLOT"` |
 | POST | `/api/players/{playerId}/repair-landsraad-quests` | Repair stuck Landsraad quests. Diagnoses first and takes a full-database backup only when a repair is needed. The player must be offline | `confirmation: "REPAIR LANDSRAAD QUESTS"` |
 | POST | `/api/players/{playerId}/character-recovery` | Recover a replaced (deleted) character: takes a safety backup, stops the Survival partition, restores, then restarts it (`mapRestarted`, `restartError`). The player must be offline | `candidateId`, `confirmation: "RECOVER DELETED CHARACTER"` |
 
@@ -1332,10 +1333,15 @@ Live sandworms, vehicles, NPCs, civilians, storms and Coriolis state from the op
 | GET | `/api/database/tables/{schema}/{table}/count` | Get row count | `schema`, `table`, `filter?` (query: JSON filter tree, max 20 terms) |
 | PATCH | `/api/database/tables/{schema}/{table}/row` | Update table row | `rowId` (`__rowid` from the preview), `values` (object) |
 | GET | `/api/database/search` | Search database | `q` or `term` (query param) |
-| POST | `/api/database/query` | Execute SQL query | `query` (read or write) — see note below |
+| POST | `/api/database/query` | Run a query. Returns `409` if another write is in progress in this Console process. | `query` (read or write) — see note below |
 | POST | `/api/database/export` | Export query results | `query` (read-only SELECT/WITH/SHOW/EXPLAIN) |
 | POST | `/api/database/password` | Change the database password and restart all services (202 with a task). 400 while `ADMIN_DATABASE_URL` is set | `password` (4-256 characters) |
 | GET | `/api/database/table/{schema.table}` | Preview table | `schema.table` (one path segment), `limit?`, `offset?` |
+
+Only one SQL write can run at a time per Console process, including its pre-write backup.
+A second write receives HTTP 409 and an audit entry. It takes no backup and executes no SQL.
+Reads can still run. If a request times out, check its result before retrying. A retry after
+the first write finishes executes again.
 
 **`/api/database/query` authorizes on the SQL, not just the route.** The route
 resolves to `database:query`, which covers read-only SQL (`SELECT`, `WITH`,
@@ -1482,10 +1488,16 @@ Successful and partially delivered grants are preserved as compact eligibility r
 | GET | `/api/care-package/eligible` | Get eligible players | `ruleId?`, `onlyEligible?` (`1` returns only eligible players) |
 | POST | `/api/care-package/grant-eligible` | Grant to eligible players | `confirmation: "GRANT CARE PACKAGE TO ELIGIBLE PLAYERS"` |
 | POST | `/api/care-package/run` | Run care package scan | `confirmation: "RUN CARE PACKAGE SCAN"` |
-| POST | `/api/care-package/grant/{playerId}` | Grant to specific player | `playerId`, `confirmation: "GRANT CARE PACKAGE"`, `kitId?` (defaults to the active kit), `source?` (default `manual`; other values default to the auto-grant kit) |
+| POST | `/api/care-package/grant/{playerId}` | Grant to one matching player. Unknown IDs return `404` and ambiguous IDs return `409`. | `playerId`, `confirmation: "GRANT CARE PACKAGE"`, `kitId?` (defaults to the active kit), `source?` (default `manual`, other values default to the auto-grant kit) |
 | POST | `/api/care-package/retry/{grantId}` | Retry failed grant | `grantId`, `confirmation: "RETRY CARE PACKAGE"` |
 | POST | `/api/care-package/enable` | Enable care package | `confirmation: "ENABLE CARE PACKAGE"` |
 | POST | `/api/care-package/disable` | Disable care package | `confirmation: "DISABLE CARE PACKAGE"` |
+
+Manual grants require an ID that matches one player in the server roster. Action, Funcom,
+FLS, account, actor and pawn IDs match without regard to case. IDs are limited to 128
+characters and cannot start with a dash, dot or slash. A wildcard cannot receive a manual
+grant. The server uses the matched player's details for delivery, history and first-online
+claims. Scripts supplying an unknown ID and a separate actor ID now get a refusal.
 
 ---
 
