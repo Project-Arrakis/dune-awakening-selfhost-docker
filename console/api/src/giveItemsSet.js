@@ -7,6 +7,12 @@
 // at any position answers 400 with failedIndex and no results, and nothing is granted. The one refusal that is not
 // a 400: a player who cannot be read again after the plan answers the read's own status (404, 409, otherwise 503), with no failedIndex.
 //
+// Before the first grant the whole set is also checked against the player's backpack (fork issue #1615, decision (a)): the
+// items together must fit the free slots and free volume, or the set is refused as a 400 naming the first item that does not
+// fit, and nothing is granted. The check is exact only for the database path, which re-checks each item under the inventory lock;
+// for an online player's live game-command grant it is a best-effort read of the stored backpack row (the game may hold items
+// the database does not yet show).
+//
 // A write-time failure is recorded per item and later entries are still attempted. The response is 207 when any
 // entry fails after preflight (a full inventory, a database error): those are the only partial sets left.
 import { isDirectCustomizationUnlock, itemIsRankedSchematic, itemIsSchematic, itemRequiresDatabaseGrant, resolveCatalogItem } from "./adminCatalog.js";
@@ -73,7 +79,7 @@ export function planPlayerItemGrant(ctx, playerId, item, target) {
 // items. Items without augments are not re-read and keep the target of the plan (accepted: the window is the length of one set): a
 // player who logs in during the set still receives them through the database grant, as before this change. A change of online state or actor id seen after the plan re-plans the whole set, so it is still
 // all-or-nothing.
-export async function runGiveItemsSet({ ctx, playerId, items, target, grant, redact = (message) => message, refreshTarget = null }) {
+export async function runGiveItemsSet({ ctx, playerId, items, target, grant, redact = (message) => message, refreshTarget = null, preflightSet = null }) {
   const planAll = (current) => {
     const plans = [];
     for (const [index, item] of items.entries()) {
@@ -114,6 +120,26 @@ export async function runGiveItemsSet({ ctx, playerId, items, target, grant, red
     }
   }
   const { plans } = planned;
+  if (preflightSet) {
+    // One entry per item whose template is known (an item known only by name has no volume to check); an error that
+    // carries entryIndex names the first entry that does not fit.
+    const entries = [];
+    for (const [index, item] of items.entries()) {
+      const templateId = plans[index].resolved?.itemId;
+      if (templateId) entries.push({ index, templateId, quantity: Number(item.quantity ?? 1) });
+    }
+    if (entries.length > 0) {
+      try {
+        await preflightSet(entries, current);
+      } catch (error) {
+        const failed = entries[error?.entryIndex];
+        if (!failed) throw error;
+        const label = items[failed.index]?.itemId || items[failed.index]?.itemName || "unnamed item";
+        const message = redact(`Item ${failed.index + 1} (${label}): ${error.message} Nothing was granted.`);
+        return { status: 400, refused: true, error: message, body: { ok: false, error: message, failedIndex: failed.index, results: [] }, results: [] };
+      }
+    }
+  }
   const results = [];
   for (const [index, item] of items.entries()) {
     try {
@@ -149,7 +175,8 @@ export async function handleGiveItems(deps, req, res, path) {
   const target = await deps.resolvePlayerGrantTarget(playerId);
   const outcome = await runGiveItemsSet({
     ctx: deps.grantContext, playerId, items: body.items, target, grant: deps.grant, redact: deps.redact,
-    refreshTarget: () => deps.resolvePlayerGrantTarget(playerId)
+    refreshTarget: () => deps.resolvePlayerGrantTarget(playerId),
+    preflightSet: deps.preflightPlayerSet || null
   });
   const friendly = body.historyFriendly || "Grant Items";
   if (outcome.refused) {

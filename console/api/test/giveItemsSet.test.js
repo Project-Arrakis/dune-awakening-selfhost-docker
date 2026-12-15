@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { planPlayerItemGrant, runGiveItemsSet } from "../src/giveItemsSet.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -148,4 +149,69 @@ test("planPlayerItemGrant: an offline give of a resource still goes to the datab
   assert.equal(plan.usesDatabaseGrant, true);
   assert.equal(plan.databaseGrade, 0);
   assert.equal(plan.gradeIgnored, 4);
+});
+
+// #1615 decision (a): the whole set is checked against the player's backpack before the first grant.
+test("a set that does not fit the backpack is refused whole, naming the first item that does not fit, with no grant", async () => {
+  const { calls, grant } = spyGrant();
+  const seen = [];
+  const preflightSet = async (entries, current) => {
+    seen.push({ entries, current });
+    const error = new Error("it needs 3 free item slots, but the player's backpack has 2 free of 30.");
+    error.entryIndex = 1;
+    throw error;
+  };
+  const outcome = await runGiveItemsSet({
+    ctx, playerId: "p", items: [{ itemId: "ScrapMetal", quantity: 5 }, { itemId: "CopperBar", quantity: 1200 }, { itemId: "AzuriteOre", quantity: 1 }],
+    target: OFFLINE, grant, preflightSet
+  });
+  assert.equal(outcome.status, 400);
+  assert.equal(outcome.refused, true);
+  assert.equal(outcome.body.failedIndex, 1);
+  assert.deepEqual(outcome.body.results, []);
+  assert.match(outcome.error, /^Item 2 \(CopperBar\): it needs 3 free item slots, but the player's backpack has 2 free of 30\. Nothing was granted\.$/);
+  assert.equal(calls.length, 0, "no grant ran");
+  assert.deepEqual(seen[0].entries.map((entry) => [entry.index, entry.templateId, entry.quantity]), [[0, "ScrapMetal", 5], [1, "CopperBar", 1200], [2, "AzuriteOre", 1]]);
+  assert.equal(seen[0].current, OFFLINE);
+});
+
+test("a set that fits the backpack is granted whole, and every item with a resolved template is in the check", async () => {
+  const { calls, grant } = spyGrant();
+  let entriesSeen = null;
+  const outcome = await runGiveItemsSet({
+    ctx, playerId: "p", items: [{ itemId: "ScrapMetal", quantity: 5 }, { itemName: "Copper Ingot", quantity: 2 }],
+    target: OFFLINE, grant, preflightSet: async (entries) => { entriesSeen = entries; }
+  });
+  assert.equal(outcome.status, 200);
+  assert.equal(calls.length, 2);
+  assert.equal(entriesSeen.length, 2);
+  assert.ok(entriesSeen.every((entry) => entry.templateId && Number.isInteger(entry.quantity)));
+});
+
+test("a pre-flight that fails for any other reason is not swallowed by the set", async () => {
+  const { calls, grant } = spyGrant();
+  await assert.rejects(
+    () => runGiveItemsSet({ ctx, playerId: "p", items: [{ itemId: "ScrapMetal", quantity: 5 }], target: OFFLINE, grant, preflightSet: async () => { throw new Error("boom"); } }),
+    /boom/
+  );
+  assert.equal(calls.length, 0);
+});
+
+// The routes that start a live game-command grant call the best-effort pre-flight first (structural: server.js is an entrypoint
+// that cannot be imported, the same precedent as baseContainerMutationRoutes.test.js). A pre-flight call moved after the command
+// would fail this test.
+test("server.js pre-flights every live player grant before the command runs, and the set route passes its set check", () => {
+  const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../src/server.js"), "utf8");
+  const body = (name) => {
+    const start = source.indexOf(`function ${name}(`);
+    assert.ok(start >= 0, `${name} exists`);
+    const next = source.indexOf("\nasync function ", start + 10);
+    return source.slice(start, next < 0 ? undefined : next);
+  };
+  const single = body("giveSingleItemRoute");
+  assert.ok(single.indexOf("preflightPlayerGive(target") >= 0 && single.indexOf("preflightPlayerGive(target") < single.indexOf("return task(req, res, \"admin\", operation"), "single give pre-flights before the task");
+  const grant = body("grantPlayerItem");
+  assert.ok(grant.indexOf("preflightPlayerGive(target") >= 0 && grant.indexOf("preflightPlayerGive(target") < grant.indexOf("await runDune(config, command)"), "grantPlayerItem pre-flights before runDune");
+  assert.match(body("giveItemsRoute"), /preflightPlayerSet: \(entries, current\) => preflightPlayerGive\(current, entries\)/);
+  assert.match(body("preflightPlayerGive"), /if \(error\?\.entryIndex !== undefined\) throw error;/);
 });

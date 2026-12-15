@@ -17106,6 +17106,119 @@ export async function flushWaterRefills(db, repoRoot, { now = Date.now, ignoreRe
   return { flushed, pending: remaining.length };
 }
 
+// ---- Player backpack fit (fork issue #1615, operator decision (a), 2026-12-15) ----
+// A player give does not clamp: if the quantity exceeds what the player's backpack can hold (free item slots, free
+// volume, or the per-operation stack-row cap) the give is REFUSED whole with one error naming the item and what did
+// not fit, and nothing is written. The decision is a PRE-FLIGHT in memory over state read before any write.
+//
+// The limit is the STORED backpack row (dune.inventories.max_item_count / max_item_volume), never recomputed from the
+// ini keys or the specialization (dune-dev rows are not a function of either, see the capacity research). A limit of
+// 0 or below (the game's "no limit recorded") skips that dimension. An item whose volume is unknown (not in the item
+// catalog) skips the volume check for that item. Items already in the backpack with an unknown volume cannot be
+// counted, so the volume check uses only the volume that is known, which is a LOWER bound: a give that already
+// exceeds the limit on that bound is refused, one that fits on it is allowed (the real room may be smaller).
+// state: { maxItemCount, maxItemVolume, currentCount, currentVolume, unknownTemplates }
+// options.live (the best-effort check of a live game-command grant, where the console inserts no rows and the game may merge into a
+// partial stack it already holds): the row cap is not applied, and an entry whose template has a partial stack in the backpack
+// (options.mergeable, a Set of template ids) is not refused for slots, because it may merge instead of taking a new slot.
+// entries: [{ templateId, quantity }] in the order they will be given; slots and volume accumulate across entries.
+// Throws an Error (with entryIndex) at the FIRST entry that does not fit. Returns the planned stack rows per entry.
+// The ONE place that decides whether volume constrains a player give of this item (operator decision, 2026-12-15, same rule as the
+// container give): the catalog's per-unit volume when it is positive; 0 when the item's volume is zero or unknown, which means volume
+// does not constrain it and only the slot and stack-size checks apply.
+export function playerGiveItemUnitVolume(templateId) {
+  const unit = resolvedItemUnitVolume(templateId, null);
+  return unit !== null && unit > 0 ? unit : 0;
+}
+
+export function planPlayerBackpackFit(state, entries, { live = false, mergeable = new Set() } = {}) {
+  const maxItemCount = Number(state.maxItemCount) || 0;
+  const maxItemVolume = Number(state.maxItemVolume) || 0;
+  let currentCount = Number(state.currentCount) || 0;
+  let currentVolume = Number(state.currentVolume) || 0;
+  const heldUnknown = Array.isArray(state.unknownTemplates) && state.unknownTemplates.length > 0;
+  const fmt = (value) => Number(Number(value).toFixed(3)).toLocaleString("en-US", { maximumFractionDigits: 3 });
+  const planned = [];
+  for (const [entryIndex, entry] of entries.entries()) {
+    const templateId = String(entry.templateId || "");
+    const quantity = Number(entry.quantity);
+    const label = `${adminItemMetadata().get(templateId)?.name || templateId} x${quantity.toLocaleString("en-US")}`;
+    const refuse = (text) => {
+      const error = new Error(`${label} does not fit: ${text}`);
+      error.entryIndex = entryIndex;
+      throw error;
+    };
+    const plan = planStackRows(quantity, maxStackSizeForTemplate(templateId), Infinity);
+    if (plan.clamped && !live) refuse(`it needs more than ${MAX_STACK_ROWS_PER_OPERATION.toLocaleString("en-US")} stack rows. Give a smaller quantity or split it into several grants.`);
+    const mayMerge = live && mergeable.has(templateId);
+    const rows = mayMerge ? 0 : (plan.clamped ? Math.ceil(quantity / Math.max(1, maxStackSizeForTemplate(templateId) || quantity)) : plan.stacks.length);
+    if (maxItemCount > 0 && currentCount + rows > maxItemCount) {
+      const free = Math.max(0, maxItemCount - currentCount);
+      refuse(`it needs ${rows.toLocaleString("en-US")} free item slot${rows === 1 ? "" : "s"}, but the player's backpack has ${free.toLocaleString("en-US")} free of ${maxItemCount.toLocaleString("en-US")}.`);
+    }
+    // BOTH checks apply and the give fails if EITHER fails (the container give's rule): the slot check above, and this volume check,
+    // which only constrains an item with a positive catalog volume (see playerGiveItemUnitVolume).
+    const unitVolume = playerGiveItemUnitVolume(templateId);
+    const volumeChecked = maxItemVolume > 0 && unitVolume > 0;
+    const volume = unitVolume * quantity;
+    if (volumeChecked) {
+      // As in the container give: a backpack holding an item of unknown volume has a volume total that cannot be calculated, so the
+      // exact (database) path refuses; the best-effort live check can only warn that the real room is smaller.
+      if (heldUnknown && !live) refuse("the player's backpack holds an item with no known volume, so its free volume cannot be calculated safely.");
+      if (quantityThatFitsByVolume(maxItemVolume, currentVolume, unitVolume) < quantity) {
+        const free = Math.max(0, maxItemVolume - currentVolume);
+        refuse(`it needs ${fmt(volume)} volume, but the player's backpack has ${fmt(free)} free of ${fmt(maxItemVolume)}${heldUnknown ? " (and it holds items of unknown volume, so the real room is smaller)" : ""}.`);
+      }
+    }
+    currentCount += rows;
+    currentVolume += volume;
+    planned.push({ templateId, quantity, stacks: plan.stacks, volume, volumeChecked });
+  }
+  return { planned, state: { maxItemCount, maxItemVolume, currentCount, currentVolume, volumeIncomplete: heldUnknown } };
+}
+
+// Reads the backpack state the planner needs from an open reader (a transaction, or the pool for a best-effort
+// read). `inventory` is the inventory row ({ id, max_item_count, max_item_volume }).
+async function readPlayerBackpackState(reader, inventory, itemColumns) {
+  const count = await reader.query("select count(*)::int as count from dune.items where inventory_id = $1", [inventory.id]);
+  const maxItemVolume = Number(inventory.max_item_volume) || 0;
+  let volume = { currentVolume: 0, unknownTemplates: [] };
+  if (maxItemVolume > 0) volume = await inventoryVolumeState(reader, inventory.id, { hasVolumeOverride: itemColumns ? itemColumns.has("volume_override") : true });
+  return {
+    maxItemCount: Number(inventory.max_item_count) || 0,
+    maxItemVolume,
+    currentCount: Number(count.rows[0]?.count || 0),
+    currentVolume: volume.currentVolume,
+    unknownTemplates: volume.unknownTemplates
+  };
+}
+
+// Best-effort pre-flight for a player grant that does not go through giveItemToPlayer (a live game-command grant to an
+// online player) and for a whole Give Multiple Items set before its first grant (fork issue #1615, (a) and 2e). Read
+// only: no lock and no write, so a concurrent change can still slip in between this read and the grant (the database
+// path re-checks under its own lock). Returns { checked: false } when the player has no backpack row to read.
+// Throws like planPlayerBackpackFit, with entryIndex, when an entry does not fit.
+export async function preflightPlayerGive(db, playerActorId, entries) {
+  const target = intParam(playerActorId, "player id", 1);
+  const inventory = await db.query(`
+    select id, coalesce(max_item_count, 0)::int as max_item_count, coalesce(max_item_volume, 0)::real as max_item_volume
+    from dune.inventories
+    where actor_id = $1 and inventory_type = 0
+    order by id
+    limit 1`, [target]);
+  if (!inventory.rows[0]) return { checked: false };
+  const itemColumns = await columnsFor(db, "items");
+  const state = await readPlayerBackpackState(db, inventory.rows[0], itemColumns);
+  // A partial stack of the same template may take the quantity instead of a new slot (the game may merge a live give).
+  const held = await db.query("select template_id, stack_size from dune.items where inventory_id = $1", [inventory.rows[0].id]);
+  const mergeable = new Set(held.rows.filter((row) => {
+    const max = maxStackSizeForTemplate(String(row.template_id || ""));
+    return max > 0 && Number(row.stack_size) < max;
+  }).map((row) => String(row.template_id)));
+  const { planned } = planPlayerBackpackFit(state, entries, { live: true, mergeable });
+  return { checked: true, planned };
+}
+
 export async function giveItemToPlayer(db, playerId, { itemName = "", itemId = "", templateId = "", quantity = 1, quality = 1, augments = [], augmentQuality = 1, allowOnlinePreAugmented = false }) {
   if (isDirectCustomizationUnlock({ itemId: templateId || itemId || itemName })) throw new Error("Event cosmetics must be unlocked from Customizations.");
   await requireCapability(await supportsPlayerGiveItem(db), "Player give-item requires compatible dune.inventories and dune.items insert columns.");
@@ -17122,14 +17235,14 @@ export async function giveItemToPlayer(db, playerId, { itemName = "", itemId = "
     const playerOnline = String(player.onlineStatus || "").toLowerCase() === "online";
     if (augmentIds.length > 0 && !allowOnlinePreAugmented) requireOfflinePlayer(player, "Pre-augmented item grants");
     const inventory = await tx.query(`
-      select id, actor_id, coalesce(max_item_count, 0)::int as max_item_count, coalesce(max_item_volume, 0)::int as max_item_volume
+      select id, actor_id, coalesce(max_item_count, 0)::int as max_item_count, coalesce(max_item_volume, 0)::real as max_item_volume
       from dune.inventories
       where actor_id = $1 and inventory_type = 0
       order by id
       limit 1
       for update`, [player.actorId]);
     const fallbackInventory = inventory.rows[0] ? inventory : await tx.query(`
-      select id, actor_id, coalesce(max_item_count, 0)::int as max_item_count, coalesce(max_item_volume, 0)::int as max_item_volume
+      select id, actor_id, coalesce(max_item_count, 0)::int as max_item_count, coalesce(max_item_volume, 0)::real as max_item_volume
       from dune.inventories
       where actor_id = $1
       order by id
@@ -17137,16 +17250,18 @@ export async function giveItemToPlayer(db, playerId, { itemName = "", itemId = "
       for update`, [player.actorId]);
     if (!fallbackInventory.rows[0]) throw new Error("Player inventory was not found");
     const inv = fallbackInventory.rows[0];
-    const count = await tx.query("select count(*)::int as count from dune.items where inventory_id = $1", [inv.id]);
-    const currentCount = Number(count.rows[0]?.count || 0);
-    if (inv.max_item_count > 0 && currentCount >= inv.max_item_count) throw new Error("Player inventory is full by item slot count");
-    // Per-item stack-limit split (issue #430) -- see planStackRows' comment.
-    // Player inventories get the same treatment as containers: the game's
-    // per-item stack limit applies to a backpack row the same as a storage
-    // row. This path keeps its own insert shape (no volume_override --
-    // player inventories are not volume-tracked by this function).
-    const slotsAvailable = inv.max_item_count > 0 ? inv.max_item_count - currentCount : Infinity;
-    const plan = planStackRows(stackSize, maxStackSizeForTemplate(resolvedTemplate), slotsAvailable);
+    // Pre-flight (#1615, decision (a)): the whole quantity must fit the player's free slots, free volume and the
+    // per-operation row cap, or the give is refused and nothing is written. The state is read once under the
+    // inventory lock above, before the position read and every write.
+    let fit;
+    try {
+      fit = planPlayerBackpackFit(await readPlayerBackpackState(tx, inv, itemColumns), [{ templateId: resolvedTemplate, quantity: stackSize }]);
+    } catch (error) {
+      if (error?.entryIndex === undefined) throw error;
+      throw new Error(`Nothing was given: ${error.message}`);
+    }
+    // The fit is proven, so the plan is the item's full quantity split by its stack size (never clamped).
+    const plan = { stacks: fit.planned[0].stacks, total: stackSize, clamped: false, clampReason: null };
     // In-range position claiming, same H-1 fix as the fill paths -- see
     // createSequentialPositionClaimer's comment.
     const claimPosition = await createStackPositionClaimer(tx, inv.id, inv.max_item_count, "low");
@@ -17166,14 +17281,6 @@ export async function giveItemToPlayer(db, playerId, { itemName = "", itemId = "
       insertedRows.push(inserted.rows[0]);
     }
     const augmentNote = augmentIds.length > 0 ? ` with ${augmentIds.length} augment(s) pre-applied` : "";
-    // The clamp must be loud in the message itself (L2 audit, Architect
-    // H-1): every player-give consumer (care packages, the Players grant
-    // route, Discord) reports success from this result, and pre-#430 the
-    // full quantity always landed -- a silent partial delivery here would
-    // read as a full one everywhere downstream.
-    const clampNote = plan.clamped
-      ? ` Only ${plan.total} of the requested ${stackSize} could be granted (${plan.clampReason === "stack-rows" ? `${MAX_STACK_ROWS_PER_OPERATION}-stack per-operation limit -- repeat the grant to add more` : "the player's inventory ran out of free item slots"}).`
-      : "";
     return {
       ok: true,
       playerId: player.actorId,
@@ -17189,7 +17296,7 @@ export async function giveItemToPlayer(db, playerId, { itemName = "", itemId = "
       augmentQuality: augmentIds.length > 0 ? augmentQualityLevel : undefined,
       slotUnlocks,
       requiresRelog: playerOnline,
-      message: `${resolvedTemplate} x${plan.total} was added at Grade ${qualityLevel}${augmentNote}.${gradeIgnored === undefined ? "" : ` Grade ${gradeIgnored} was ignored: this item takes no grade.`}${clampNote}${playerOnline ? " Relog required for item or augments to appear correctly." : " The player will see the database edit on next login."}`
+      message: `${resolvedTemplate} x${plan.total} was added at Grade ${qualityLevel}${augmentNote}.${gradeIgnored === undefined ? "" : ` Grade ${gradeIgnored} was ignored: this item takes no grade.`}${playerOnline ? " Relog required for item or augments to appear correctly." : " The player will see the database edit on next login."}`
     };
   });
 }
