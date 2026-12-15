@@ -168,6 +168,7 @@
 | `players.repairGear` | one-off | unaudited |
 | `players.repairLandsraadQuests` | one-off | unaudited |
 | `players.repairLoginQueue` | one-off | unaudited |
+| `players.repairThirdAbilitySlot` | one-off | unaudited |
 | `players.repairVehicleDecay` | one-off | unaudited |
 | `players.resetAllSpecializationKeystones` | destructive | unaudited |
 | `players.resetJourneyNode` | destructive | unaudited |

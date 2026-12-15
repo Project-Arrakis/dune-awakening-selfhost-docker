@@ -287,7 +287,9 @@ describe("Give Items form (issue #435)", () => {
     await waitFor(() => expect(give).toHaveBeenCalledTimes(1));
     expect(addButton().disabled).toBe(true);
     gate.resolve({ ok: true, results: [] });
-    await waitFor(() => expect(quantityInput().value).toBe("1"));
+    // Since the second upstream sync (#1677) a single give keeps the item, quantity and grade for a repeat grant.
+    await waitFor(() => expect(giveButton()).toBeEnabled());
+    expect(quantityInput().value).toBe("5");
     expect(screen.queryByRole("button", { name: "Give Package" })).toBeNull();
   });
 
