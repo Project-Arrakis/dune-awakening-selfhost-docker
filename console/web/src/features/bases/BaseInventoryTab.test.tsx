@@ -895,14 +895,9 @@ describe("BaseInventoryTab", () => {
         safe: false, known: true, map: "HaggaBasin", partitionId: 68,
         reason: "This container's item deletion is unavailable."
       },
-      // addSafety is unaffected by deleteSafety's map-check removal --
-      // upstream's Add route (baseContainerAddSafety) still requires a
-      // stopped map, unlike Delete/Give/Fill. See docs/console/
-      // base-inventory.md for the reconciliation record.
-      addSafety: {
-        safe: false, known: true, map: "HaggaBasin", partitionId: 68,
-        reason: "HaggaBasin · Partition 68 is running. Stop that map before adding stored items."
-      }
+      // Adding does not wait for a stopped map either (#1615); addSafety only
+      // carries the Storage-group rule.
+      addSafety: { safe: true, known: true, map: "HaggaBasin", partitionId: 68, reason: "" }
     });
     renderTab();
     await loaded();
@@ -1232,24 +1227,22 @@ describe("BaseInventoryTab", () => {
     expect(addPanel()!.textContent).toMatch(/never topped up/i);
   });
 
-  it("disables adding when the map is running or its state cannot be verified", async () => {
+  it("does not gate adding on the map: even an addSafety that reports a running map leaves a storage container addable", async () => {
     mockInventory();
     mockSlots({
       ...SLOTS,
-      addSafety: {
-        safe: false, known: false, map: "", partitionId: 0,
-        reason: "The console cannot verify that this base's map is safely stopped, so adding items is disabled."
-      }
+      // What an older server answered for a running map; the tab no longer reads it for a Storage container.
+      addSafety: { safe: false, known: true, map: "HaggaBasin", partitionId: 68, reason: "HaggaBasin · Partition 68 is running. Stop that map before adding stored items." }
     });
     renderTab();
     await loaded();
     await openVaultContents({ stayOnGrid: true });
 
-    expect(emptyCells().every((cell) => cell.disabled)).toBe(true);
-    expect(screen.getByText(/cannot verify that this base's map is safely stopped, so adding items is disabled/i)).toBeTruthy();
+    expect(emptyCells().some((cell) => !cell.disabled)).toBe(true);
+    expect(screen.queryByText(/safely stopped/i)).toBeNull();
+    expect(screen.queryByText(/Stop that map/i)).toBeNull();
     await switchToList();
-    expect(addButton().disabled).toBe(true);
-    expect(basesApi.addContainerItem).not.toHaveBeenCalled();
+    expect(addButton().disabled).toBe(false);
   });
 
   it("keeps crafting and refining contents read-only for adding too", async () => {
