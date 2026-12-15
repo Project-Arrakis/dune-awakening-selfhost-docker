@@ -73,10 +73,13 @@ export function StoragePanel({ onError, confirmAction, formatMutationResult, wai
     // Another container: nothing typed for the previous one carries over.
     setItemName("");
     form.reset();
-    openContainerId.current = String(row.id);
+    const id = String(row.id);
+    openContainerId.current = id;
     setSelected(row);
     void loadFullCatalog().then(setCatalog).catch(() => undefined);
-    setItems((await worldDataApi.storageItems(String(row.id))).rows || []);
+    // A list that arrives after another container was opened must not replace the newer one.
+    const loaded = (await worldDataApi.storageItems(id)).rows || [];
+    if (openContainerId.current === id) setItems(loaded);
   }
 
   // Give and Fill: one request at a time (also while a confirmation is open). The form goes back to its

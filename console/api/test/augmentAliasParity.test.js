@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { augmentNewestPlayerItem } from "../src/duneDb.js";
 
-// Issue 1578. The Console web picker and this API both decide which augments fit an item from the same catalog
+// Issue #436. The Console web picker and this API both decide which augments fit an item from the same catalog
 // (runtime/data/augment-compatibility.json). They drifted once: the picker read itemAliases and the API did not, so
 // the API rejected augments the picker offered. This walks every itemAliases entry through the API's grant
 // validation. The web side runs the same walk in console/web/src/lib/augmentEligibility.test.ts. A new alias row that

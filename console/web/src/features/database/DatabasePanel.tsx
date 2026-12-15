@@ -166,7 +166,7 @@ export function DatabasePanel({ embeddedWidgetId }: { embeddedWidgetId?: string 
   const [queryResult, setQueryResult] = useState<{ columns?: { name: string }[]; rows?: Record<string, unknown>[]; rowCount?: number; command?: string } | null>(null);
   const [queryError, setQueryError] = useState("");
   const [queryRan, setQueryRan] = useState(false);
-  // One SQL request at a time. Run Query can be a write: the server takes a full backup first and then executes it, so a
+  // One SQL request at a time. Run Query can be a write (the server takes a safety backup before destructive SQL), so a
   // second click must not send it again. The ref is the synchronous guard, the state only drives the disabled buttons.
   const queryInFlight = useRef(false);
   const [queryBusy, setQueryBusy] = useState<"" | "query" | "export">("");
@@ -394,6 +394,8 @@ export function DatabasePanel({ embeddedWidgetId }: { embeddedWidgetId?: string 
     setQueryBusy("query");
     setQueryRan(true);
     setQueryError("");
+    // Clearing the old result also cancels its 5-second hide timer, so it cannot hide this run's own result.
+    setQueryResult(null);
     try {
       setQueryResult(await databaseApi.query(sql));
     } catch (error) {
@@ -410,6 +412,7 @@ export function DatabasePanel({ embeddedWidgetId }: { embeddedWidgetId?: string 
     setQueryBusy("export");
     setQueryRan(true);
     setQueryError("");
+    setQueryResult(null);
     try {
       const result = await databaseApi.export(sql);
       setQueryResult(result);

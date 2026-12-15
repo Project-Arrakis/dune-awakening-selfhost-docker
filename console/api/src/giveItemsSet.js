@@ -1,13 +1,14 @@
-// Give Multiple Items: plan every item before the first grant, then grant (issue #1578, independent review M1).
+// Give Multiple Items: plan every item before the first grant, then grant.
 //
 // planPlayerItemGrant holds every refusal that can be known before a write: the item cannot be resolved or is
 // ambiguous, an event cosmetic, a grade 0 physical schematic for an offline player, a graded or augmented item with no
-// actor id, a bad item or augment grade, and an augmented item for an online player. runGiveItemsSet plans each item
+// actor id, a bad item or augment grade, a quantity that is not an integer from 1 to 1000000, and an augmented item for an online player. runGiveItemsSet plans each item
 // in order, checks its augments against the item, and only when all of them pass grants them one at a time. A refusal
-// at any position answers 400 with failedIndex and no results, and nothing is granted.
+// at any position answers 400 with failedIndex and no results, and nothing is granted. The one refusal that is not
+// a 400: a player who cannot be read again after the plan answers the read's own status (404, 409, otherwise 503), with no failedIndex.
 //
-// A refusal that only the write can find (a full inventory, a database error) still happens after the items before it
-// were granted: the set then answers 207 with one result per item. Those are the only partial sets left.
+// A write-time failure is recorded per item and later entries are still attempted. The response is 207 when any
+// entry fails after preflight (a full inventory, a database error): those are the only partial sets left.
 import { isDirectCustomizationUnlock, itemIsRankedSchematic, itemIsSchematic, itemRequiresDatabaseGrant, resolveCatalogItem } from "./adminCatalog.js";
 import { itemTakesGrade, preflightItemAugments } from "./duneDb.js";
 
@@ -27,6 +28,10 @@ export function validateAugmentGrantGrade(value) {
 export function planPlayerItemGrant(ctx, playerId, item, target) {
   const resolved = item.itemId ? resolveCatalogItem(ctx.repoRoot, { itemId: item.itemId }) : resolveCatalogItem(ctx.repoRoot, item);
   if (isDirectCustomizationUnlock(resolved)) throw new Error("Event cosmetics must be unlocked from Customizations while the player is offline.");
+  // The write refuses a quantity outside 1-1000000 too; finding it here keeps the set whole. (An item id of a bad form is
+  // already refused by resolveCatalogItem.)
+  const quantity = Number(item.quantity ?? 1);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000000) throw new Error("Expected quantity as an integer 1-1000000");
   const operation = resolved.itemId ? "adminGiveItemId" : "adminGiveItem";
   const hasExplicitGrade = item.quality !== undefined || item.grade !== undefined;
   const selectedGrade = hasExplicitGrade ? validateGrantGrade(item.quality ?? item.grade) : undefined;
@@ -64,14 +69,17 @@ export function planPlayerItemGrant(ctx, playerId, item, target) {
 
 // grant(playerId, item, target, plan) does one write. redact cleans an error message for the response.
 // refreshTarget() (optional) reads the player's grant target again: once after the plan, and again before each
-// database grant of an augmented item, because a player who logs in during a long set must not receive augmented
-// items while online. A change seen after the plan re-plans the whole set, so it is still all-or-nothing.
+// database grant of an augmented item, because a player who logs in, or whose character is replaced, during a long set must not receive augmented
+// items. Items without augments are not re-read and keep the target of the plan (accepted: the window is the length of one set): a
+// player who logs in during the set still receives them through the database grant, as before this change. A change of online state or actor id seen after the plan re-plans the whole set, so it is still
+// all-or-nothing.
 export async function runGiveItemsSet({ ctx, playerId, items, target, grant, redact = (message) => message, refreshTarget = null }) {
   const planAll = (current) => {
     const plans = [];
     for (const [index, item] of items.entries()) {
       try {
         const plan = planPlayerItemGrant(ctx, playerId, item, current);
+        // preflightItemAugments also checks the augments against the item; its online check repeats the one in the plan.
         if (plan.payload.augments.length > 0 || plan.hasExplicitGrade) {
           preflightItemAugments([{ index, templateId: plan.resolved.itemId || "", augments: item.augments, quality: item.quality ?? item.grade, augmentQuality: item.augmentQuality }], { targetOnline: !ctx.mockMode && Boolean(current.online) });
         }
@@ -94,10 +102,12 @@ export async function runGiveItemsSet({ ctx, playerId, items, target, grant, red
       fresh = await refreshTarget();
     } catch (error) {
       // Nothing has been granted yet, so the set is refused whole and the caller audits it like any other refusal.
+      // A read that failed because the player is gone keeps its own status; any other failure is a server fault.
       const message = redact(`The player's online state could not be read (${error?.message || "database error"}), so the set was refused. Nothing was granted.`);
-      return { status: 400, refused: true, error: message, body: { ok: false, error: message, results: [] }, results: [] };
+      const status = Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode <= 599 ? error.statusCode : 503;
+      return { status, refused: true, error: message, body: { ok: false, error: message, results: [] }, results: [] };
     }
-    if (Boolean(fresh?.online) !== Boolean(current.online)) {
+    if (Boolean(fresh?.online) !== Boolean(current.online) || String(fresh?.actorId ?? "") !== String(current.actorId ?? "")) {
       current = fresh;
       planned = planAll(current);
       if (planned.refusal) return planned.refusal;
@@ -111,6 +121,7 @@ export async function runGiveItemsSet({ ctx, playerId, items, target, grant, red
       if (refreshTarget && !ctx.mockMode && plans[index].usesDatabaseGrant && plans[index].payload.augments.length > 0) {
         itemTarget = await refreshTarget();
         if (itemTarget?.online) throw new Error("The player came online while the set was being granted, so this augmented item was not granted.");
+        if (String(itemTarget?.actorId ?? "") !== String(current.actorId ?? "")) throw new Error("The player's character changed while the set was being granted, so this augmented item was not granted.");
       }
       results.push({ index, ...(await grant(playerId, item, itemTarget, plans[index])) });
     } catch (error) {
@@ -142,7 +153,7 @@ export async function handleGiveItems(deps, req, res, path) {
   });
   const friendly = body.historyFriendly || "Grant Items";
   if (outcome.refused) {
-    deps.audit("players.give-items", { playerId, count: body.items.length, ok: false, error: outcome.body.error });
+    deps.audit("players.give-items", { playerId, count: body.items.length, ok: false, error: outcome.body.error, failedIndex: outcome.body.failedIndex, items: body.items.map((entry) => entry?.itemId || entry?.itemName || "") });
     if (body.historyScope === "admin-tools") {
       deps.recordAdminHistory({ command: "web-hydrate-all", target: "all", friendly, path: "players.give-items", result: "failed", message: `${friendly} for ${playerId} was refused before anything was granted` });
     }

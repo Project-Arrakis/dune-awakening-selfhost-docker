@@ -8240,7 +8240,7 @@ test("player give-item with augments writes normal acquisition metadata when sup
   assert.ok(Number(insert.values[7]) > 0);
 });
 
-// Issue 1578: the picker resolves item tags from the catalog's itemAliases table; the API must too, or it rejects
+// Issue #436: the picker resolves item tags from the catalog's itemAliases table; the API must too, or it rejects
 // what the picker offers. These are the four Hannivar's Insulated Stillsuit pieces, which only an alias covers.
 const ALIAS_ONLY_CLOTHING = [
   "ExplorationSuit_Choam_06_Unique_Mask",
@@ -8293,7 +8293,7 @@ test("alias-only clothing still rejects an incompatible augment, a third augment
   );
 });
 
-// Issue 1578, atomicity: a rejected augment must never leave a partial result -- no item without the augments the
+// Atomicity: a rejected augment must never leave a partial result -- no item without the augments the
 // operator asked for, and no half of a set.
 const writeCalls = (calls) => calls.filter((call) => /^\s*(insert|update|delete)\b/i.test(call.text));
 
@@ -8357,7 +8357,7 @@ test("preflightItemAugments refuses augmented items for an online player and ign
   ));
 });
 
-// Copilot review on 1584: a malformed augment id, an out-of-range item grade or an out-of-range augment grade on a
+// A malformed augment id, an out-of-range item grade or an out-of-range augment grade on a
 // later item must also refuse the whole set and name the item, not leave the earlier items granted.
 test("preflightItemAugments names the item when an augment id is malformed", () => {
   assert.equal(typeof duneDbNamespace.preflightItemAugments, "function");
@@ -13031,8 +13031,8 @@ test("every owner lateral in duneDb.js restricts to the rank-1 holder (#1232)", 
 
 // --- Type-restricted 1.6.0 storage containers (issue 1418) ------------------
 // Give, Fill and Add skip an item the container does not accept and name it in
-// skippedNotAccepted; nothing is written for it. Ore and Sand are fully
-// resolved (ids only). The tag-only rules fail open, because the Console has no
+// skippedNotAccepted; nothing is written for it. Sand is resolved by ids
+// only; Ore lists ids plus one tag. The tag-only rules fail open, because the Console has no
 // per-item tag data (see runtime/data/typed-container-rules.json).
 const ORE_ROW = { placeable_id: "42", inventory_id: 7, group_key: "storage", type_name: "Mineral Vault", building_type: "C4OreContainer_Placeable", max_item_count: 30, max_item_volume: 0 };
 const SAND_ROW = { ...ORE_ROW, type_name: "Sand Silo", building_type: "SandContainer_Placeable" };

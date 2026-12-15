@@ -61,7 +61,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Give Items form (issue 1580)", () => {
+describe("Give Items form (issue #435)", () => {
   it("picking another item puts quantity and grade back to that item's defaults", async () => {
     await openGiveItems();
     await pick(/Copper Ingot/);
@@ -125,6 +125,35 @@ describe("Give Items form (issue 1580)", () => {
     expect(quantityInput().value).toBe("500");
     expect(gradeSelect().value).toBe("2");
     expect(tile(/Copper Ingot/).className).toMatch(/active/);
+  });
+
+  it("lists deliveries and only retries failed items and the remaining quantity of a partial delivery", async () => {
+    const give = vi.spyOn(playersApi, "giveItems")
+      .mockResolvedValueOnce({ ok: false, results: [
+        { index: 0, ok: true },
+        { index: 1, ok: false, item: { itemName: "Sword" }, error: "Inventory full" },
+        { index: 2, ok: true, result: { clamped: true, given: 1 } }
+      ] })
+      .mockResolvedValueOnce({ ok: true, results: [] });
+    await openGiveItems();
+    await pick(/Copper Ingot/);
+    typeQuantity("2");
+    fireEvent.click(addButton());
+    await pick(/Sword/);
+    fireEvent.click(addButton());
+    await pick(/Mystery Item/);
+    typeQuantity("4");
+    fireEvent.click(addButton());
+
+    fireEvent.click(giveButton());
+    expect(await screen.findByText(/Granted 2 × Copper Ingot, 1 × Mystery Item/)).toHaveTextContent("Failed to grant Sword");
+    await waitFor(() => expect(giveButton()).toBeEnabled());
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(give).toHaveBeenCalledTimes(2));
+    expect(give.mock.calls[1][1]).toEqual([
+      expect.objectContaining({ itemId: "Sword", quantity: 1 }),
+      expect.objectContaining({ itemId: "Mystery", quantity: 3 })
+    ]);
   });
 
   it("asks first above the stack size, names the item and the count, and sends nothing until confirmed", async () => {
@@ -287,7 +316,22 @@ describe("Give Items form (issue 1580)", () => {
   });
 });
 
-describe("Give Ice amount (issue 1580)", () => {
+describe("Augment picker reason", () => {
+  const reason = /this item is not in the augment compatibility data/i;
+
+  it("says why a catalog weapon with no augment data has no picker, and says nothing for other items", async () => {
+    await openGiveItems();
+    await pick(/Sword/);
+    expect(await screen.findByText(reason)).toBeTruthy();
+    expect(screen.queryByText("Augments")).toBeNull();
+    await pick(/Copper Ingot/);
+    expect(screen.queryByText(reason)).toBeNull();
+    await pick(/Damage Augment/);
+    expect(screen.queryByText(reason)).toBeNull();
+  });
+});
+
+describe("Give Ice amount (issue #435)", () => {
   function iceControls() {
     const row = screen.getByText("Give Ice").closest(".playerAdmin_actionRow") as HTMLElement;
     return { input: row.querySelector("input") as HTMLInputElement, button: Array.from(row.querySelectorAll("button")).find((b) => b.textContent === "Give") as HTMLButtonElement };
@@ -319,5 +363,65 @@ describe("Give Ice amount (issue 1580)", () => {
     expect(give).not.toHaveBeenCalled();
     fireEvent.change(iceControls().input, { target: { value: "2.5" } });
     expect(iceControls().button.disabled).toBe(true);
+  });
+
+  it("keeps an amount typed while the previous grant is pending", async () => {
+    const pending = deferred<{ task: { id: string } }>();
+    const give = vi.spyOn(playersApi, "giveItemId").mockReturnValue(pending.promise as never);
+    render(adminElement("synthetic", vi.fn().mockResolvedValue(true)));
+    fireEvent.change(iceControls().input, { target: { value: "250" } });
+    fireEvent.click(iceControls().button);
+    await waitFor(() => expect(give).toHaveBeenCalledWith("synthetic", { itemId: "ProcessedIce", quantity: 250 }));
+    fireEvent.change(iceControls().input, { target: { value: "375" } });
+    pending.resolve({ task: { id: "t1" } });
+    await waitFor(() => expect(iceControls().button.disabled).toBe(false));
+    expect(iceControls().input.value).toBe("375");
+  });
+});
+
+describe("One-off player reward forms (issue #453)", () => {
+  function rewardControls(label: string) {
+    const row = screen.getByText(label).closest(".playerAdmin_actionRow") as HTMLElement;
+    return {
+      input: row.querySelector("input") as HTMLInputElement,
+      select: row.querySelector("select") as HTMLSelectElement,
+      button: Array.from(row.querySelectorAll("button")).find((button) => button.textContent === "Give") as HTMLButtonElement
+    };
+  }
+
+  it("preserves a failed XP amount for retry and resets it after success", async () => {
+    const give = vi.spyOn(playersApi, "addXp")
+      .mockRejectedValueOnce(new Error("Try again"))
+      .mockResolvedValueOnce({ task: { id: "xp" } } as never);
+    render(adminElement("synthetic", vi.fn().mockResolvedValue(true)));
+    const { input, button } = rewardControls("Give XP");
+    fireEvent.change(input, { target: { value: "2500" } });
+    fireEvent.click(button);
+    await waitFor(() => expect(give).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(input.value).toBe("2500");
+    fireEvent.click(button);
+    await waitFor(() => expect(input.value).toBe("1000"));
+    expect(give).toHaveBeenLastCalledWith("synthetic", 2500);
+  });
+
+  it("resets when currency changes and preserves the next draft during an earlier grant", async () => {
+    const pending = deferred<unknown>();
+    const give = vi.spyOn(playersApi, "addCurrency").mockReturnValue(pending.promise as never);
+    render(adminElement("synthetic", vi.fn().mockResolvedValue(true)));
+    const { input, select, button } = rewardControls("Give Currency");
+    fireEvent.change(input, { target: { value: "50000" } });
+    fireEvent.change(select, { target: { value: "1" } });
+    expect(input.value).toBe("100");
+    fireEvent.change(input, { target: { value: "125" } });
+    fireEvent.click(button);
+    expect(button.disabled).toBe(true);
+    expect(give).toHaveBeenCalledWith("1", { currencyId: 1, amount: 125, confirmation: "ADD CURRENCY" });
+    fireEvent.change(select, { target: { value: "0" } });
+    fireEvent.change(input, { target: { value: "4000000000" } });
+    pending.resolve({ ok: true });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(input.value).toBe("4000000000");
+    expect(select.value).toBe("0");
   });
 });

@@ -1,4 +1,4 @@
-// Behavioural tests for the Give Multiple Items set (issue #1578, independent review M1 and M2).
+// Behavioural tests for the Give Multiple Items set.
 // The set is all-or-nothing for every refusal that can be known before the first write. These tests RUN the set
 // logic with a spy in place of the grant and prove that a refusal at any position grants nothing.
 import test from "node:test";
@@ -24,7 +24,7 @@ function spyGrant() {
   return { calls, grant };
 }
 
-// One entry per refusal that is deterministic before any write (review M1 a to e).
+// One entry per refusal that is deterministic before any write .
 const REFUSALS = [
   ["an item name the catalog cannot resolve", { itemName: "No Such Item Name", quantity: 1 }, OFFLINE, /No item found/],
   ["an ambiguous item name", { itemName: "Helm Spires", quantity: 1 }, OFFLINE, /Ambiguous item name/],
@@ -33,7 +33,12 @@ const REFUSALS = [
   ["a graded item with no actor id", { itemId: HANNIVAR[0], quantity: 1, quality: 3 }, { online: false, actorId: null, actionId: "7001" }, /database actor ID/],
   ["a null item grade", { itemId: HANNIVAR[0], quantity: 1, quality: null }, OFFLINE, /Expected item grade 0-5/],
   ["an augmented item for an online player", good(0), ONLINE, /offline/i],
-  ["an out-of-range augment grade", { ...good(0), augmentQuality: 0 }, OFFLINE, /augment grade 1-5/]
+  ["an out-of-range augment grade", { ...good(0), augmentQuality: 0 }, OFFLINE, /augment grade 1-5/],
+  // The write refuses these too; the plan has to find them first or earlier items of the set would already be granted.
+  ["a quantity of zero", { ...good(0), quantity: 0 }, OFFLINE, /quantity/i],
+  ["a fractional quantity", { ...good(0), quantity: 1.5 }, OFFLINE, /quantity/i],
+  ["a quantity that is not a number", { ...good(0), quantity: "abc" }, OFFLINE, /quantity/i],
+  ["a quantity above one million", { ...good(0), quantity: 2000000 }, OFFLINE, /quantity/i]
 ];
 
 test("planPlayerItemGrant refuses each deterministic refusal before any write", () => {
@@ -83,7 +88,7 @@ test("a set of valid items is granted in order, one grant each, and answers 200"
   assert.ok(calls.every((call) => call.plan && call.plan.usesDatabaseGrant === true), "the grant receives the plan it was checked against");
 });
 
-test("a refusal that can only be known at write time still answers 207 with the earlier items granted (the stated limit)", async () => {
+test("a write-time refusal returns 207 and still attempts later entries", async () => {
   const items = [good(0), good(1), good(2)];
   const calls = [];
   const grant = async (playerId, item) => {

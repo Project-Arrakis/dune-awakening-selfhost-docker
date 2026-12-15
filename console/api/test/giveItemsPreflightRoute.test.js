@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 // server.js is an entrypoint, so this only checks that the route is wired to the handler. What the handler does (spy
 // grant, 400 body, audit line, admin-history row, online re-read) is tested by running it in giveItemsHandler.test.js,
-// and what the set does on a refusal in giveItemsSet.test.js. Issue 1578.
+// and what the set does on a refusal in giveItemsSet.test.js.
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const serverSource = readFileSync(resolve(repoRoot, "console/api/src/server.js"), "utf8");
 

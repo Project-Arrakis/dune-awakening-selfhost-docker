@@ -113,7 +113,7 @@ describe("Blood and Ice unique gear coverage", () => {
   });
 });
 
-// Issue 1578: the API grant check reads the same itemAliases table (console/api/test/augmentAliasParity.test.js walks
+// Issue #436: the API grant check reads the same itemAliases table (console/api/test/augmentAliasParity.test.js walks
 // it too). Every alias row must give the picker exactly the augments whose tags match, so a row one layer cannot
 // resolve fails in that layer's test.
 describe("item alias coverage", () => {
@@ -164,7 +164,7 @@ describe("augmentUnavailableReason", () => {
 
   it("says when a wearable or weapon has no augment compatibility data", () => {
     const reason = augmentUnavailableReason({ templateId: "Stillsuit_Choam_Unique_Dashed06_Top" });
-    expect(reason).toMatch(/no augment compatibility data/i);
+    expect(reason).toMatch(/not in the augment compatibility data/i);
   });
 });
 

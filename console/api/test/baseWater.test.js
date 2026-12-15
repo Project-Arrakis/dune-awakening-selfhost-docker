@@ -95,7 +95,7 @@ test("baseWater lists the 1.6.0 Water Tower after the cisterns at 750,000 capaci
   }
 });
 
-// Issue 1583: towers were listed but skipped by refill and auto-refill (refillable: false). The game's own data gives
+// Issue #433: towers were listed but skipped by refill and auto-refill (refillable: false). The test client's placeable data gives
 // the tower's m_WaterCapacity as 750000, the same field that gives the cistern capacities.
 test("the Water Tower is offered to refill and auto-refill next to the cisterns, both building-type spellings", async () => {
   const rows = [

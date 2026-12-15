@@ -76,6 +76,7 @@
 | `bases.setPermissions` | settings | unaudited |
 | `bases.transferToSystemCustodian` | one-off | unaudited |
 | `bases.updateLandClaim` | settings | unaudited |
+| `bases.updateWaterCargo` | one-off | unaudited |
 | `carePackage.clearHistory` | destructive | unaudited |
 | `carePackage.disable` | destructive | unaudited |
 | `carePackage.enable` | settings | unaudited |
@@ -234,6 +235,7 @@
 | `vehicles.deleteVehicle` | destructive | unaudited |
 | `vehicles.setPermissions` | settings | unaudited |
 | `vehicles.transferToSystemCustodian` | one-off | unaudited |
+| `vehicles.updatePsuAugments` | settings | unaudited |
 | `webhooks.save` | settings | unaudited |
 | `webhooks.test` | other | unaudited |
 | `worldData.storageFillItem` | one-off | unaudited |
