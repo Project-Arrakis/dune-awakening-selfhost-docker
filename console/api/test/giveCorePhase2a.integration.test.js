@@ -103,16 +103,18 @@ for (const [label, assignments, items, expected] of BATCH_ORDER) {
 
 // Gap 3: every item refused by a typed container. The up-front reads still run (the typed check is inside the
 // loop, after them), and no insert follows; the batch answers ok with every item named as not accepted.
-inDatabase("real PostgreSQL (2a gap 3): a batch whose items a typed container all refuses still runs the up-front reads and writes nothing", "base", async (pool) => {
+// Behaviour change (#1615, all or nothing): a batch with an item the typed container does not accept is refused
+// whole, naming that item, before the position read and before any write.
+inDatabase("real PostgreSQL (2a gap 3): a batch with an item a typed container refuses is refused whole, after the up-front reads and before any write", "base", async (pool) => {
   await makeTyped(pool);
   await chest(pool, CAPPED);
   const before = await snapshotRows(pool);
   const { db, labelled, statements } = recording(pool);
-  const result = await batch(db, [{ templateId: "SpiceSand", quantity: 5, itemVolume: 0.15 }, { templateId: "SpiceResidue", quantity: 3, itemVolume: 0.08 }]);
-  assert.equal(result.ok, true);
-  assert.deepEqual(labelled(), ["baseLock", "count", "volume", "positions"]);
-  assert.deepEqual(result.skippedNotAccepted.map((entry) => entry.templateId), ["SpiceSand", "SpiceResidue"]);
-  assert.deepEqual(result.results.map((entry) => [entry.given, entry.attempted, entry.notAccepted]), [[0, false, true], [0, false, true]]);
+  await assert.rejects(
+    () => batch(db, [{ templateId: "SpiceSand", quantity: 5, itemVolume: 0.15 }, { templateId: "SpiceResidue", quantity: 3, itemVolume: 0.08 }]),
+    /^Error: Nothing was given: Spice Sand is not on the allowed-item list of /
+  );
+  assert.deepEqual(labelled(), ["baseLock", "count", "volume"]);
   assert.deepEqual(await snapshotRows(pool), before, "a refused batch writes nothing");
   assert.deepEqual(statements.filter((text) => /^\s*(insert|update|delete)\b/i.test(text)), [], "no write statement of any kind ran");
 });
@@ -174,31 +176,26 @@ inDatabase("real PostgreSQL (2a gap 4): batch with the top slot taken claims the
 });
 
 // 495 volume, 195 used: 300 left = 2000 ScrapMetal (cut from 3000 by volume); 5 slots, 3 used: two stacks of
-// 500 = 1000 (cut again by slots, which replaces the reason). The next item is not tried.
-inDatabase("real PostgreSQL (2a gap 4): batch with a volume clamp then a slot clamp reports the slots and stops", "base", async (pool) => {
+// 500 = 1000 (cut again by slots, which replaces the reason). Behaviour change (#1615, all or nothing): the
+// first item does not fit whole, so the batch is refused naming it and the slot reason, and nothing is written.
+inDatabase("real PostgreSQL (2a gap 4): batch with a volume clamp then a slot clamp is refused whole naming the slots", "base", async (pool) => {
   await chest(pool, "max_item_count = 5, max_item_volume = 495");
-  const result = await batch(pgTransactionalDb(pool), [SCRAP(3000), SCRAP(5)]);
-  const [first, second] = result.results;
-  assert.equal(first.clamped, true);
-  assert.equal(first.clampReason, "slots");
-  assert.equal(first.requested, 3000);
-  assert.equal(first.given, 1000);
-  assert.equal(first.stacks, 2);
-  assert.deepEqual(first.insertedStacks.map((row) => row.position_index), ["4", "3"]);
-  assert.deepEqual({ given: second.given, clamped: second.clamped, attempted: second.attempted, reason: second.reason },
-    { given: 0, clamped: true, attempted: false, reason: "Batch stopped after an earlier item did not fully fit." });
-  assert.deepEqual(await chestRows(pool), [...SEED_ROWS, "ScrapMetal@3x500v0.15", "ScrapMetal@4x500v0.15"]);
+  await assert.rejects(
+    () => batch(pgTransactionalDb(pool), [SCRAP(3000), SCRAP(5)]),
+    /^Error: Nothing was given: only 1,000 of 3,000 Salvaged Metal fit, because of the container's item slot count\.$/
+  );
+  assert.deepEqual(await chestRows(pool), SEED_ROWS, "nothing was written");
 });
 
-// 240 volume: 45 left = 300 ScrapMetal, cut from 3000 by volume alone (the free slots would allow more); one
-// stack fits, the reason stays volume, and the next item is not tried.
-inDatabase("real PostgreSQL (2a gap 4): batch with a volume clamp the slots do not cut further reports volume and stops", "base", async (pool) => {
+// 240 volume: 45 left = 300 ScrapMetal, cut from 3000 by volume alone (the free slots would allow more); the
+// batch is refused whole naming the volume reason, and nothing is written.
+inDatabase("real PostgreSQL (2a gap 4): batch with a volume clamp the slots do not cut further is refused whole naming the volume", "base", async (pool) => {
   await chest(pool, "max_item_count = 5, max_item_volume = 240");
-  const result = await batch(pgTransactionalDb(pool), [SCRAP(3000), SCRAP(5)]);
-  const [first, second] = result.results;
-  assert.deepEqual([first.clamped, first.clampReason, first.requested, first.given, first.stacks], [true, "volume", 3000, 300, 1]);
-  assert.deepEqual([second.given, second.attempted, second.clamped], [0, false, true]);
-  assert.deepEqual(await chestRows(pool), [...SEED_ROWS, "ScrapMetal@4x300v0.15"]);
+  await assert.rejects(
+    () => batch(pgTransactionalDb(pool), [SCRAP(3000), SCRAP(5)]),
+    /^Error: Nothing was given: only 300 of 3,000 Salvaged Metal fit, because of the container's volume limit\.$/
+  );
+  assert.deepEqual(await chestRows(pool), SEED_ROWS, "nothing was written");
 });
 
 // ---------------------------------------------------------------------------------------------------

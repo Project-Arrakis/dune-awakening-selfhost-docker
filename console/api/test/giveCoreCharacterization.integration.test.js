@@ -159,7 +159,8 @@ for (const [name, base, placeable] of BASE_REFUSALS) {
 }
 
 // The batch give: one transaction, one shared slot and volume state, a shared per-operation row
-// budget (1000 rows), per-item result rows, and a stop at the first item that does not fully fit.
+// budget (1000 rows), per-item result rows, and (fork issue #1615, operator decision 2026-12-15) all or nothing:
+// the first item that does not fit whole refuses the whole batch and nothing is written.
 const batch = (items) => (db) => giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items });
 const BATCH_CASES = [
   ["one-item", "roomy", [SCRAP(25)]],
@@ -171,37 +172,38 @@ const BATCH_CASES = [
     { templateId: UNCATALOGUED, quantity: 3, quality: 1 }
   ]],
   ["several-items-gappy", "gappy", [SCRAP(1200), { templateId: "CopperBar", quantity: 10, itemVolume: 0.25 }]],
-  // 800 rows, then 300 more wanted with 200 left in the budget: clamped by "stack-rows", the rest not tried.
-  ["row-budget-clamps-mid-item", "unlimited", [
+  // 800 rows, then 300 more wanted with 200 left in the budget: the second item would be clamped by "stack-rows",
+  // so the whole batch is refused and the first item's rows are not written either.
+  ["row-budget-refuses-mid-item", "unlimited", [
     SCRAP(400000),
     { templateId: "CopperBar", quantity: 150000, itemVolume: 0.25 },
     { templateId: NO_VOLUME_ITEM, quantity: 5 }
   ]],
-  // Exactly 1000 rows, not clamped: the next item finds the budget spent.
-  ["row-budget-spent-exactly", "unlimited", [SCRAP(500000), { templateId: "CopperBar", quantity: 5, itemVolume: 0.25 }]],
-  // 3.0 volume left: 10 fit whole (1.5), the next is cut from 50 to 10, the third is not tried.
-  ["fills-up-by-volume-mid-batch", "volumeLimited", [SCRAP(10), SCRAP(50), { templateId: "CopperBar", quantity: 5, itemVolume: 0.25 }]],
-  // Two free slots: two items fit, the third finds the chest full, the fourth is not tried.
-  ["fills-up-by-slots-mid-batch", "slotLimited", [
+  // Exactly 1000 rows, not clamped: the next item finds the budget spent, so the whole batch is refused.
+  ["row-budget-spent-refuses-next-item", "unlimited", [SCRAP(500000), { templateId: "CopperBar", quantity: 5, itemVolume: 0.25 }]],
+  // 3.0 volume left: 10 fit whole (1.5), the next would be cut from 50 to 10: the whole batch is refused.
+  ["refuses-when-volume-runs-out-mid-batch", "volumeLimited", [SCRAP(10), SCRAP(50), { templateId: "CopperBar", quantity: 5, itemVolume: 0.25 }]],
+  // Two free slots: two items fit, the third finds the chest full: the whole batch is refused.
+  ["refuses-when-slots-run-out-mid-batch", "slotLimited", [
     SCRAP(25),
     { templateId: "CopperBar", quantity: 10, itemVolume: 0.25 },
     { templateId: "AtreLMG1", quantity: 1, itemVolume: 5 },
     SCRAP(5)
   ]],
-  ["slot-clamp-within-one-item", "slotLimited", [SCRAP(1200), SCRAP(5)]],
-  ["no-volume-room-at-start", "volumeNoRoom", [SCRAP(5), { templateId: NO_VOLUME_ITEM, quantity: 5 }]],
-  ["full-slots-at-start", "fullSlots", [SCRAP(5)]],
+  ["refuses-slot-clamp-within-one-item", "slotLimited", [SCRAP(1200), SCRAP(5)]],
+  ["refuses-no-volume-room", "volumeNoRoom", [SCRAP(5), { templateId: NO_VOLUME_ITEM, quantity: 5 }]],
+  ["refuses-full-slots", "fullSlots", [SCRAP(5)]],
   ["volume-limited-no-item-volume-sent", "volumeLimited", [{ templateId: "ScrapMetal", quantity: 100 }]],
   // Unlike the single give, the batch reads the volume of a volume-capped container up front.
   ["unknown-resident-volume-item-without-volume", "unknownResident", [{ templateId: NO_VOLUME_ITEM, quantity: 5 }]],
-  ["typed-container-skips-and-continues", "typed", [
+  // A type-restricted container refuses the whole batch for an item it does not accept (nothing is skipped).
+  ["typed-container-refuses-whole-batch", "typed", [
     { templateId: "CopperBar", quantity: 5, itemVolume: 0.25 },
     { templateId: "SpiceSand", quantity: 5, itemVolume: 0.15 },
     SCRAP(5)
   ]],
-  // A full typed container: the first item stops the batch, a refused item after the stop is still
-  // reported as not accepted, the accepted one after it as not tried.
-  ["typed-container-skip-after-stop", async (pool) => { await SETUPS.typed(pool); await SETUPS.fullSlots(pool); }, [
+  // A full typed container: the first item does not fit, so the batch is refused naming it.
+  ["typed-container-full-refuses-whole-batch", async (pool) => { await SETUPS.typed(pool); await SETUPS.fullSlots(pool); }, [
     { templateId: "CopperBar", quantity: 5, itemVolume: 0.25 },
     { templateId: "SpiceSand", quantity: 5, itemVolume: 0.15 },
     SCRAP(5)

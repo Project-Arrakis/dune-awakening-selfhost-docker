@@ -13007,6 +13007,12 @@ function catalogKnowsItemId(id) {
   return catalogLowerIds.has(id.toLowerCase());
 }
 
+// The catalog name of an item for a refusal message, the template id when the catalog does not know it.
+function batchItemLabel(templateId) {
+  const id = String(templateId || "");
+  return adminItemMetadata().get(id)?.name || id;
+}
+
 function notAcceptedEntry(buildingType, templateId, typeName = "") {
   const id = String(templateId || "");
   const metadata = adminItemMetadata();
@@ -13229,8 +13235,8 @@ async function loadGiveItemStats(tx, { templateId, qualityLevel, augmentIds, aug
 // makeClaimPosition is awaited AFTER the roll load and BEFORE the inserts:
 // Give passes a thunk that creates its "high" claimer there (its position
 // query runs after the roll queries, as before); Fill creates its "low"
-// claimer before calling this and passes a thunk returning it; the batch creates one "high" claimer before its
-// item loop and passes a thunk returning it for every item.
+// claimer before calling this and passes a thunk returning it; the batch creates one "high" claimer after its
+// pre-flight, before the insert loop, and passes a thunk returning it for every item.
 // INTERNAL: exported for its unit tests only. It writes item rows and does no ownership, lock or capacity
 // check of its own; only the four give/fill functions above and the batch give may call it, after their own checks.
 export async function insertContainerStacks(tx, itemColumns, { inventoryId, templateId, qualityLevel, augmentIds, augmentQualityLevel, itemVolumeNum, stacks, makeClaimPosition }) {
@@ -13761,7 +13767,7 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
 //
 // Round-trip fix, same round: count, volume, and occupied-position-index
 // state are each fetched ONCE up front and then maintained in memory as the
-// batch inserts rows, instead of re-querying the database after every
+// batch is planned, instead of re-querying the database after every
 // single item (which the previous version deliberately chose, per its own
 // removed comment, at a real cost of ~3-4 sequential round trips per item --
 // roughly 150-300 sequential statements for a 50-item batch, all held under
@@ -13775,20 +13781,16 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
 // finishDeletingLockedItems's own batch-read-then-mutate shape already
 // relies on for bulk-delete, applied here to bulk-give.
 //
-// Never throws on hitting a capacity limit (matches giveItemToBaseContainer's
-// own "clamp, don't reject" fix): a requested quantity that would exceed
-// remaining volume is clamped to whatever fits and given, exactly like the
-// single-item path. What differs for a BATCH specifically -- a deliberate
-// design choice, not a limitation -- is that once one item in the batch does
-// not fully fit (clamped, or zero room left), the batch stops there rather
-// than continuing to try later items that might individually have had
-// room: predictable, left-to-right "give as much as you can until you hit
-// the wall" semantics are easier for an operator to reason about than a
-// batch that skips around filling whichever later items happen to fit.
-// Every requested item still appears in `results`, including ones never
-// attempted because an earlier item already stopped the batch (`attempted:
-// false`), so the response always accounts for all of them, not just the
-// ones that got a row inserted.
+// All or nothing (fork issue #1615, operator decision 2026-12-15): the batch is planned in memory against the
+// container's slot count, volume and the per-operation row budget BEFORE the first row is written. If any item
+// does not fit whole (clamped by volume, by slots or by the row budget, no room at all, or an item a
+// type-restricted container does not accept) the whole batch is refused with one error that names the FIRST
+// such item and what did not fit, and nothing is written. The single-item Give and Fill still clamp; this is
+// the batch only. A refusal is thrown before the claimer's position read and before any roll-payload load or
+// insert, so it never writes or clears state.
+//
+// On success every requested item is given in full, so every entry of `results` has given === requested,
+// clamped false and attempted true; `skippedNotAccepted` is never present.
 //
 // items: [{ itemName?, itemId?, templateId?, quantity?, quality?, itemVolume?, augments?, augmentQuality? }]
 export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, { items = [] } = {}) {
@@ -13800,8 +13802,8 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
   // the batch fails the whole request before any row is touched -- the same
   // "all or nothing" guarantee a single giveItemToBaseContainer call already
   // gives the caller for validation errors (a malformed item id, an invalid
-  // augment) -- capacity limits are a separate, no-longer-rejecting
-  // concern handled inside the transaction below.
+  // augment) -- capacity limits are checked inside the
+  // transaction below, by a pre-flight that refuses the whole batch before any write.
   const prepared = items.map((item) => {
     const resolvedTemplate = validateTemplateId(item.templateId || item.itemId || item.itemName || "");
     const requestedQuantity = intParam(item.quantity ?? 1, "quantity", 1, 1000000);
@@ -13839,74 +13841,27 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
       currentVolume = volume.currentVolume;
     }
 
-    // One "high" claimer for the whole batch (see createStackPositionClaimer for the collision-mitigation
-    // rationale): its single position read happens here, before the item loop, and every item's rows claim from
-    // the same shared state, consistent with a single-item Give.
-    const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high");
-
-    const results = [];
-    let stopped = false;
-    let stopReason = "Batch stopped after an earlier item did not fully fit.";
-    // The per-operation row cap (MAX_STACK_ROWS_PER_OPERATION) is shared by the WHOLE batch (L2 audit,
-    // converging Network/DBA/Security finding): each entry used to get its own budget, so a 50-entry batch could
-    // insert up to 50 times the cap in one transaction under the inventory lock. A batch of 50 unsplit entries
-    // fits easily (one row each).
+    // Pre-flight: plan every item in memory, in order, against the shared slot count, volume and row budget.
+    // The first item that does not fit whole refuses the whole batch before anything is written. The per-operation
+    // row cap (MAX_STACK_ROWS_PER_OPERATION) is shared by the whole batch (L2 audit: each entry used to get its
+    // own budget).
+    const planned = [];
     let rowBudgetRemaining = MAX_STACK_ROWS_PER_OPERATION;
-    // Items the container refuses are reported by name and never stop the
-    // batch: they take no slot or volume, so later items are still tried.
-    const skippedNotAccepted = [];
     for (const entry of prepared) {
+      const label = batchItemLabel(entry.resolvedTemplate);
       const notAccepted = notAcceptedEntry(resolved.building_type, entry.resolvedTemplate, resolved.type_name);
-      if (notAccepted) {
-        skippedNotAccepted.push(notAccepted);
-        results.push({
-          templateId: entry.resolvedTemplate,
-          requested: entry.requestedQuantity,
-          given: 0,
-          clamped: false,
-          attempted: false,
-          notAccepted: true,
-          reason: notAccepted.reason
-        });
-        continue;
+      if (notAccepted) throw new Error(`Nothing was given: ${notAccepted.reason}`);
+      if (rowBudgetRemaining < 1) {
+        throw new Error(`Nothing was given: ${label} does not fit, because the batch reached the per-operation stack-row limit. Give smaller quantities or split the batch into several requests.`);
       }
-      if (!stopped && rowBudgetRemaining < 1) {
-        stopped = true;
-        stopReason = "Batch stopped at the per-operation stack-row limit -- the container may still have room; repeat the action with the remaining items.";
-      }
-      if (stopped) {
-        results.push({
-          templateId: entry.resolvedTemplate,
-          requested: entry.requestedQuantity,
-          given: 0,
-          clamped: true,
-          attempted: false,
-          reason: stopReason
-        });
-        continue;
-      }
-      // Slot count is still a hard stop, same reasoning as the single-item
-      // path: one give always consumes exactly one slot, so "no slots
-      // left" cannot be partially satisfied for THIS item or any later one
-      // in the batch (a later give would need a slot too) -- the whole
-      // batch stops here, not just this item.
       if (inventory.max_item_count > 0 && currentCount >= inventory.max_item_count) {
-        results.push({
-          templateId: entry.resolvedTemplate,
-          requested: entry.requestedQuantity,
-          given: 0,
-          clamped: true,
-          attempted: true,
-          reason: "Storage is full by item slot count."
-        });
-        stopped = true;
-        continue;
+        throw new Error(`Nothing was given: ${label} does not fit, because the container is full by item slot count.`);
       }
       let stackSize = entry.requestedQuantity;
       let volumeClamped = false;
       if (inventory.max_item_volume > 0 && entry.itemVolumeNum > 0) {
-        // volume_override is a PER-UNIT value -- see giveItemToBaseContainer's
-        // 2026-08-19 correction comment. Total is volume_override * stack_size.
+        // volume_override is a PER-UNIT value -- see giveItemToBaseContainer's 2026-08-19 correction comment.
+        // Total is volume_override * stack_size.
         const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, entry.itemVolumeNum);
         if (stackSize > maxFit) {
           stackSize = maxFit;
@@ -13914,16 +13869,7 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
         }
       }
       if (stackSize < 1) {
-        results.push({
-          templateId: entry.resolvedTemplate,
-          requested: entry.requestedQuantity,
-          given: 0,
-          clamped: true,
-          attempted: true,
-          reason: "Storage is full by volume."
-        });
-        stopped = true;
-        continue;
+        throw new Error(`Nothing was given: ${label} does not fit, because the container is full by volume.`);
       }
       // Per-item stack-limit split (issue #430) and clamp-reason rule, shared with the single-item paths: each
       // stack row consumes a slot from the batch's shared slot state AND the batch-wide row budget above.
@@ -13934,6 +13880,25 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
         toCapacity: false,
         rowCap: rowBudgetRemaining
       });
+      if (clamped) {
+        const why = clampReason === "volume" ? "the container's volume limit"
+          : clampReason === "slots" ? "the container's item slot count"
+            : "the per-operation stack-row limit";
+        throw new Error(`Nothing was given: only ${plan.total.toLocaleString("en-US")} of ${entry.requestedQuantity.toLocaleString("en-US")} ${label} fit, because of ${why}.${clampReason === "stack-rows" ? " The container may still have room: give a smaller quantity or split the batch into several requests." : ""}`);
+      }
+      planned.push({ entry, plan });
+      currentCount += plan.stacks.length;
+      currentVolume += entry.itemVolumeNum * plan.total;
+      rowBudgetRemaining -= plan.stacks.length;
+    }
+
+    // One "high" claimer for the whole batch (see createStackPositionClaimer for the collision-mitigation
+    // rationale): its single position read happens here, after the pre-flight and before the first insert, and
+    // every item's rows claim from the same shared state, consistent with a single-item Give.
+    const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high");
+
+    const results = [];
+    for (const { entry, plan } of planned) {
       // Roll load, stats and one insert per planned stack: the shared insert tail. volume_override is the item's
       // PER-UNIT volume (see giveItemToBaseContainer's 2026-08-19 correction), and the rows claim the batch's
       // shared "high" slot state (see createStackPositionClaimer: Give picks the highest unused slot).
@@ -13956,32 +13921,17 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
         requested: entry.requestedQuantity,
         given: plan.total,
         gradeIgnored: entry.gradeIgnored,
-        clamped,
-        clampReason,
+        clamped: false,
+        clampReason: null,
         attempted: true
       });
-      currentCount += insertedRows.length;
-      currentVolume += entry.itemVolumeNum * plan.total;
-      rowBudgetRemaining -= insertedRows.length;
-      // A partially-filled item (clamped, even though given > 0) still
-      // stops the batch here -- per design, once one item does not fully
-      // fit, later items are not attempted, rather than skipping ahead to
-      // see if a smaller later item happens to have room. The recorded
-      // reason distinguishes a real capacity stop from the row-budget cap.
-      if (clamped) {
-        stopped = true;
-        if (clampReason === "stack-rows") {
-          stopReason = "Batch stopped at the per-operation stack-row limit -- the container may still have room; repeat the action with the remaining items.";
-        }
-      }
     }
     return {
       ok: true,
       storage: inventory,
       placeableId: resolved.placeable_id,
       inventoryId: String(inventory.id),
-      results,
-      ...(skippedNotAccepted.length > 0 ? { skippedNotAccepted } : {})
+      results
     };
   });
 }

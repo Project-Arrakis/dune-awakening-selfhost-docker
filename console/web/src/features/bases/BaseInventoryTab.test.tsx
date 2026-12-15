@@ -1740,9 +1740,8 @@ describe("BaseInventoryTab", () => {
     expect(basesApi.giveContainerItem).not.toHaveBeenCalled();
   });
 
-  // Genuine network/validation failures (as opposed to hitting a capacity
-  // limit, which no longer throws -- see the "stops partway" test below)
-  // still propagate through the ordinary onError/deleteError wiring, the
+  // Genuine network/validation failures, and a batch the server refuses whole
+  // (#1615: "Nothing was given: ..."), propagate through the ordinary onError/deleteError wiring, the
   // same as every other mutation in this file.
   it("surfaces a genuine give-items request failure through onError", async () => {
     mockInventory();
@@ -1771,10 +1770,9 @@ describe("BaseInventoryTab", () => {
     expect(screen.getByText(/AzuriteOre ×20/)).toBeTruthy();
   });
 
-  // Per explicit operator direction: hitting a capacity limit mid-batch
-  // never throws -- giveMultipleItemsToStorage stops the batch and returns
-  // ok: true with a per-item breakdown instead. The UI must report exactly
-  // how far the batch got as a success-channel notice, not an error.
+  // Legacy response shape (an older server stopped the batch at the first item that did not fit and returned
+  // ok: true with a per-item breakdown). The current server refuses such a batch whole (#1615), but the tab still
+  // reports exactly how far a partial response got, as a success-channel notice, not an error.
   it("reports where a give-items batch stopped, without treating it as a failure", async () => {
     mockInventory();
     vi.mocked(basesApi.giveContainerItems).mockResolvedValue({
@@ -1812,7 +1810,7 @@ describe("BaseInventoryTab", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  // The zero-fit variant of the same "never throws" batch behavior: an
+  // The zero-fit variant of the same legacy partial response: an
   // item that gets given: 0 is excluded from the "N of M" success count
   // (it received nothing), and the parenthetical detail is omitted since
   // "partially, 0 of 5" would be a confusing way to say "none of it".

@@ -319,8 +319,11 @@ test("real PostgreSQL: a Mineral Vault refuses an item off its list and takes on
     assert.equal(added.added, undefined);
     const given = await giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, { templateId: "SpiceSand", quantity: 5 });
     assert.deepEqual(given.skippedNotAccepted.map((entry) => entry.templateId), ["SpiceSand"]);
-    const batch = await giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: [{ templateId: "SpiceSand", quantity: 5 }] });
-    assert.deepEqual(batch.skippedNotAccepted.map((entry) => entry.templateId), ["SpiceSand"]);
+    // The batch refuses the whole request for an item the container does not accept (#1615, all or nothing).
+    await assert.rejects(
+      () => giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: [{ templateId: "SpiceSand", quantity: 5 }] }),
+      /^Error: Nothing was given: Spice Sand is not on the allowed-item list of /
+    );
     const direct = await giveItemToStorage(db, CHEST, { templateId: "SpiceSand", quantity: 5 });
     assert.deepEqual(direct.skippedNotAccepted.map((entry) => entry.templateId), ["SpiceSand"]);
     const unknown = await giveItemToStorage(db, CHEST, { templateId: "FixtureCustomOre", quantity: 5 });
