@@ -8084,31 +8084,26 @@ test("give-multiple-items completes realistic split entries in one batch and sha
 });
 
 test("give-multiple-items shares the 1,000-row runaway backstop across the whole batch", async () => {
-  // Pathological batch: entry 1 needs 800 rows, entry 2 needs 400 -- only
-  // 200 remain in the SHARED budget (previously each entry had its own,
-  // allowing up to 50 x 1,000 rows in one transaction); entry 3 is never
-  // attempted, with a reason naming the cap rather than a full container.
+  // Pathological batch: entry 1 needs 800 rows, entry 2 needs 400 -- only 200 remain in the SHARED budget
+  // (previously each entry had its own, allowing up to 50 x 1,000 rows in one transaction). Since #1615 the batch
+  // is all or nothing: it is refused naming entry 2 and the cap, and not even entry 1's 800 rows are written.
   const calls = [];
   const db = fakeMutationDb(calls, {
     storageRows: [{ id: 7, actor_id: 222, max_item_count: 0, max_item_volume: 0 }],
-    countRows: [{ count: 1 }],
-    insertedRowsSequence: [{ id: 702, template_id: "MelangeSpice", stack_size: 500, quality_level: 0, position_index: 2, inventory_id: 7 }]
+    countRows: [{ count: 1 }]
   });
-  const result = await giveMultipleItemsToBaseContainer(db, 16836, 42, {
-    items: [
-      { templateId: "MelangeSpice", quantity: 400000 },
-      { templateId: "MelangeSpice", quantity: 200000 },
-      { templateId: "AzuriteOre", quantity: 5 }
-    ]
-  });
+  await assert.rejects(
+    () => giveMultipleItemsToBaseContainer(db, 16836, 42, {
+      items: [
+        { templateId: "MelangeSpice", quantity: 400000 },
+        { templateId: "MelangeSpice", quantity: 200000 },
+        { templateId: "AzuriteOre", quantity: 5 }
+      ]
+    }),
+    /^Error: Nothing was given: only 100,000 of 200,000 .+ fit, because of the per-operation stack-row limit\.$/
+  );
   const inserts = calls.filter((call) => call.text.includes("insert into dune.items"));
-  assert.equal(inserts.length, 1000, "800 rows for entry 1 + 200 rows for entry 2 exhausts the shared backstop");
-  assert.equal(result.results[0].given, 400000);
-  assert.equal(result.results[0].clamped, false);
-  assert.equal(result.results[1].given, 100000, "entry 2 gets only the 200 rows left in the budget");
-  assert.equal(result.results[1].clamped, true);
-  assert.equal(result.results[2].attempted, false, "budget exhausted -- the batch stops");
-  assert.match(String(result.results[2].reason), /per-operation stack-row limit|stack-row/i, "the stop reason must name the cap, not claim the container is full");
+  assert.equal(inserts.length, 0, "the refusal is planned in memory, so not one row of entry 1 is inserted");
 });
 
 test("player give-item ignores a grade on an item that takes none (#1636) and writes 0", async () => {
@@ -13125,27 +13120,23 @@ test("a vehicle or unknown inventory has no building type and takes the item", a
   assert.equal(writesTo(calls).length, 1);
 });
 
-test("give-items skips refused items by name and keeps going with the rest of the batch", async () => {
+test("give-items refuses the whole batch naming the first item the container does not accept (#1615)", async () => {
   const calls = [];
   const db = fakeMutationDb(calls, {
     containerRows: [SAND_ROW],
-    countRows: [{ count: 1 }],
-    insertedRowsSequence: [insertedFor("SpiceSand"), insertedFor("MelangeSpice")]
+    countRows: [{ count: 1 }]
   });
-  const result = await giveMultipleItemsToBaseContainer(db, 16836, 42, {
-    items: [
-      { templateId: "SpiceSand", quantity: 5 },
-      { templateId: "Stone", quantity: 5 },
-      { templateId: "MelangeSpice", quantity: 5 }
-    ]
-  });
-  assert.equal(result.results.length, 3, "every requested item is still accounted for");
-  assert.deepEqual(result.skippedNotAccepted.map((entry) => entry.name), ["Granite Stone"]);
-  assert.equal(result.results[1].notAccepted, true);
-  assert.equal(result.results[1].given, 0);
-  assert.equal(result.results[1].clamped, false);
-  assert.equal(result.results[2].given, 5, "a refused item must not stop the batch");
-  assert.equal(writesTo(calls).length, 2);
+  await assert.rejects(
+    () => giveMultipleItemsToBaseContainer(db, 16836, 42, {
+      items: [
+        { templateId: "SpiceSand", quantity: 5 },
+        { templateId: "Stone", quantity: 5 },
+        { templateId: "MelangeSpice", quantity: 5 }
+      ]
+    }),
+    /^Error: Nothing was given: Granite Stone is not on the allowed-item list of /
+  );
+  assert.equal(writesTo(calls).length, 0, "the accepted items before and after the refused one are not written either");
 });
 
 test("give-items reports no skippedNotAccepted when every item is accepted", async () => {
