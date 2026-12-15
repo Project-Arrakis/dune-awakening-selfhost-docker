@@ -160,9 +160,10 @@ test("players: server.js has no mutation missing from the table", () => {
   assert.deepEqual(missing, [], `player mutations in server.js with no entry in EXPECTED: ${missing.join(", ")}`);
   // Without this the assertion above passes vacuously if the extraction stops
   // matching -- a damaged escape in the split pattern makes it find zero routes
-  // and cover nothing. 44, not 46: /ban carries no method in its dispatch and
-  // is asserted separately.
-  assert.equal(found.size, 44, "route extraction found an unexpected number of player mutations");
+  // and cover nothing. 45, not 47: /ban carries no method in its dispatch and
+  // is asserted separately. (Upstream's own tree counts 42; the fork has more player mutations, and upstream's Spice
+  // repair added one, #1677.)
+  assert.equal(found.size, 45, "route extraction found an unexpected number of player mutations");
 });
 
 test("players: the ban route still multiplexes three methods on one path", () => {
