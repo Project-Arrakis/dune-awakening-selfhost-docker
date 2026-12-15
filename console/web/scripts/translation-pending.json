@@ -231,6 +231,9 @@
     "one stack is {count0}",
     "No augment in the catalog matches this item type.",
     "This item type has no augment slots.",
-    "No augment compatibility data is known for this item, so no augments are offered."
+    "No augment compatibility data is known for this item, so no augments are offered.",
+    "Exclusion list changed",
+    "Open Reseed",
+    "The list of items the bot may list has changed. If you use a custom plan or added items of your own, reseed to apply it; with the bundled plan nothing changes. NPC listings already on the market stay as they are until a reseed, and no reseed schedule is on. Nothing runs by itself."
   ]
 }

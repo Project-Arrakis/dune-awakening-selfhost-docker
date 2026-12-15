@@ -15,7 +15,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { writeJsonAtomic } from "../jsonStore.js";
 import { applyExchangeCategoryToSeedRow } from "./exchangeCategoryMask.js";
-import { getOverrideRow, readMarketItemOverrides, readUnsafeTemplateIds, readPlanUnsafeTemplateIds, readExchangeExclusionIds, CONSOLE_EXCHANGE_ADDITION_IDS } from "./marketItemOverrides.js";
+import { getOverrideRow, readMarketItemOverrides, readUnsafeTemplateIds, readPlanUnsafeTemplateIds, readExchangeExclusionIds, readExchangeExclusionStatus, CONSOLE_EXCHANGE_ADDITION_IDS } from "./marketItemOverrides.js";
 
 export const BUNDLED_SEED_PLAN_ID = "bundled";
 export const MAX_CUSTOM_SEED_PLANS = 25;
@@ -388,7 +388,17 @@ export function importMarketSeedPlanFromCsv(config, { csvText, name, planId, fil
   // Rows for an item the Exchange never carries (the game's list, Processed Ice, Solari) are left out with a warning,
   // so a CSV exported on an earlier release still imports. Only the plan's own unsafe list refuses the whole file.
   const dropped = [];
-  const rows = csvToPlanRows(text, shipped, readPlanUnsafeTemplateIds(config.repoRoot), { excludedIds: readExchangeExclusionIds(config.repoRoot), dropped });
+  let rows;
+  try {
+    rows = csvToPlanRows(text, shipped, readPlanUnsafeTemplateIds(config.repoRoot), { excludedIds: readExchangeExclusionIds(config.repoRoot), dropped });
+  } catch (error) {
+    // With no good exclusion list the game's items cannot be told apart from the plan's own unsafe ones, so a file that
+    // would normally import with a warning can be refused here: say why.
+    if (error instanceof Error && /^CSV includes unsafe template id/.test(error.message) && readExchangeExclusionStatus(config.repoRoot).state === "unavailable") {
+      throw new Error(`${error.message} The game's exclusion list is unavailable (see the market bot status), so a row for an item that list would leave out with a warning may be refused here instead.`);
+    }
+    throw error;
+  }
   if (!rows.length) throw new Error("The uploaded CSV has no seed rows.");
   const droppedIds = [...new Set(dropped)];
   const warnings = droppedIds.length
