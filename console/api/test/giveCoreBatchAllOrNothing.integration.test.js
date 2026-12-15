@@ -75,8 +75,8 @@ inDatabase("real PostgreSQL (d): the first item that does not fit is the one nam
 inDatabase("real PostgreSQL (d): an item that fits is not written when a later item finds no slot", async (pool) => {
   await chest(pool, "max_item_count = 5, max_item_volume = 0");
   await assert.rejects(
-    () => batch(pgTransactionalDb(pool), [SCRAP(25), COPPER(10), SCRAP(5)]),
-    /^Error: Nothing was given: Salvaged Metal does not fit, because the container is full by item slot count\.$/
+    () => batch(pgTransactionalDb(pool), [SCRAP(25), COPPER(10), { templateId: "AtreLMG1", quantity: 1, itemVolume: 5 }]),
+    /^Error: Nothing was given: Atreides LMG does not fit, because the container is full by item slot count\.$/
   );
   assert.deepEqual(await chestRows(pool), SEED_ROWS);
 });
@@ -101,4 +101,24 @@ inDatabase("real PostgreSQL (d): an exact fit by volume and by slots is accepted
   assert.deepEqual(result.results.map((entry) => [entry.requested, entry.given, entry.clamped, entry.attempted]), [[20, 20, false, true], [20, 20, false, true]]);
   assert.equal("skippedNotAccepted" in result, false);
   assert.deepEqual(await chestRows(pool), [...SEED_ROWS, "ScrapMetal@3x20", "ScrapMetal@4x20"]);
+});
+
+// A failure during the insert pass (after the pre-flight passed) rolls the whole batch back: the failure lands on the
+// SECOND item's insert, so the first item's row must be gone too.
+inDatabase("real PostgreSQL (d): a failure at the second item's insert rolls back the first item's row", async (pool) => {
+  await chest(pool, "max_item_count = 45, max_item_volume = 1000");
+  const real = pgTransactionalDb(pool);
+  let inserts = 0;
+  const db = {
+    query: real.query,
+    transaction: (fn) => real.transaction((tx) => fn({
+      query: async (text, values) => {
+        if (/insert into dune\.items/i.test(String(text)) && ++inserts === 2) throw new Error("injected failure at the second insert");
+        return tx.query(text, values);
+      }
+    }))
+  };
+  await assert.rejects(() => batch(db, [SCRAP(10), COPPER(10)]), /injected failure at the second insert/);
+  assert.equal(inserts, 2, "the first insert ran and the second failed");
+  assert.deepEqual(await chestRows(pool), SEED_ROWS, "the first item's row was rolled back");
 });

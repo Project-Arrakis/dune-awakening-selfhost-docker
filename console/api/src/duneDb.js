@@ -13235,8 +13235,8 @@ async function loadGiveItemStats(tx, { templateId, qualityLevel, augmentIds, aug
 // makeClaimPosition is awaited AFTER the roll load and BEFORE the inserts:
 // Give passes a thunk that creates its "high" claimer there (its position
 // query runs after the roll queries, as before); Fill creates its "low"
-// claimer before calling this and passes a thunk returning it; the batch creates one "high" claimer before its
-// item loop and passes a thunk returning it for every item.
+// claimer before calling this and passes a thunk returning it; the batch creates one "high" claimer after its
+// pre-flight, before the insert loop, and passes a thunk returning it for every item.
 // INTERNAL: exported for its unit tests only. It writes item rows and does no ownership, lock or capacity
 // check of its own; only the four give/fill functions above and the batch give may call it, after their own checks.
 export async function insertContainerStacks(tx, itemColumns, { inventoryId, templateId, qualityLevel, augmentIds, augmentQualityLevel, itemVolumeNum, stacks, makeClaimPosition }) {
@@ -13767,7 +13767,7 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
 //
 // Round-trip fix, same round: count, volume, and occupied-position-index
 // state are each fetched ONCE up front and then maintained in memory as the
-// batch inserts rows, instead of re-querying the database after every
+// batch is planned, instead of re-querying the database after every
 // single item (which the previous version deliberately chose, per its own
 // removed comment, at a real cost of ~3-4 sequential round trips per item --
 // roughly 150-300 sequential statements for a 50-item batch, all held under
@@ -13802,8 +13802,8 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
   // the batch fails the whole request before any row is touched -- the same
   // "all or nothing" guarantee a single giveItemToBaseContainer call already
   // gives the caller for validation errors (a malformed item id, an invalid
-  // augment) -- capacity limits are a separate, no-longer-rejecting
-  // concern handled inside the transaction below.
+  // augment) -- capacity limits are checked inside the
+  // transaction below, by a pre-flight that refuses the whole batch before any write.
   const prepared = items.map((item) => {
     const resolvedTemplate = validateTemplateId(item.templateId || item.itemId || item.itemName || "");
     const requestedQuantity = intParam(item.quantity ?? 1, "quantity", 1, 1000000);
@@ -13852,7 +13852,7 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
       const notAccepted = notAcceptedEntry(resolved.building_type, entry.resolvedTemplate, resolved.type_name);
       if (notAccepted) throw new Error(`Nothing was given: ${notAccepted.reason}`);
       if (rowBudgetRemaining < 1) {
-        throw new Error(`Nothing was given: ${label} does not fit, because the batch reached the per-operation stack-row limit. Give fewer items in one batch.`);
+        throw new Error(`Nothing was given: ${label} does not fit, because the batch reached the per-operation stack-row limit. Give smaller quantities or split the batch into several requests.`);
       }
       if (inventory.max_item_count > 0 && currentCount >= inventory.max_item_count) {
         throw new Error(`Nothing was given: ${label} does not fit, because the container is full by item slot count.`);
@@ -13884,7 +13884,7 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
         const why = clampReason === "volume" ? "the container's volume limit"
           : clampReason === "slots" ? "the container's item slot count"
             : "the per-operation stack-row limit";
-        throw new Error(`Nothing was given: only ${plan.total.toLocaleString("en-US")} of ${entry.requestedQuantity.toLocaleString("en-US")} ${label} fit, because of ${why}.`);
+        throw new Error(`Nothing was given: only ${plan.total.toLocaleString("en-US")} of ${entry.requestedQuantity.toLocaleString("en-US")} ${label} fit, because of ${why}.${clampReason === "stack-rows" ? " The container may still have room: give a smaller quantity or split the batch into several requests." : ""}`);
       }
       planned.push({ entry, plan });
       currentCount += plan.stacks.length;

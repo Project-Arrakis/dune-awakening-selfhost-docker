@@ -7515,16 +7515,8 @@ test("storage give-multiple-items rejects more than 50 distinct items", async ()
   );
 });
 
-// Never rejects (issue #347 follow-up): a batch stops -- rather than
-// throwing -- once one item hits the slot cap, since a slot-count limit
-// cannot be partially satisfied (one give always consumes exactly one
-// slot). Found during PR #349's own Layer 3 QA audit that a static
-// countRows fixture cannot distinguish "the batch correctly stops after
-// item 1 succeeds" from "every item is rejected identically, including
-// item 1" -- countRowsSequence lets count(*) reflect the just-inserted row
-// on the SECOND call, the same way real Postgres would see its own
-// transaction's prior write, so this test can actually prove item 1
-// succeeded before item 2 was stopped.
+// All or nothing (#1615): once the slot cap leaves no room for item 2, the whole batch is refused naming item 2
+// (not item 1, which would have fit), and item 1 is not inserted either.
 test("storage give-multiple-items refuses the whole batch when slot count is exhausted partway through (#1615)", async () => {
   const calls = [];
   const db = fakeMutationDb(calls, {
@@ -7538,7 +7530,7 @@ test("storage give-multiple-items refuses the whole batch when slot count is exh
         { templateId: "PlantFiber", quantity: 5 }
       ]
     }),
-    /^Error: Nothing was given: .+ does not fit, because the container is full by item slot count\.$/
+    /^Error: Nothing was given: Plant Fiber does not fit, because the container is full by item slot count\.$/
   );
   // All or nothing: item 1 fits, but item 2 finds no slot, so item 1 is not inserted either.
   const inserts = calls.filter((call) => call.text.includes("insert into dune.items"));
