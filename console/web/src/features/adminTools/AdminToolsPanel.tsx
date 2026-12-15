@@ -101,8 +101,6 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   const playerAnnouncementsSaveInFlight = useRef(false);
   const [mapChatOptions, setMapChatOptions] = useState<MapChatOption[]>(defaultMapChatOptions());
   const [mapChatDraft, setMapChatDraft] = useState({ target: defaultMapChatOptions()[0]?.key || "HaggaBasin|0", body: "" });
-  const [sendNowPending, setSendNowPending] = useState(false);
-  const sendNowInFlight = useRef(false);
   const [composeStyle, setComposeStyle] = useState<"broadcast" | "mapChat">("broadcast");
   const [openAnnouncement, setOpenAnnouncement] = useState<"motd" | "join" | "leave" | null>(null);
   const [openScheduleRow, setOpenScheduleRow] = useState<ScheduleRowId | null | undefined>(undefined);
@@ -682,25 +680,15 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
     }
   }
 
-  async function sendNow(action: () => Promise<void>) {
-    if (sendNowInFlight.current) return;
-    sendNowInFlight.current = true;
-    setSendNowPending(true);
-    try {
-      await action();
-    } finally {
-      sendNowInFlight.current = false;
-      setSendNowPending(false);
-    }
-  }
-
   async function sendBroadcast() {
     const submitted = broadcastDraft;
-    await sendNow(() => runAdminAction("broadcast", "Sending broadcast message", async () => {
+    // One request per action (a broadcast and a map chat message do not block each other), and a failed history
+    // refresh after the message is out is never reported as a failed send that invites a resend.
+    await runAdminAction("broadcast", "Sending broadcast message", async () => {
       await adminApi.broadcast(submitted.title, submitted.body, Number(submitted.duration || 30));
       setBroadcastDraft((current) => current === submitted ? { title: "", body: "", duration: "30" } : current);
-      await loadHistory();
-    }, "Broadcast message was sent successfully."));
+      await loadHistory().catch(() => undefined);
+    }, "Broadcast message was sent successfully.");
   }
 
   async function updateMessageOfTheDay(
@@ -792,11 +780,11 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
   async function sendMapChat() {
     const submitted = mapChatDraft;
     const target = mapChatOptions.find((option) => option.key === submitted.target) || mapChatOptions[0] || defaultMapChatOptions()[0];
-    await sendNow(() => runAdminAction("map-chat", "Sending map chat message", async () => {
+    await runAdminAction("map-chat", "Sending map chat message", async () => {
       await adminApi.mapChat(target.chatRegion, target.dimension, submitted.body);
       setMapChatDraft((current) => current === submitted ? { ...current, body: "" } : current);
-      await loadHistory();
-    }, "Map chat message was sent successfully."));
+      await loadHistory().catch(() => undefined);
+    }, "Map chat message was sent successfully.");
   }
 
   async function loadMapChatOptions() {
@@ -957,7 +945,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
               <label className="broadcast-message">Broadcast Body<textarea rows={3} value={broadcastDraft.body} onChange={(event) => setBroadcastDraft({ ...broadcastDraft, body: event.target.value })} placeholder="Message shown to online players" /></label>
               <div className="broadcast-controls-row">
                 <label className="inline-field">Duration Seconds<input type="number" min="1" max="3600" value={broadcastDraft.duration} onChange={(event) => setBroadcastDraft({ ...broadcastDraft, duration: event.target.value })} /></label>
-                <button disabled={sendNowPending} onClick={() => run(sendBroadcast)}>Send Broadcast</button>
+                <button disabled={actionBusy("broadcast")} onClick={() => run(sendBroadcast)}>Send Broadcast</button>
                 <InlineActionResult result={actionResult} resultKey="broadcast" />
               </div>
             </> : <>
@@ -966,7 +954,7 @@ export function AdminToolsPanel({ onError, confirmAction }: AdminToolsPanelProps
               </select></label>
               <label className="broadcast-message">Message<textarea rows={3} value={mapChatDraft.body} onChange={(event) => setMapChatDraft({ ...mapChatDraft, body: event.target.value })} placeholder="Message shown in this map chat" /></label>
               <div className="broadcast-controls-row">
-                <button disabled={sendNowPending} onClick={() => run(sendMapChat)}>Send Message</button>
+                <button disabled={actionBusy("map-chat")} onClick={() => run(sendMapChat)}>Send Message</button>
                 <InlineActionResult result={actionResult} resultKey="map-chat" />
               </div>
             </>}

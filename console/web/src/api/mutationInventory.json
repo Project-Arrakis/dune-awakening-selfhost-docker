@@ -43,6 +43,8 @@
     "api/carePackage.ts#carePackageApi.grant POST",
     "api/carePackage.ts#carePackageApi.retry POST",
     "api/chat.ts#chatApi.clear DELETE",
+    "api/discordAdapterSettings.ts#discordAdapterSettingsApi.disable POST",
+    "api/discordAdapterSettings.ts#discordAdapterSettingsApi.restart POST",
     "api/guilds.ts#guildsApi.addMember POST",
     "api/guilds.ts#guildsApi.demote POST",
     "api/guilds.ts#guildsApi.disband DELETE",
@@ -69,6 +71,7 @@
     "api/players.ts#playersApi.deleteInventoryItem DELETE",
     "api/players.ts#playersApi.giveItemId POST",
     "api/players.ts#playersApi.giveItems POST",
+    "api/players.ts#playersApi.grantAllBuildingUnlocks POST",
     "api/players.ts#playersApi.grantAllSpecializationKeystones POST",
     "api/players.ts#playersApi.grantBuildingUnlock POST",
     "api/players.ts#playersApi.grantCustomizations POST",
@@ -87,6 +90,8 @@
     "api/players.ts#playersApi.spawnVehicle POST",
     "api/players.ts#playersApi.teleport POST",
     "api/players.ts#playersApi.unban DELETE",
+    "api/players.ts#playersApi.unlockAllCraftingRecipes POST",
+    "api/players.ts#playersApi.unlockAllResearchItems POST",
     "api/players.ts#playersApi.unlockCraftingRecipe POST",
     "api/players.ts#playersApi.unlockResearchGroup POST",
     "api/players.ts#playersApi.unlockResearchItem POST",
@@ -102,9 +107,11 @@
     "api/vehicles.ts#vehiclesApi.deleteVehicle DELETE",
     "api/vehicles.ts#vehiclesApi.transferToSystemCustodian POST",
     "api/webhooks.ts#webhooksApi.test POST",
+    "api/worldData.ts#worldDataApi.storageFillItem POST",
     "api/worldData.ts#worldDataApi.storageGiveItem POST",
     "features/blueprints/BlueprintsPanel.tsx#BlueprintsPanel.handleDeleteSelected DELETE",
-    "features/blueprints/BlueprintsPanel.tsx#BlueprintsPanel.handleDeleteSingle DELETE"
+    "features/blueprints/BlueprintsPanel.tsx#BlueprintsPanel.handleDeleteSingle DELETE",
+    "features/settings/SettingsPanel.tsx#SettingsPanel.regenerateRecoveryCodes POST"
   ],
   "settings": [
     "api/addons.ts#addonTestingApi.setEnabled POST",
@@ -142,6 +149,14 @@
     "api/chat.ts#chatApi.save POST",
     "api/database.ts#databaseApi.changePassword POST",
     "api/database.ts#databaseApi.updateRow PATCH",
+    "api/discordAdapterSettings.ts#discordAdapterSettingsApi.enable POST",
+    "api/discordAdapterSettings.ts#discordAdapterSettingsApi.regenerateToken POST",
+    "api/discordAdapterSettings.ts#discordAdapterSettingsApi.saveOAuthConfig POST",
+    "api/discordAdapterSettings.ts#discordAdapterSettingsApi.saveOAuthSecret POST",
+    "api/discordAdapterSettings.ts#discordAdapterSettingsApi.setChoice POST",
+    "api/discordAdapterSettings.ts#discordAdapterSettingsApi.updateRoleIds POST",
+    "api/discordHostedBotApi.ts#discordHostedBotApi.register POST",
+    "api/discordHostedBotApi.ts#discordHostedBotApi.saveRoles POST",
     "api/encryptedApi.ts#encryptedApiApi.setEnabled POST",
     "api/exchange.ts#exchangeApi.saveConfig POST",
     "api/maps.ts#mapsApi.clearChoamPosition DELETE",
@@ -178,6 +193,8 @@
     "api/server.ts#serverApi.saveRestartQueue POST",
     "api/server.ts#serverApi.saveRestartSchedule POST",
     "api/server.ts#serverApi.saveShutdownProtection POST",
+    "api/setup.ts#setupApi.saveOAuthSecret POST",
+    "api/setup.ts#setupApi.writeOAuthConfig POST",
     "api/updates.ts#updatesApi.saveAutoGame POST",
     "api/vehicles.ts#vehiclesApi.setPermissions PUT",
     "api/vehicles.ts#vehiclesApi.updatePsuAugments PUT",
@@ -187,11 +204,13 @@
     "features/serverActivity/ServerActivityPanel.tsx#Economy.save POST",
     "features/settings/ConsoleAccessNotice.tsx#ConsoleAccessNotice.confirm POST",
     "features/settings/ExperimentalFeatures.tsx#ExperimentalFeatures.change POST",
+    "features/settings/IamPolicyEditor.tsx#IamPolicyEditor.savePolicy PUT",
     "features/settings/SettingsPanel.tsx#SettingsPanel.changeAnonymousCount POST",
     "features/settings/SettingsPanel.tsx#SettingsPanel.changeLoginPassword POST",
     "features/settings/SettingsPanel.tsx#SettingsPanel.changeServerListing POST",
     "features/settings/SettingsPanel.tsx#SettingsPanel.changeServerStartup POST",
-    "features/settings/SettingsPanel.tsx#SettingsPanel.changeWebPort POST"
+    "features/settings/SettingsPanel.tsx#SettingsPanel.changeWebPort POST",
+    "features/settings/SettingsPanel.tsx#SettingsPanel.saveDiscordOAuth POST"
   ],
   "workflow": [
     "App.tsx#App.login POST",
@@ -210,6 +229,7 @@
     "api/backups.ts#backupsApi.restore POST",
     "api/backups.ts#backupsApi.restoreSystem POST",
     "api/baseBackups.ts#baseBackupsApi.importFile POST",
+    "api/discordHostedBotApi.ts#discordHostedBotApi.startAutoInvite POST",
     "api/marketBot.ts#marketBotApi.refreshBuybackLog POST",
     "api/marketBot.ts#marketBotApi.runBuyback POST",
     "api/marketBot.ts#marketBotApi.runSeed POST",
@@ -243,6 +263,8 @@
     "api/updates.ts#updatesApi.qaLogin POST",
     "api/updates.ts#updatesApi.qaLogout POST",
     "components/SetupWizard.tsx#SetupWizard.uploadArchive POST",
+    "features/auth/TotpSetupScreen.tsx#TotpSetupScreen POST",
+    "features/auth/TotpSetupScreen.tsx#TotpSetupScreen.confirm POST",
     "features/backups/BackupsPanel.tsx#BackupsPanel.uploadSystemBackup POST",
     "features/blueprints/BlueprintsPanel.tsx#BlueprintsPanel.handleImport POST",
     "features/blueprints/CommunityBlueprintBrowser.tsx#CommunityBlueprintBrowser.install POST",
@@ -256,6 +278,7 @@
     "api/database.ts#databaseApi.export POST",
     "api/database.ts#databaseApi.query POST",
     "api/marketBot.ts#marketBotApi.probeBuyback POST",
-    "features/blueprints/BlueprintsPanel.tsx#BlueprintsPanel.exportRows POST"
+    "features/blueprints/BlueprintsPanel.tsx#BlueprintsPanel.exportRows POST",
+    "features/settings/IamPolicyEditor.tsx#IamPolicyEditor.runTest POST"
   ]
 }
