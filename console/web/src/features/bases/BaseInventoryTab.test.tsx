@@ -1227,11 +1227,12 @@ describe("BaseInventoryTab", () => {
     expect(addPanel()!.textContent).toMatch(/never topped up/i);
   });
 
-  it("does not gate adding on the map: a running or unverifiable map still allows the add", async () => {
+  it("does not gate adding on the map: even an addSafety that reports a running map leaves a storage container addable", async () => {
     mockInventory();
     mockSlots({
       ...SLOTS,
-      addSafety: { safe: true, known: false, map: "", partitionId: 0, reason: "" }
+      // What an older server answered for a running map; the tab no longer reads it for a Storage container.
+      addSafety: { safe: false, known: true, map: "HaggaBasin", partitionId: 68, reason: "HaggaBasin · Partition 68 is running. Stop that map before adding stored items." }
     });
     renderTab();
     await loaded();
