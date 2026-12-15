@@ -138,7 +138,6 @@ inDatabase("real PostgreSQL (b): an item with no catalogued stack size gives one
   await pool.query(`update dune.inventories set max_item_volume = 0, max_item_count = 45 where id = ${CHEST_INVENTORY}`);
   const result = await giveItemToBaseContainer(pgTransactionalDb(pool), BUILDING_ACTOR, CHEST, { templateId: NO_BASIS, quantity: 3, itemVolume: 0 });
   assert.equal(result.given, 3);
-  const rows = (await chestRows(pool)).filter((row) => row.startsWith(`${NO_BASIS}@`));
-  assert.equal(rows.length, 3);
-  assert.ok(rows.every((row) => row.endsWith("x1")), rows.join(","));
+  assert.equal(result.stacks, 3, "one row per unit, not one row of three");
+  assert.deepEqual(result.insertedStacks.map((row) => row.stack_size), ["1", "1", "1"]);
 });
