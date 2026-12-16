@@ -314,7 +314,8 @@ export function grantItemDurability() {
   return 1;
 }
 
-export function catalogItemMinimumGrade(item?: { itemId?: string; id?: string; source?: string; category?: string } | null) {
+export function catalogItemMinimumGrade(item?: { itemId?: string; id?: string; source?: string; category?: string; takesGrade?: boolean } | null) {
+  if (item?.takesGrade === false || catalogItemIsSchematic(item)) return 0;
   const id = String(item?.itemId || item?.id || "");
   const source = String(item?.source || "").toLowerCase();
   const category = String(item?.category || "").toLowerCase();

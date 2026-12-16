@@ -15,7 +15,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { writeJsonAtomic } from "../jsonStore.js";
 import { applyExchangeCategoryToSeedRow } from "./exchangeCategoryMask.js";
-import { getOverrideRow, readMarketItemOverrides, readUnsafeTemplateIds, readPlanUnsafeTemplateIds, readExchangeExclusionIds, readExchangeExclusionStatus, CONSOLE_EXCHANGE_ADDITION_IDS } from "./marketItemOverrides.js";
+import { exchangeIdSet, getOverrideRow, readMarketItemOverrides, readUnsafeTemplateIds, readPlanUnsafeTemplateIds, readExchangeExclusionIds, CONSOLE_EXCHANGE_ADDITION_IDS } from "./marketItemOverrides.js";
 
 export const BUNDLED_SEED_PLAN_ID = "bundled";
 export const MAX_CUSTOM_SEED_PLANS = 25;
@@ -303,7 +303,7 @@ export function saveMarketSeedPlanAs(config, { planId, name } = {}) {
 // server must carry what the bot actually lists.
 function effectiveSeedPlanRows(config, planRows) {
   const { overrides, newItems } = readMarketItemOverrides(config.repoRoot);
-  const unsafe = new Set(readUnsafeTemplateIds(config.repoRoot));
+  const unsafe = exchangeIdSet(readUnsafeTemplateIds(config.repoRoot));
   const out = [];
   const seen = new Set();
   for (const row of planRows) {
@@ -388,17 +388,8 @@ export function importMarketSeedPlanFromCsv(config, { csvText, name, planId, fil
   // Rows for an item the Exchange never carries (the game's list, Processed Ice, Solari) are left out with a warning,
   // so a CSV exported on an earlier release still imports. Only the plan's own unsafe list refuses the whole file.
   const dropped = [];
-  let rows;
-  try {
-    rows = csvToPlanRows(text, shipped, readPlanUnsafeTemplateIds(config.repoRoot), { excludedIds: readExchangeExclusionIds(config.repoRoot), dropped });
-  } catch (error) {
-    // With no good exclusion list the game's items cannot be told apart from the plan's own unsafe ones, so a file that
-    // would normally import with a warning can be refused here: say why.
-    if (error instanceof Error && /^CSV includes unsafe template id/.test(error.message) && readExchangeExclusionStatus(config.repoRoot).state === "unavailable") {
-      throw new Error(`${error.message} The game's exclusion list is unavailable (see the market bot status), so a row for an item that list would leave out with a warning may be refused here instead.`);
-    }
-    throw error;
-  }
+  const rows = csvToPlanRows(text, shipped, readPlanUnsafeTemplateIds(config.repoRoot), { excludedIds: readExchangeExclusionIds(config.repoRoot), dropped });
+  if (!rows.length && dropped.length) throw new Error("The uploaded CSV contains only excluded items: " + [...new Set(dropped)].slice(0, 10).join(", "));
   if (!rows.length) throw new Error("The uploaded CSV has no seed rows.");
   const droppedIds = [...new Set(dropped)];
   const warnings = droppedIds.length
@@ -555,8 +546,8 @@ export function csvToPlanRows(csvText, shippedPlan = { rows: [] }, unsafeIds = [
     if (!bundledByTemplate.has(templateId)) bundledByTemplate.set(templateId, []);
     bundledByTemplate.get(templateId).push(row);
   }
-  const excludedSet = new Set([...(excludedIds || []).map(String), ...CONSOLE_EXCHANGE_ADDITION_IDS]);
-  const unsafeSet = new Set((unsafeIds || []).map(String).filter((id) => !excludedSet.has(id)));
+  const excludedSet = exchangeIdSet([...(excludedIds || []), ...CONSOLE_EXCHANGE_ADDITION_IDS]);
+  const unsafeSet = exchangeIdSet(unsafeIds || []);
   const out = [];
   const seen = new Set();
   const unsafeHits = [];

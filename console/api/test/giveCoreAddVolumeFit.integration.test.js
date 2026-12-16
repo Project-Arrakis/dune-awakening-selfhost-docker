@@ -27,7 +27,7 @@ for (const [label, cap, quantity, expected] of CASES) {
       assert.equal(result.clamped, expected.clamped);
       assert.equal(result.clampReason, expected.reason);
       assert.equal(result.requested, quantity);
-      const rows = (await snapshotRows(pool)).filter((row) => row.inventory_id === CHEST_INVENTORY && row.position_index === 3);
+      const rows = (await snapshotRows(pool)).filter((row) => row.inventory_id === CHEST_INVENTORY && row.position_index === 44);
       assert.deepEqual(rows.map((row) => [row.template_id, row.stack_size, row.volume_override]), [["ScrapMetal", expected.placed, null]]);
     });
   });

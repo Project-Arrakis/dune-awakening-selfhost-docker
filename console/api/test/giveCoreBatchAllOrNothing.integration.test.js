@@ -56,7 +56,7 @@ inDatabase("real PostgreSQL (d): an item that fits is not written when a later i
   const { db, statements } = recording(pool);
   await assert.rejects(
     () => batch(db, [SCRAP(10), SCRAP(50)]),
-    /^Error: Nothing was given: only 10 of 50 Salvaged Metal fit, because of the container's volume limit\.$/
+    /^Error: Nothing was given\. Item 2 \(Salvaged Metal\) exceeds the container volume limit\. Only 10 of 50 fit\.$/
   );
   assert.deepEqual(await chestRows(pool), SEED_ROWS, "the first item's row was not written either");
   assert.deepEqual(writes(statements), [], "no write statement ran");
@@ -67,7 +67,7 @@ inDatabase("real PostgreSQL (d): the first item that does not fit is the one nam
   await chest(pool, "max_item_count = 45, max_item_volume = 198");
   await assert.rejects(
     () => batch(pgTransactionalDb(pool), [SCRAP(10), COPPER(500), SCRAP(900)]),
-    /^Error: Nothing was given: only \d+ of 500 Copper Ingot fit, because of the container's volume limit\.$/
+    /^Error: Nothing was given\. Item 2 \(Copper Ingot\) exceeds the container volume limit\. Only \d+ of 500 fit\.$/
   );
   assert.deepEqual(await chestRows(pool), SEED_ROWS);
 });
@@ -76,7 +76,7 @@ inDatabase("real PostgreSQL (d): an item that fits is not written when a later i
   await chest(pool, "max_item_count = 5, max_item_volume = 0");
   await assert.rejects(
     () => batch(pgTransactionalDb(pool), [SCRAP(25), COPPER(10), { templateId: "AtreLMG1", quantity: 1, itemVolume: 5 }]),
-    /^Error: Nothing was given: Atreides LMG does not fit, because the container is full by item slot count\.$/
+    /^Error: Nothing was given\. Item 3 \(Atreides LMG\) exceeds free slots\. Only 0 of 1 fit\.$/
   );
   assert.deepEqual(await chestRows(pool), SEED_ROWS);
 });
@@ -87,7 +87,7 @@ inDatabase("real PostgreSQL (d): a typed container refuses the whole batch for o
   const { db, statements } = recording(pool);
   await assert.rejects(
     () => batch(db, [COPPER(5), { templateId: "SpiceSand", quantity: 5, itemVolume: 0.15 }]),
-    /^Error: Nothing was given: Spice Sand is not on the allowed-item list of /
+    /^Error: Nothing was given\. Item 2 is not allowed\. Spice Sand \(SpiceSand\) is not on the allowed-item list of /
   );
   assert.deepEqual(await chestRows(pool), SEED_ROWS);
   assert.deepEqual(writes(statements), []);
