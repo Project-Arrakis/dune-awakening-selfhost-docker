@@ -45,10 +45,10 @@ const SEED_ROWS = ["ScrapMetal@0x500", "MagnetiteOre@1x200", "ScrapMetal@2x400"]
 const SPICE = { templateId: "SpiceSand", quantity: 5, itemVolume: 0.15 };
 const COPPER = { templateId: "CopperBar", quantity: 5, itemVolume: 0.25 };
 const TYPED_PATHS = [
-  ["Storage give", (db, request) => giveItemToStorage(db, CHEST, request), "Spice Sand was not given: Spice Sand (SpiceSand) is not on the allowed-item list of this container. Nothing was changed.", "Storage is full by item slot count"],
-  ["base give", (db, request) => giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, request), "Spice Sand was not given: Spice Sand (SpiceSand) is not on the allowed-item list of Mineral Vault. Nothing was changed.", "Storage is full by item slot count"],
-  ["Storage fill", (db, request) => fillItemToStorage(db, REPO_ROOT, CHEST, request), "Spice Sand was not filled: Spice Sand (SpiceSand) is not on the allowed-item list of this container. Nothing was changed.", "Storage is full by item slot count"],
-  ["base fill", (db, request) => fillItemToBaseContainer(db, REPO_ROOT, BUILDING_ACTOR, CHEST, request), "Spice Sand was not filled: Spice Sand (SpiceSand) is not on the allowed-item list of Mineral Vault. Nothing was changed.", "Storage is full by item slot count"],
+  ["Storage give", (db, request) => giveItemToStorage(db, CHEST, request), "Spice Sand was not given: Spice Sand (SpiceSand) is not on the allowed-item list of this container. Nothing was changed.", "Storage is full by item slot count (3 of 3 slots used)."],
+  ["base give", (db, request) => giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, request), "Spice Sand was not given: Spice Sand (SpiceSand) is not on the allowed-item list of Mineral Vault. Nothing was changed.", "Storage is full by item slot count (3 of 3 slots used)."],
+  ["Storage fill", (db, request) => fillItemToStorage(db, REPO_ROOT, CHEST, request), "Spice Sand was not filled: Spice Sand (SpiceSand) is not on the allowed-item list of this container. Nothing was changed.", "Storage is full by item slot count (3 of 3 slots used)."],
+  ["base fill", (db, request) => fillItemToBaseContainer(db, REPO_ROOT, BUILDING_ACTOR, CHEST, request), "Spice Sand was not filled: Spice Sand (SpiceSand) is not on the allowed-item list of Mineral Vault. Nothing was changed.", "Storage is full by item slot count (3 of 3 slots used)."],
   // The add takes the item id and uses the catalog volume (CopperBar 0.25) when none is sent.
   ["add", (db, request) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: request.templateId, quantity: request.quantity }), "Spice Sand was not added: Spice Sand (SpiceSand) is not on the allowed-item list of Mineral Vault. Nothing was changed.", "This container is full: 3 of 3 slots are used. Delete an item to make room."]
 ];
