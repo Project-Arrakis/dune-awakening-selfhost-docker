@@ -113,7 +113,7 @@ inDatabase("FIX repairs only the counted rows to NULL, keeps a backup, and ROLLB
 inDatabase("FIX --set catalog writes the catalog per-unit volume, and NULL (never 0) where the catalog volume is 0", async (pool) => {
   await runFile(pool, generate({ set: "catalog", expect: 3 }).fix);
   const values = (await rows(pool)).filter((r) => REPAIRED_IDS.includes(r.id)).map((r) => r.volume_override);
-  assert.deepEqual(values, [Math.fround(0.1), 0.5, null]);
+  assert.deepEqual(values, [0.1, 0.5, null]);
 });
 
 inDatabase("a stack holding the catalog value as stored in a real column is not repaired, one just above it is", async (pool) => {
@@ -122,7 +122,7 @@ inDatabase("a stack holding the catalog value as stored in a real column is not 
   assert.deepEqual(perTemplate(result), [["CobaltBar", 1], ["Silicone", 1], ["ZeroVolume", 1]]);
   await runFile(pool, generate({ expect: 3 }).fix);
   const now = Object.fromEntries((await rows(pool)).map((r) => [r.id, r.volume_override]));
-  assert.equal(now[1], Math.fround(0.1), "the stack holding the catalog value was not touched");
+  assert.equal(now[1], 0.1, "the stack holding the catalog value was not touched");
   assert.equal(now[2], null, "the stack just above the catalog value was repaired");
 });
 
