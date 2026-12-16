@@ -838,8 +838,8 @@ describe("BaseInventoryTab", () => {
     await openVaultContents();
     await showGiveFill();
     fireEvent.focus(screen.getByRole("combobox", { name: "Item to give" }));
+    await waitFor(() => expect(screen.queryAllByRole("option").length).toBeGreaterThan(0));
     expect(screen.queryByText(/No item rules are available/)).toBeNull();
-    expect(screen.queryAllByRole("option").length).toBeGreaterThan(0);
   });
 
   it("does not populate Give/Fill for an item not present in the loaded catalog at all, and does not reveal the panel", async () => {
