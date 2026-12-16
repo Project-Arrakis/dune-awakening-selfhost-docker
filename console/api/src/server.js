@@ -80,6 +80,7 @@ import { buildAutoInviteAuthorizeUrl, createAutoInvitePendingStateStore, autoInv
 import { fetchWithTimeoutAndRetry } from "./services/httpWithRetry.js";
 import { createHandoff } from "./integrations/discord/handoff.js";
 import { actionForRoute, ROUTE_ACTIONS, NAMESPACES } from "./actions.js";
+import { checkLiveGrantCapacity } from "./liveGrantCapacity.js";
 import { resolvePlayerScope } from "./playerScope.js";
 import { evaluate, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
@@ -8854,9 +8855,6 @@ async function giveSingleItemRoute(req, res, path, operation) {
     : { itemName: body.itemName, quantity: body.quantity, quality: body.quality, grade: body.grade, durability: body.durability, augments: body.augments, augmentQuality: body.augmentQuality };
   try {
     const plan = planPlayerItemGrant(grantContext(), playerId, item, target);
-    if (!config.mockMode && !plan.usesDatabaseGrant) {
-      await duneDb.checkPlayerGrantCapacity(db, target.actorId, [{ templateId: plan.resolved.itemId || item.itemName, quantity: plan.payload.quantity }]);
-    }
     const result = await grantPlayerItem(playerId, item, target, plan);
     audit(config, req, operation === "adminGiveItemId" ? "players.give-item-id" : "players.give-item", { playerId, ok: result.ok, result });
     return json(res, result.ok ? 200 : 207, result);
@@ -9152,6 +9150,9 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
         : undefined
     };
   }
+  // Fork issue #1693: a live grant takes the same capacity decision as a database grant (best effort, no lock: the game
+  // writes the row). Every caller of this function gets it, including the add-on and unlock deliveries.
+  await checkLiveGrantCapacity({ check: duneDb.checkPlayerGrantCapacity, db, mockMode: config.mockMode, target, templateId: resolved.itemId || payload.itemName, quantity: payload.quantity });
   const command = buildDuneArgs(operation, payload);
   if (config.mockMode) return { ok: true, operation, command, ...gradeNotice };
   const result = await runDune(config, command);
