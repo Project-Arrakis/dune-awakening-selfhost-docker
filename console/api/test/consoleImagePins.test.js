@@ -4,13 +4,15 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// The Console image is built from inputs that cannot move under us (rule S15): every base image is pinned by
+// The Console image is built from inputs that cannot move under us: every base image is pinned by
 // digest, the Go toolchain image names its patch release, and the Docker CLI download is checked against a
 // sha256 per architecture. These tests read the Dockerfile; the image scan in CI is what judges the versions.
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const dockerfile = readFileSync(resolve(root, "console/api/Dockerfile"), "utf8");
-const lines = dockerfile.split(/\r?\n/);
+// Normalised to LF so a CRLF checkout cannot fail the multi-line patterns below.
+const dockerfile = readFileSync(resolve(root, "console/api/Dockerfile"), "utf8").replace(/\r\n/g, "\n");
+const lines = dockerfile.split("\n");
+const code = lines.filter((line) => !/^\s*#/.test(line)).join("\n");
 
 test("every FROM line is pinned by a sha256 digest", () => {
   const from = lines.filter((line) => /^FROM\s/.test(line));
@@ -47,5 +49,5 @@ test("the runtime stage upgrades the shadow packages in place, as the other fixe
   assert.ok(upgrade, "the targeted --only-upgrade list must still be there");
   const packages = upgrade[1].split(/\\\n/).map((s) => s.trim()).filter(Boolean);
   for (const name of ["login.defs", "passwd", "libc6", "libssl3t64", "zlib1g"]) assert.ok(packages.includes(name), `${name} is missing from the targeted upgrade list`);
-  assert.doesNotMatch(dockerfile, /apt-get (dist-)?upgrade/, "no blanket upgrade (hadolint DL3005)");
+  assert.doesNotMatch(code, /apt-get\s+(dist-)?upgrade/, "no blanket upgrade (hadolint DL3005)");
 });

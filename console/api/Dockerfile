@@ -1,4 +1,4 @@
-# Both node stages and the Go builder are pinned by digest (S15): a moved tag cannot change what is built. The node tag names the patch release (24.24.0, past the Brotli fix in 24.22.1), so the level can be read from the file. Dependabot's
+# Both node stages and the Go builder are pinned by digest: a moved tag cannot change what is built. The node tag names the patch release (24.24.0, past the Brotli fix in 24.22.1), so the level can be read from the file. Dependabot's
 # docker ecosystem proposes the digest updates; to update by hand, resolve the tag's multi-platform digest
 # (`docker buildx imagetools inspect <tag>`), change tag and digest together and run the image scan.
 FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS web-build
