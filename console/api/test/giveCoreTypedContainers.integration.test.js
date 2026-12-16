@@ -150,3 +150,45 @@ inDatabase("real PostgreSQL (b): an item with no catalogued stack size gives one
   assert.equal(result.stacks, 3, "one row per unit, not one row of three");
   assert.deepEqual(result.insertedStacks.map((row) => row.stack_size), ["1", "1", "1"]);
 });
+
+// Decision B (#1615 b): a resident item with no known volume counts as 0 in a PLAIN container's volume sum, so
+// one odd row never blocks every later give. A type-restricted container keeps refusing, because the Console
+// cannot say how full it really is.
+const UNKNOWN_RESIDENT = "TotallyUncataloguedResidentItem";
+const SCRAP_REQUEST = { templateId: "ScrapMetal", quantity: 3, itemVolume: 0.5 };
+async function capVolumeWithUnknownResident(pool) {
+  await pool.query(`update dune.inventories set max_item_volume = 5000, max_item_count = 45 where id = ${CHEST_INVENTORY}`);
+  await pool.query(`
+    insert into dune.items (inventory_id, template_id, stack_size, position_index, stats)
+    values (${CHEST_INVENTORY}, '${UNKNOWN_RESIDENT}', 5, 10, '{}'::jsonb)`);
+}
+const UNKNOWN_VOLUME_PATHS = [
+  ["give", (db) => giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, SCRAP_REQUEST)],
+  ["fill", (db) => fillItemToBaseContainer(db, REPO_ROOT, BUILDING_ACTOR, CHEST, SCRAP_REQUEST)],
+  ["add", (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 3 })],
+  ["batch", (db) => giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: [SCRAP_REQUEST] })]
+];
+for (const [path, call] of UNKNOWN_VOLUME_PATHS) {
+  inDatabase(`real PostgreSQL (b/B): ${path} on a plain container counts an unknown-volume resident as 0 and gives`, async (pool) => {
+    await capVolumeWithUnknownResident(pool);
+    const result = await call(pgTransactionalDb(pool));
+    assert.equal(result.ok, true);
+    assert.ok((await chestRows(pool)).some((row) => row.startsWith("ScrapMetal@") && !SEED_ROWS.includes(row)), `${path} wrote the new ScrapMetal row`);
+  });
+
+  // Mineral Vault takes ore and refined bars; give it an item on its own list.
+  inDatabase(`real PostgreSQL (b/B): ${path} on a typed container still refuses when a resident has no known volume`, async (pool) => {
+    await setType(pool, "C4OreContainer_Placeable");
+    await capVolumeWithUnknownResident(pool);
+    const before = await chestRows(pool);
+    const own = { templateId: "CopperBar", quantity: 3, itemVolume: volumeOf("CopperBar") || 0.5 };
+    const call2 = {
+      give: (db) => giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, own),
+      fill: (db) => fillItemToBaseContainer(db, REPO_ROOT, BUILDING_ACTOR, CHEST, own),
+      add: (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "CopperBar", quantity: 3 }),
+      batch: (db) => giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: [own] })
+    }[path];
+    await assert.rejects(() => call2(pgTransactionalDb(pool)), /volume cannot be calculated safely/);
+    assert.deepEqual(await chestRows(pool), before, "a refusal writes nothing");
+  });
+}

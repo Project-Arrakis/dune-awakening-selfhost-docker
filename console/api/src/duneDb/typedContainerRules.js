@@ -74,6 +74,11 @@ export function containerAcceptsItem(buildingType, templateId, rules = typedCont
   return { accepted: false };
 }
 
+// True when the container type has a rule (one of the type-restricted 1.6.0 containers).
+export function isTypedContainerType(buildingType, rules = typedContainerRules()) {
+  return rules.has(normalizeContainerType(buildingType));
+}
+
 // The ids a typed container takes, or null for a container without a rule (and for a
 // rule with an unresolved tag, whose list is incomplete). The web picker offers only these.
 export function typedContainerAcceptedIds(buildingType, rules = typedContainerRules()) {

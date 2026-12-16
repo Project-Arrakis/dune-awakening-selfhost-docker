@@ -6210,17 +6210,15 @@ test("container item add applies no volume limit when the container has none or 
   }
 });
 
-test("container item add refuses to guess the volume of a container holding an unknown-volume item", async () => {
+test("container item add counts an unknown-volume resident of a plain container as 0 volume", async () => {
   const calls = [];
   const db = fakeContainerAddDb(calls, {
     containerRows: [{ ...CONTAINER_ADD_ROW, max_item_volume: 100 }], count: 1, maxPositionIndex: 0,
     volumeRows: [{ template_id: "TotallyUncataloguedTestItem", stack_size: 3, volume_override: null }]
   });
-  await assert.rejects(
-    () => addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 }),
-    /volume cannot be calculated safely/
-  );
-  assert.equal(insertCalls(calls).length, 0);
+  const result = await addBaseContainerItem(db, 16836, 42, { itemId: "ScrapMetal", quantity: 1 });
+  assert.equal(result.added.quantity, 1);
+  assert.equal(insertCalls(calls).length, 1);
 });
 
 test("container item add reports a stack-limit clamp as such", async () => {
@@ -7294,7 +7292,7 @@ test("storage give-item counts game-created NULL overrides from catalog volume a
   assert.ok(calls.some((call) => call.text.includes("insert into dune.items")));
 });
 
-test("storage give-item refuses to guess when an existing stack has no known volume", async () => {
+test("storage give-item counts an existing stack of unknown volume as 0 (plain storage)", async () => {
   const calls = [];
   const db = fakeMutationDb(calls, {
     storageRows: [{ id: 7, actor_id: 222, max_item_count: 30, max_item_volume: 500 }],
@@ -7302,11 +7300,9 @@ test("storage give-item refuses to guess when an existing stack has no known vol
     volumeRows: [{ template_id: "UnknownTemplate", stack_size: 1, volume_override: null }]
   });
 
-  await assert.rejects(
-    () => giveItemToStorage(db, 222, { templateId: "AzuriteOre", quantity: 1, itemVolume: 0.2 }),
-    /cannot be calculated safely/
-  );
-  assert.equal(calls.some((call) => call.text.includes("insert into dune.items")), false);
+  const result = await giveItemToStorage(db, 222, { templateId: "AzuriteOre", quantity: 1, itemVolume: 0.2 });
+  assert.equal(result.given, 1);
+  assert.equal(calls.some((call) => call.text.includes("insert into dune.items")), true);
 });
 
 // The one case that IS still a real rejection: truly zero room left, where
