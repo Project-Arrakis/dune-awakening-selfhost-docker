@@ -13381,9 +13381,8 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
   // live incident -- fixed proactively before it could become one.
   const itemVolumeNum = Number(itemVolume) || 0;
   return db.transaction(async (tx) => {
-    await requireStorageTabTarget(tx, target);
-    const itemColumns = await columnsFor(tx, "items");
     if (ownershipCheck) await requireStorageTabTarget(tx, target);
+    const itemColumns = await columnsFor(tx, "items");
     const storage = await tx.query(`
       select id, actor_id, coalesce(max_item_count, 0)::int as max_item_count, coalesce(max_item_volume, 0)::real as max_item_volume
       from dune.inventories
@@ -13573,7 +13572,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
   validateAugmentsForTemplate(resolvedTemplate, augmentIds);
   const itemVolumeNum = Number(itemVolume) || 0;
   return db.transaction(async (tx) => {
-    await requireStorageTabTarget(tx, target);
+    if (ownershipCheck) await requireStorageTabTarget(tx, target);
     const itemColumns = await columnsFor(tx, "items");
     // A vehicle's storage inventory is linked via dune.inventories.actor_id
     // the same as a placeable's (inventory_type = 0, actor_id = the
@@ -13582,7 +13581,6 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
     // attached. dune.inventories.vehicle_module_id and
     // dune.vehicle_module_inventories exist in the schema but were
     // empty in that real case; do not join through them here.
-    if (ownershipCheck) await requireStorageTabTarget(tx, target);
     const storage = await tx.query(`
       select id, actor_id, coalesce(max_item_count, 0)::int as max_item_count, coalesce(max_item_volume, 0)::real as max_item_volume
       from dune.inventories

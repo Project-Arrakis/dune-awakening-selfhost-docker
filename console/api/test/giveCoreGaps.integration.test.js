@@ -120,7 +120,7 @@ const LOCK_ORDER = [
   ["base fill", "base", (db) => fillItemToBaseContainer(db, REPO_ROOT, BUILDING_ACTOR, CHEST, SCRAP_1200), ["baseLock", "count", "volume", "positions", ...INSERTS_3]],
   ["batch give", "base", (db) => giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: [SCRAP_1200] }), ["baseLock", "count", "volume", "positions", ...INSERTS_3]],
   // One row of 300 (under the 500 stack): max+1 = 3 is inside the grid, so no lowest-free read follows.
-  ["add", "base", (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 300 }), ["baseLock", "count", "volume", "maxPosition", "insert"]],
+  ["add", "base", (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 300 }), ["baseLock", "count", "volume", "positions", "insert"]],
   // The player give has no volume read.
   ["player give", "player", (db) => giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 1200 }), ["playerResolve", "playerLock", "count", "positions", ...INSERTS_3]]
 ];
@@ -174,7 +174,7 @@ inDatabase("real PostgreSQL (gap 3): a failure right after the add's insert roll
 // refusal never throws on any path (gap 1).
 const ERRORS = [
   ["Storage-tab ownership refusal", "base", null, (db) => giveItemToStorage(db, GENERATOR, SCRAP_1200),
-    { message: "That id is not a Storage container or vehicle the Storage tab lists, so nothing was written.", code: undefined, statusCode: undefined }],
+    { message: "Select a Storage container at a base or a vehicle. Nothing was written.", code: undefined, statusCode: undefined }],
   ["base container not found", "base", null, (db) => giveItemToBaseContainer(db, BUILDING_ACTOR, OTHER_CHEST, SCRAP_1200),
     { message: "That container was not found at the selected base.", code: undefined, statusCode: undefined }],
   ["group not storage", "base", null, (db) => fillItemToBaseContainer(db, REPO_ROOT, BUILDING_ACTOR, REFINERY, SCRAP_1200),
