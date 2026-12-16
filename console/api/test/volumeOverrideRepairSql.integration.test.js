@@ -64,7 +64,7 @@ const perTemplate = (result) => result.find((r) => r.fields?.some((f) => f.name 
 
 test("the generator keeps only catalog items with a safe id and a real-number volume, and rejects bad options", () => {
   assert.deepEqual([...catalogUnitVolumes(CATALOG).keys()], ["Silicone", "CobaltBar", "Corpse", "ZeroVolume"]);
-  assert.equal(catalogUnitVolumes(CATALOG).skipped, 1, "the unsafe id is counted, not silently dropped");
+  assert.equal(catalogUnitVolumes(CATALOG).skipped, 2, "the unsafe id and the item without a volume are counted, not silently dropped");
   assert.equal(catalogUnitVolumes([{ id: "A", volume: "5" }, { id: "B", volume: true }, { id: "C", volume: null }]).size, 0, "only real numbers count");
   assert.throws(() => buildRepairSql({ items: CATALOG, suffix: "x y", set: "null" }), /--suffix/);
   assert.throws(() => buildRepairSql({ items: CATALOG, suffix: SUFFIX, set: "zero" }), /--set null\|catalog is required/);
