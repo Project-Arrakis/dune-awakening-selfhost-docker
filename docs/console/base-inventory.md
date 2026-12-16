@@ -783,8 +783,10 @@ actor id; a vehicle has no building type and is never restricted.
 - **Rules file:** per container, a list of item `ids` and gameplay `tags`; `tagMembers` lists the catalog
   items (`runtime/data/admin-items.json`) that carry each tag or a child of it. Ids compare
   case-insensitively. The file is read once and cached for the life of the Console process.
-- **Fails open** only where the Console cannot prove the game refuses the item: an unreadable rules file (logged
-  as a warning; every container accepts everything) or a tag with no `tagMembers` entry. An item id the catalog
+- **Fails open** only where the Console cannot prove the game refuses the item: a tag with no `tagMembers`
+  entry. **An unreadable or missing rules file refuses writes:** the six containers are known without the file, so
+  they refuse every write (logged as a warning) and the picker offers nothing, where they used to behave like
+  ordinary storage. An item id the catalog
   does not carry is **refused** by every typed container unless its own list names the id (the Medical Storage
   Bin lists one the catalog lacks). Item ids are compared ignoring case, so a case variant of a catalogued id
   follows that item's rule.
@@ -798,9 +800,9 @@ actor id; a vehicle has no building type and is never restricted.
   in one notice (`console/web/src/features/bases/notAccepted.ts`).
 - Whether the game keeps or removes an item the database already holds in a restricted container is
   unverified.
-- **After a game patch**, regenerate `runtime/data/admin-items.json` and `runtime/data/typed-container-rules.json`
-  together. A typed container refuses an item that the patch added to the game's list but that the rules file does
-  not name yet, because the Console cannot tell it from a mistyped id.
+- **After a game patch**, regenerate the item catalog and the rules file together (see below).
+- An id the catalog lacks but a typed list names (today one Medical id) is stored in the list's spelling, one unit
+  per row (its stack size is unknown), on a plain container as well as a typed one.
 
 ### After a game patch
 
@@ -809,6 +811,23 @@ game build. The rules file's `tagMembers` lists which catalog items carry each t
 without its rules file (or the reverse) makes a typed container refuse a new item, or accept one it should not.
 An item id the catalog does not carry is refused by every typed container, so a patch that adds items is
 refused until both files carry them. Run the typed-container tests after the regeneration.
+
+### Deliberate differences from upstream
+
+This fork and Red-Blink's upstream carry the same typed-container rules file and the same refusal for a typed
+container. They differ on purpose in these places (issue #1615 and the operator's decisions recorded there; the
+fork took upstream's merge of the typed-container change in #1720 and kept its own behaviour here):
+
+| Rule | Upstream | This fork | What an operator sees |
+|---|---|---|---|
+| Plain container, base Give, Give Multiple and Fill | Only raw resources, refined resources and components, and only items with a catalogued volume ("Item type not allowed for fill operation") | Any catalog item (#1615 item b) | Gear, schematics and contracts can be given to a plain container; upstream refuses them |
+| Item with no catalogued volume in a volume-capped container | Refused ("missing catalogued volume data"), so no unknown-volume row is ever written | Allowed; an unknown volume counts as 0 (operator decision, see Known limits) | The container can be overfilled by such an item and the Console shows no warning |
+| Uncatalogued id a list names, quantity above 1 on a typed container | Refused ("Unknown stack limit": enter 1) | Written one unit per row, in the list's spelling | A quantity above 1 works and makes several rows |
+| Tag with no members in the rules file | Contributes no ids (refuses) | The container accepts the item, because its list is incomplete | Nothing today: every tag of the shipped file is resolved |
+| Batch planner and Add path | `planContainerBatch` and the upstream helpers | The fork's own planner and writers in `duneDb.js`; the same all-or-nothing batch and the same message wording ("Nothing was given. Item N ...") | The same messages |
+
+Everything else in the typed-container change (rules file, lock-time check, `acceptedItemIds`, the picker filter
+for Give, Fill and Add Item, the notice for a container with no rules) is the same in both.
 
 ### Known limits
 

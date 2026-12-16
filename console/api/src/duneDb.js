@@ -14,7 +14,7 @@ import { withLiveMapSector } from "./liveMapSector.js";
 import { HAGGA_BASIN_REGIONS } from "./haggaBasinRegions.js";
 import { POLAR_SINK_REGIONS } from "./polarSinkRegions.js";
 import { renderPlayerMessageTemplate } from "./services/messageTemplate.js";
-import { containerAcceptsItem, isTypedContainerType, typedContainerAcceptedIds } from "./duneDb/typedContainerRules.js";
+import { containerAcceptsItem, isTypedContainerType, listedTemplateId, typedContainerAcceptedIds, typedContainerListsItem } from "./duneDb/typedContainerRules.js";
 import { CARE_PACKAGE_SERVER_PERSONA, FUNCOM_GM_PERSONA, MESSAGE_OF_THE_DAY_PERSONA } from "./systemPersonas.js";
 import {
   craftingRecipeCatalogRows,
@@ -13015,9 +13015,10 @@ function maxStackSizeForTemplate(templateId) {
 function containerStackSize(templateId) {
   const known = maxStackSizeForTemplate(templateId);
   if (known > 0) return known;
-  // Only a catalogued item: an id the catalog does not carry at all (a custom item) may well stack, so it keeps
-  // the single row of the whole quantity.
-  return adminItemMetadata().has(String(templateId || "")) ? 1 : 0;
+  // Only a catalogued item, or an id a typed container's list names (the catalog lacks it, so its stack size is
+  // unknown): an id the catalog does not carry at all (a custom item) may well stack, so it keeps the single row of
+  // the whole quantity.
+  return adminItemMetadata().has(String(templateId || "")) || typedContainerListsItem(templateId) ? 1 : 0;
 }
 
 // Fill to capacity needs something to fill against: a stack size (slots x stack) or a
@@ -13036,7 +13037,9 @@ export function requireFillToCapacityBasis(templateId, itemVolumeNum) {
 // refuses -- see typedContainerRules.js, which fails open only for an unresolved tag). Whether the game keeps or
 // removes an item the database wrote into a restricted container is unverified.
 function containerTemplateId(value) {
-  return canonicalCatalogItemId(adminItemMetadata(), validateTemplateId(value));
+  const id = canonicalCatalogItemId(adminItemMetadata(), validateTemplateId(value));
+  // An id the catalog lacks but a typed list names is stored as the list spells it.
+  return adminItemMetadata().has(id) ? id : listedTemplateId(id) || id;
 }
 
 // The catalog name of an item for a refusal message, the template id when the catalog does not know it.
