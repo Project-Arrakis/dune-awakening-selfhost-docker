@@ -817,7 +817,7 @@ refused until both files carry them. Run the typed-container tests after the reg
   item id the catalog does not carry; a typed container refuses it.
 - **0 versus 40 slots / 225 volume.** The screen shows 40 slots and 225 volume for a player backpack whose
   stored row holds 0, while the capacity check treats a stored 0 as "no limit".
-- Smaller edge cases from the independent review are tracked in fork issue 1698.
+- Smaller edge cases from the independent review are tracked in a separate follow-up issue.
 
 Code: `console/api/src/duneDb/typedContainerRules.js` (`containerAcceptsItem`), `notAcceptedEntry()` in
 `console/api/src/duneDb.js`.
