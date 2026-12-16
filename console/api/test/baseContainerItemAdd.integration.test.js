@@ -369,9 +369,10 @@ test("container writes use catalog spelling before applying stack and volume lim
     assert.equal(refused.skippedNotAccepted[0].templateId, "ScrapMetal");
     assert.match(refused.message, /ScrapMetal/);
     assert.deepEqual(await itemsIn(pool, CHEST_INVENTORY), rows);
+    // An id the catalog does not carry is refused by a typed container unless its own list names it (#1615 b).
     const custom = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "CustomUnlistedId", quantity: 1 });
-    assert.equal(custom.added.templateId, "CustomUnlistedId");
-    assert.ok((await itemsIn(pool, CHEST_INVENTORY)).some(row => row.template_id === "CustomUnlistedId"));
+    assert.equal(custom.skippedNotAccepted[0].templateId, "CustomUnlistedId");
+    assert.deepEqual(await itemsIn(pool, CHEST_INVENTORY), rows);
   });
 });
 

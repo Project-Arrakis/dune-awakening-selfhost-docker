@@ -65,9 +65,14 @@ for (const { type, name, own, foreign } of TYPES) {
     inDatabase(`real PostgreSQL (b): ${path} on a ${name} takes its own item and refuses another type's item, writing nothing`, async (pool) => {
       await setType(pool, type);
       const db = pgTransactionalDb(pool);
-      const refused = await call(db, foreign);
-      assert.deepEqual(refused.skippedNotAccepted.map((entry) => entry.templateId), [foreign], `${path}: ${foreign} is not on the ${name} list`);
-      assert.match(refused.skippedNotAccepted[0].reason, new RegExp(`not on the allowed-item list of ${name}`));
+      if (path === "batch") {
+        // A batch is all or nothing: the refused item stops the whole request with an error that names it.
+        await assert.rejects(() => call(db, foreign), new RegExp(`^Error: Nothing was given\\. Item 1 .*is not allowed\\..*not on the allowed-item list of ${name}\\.`));
+      } else {
+        const refused = await call(db, foreign);
+        assert.deepEqual(refused.skippedNotAccepted.map((entry) => entry.templateId), [foreign], `${path}: ${foreign} is not on the ${name} list`);
+        assert.match(refused.skippedNotAccepted[0].reason, new RegExp(`not on the allowed-item list of ${name}`));
+      }
       assert.deepEqual(await chestRows(pool), SEED_ROWS, "a refused item writes nothing");
       const accepted = await call(db, own);
       assert.deepEqual(skipped(accepted), [], `${path}: ${own} is on the ${name} list`);
@@ -76,8 +81,12 @@ for (const { type, name, own, foreign } of TYPES) {
 
     inDatabase(`real PostgreSQL (b/F2): ${path} on a ${name} refuses an id the catalog does not carry, writing nothing`, async (pool) => {
       await setType(pool, type);
-      const refused = await call(pgTransactionalDb(pool), UNKNOWN_ID);
-      assert.deepEqual(refused.skippedNotAccepted.map((entry) => entry.templateId), [UNKNOWN_ID]);
+      if (path === "batch") {
+        await assert.rejects(() => call(pgTransactionalDb(pool), UNKNOWN_ID), new RegExp(`^Error: Nothing was given\\. Item 1 .*is not allowed\\..*${UNKNOWN_ID}`));
+      } else {
+        const refused = await call(pgTransactionalDb(pool), UNKNOWN_ID);
+        assert.deepEqual(refused.skippedNotAccepted.map((entry) => entry.templateId), [UNKNOWN_ID]);
+      }
       assert.deepEqual(await chestRows(pool), SEED_ROWS, "an unknown id writes nothing");
     });
   }
