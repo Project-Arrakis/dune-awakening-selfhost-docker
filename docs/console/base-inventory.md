@@ -159,7 +159,8 @@ response message) rather than split across rows the way Give/Fill splits.
 catalogued volume, a quantity that does not fit the remaining volume is **clamped to what fits** (reported via
 `requested`/`clamped`, `clampReason: "volume"` and the response message), and a container with no room for
 even one unit refuses the add. `volume_override` is per unit, so every resident row counts its volume times
-its stack, and a resident item of unknown volume refuses the add rather than being guessed at. A
+its stack. A resident item of unknown volume counts as 0 volume in a plain container (slots and stack size still
+limit the add); a type-restricted container refuses the add, because the Console cannot say how full it is. A
 `max_item_volume` of 0, a schema without the column, or an item with no catalogued volume means no volume
 check, as for Give. When both limits apply the volume clamp wins the reported `clampReason`; a stack-limit
 clamp alone reports `"stack-limit"`.
@@ -715,9 +716,10 @@ volume accounting exactly (`volume_override` on an inserted row is the item's de
 see "`volume_override` is per-unit, not per-stack" immediately below for why it is not the stack's total).
 
 Give, Give Multiple and Fill resolve every existing stack's unit volume the same way the read path does
-(`volume_override`, else the catalog volume) and, when the container has a volume cap (and, for Give and Fill, the item has a volume), refuse to add anything when a stack's volume cannot be
-determined (`requireCompleteInventoryVolume`). The error starts "Storage volume cannot be calculated safely
-because …" and names up to three templates (plus "and N more") that have no known item volume; it asks the
+(`volume_override`, else the catalog volume) and, when the container has a volume cap (and, for Give and Fill, the item has a volume), count a stack whose volume
+cannot be determined as 0 volume in a plain container, so one odd row never blocks later gives. A type-restricted
+container (`requireCompleteInventoryVolume`) refuses instead. The error starts "Storage volume cannot be calculated
+safely because …" and names up to three templates (plus "and N more") that have no known item volume; it asks the
 operator to remove the unknown item or update the item catalog before adding more.
 
 ### `volume_override` is per-unit, not per-stack
