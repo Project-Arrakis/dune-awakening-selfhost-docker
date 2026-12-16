@@ -129,6 +129,7 @@ Full matrix (generated):
 | `bases:import-backup` | ✅ | ✅ | — | — |
 | `bases:mutate` | ✅ | ✅ | — | — |
 | `bases:read` | ✅ | ✅ | ✅ | ✅ |
+| `bases:unified-give` | ✅ | ✅ | — | — |
 | `bases:write-config` | ✅ | ✅ | — | — |
 
 **blueprints**
