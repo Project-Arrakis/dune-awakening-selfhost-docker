@@ -13364,7 +13364,7 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
   const target = intParam(storageId, "storage id", 1);
   const resolvedTemplate = containerTemplateId(templateId || itemId || itemName);
   const requestedQuantity = intParam(quantity, "quantity", 1, 1000000);
-  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
+  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "grade" });
   const gradeNotice = gradeNoticeFor(gradeIgnored);
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
@@ -13492,7 +13492,7 @@ export async function giveItemToBaseContainer(db, baseId, placeableId, { itemNam
   await requireCapability(await supportsStorageGiveItem(db), "Storage give-item requires compatible dune.inventories and dune.items insert columns including volume_override.");
   const resolvedTemplate = containerTemplateId(templateId || itemId || itemName);
   const requestedQuantity = intParam(quantity, "quantity", 1, 1000000);
-  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
+  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "grade" });
   const gradeNotice = gradeNoticeFor(gradeIgnored);
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
@@ -13565,7 +13565,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
   let stackSize = intParam(quantity, "quantity", 0, 1000000);
   const requestedQuantity = stackSize;
   const toCapacity = stackSize === 0;
-  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
+  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "grade" });
   const gradeNotice = gradeNoticeFor(gradeIgnored);
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
@@ -13693,7 +13693,7 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
   let stackSize = intParam(quantity, "quantity", 0, 1000000);
   const requestedQuantity = stackSize;
   const toCapacity = stackSize === 0;
-  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "quality" });
+  const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, quality, { label: "grade" });
   const gradeNotice = gradeNoticeFor(gradeIgnored);
   const augmentIds = validateAugmentIds(augments);
   const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
@@ -13826,7 +13826,7 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
   const prepared = items.map((item) => {
     const resolvedTemplate = containerTemplateId(item.templateId || item.itemId || item.itemName || "");
     const requestedQuantity = intParam(item.quantity ?? 1, "quantity", 1, 1000000);
-    const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, item.quality ?? 0, { label: "quality" });
+    const { qualityLevel, gradeIgnored } = resolveGiveGrade(resolvedTemplate, item.quality ?? 0, { label: "grade" });
     const gradeNotice = gradeNoticeFor(gradeIgnored);
     const augmentIds = validateAugmentIds(item.augments || []);
     const augmentQualityLevel = normalizeAugmentQuality(item.augmentQuality ?? 1);

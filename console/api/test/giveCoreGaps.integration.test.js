@@ -186,7 +186,7 @@ const ERRORS = [
   ["fill to capacity with no volume left", "base", (pool) => chest(pool, "max_item_volume = 195"), (db) => fillItemToStorage(db, REPO_ROOT, CHEST, { templateId: "ScrapMetal", quantity: 0, itemVolume: 0.15 }),
     { message: "Container is full (no volume remaining)", code: undefined, statusCode: undefined }],
   ["container grade 6", "base", null, (db) => giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, { templateId: "AtreLMG1", quantity: 1, quality: 6 }),
-    { message: "Invalid quality", code: undefined, statusCode: undefined }],
+    { message: "Invalid grade", code: undefined, statusCode: undefined }],
   ["add quantity 0", "base", null, (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 0 }),
     { message: "Invalid quantity", code: undefined, statusCode: undefined }],
   ["batch of 51 items", "base", null, (db) => giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: Array.from({ length: 51 }, () => ({ templateId: "ScrapMetal", quantity: 1 })) }),

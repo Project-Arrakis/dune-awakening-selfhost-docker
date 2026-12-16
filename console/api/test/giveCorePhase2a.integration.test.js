@@ -125,17 +125,17 @@ inDatabase("real PostgreSQL (2a gap 7): the add of a standalone augment loads it
   const { db, labelled } = recording(pool);
   const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: AUGMENT.templateId, quantity: 1, quality: 3 });
   assert.equal(result.ok, true);
-  assert.deepEqual(labelled(), ["baseLock", "count", "volume", "maxPosition", "rollPayload", "insert"]);
+  assert.deepEqual(labelled(), ["baseLock", "count", "volume", "positions", "rollPayload", "insert"]);
 });
 
-inDatabase("real PostgreSQL (2a gap 7): the add reads the occupied slots after the highest slot when max+1 would leave the grid", "base", async (pool) => {
+inDatabase("real PostgreSQL (2a gap 7): the add reads the occupied slots once and takes the highest free one", "base", async (pool) => {
   await chest(pool, "max_item_volume = 1000");
   await takeTopSlot(pool);
   const { db, labelled } = recording(pool);
   const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 5 });
   assert.equal(result.ok, true);
-  assert.deepEqual(labelled(), ["baseLock", "count", "volume", "maxPosition", "positions", "insert"]);
-  assert.equal(result.added.positionIndex, 3, "the lowest free slot");
+  assert.deepEqual(labelled(), ["baseLock", "count", "volume", "positions", "insert"]);
+  assert.equal(result.added.positionIndex, 43, "the highest free slot");
 });
 
 // Gap 6: the player give of a pre-augmented item. The augment slot keystones are written after the roll load
@@ -229,7 +229,7 @@ function injecting(pool, pattern) {
 const SLOT_READ_FAILURES = [
   ["batch give (occupied slots read)", "base", async (pool) => chest(pool, CAPPED), "positions", (db) => batch(db, [SCRAP(1200)])],
   ["batch give (highest slot read, uncapped chest)", "base", async (pool) => chest(pool, UNCAPPED), "maxPosition", (db) => batch(db, [SCRAP(1200)])],
-  ["add (highest slot read)", "base", null, "maxPosition", (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 300 })],
+  ["add (highest slot read)", "base", null, "positions", (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 300 })],
   ["add (occupied slots read after the highest slot)", "base", takeTopSlot, "positions", (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 5 })],
   ["player give (occupied slots read)", "player", null, "positions", (db) => giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 1200 })]
 ];

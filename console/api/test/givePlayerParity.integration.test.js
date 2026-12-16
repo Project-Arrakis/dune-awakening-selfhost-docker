@@ -160,7 +160,9 @@ test("backpack refuses an entire oversized grant and respects fractional volume,
 });
 
 const FULL = { CurrentDurability: 100, MaxDurability: 100, DecayedMaxDurability: 100 };
-const NONE = {};
+// The game's own rows for an item without durability carry DecayedMaxDurability: 0 (fork issue #1634, checked against real rows);
+// upstream's version of this test expected an empty object.
+const NONE = { DecayedMaxDurability: 0 };
 const DURABILITY_CASES = [
   ["clothing", "Assassin_Light06_Unique_Top", FULL],
   ["a weapon", "AtreLMG1", FULL],
