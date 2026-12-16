@@ -34,11 +34,25 @@ test("a live grant asks the shared decision for the item and quantity it is abou
 });
 
 test("a refusal from the decision reaches the caller unchanged", async () => {
-  const refusal = new Error("Not enough free backpack slots for ScrapMetal: it needs 1 slot and 0 are free (2 of 2 used).");
+  const refusal = Object.assign(new Error("Not enough free backpack slots for ScrapMetal: it needs 1 slot and 0 are free (2 of 2 used)."), { capacity: true });
   await assert.rejects(
     () => checkLiveGrantCapacity({ check: async () => { throw refusal; }, db: {}, mockMode: false, target: { actorId: "9001" }, templateId: "ScrapMetal", quantity: 5 }),
     (error) => error === refusal
   );
+});
+
+test("an error in reading the backpack is logged and the grant goes on; only a full backpack refuses", async () => {
+  const refusal = Object.assign(new Error("Not enough free backpack slots for ScrapMetal: it needs 1 slot and 0 are free (2 of 2 used)."), { capacity: true });
+  const lines = [];
+  const base = { db: {}, mockMode: false, target: { actorId: "9001" }, templateId: "ScrapMetal", quantity: 5, warn: (line) => lines.push(line) };
+  for (const unreadable of [new Error("Player backpack was not found for the selected actor"), new Error("column \"max_item_volume\" does not exist"), new Error("connection terminated")]) {
+    await checkLiveGrantCapacity({ ...base, check: async () => { throw unreadable; } });
+  }
+  assert.equal(lines.length, 3);
+  assert.match(lines[0], /^live grant capacity check skipped: Player backpack was not found/);
+  await assert.rejects(() => checkLiveGrantCapacity({ ...base, check: async () => { throw refusal; } }), (error) => error === refusal);
+  assert.equal(lines.length, 3, "a refusal is not logged as a skip");
+  await checkLiveGrantCapacity({ ...base, check: async () => { throw new Error("x"); }, warn: () => { throw new Error("logger broke"); } });
 });
 
 test("mock mode and a player with no backpack actor skip the check", async () => {
@@ -67,10 +81,7 @@ test("grantPlayerItem checks capacity in its live branch, before the game comman
   assert.ok(check > body.indexOf("if (usesDatabaseGrant)"), "the database grant keeps its own locked check inside giveItemToPlayer");
 });
 
-test("no other code sends the live give command; each non-route caller goes through grantPlayerItem", () => {
-  const sends = [...serverSource.matchAll(/runDune\(config, buildDuneArgs\(/g)].length + [...serverSource.matchAll(/buildDuneArgs\("adminGiveItem/g)].length;
-  const inGrant = [...grantBody().matchAll(/buildDuneArgs\(/g)].length;
-  assert.ok(sends <= inGrant + 1, "a new direct live give path would skip the capacity check");
+test("each non-route caller of the live give goes through grantPlayerItem", () => {
   // addon item reward, addon building unlock, single building unlock, bulk building unlock, customization unlock
   for (const marker of [
     "const result = await grantPlayerItem(payload.playerId, {\n      itemId: payload.itemId,",

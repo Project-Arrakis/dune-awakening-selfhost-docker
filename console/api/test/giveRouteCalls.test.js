@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GIVE_ROUTE_DEPRECATION_DATE, OLD_GIVE_ROUTES, createGiveRouteCounter, deprecationHeaders, oldGiveRouteKey } from "../src/giveRouteCalls.js";
@@ -120,9 +120,11 @@ test("a folder that cannot be written is a warning and the counts stay in memory
   const dir = scratch();
   try {
     const blocked = join(dir, "calls.json");
-    mkdirSync(blocked); // a directory where the file must go: the rename cannot succeed
     const { lines, warn } = warnings();
     const c = createGiveRouteCounter({ file: blocked, flushMs: 0, warn });
+    // A directory where the file must go, made after the counter has started (a directory found at start is moved aside as
+    // corrupt): from here on the rename cannot succeed.
+    mkdirSync(blocked);
     assert.doesNotThrow(() => c.record(KEY));
     assert.equal(await c.flush(), false, "a failed write reports false and does not throw");
     assert.equal(await c.flush(), false);
@@ -167,9 +169,23 @@ test("a folder that does not exist yet is created by the first write", async () 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("a throwing writer never makes record() throw", () => {
+test("a throwing logger and a throwing writer never make record() or flush() throw", async () => {
   const c = createGiveRouteCounter({ file: "unused", flushMs: 0, warn: () => { throw new Error("warn broke"); }, writeJson: async () => { throw new Error("disk gone"); } });
   assert.doesNotThrow(() => c.record(KEY));
+  assert.equal(await c.flush(), false);
+  assert.equal(c.snapshot().routes[KEY].calls, 1);
+});
+
+test("while a write is in flight the counts are not yet reported as saved", async () => {
+  let release;
+  const slow = createGiveRouteCounter({ file: "unused", flushMs: 0, warn: () => {}, writeJson: () => new Promise((resolve) => { release = resolve; }) });
+  slow.record(KEY);
+  const pending = slow.flush();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(slow.snapshot().persisted, false);
+  release();
+  assert.equal(await pending, true);
+  assert.equal(slow.snapshot().persisted, true);
 });
 
 test("with a flush interval, the first call schedules one write and further calls share it", async () => {
@@ -178,7 +194,7 @@ test("with a flush interval, the first call schedules one write and further call
     const file = join(dir, "calls.json");
     const c = createGiveRouteCounter({ file, flushMs: 20, warn: () => {} });
     c.record(KEY); c.record(KEY); c.record(KEY);
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    for (let waited = 0; waited < 5000 && !existsSync(file); waited += 25) await new Promise((resolve) => setTimeout(resolve, 25));
     assert.equal(JSON.parse(readFileSync(file, "utf8")).routes[KEY].calls, 3);
     c.close();
   } finally { rmSync(dir, { recursive: true, force: true }); }

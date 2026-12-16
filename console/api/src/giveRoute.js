@@ -16,7 +16,8 @@ export const GIVE_MAX_ITEMS = 50;
 const POSITIVE_ID = /^[1-9][0-9]{0,15}$/;
 const asId = (value) => {
   if (typeof value === "number") return Number.isSafeInteger(value) && value > 0 ? value : null;
-  if (typeof value === "string" && POSITIVE_ID.test(value)) return Number(value);
+  // A long digit string can name a number the engine cannot hold exactly (it would round to a neighbour id), so it is refused.
+  if (typeof value === "string" && POSITIVE_ID.test(value)) return Number.isSafeInteger(Number(value)) ? Number(value) : null;
   return null;
 };
 
@@ -63,9 +64,11 @@ export function parseUnifiedGiveRequest(body) {
 
   const plan = (target.type === "baseContainer" ? BASE_PLAN : STORAGE_PLAN)[mode];
   const confirmation = body.confirmation === undefined ? {} : { confirmation: body.confirmation };
-  // The inner body is what the matching old route would have read: a batch for a base container give, one item otherwise.
+  // The inner body is what the matching old route would have read: a batch for a base container give, one item otherwise. The
+  // phrase is the request's own: a "confirmation" key inside an item is dropped, so it can never stand in for it.
+  const { confirmation: _itemConfirmation, ...singleItem } = items[0];
   const innerBody = mode === "give" && target.type === "baseContainer"
     ? { items, ...confirmation }
-    : { ...items[0], ...confirmation };
+    : { ...singleItem, ...confirmation };
   return { ok: true, mode, targetType: target.type, ...ids, items, innerBody, ...plan };
 }

@@ -82,6 +82,20 @@ test("ids may be digit strings but nothing else", () => {
   }
 });
 
+test("a digit string too long to hold exactly is refused, not rounded to a neighbouring id", () => {
+  assert.match(refused({ mode: "fill", target: { type: "storage", storageId: "9007199254740993" }, items: [{}] }), /storageId/);
+  assert.match(refused({ mode: "fill", target: { type: "baseContainer", baseId: "9007199254740993", containerId: 1 }, items: [{}] }), /baseId/);
+  assert.equal(ok({ mode: "fill", target: { type: "storage", storageId: "9007199254740991" }, items: [{}] }).storageId, "9007199254740991");
+});
+
+test("the phrase is the request's own: a confirmation inside an item never stands in for it", () => {
+  const item = { itemId: "ScrapMetal", quantity: 1, confirmation: "FILL ITEM TO STORAGE" };
+  const parsed = ok({ mode: "fill", target: base, items: [item] });
+  assert.equal(Object.hasOwn(parsed.innerBody, "confirmation"), false);
+  const withOwn = ok({ mode: "fill", target: base, items: [item], confirmation: "FILL ITEM TO STORAGE" });
+  assert.equal(withOwn.innerBody.confirmation, "FILL ITEM TO STORAGE");
+});
+
 test("a body that is not a request is refused with a message that names the field", () => {
   assert.match(refused(null), /JSON object/);
   assert.match(refused([]), /JSON object/);

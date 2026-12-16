@@ -198,6 +198,10 @@ export function effectiveBackpackLimits(row) {
   };
 }
 
+// A refusal because the target is full, as opposed to an error in reading it. The live grant refuses on the first kind and
+// carries on past the second (liveGrantCapacity.js).
+const capacityRefusal = (message) => Object.assign(new Error(message), { capacity: true });
+
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const amount = (value) => String(Number(Number(value).toFixed(2)));
 
@@ -212,18 +216,18 @@ export function decideBackpackGrant({ limits, usedSlots, usedVolume, items }) {
   let volumeUsed = Number(usedVolume || 0);
   return items.map(({ templateId, quantity, stackSize, unitVolume }) => {
     const plan = planStackRows(quantity, stackSize, slots);
-    if (plan.clampReason === "stack-rows") throw new Error("This grant exceeds the " + MAX_STACK_ROWS_PER_OPERATION + " stack limit. Try a smaller quantity.");
+    if (plan.clampReason === "stack-rows") throw capacityRefusal("This grant exceeds the " + MAX_STACK_ROWS_PER_OPERATION + " stack limit. Try a smaller quantity.");
     if (slots < 1 || plan.clamped) {
       const needed = stackSize > 0 ? Math.ceil(quantity / stackSize) : 1;
       const free = Math.max(0, slots);
-      throw new Error(`Not enough free backpack slots for ${templateId}: it needs ${plural(needed, "slot")} and ${free} ${free === 1 ? "is" : "are"} free (${slotsUsed} of ${maxSlots} used).`);
+      throw capacityRefusal(`Not enough free backpack slots for ${templateId}: it needs ${plural(needed, "slot")} and ${free} ${free === 1 ? "is" : "are"} free (${slotsUsed} of ${maxSlots} used).`);
     }
     slots -= plan.stacks.length;
     slotsUsed += plan.stacks.length;
     const unit = Number(unitVolume);
     if (maxVolume > 0 && unit > 0) {
       if (quantity > quantityThatFitsByVolume(maxVolume, volumeUsed, unit)) {
-        throw new Error(`Not enough backpack volume for ${templateId}: it needs ${amount(quantity * unit)} and ${amount(Math.max(0, maxVolume - volumeUsed))} is free (${amount(volumeUsed)} of ${amount(maxVolume)} used).`);
+        throw capacityRefusal(`Not enough backpack volume for ${templateId}: it needs ${amount(quantity * unit)} and ${amount(Math.max(0, maxVolume - volumeUsed))} is free (${amount(volumeUsed)} of ${amount(maxVolume)} used).`);
       }
       volumeUsed += quantity * unit;
     }

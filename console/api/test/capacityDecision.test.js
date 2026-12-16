@@ -9,8 +9,8 @@ import {
 } from "../src/duneDb/capacityDecision.js";
 
 // Fork issue #1702, part 1: one capacity decision for every give, fill and add route. These tests pin the decision on its
-// own (pure numbers in, plan or refusal out); the routes are tested against real PostgreSQL in
-// capacityDecisionRoutes.integration.test.js.
+// own (pure numbers in, plan or refusal out); the routes are tested against real PostgreSQL in the give-core integration
+// tests (giveCore*.integration.test.js) and giveRoute.integration.test.js.
 
 const open = { max: 0, used: 0 };
 
@@ -185,6 +185,15 @@ test("backpack: a limit stored as 0 is not enforced, so a large grant passes", (
   assert.equal(plans[0].stacks.length, 10);
 });
 
+test("backpack refusals are marked as capacity refusals, so the live grant can tell them from a read error", () => {
+  const refusals = [
+    () => decideBackpackGrant({ limits: { maxSlots: 2, maxVolume: 0 }, usedSlots: 2, usedVolume: 0, items: [{ templateId: "ScrapMetal", quantity: 5, stackSize: 500, unitVolume: 0 }] }),
+    () => decideBackpackGrant({ limits: { maxSlots: 0, maxVolume: 40 }, usedSlots: 0, usedVolume: 40, items: [{ templateId: "ScrapMetal", quantity: 5, stackSize: 500, unitVolume: 0.15 }] }),
+    () => decideBackpackGrant({ limits: { maxSlots: 0, maxVolume: 0 }, usedSlots: 0, usedVolume: 0, items: [{ templateId: "Spice", quantity: 5000, stackSize: 1, unitVolume: 0 }] })
+  ];
+  for (const refuse of refusals) assert.throws(refuse, (error) => error.capacity === true);
+});
+
 test("backpack: a grant over the per-operation row cap is refused with the stack limit text", () => {
   assert.throws(
     () => decideBackpackGrant({
@@ -200,4 +209,20 @@ test("backpack: the last unit that fits by volume is accepted, the next is refus
   const limits = { maxSlots: 0, maxVolume: 40 };
   assert.equal(decideBackpackGrant({ limits, usedSlots: 0, usedVolume: 30, items: items(66) }).length, 1);
   assert.throws(() => decideBackpackGrant({ limits, usedSlots: 0, usedVolume: 30, items: items(67) }), /^Error: Not enough backpack volume for ScrapMetal: /);
+});
+
+// duneDb.js is 18k lines and cannot be loaded here without a database, so the Add path's call is pinned on its source: Add
+// also runs on a schema without items.volume_override, and the volume read must be told so (as it was before the shared decision).
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+test("the Add path tells the volume read whether items.volume_override exists", () => {
+  const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../src/duneDb.js"), "utf8");
+  const start = source.indexOf("const addVolume = await containerVolumeFor(");
+  assert.notEqual(start, -1);
+  const call = source.slice(start, start + 420);
+  assert.match(call, /hasVolumeOverride: \(await columnsFor\(tx, "items"\)\)\.has\("volume_override"\)/);
+  const helper = source.slice(source.indexOf("async function containerVolumeFor("), source.indexOf("async function containerVolumeFor(") + 520);
+  assert.match(helper, /inventoryVolumeState\(tx, inventory\.id, typeof volumeOverride === "function"/);
 });

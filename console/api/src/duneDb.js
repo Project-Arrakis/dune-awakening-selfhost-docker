@@ -13284,9 +13284,9 @@ function requireCompleteInventoryVolume(state, buildingType) {
 // The volume the capacity decision needs for ONE item in ONE container, read under the caller's lock: { max, current }, or
 // null when no volume applies (the container has no volume limit, or the item has no known per-unit volume), so nothing
 // is read then. A resident item of unknown volume is handled by requireCompleteInventoryVolume (typed containers refuse).
-async function containerVolumeFor(tx, inventory, unitVolume, buildingType) {
+async function containerVolumeFor(tx, inventory, unitVolume, buildingType, volumeOverride = true) {
   if (!(inventory.max_item_volume > 0 && unitVolume > 0)) return null;
-  const state = await inventoryVolumeState(tx, inventory.id);
+  const state = await inventoryVolumeState(tx, inventory.id, typeof volumeOverride === "function" ? await volumeOverride() : volumeOverride);
   requireCompleteInventoryVolume(state, buildingType);
   return { max: inventory.max_item_volume, current: state.currentVolume };
 }
@@ -16421,7 +16421,10 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
     // max_item_volume of 0, or an item with no catalogued volume, means no
     // volume check. Read after the inventory lock above, like the slot below.
     const maxVolume = Number(containerRow.max_item_volume) || 0;
-    const addVolume = await containerVolumeFor(tx, { id: inventoryId, max_item_volume: maxVolume }, itemVolumeNum, containerRow.building_type);
+    // Add also runs on a schema without items.volume_override (supportsBaseContainerItemAdd does not require it), so it tells
+    // the volume read whether that column exists, exactly as it did before the shared decision.
+    const addVolume = await containerVolumeFor(tx, { id: inventoryId, max_item_volume: maxVolume }, itemVolumeNum, containerRow.building_type,
+      async () => ({ hasVolumeOverride: (await columnsFor(tx, "items")).has("volume_override") }));
     const addDecision = decideContainerGrant({ templateId: resolvedTemplate, quantity: stackSize, stackSize: 0, unitVolume: itemVolumeNum, slots: { max: maxItemCount, used: currentCount }, volume: addVolume });
     const placedQuantity = addDecision.quantity;
     const volumeClamped = addDecision.clamped;

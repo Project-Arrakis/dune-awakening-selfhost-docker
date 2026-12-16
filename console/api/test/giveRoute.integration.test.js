@@ -344,7 +344,7 @@ test("real HTTP: the status route counts the old routes, and not the new one", a
 test("real HTTP: a counter file that cannot be written never fails a give", async (t) => {
   await withServer(t, async ({ pool, call, repoRoot }) => {
     // A directory where the file must go: every write of the count fails from here on.
-    mkdirSync(join(repoRoot, "runtime/generated/give-route-calls.json"));
+    mkdirSync(join(repoRoot, "runtime/generated/give-route-calls.json"), { recursive: true });
     const answer = await call("POST", `${PREFIX}/give-item`, { confirmation: "GIVE ITEM TO STORAGE", itemId: "AzuriteOre", quantity: 9 });
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     assert.ok((await itemsIn(pool, INV)).some((row) => row.template_id === "AzuriteOre" && Number(row.stack_size) === 9));
@@ -377,7 +377,8 @@ test("real HTTP: the counts are written when the server stops, and a restart car
 // its mode and target need, so a mode the policy does not grant is refused and nothing is written.
 test("real HTTP: the route asks for the action the mode needs, so a narrow policy is not widened", async (t) => {
   const policies = structuredClone(DEFAULT_POLICIES);
-  policies.owner.statements = [{ Effect: "Allow", Action: ["bases:unified-give", "bases:give-item", "bases:read", "storage:read"] }];
+  // settings:write stays: a policy whose owner cannot write settings is discarded for the defaults (policy.js loadPolicies).
+  policies.owner.statements = [{ Effect: "Allow", Action: ["settings:write", "bases:unified-give", "bases:give-item", "bases:read", "storage:read"] }];
   await withServer(t, async ({ pool, call }) => {
     const fill = await call("POST", "/api/give", { mode: "fill", target: BASE_TARGET, confirmation: "FILL ITEM TO STORAGE", items: [{ itemId: "ScrapMetal", quantity: 4 }] });
     assert.equal(fill.status, 403);
@@ -395,7 +396,7 @@ test("real HTTP: the route asks for the action the mode needs, so a narrow polic
 
 test("real HTTP: a policy without the new action cannot use the route at all", async (t) => {
   const policies = structuredClone(DEFAULT_POLICIES);
-  policies.owner.statements = [{ Effect: "Allow", Action: ["bases:give-item", "bases:fill-item", "bases:add-item", "storage:mutate"] }];
+  policies.owner.statements = [{ Effect: "Allow", Action: ["settings:write", "bases:give-item", "bases:fill-item", "bases:add-item", "storage:mutate"] }];
   await withServer(t, async ({ pool, call }) => {
     const answer = await call("POST", "/api/give", { mode: "give", target: BASE_TARGET, confirmation: "GIVE ITEMS TO STORAGE", items: [{ itemId: "AzuriteOre", quantity: 4 }] });
     assert.equal(answer.status, 403);

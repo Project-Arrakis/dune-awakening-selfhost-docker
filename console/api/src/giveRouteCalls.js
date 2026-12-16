@@ -50,6 +50,7 @@ export function createGiveRouteCounter({ file, flushMs = 30000, writeJson = writ
   let dirty = false;
   let timer = null;
   let flushing = null;
+  let inFlight = 0;
   let lastWriteError = null;
   let warnedWrite = false;
 
@@ -77,6 +78,7 @@ export function createGiveRouteCounter({ file, flushMs = 30000, writeJson = writ
     if (!dirty) return true;
     const body = { version: 1, routes: JSON.parse(JSON.stringify(routes)) };
     dirty = false;
+    inFlight += 1;
     try {
       await writeJson(file, body, 0o600);
       lastWriteError = null;
@@ -90,6 +92,8 @@ export function createGiveRouteCounter({ file, flushMs = 30000, writeJson = writ
         say(`give-route call count could not be written (${lastWriteError}); counting continues in memory.`);
       }
       return false;
+    } finally {
+      inFlight -= 1;
     }
   };
 
@@ -135,7 +139,7 @@ export function createGiveRouteCounter({ file, flushMs = 30000, writeJson = writ
     snapshot() {
       return {
         routes: JSON.parse(JSON.stringify(routes)),
-        persisted: !dirty && lastWriteError === null,
+        persisted: !dirty && inFlight === 0 && lastWriteError === null,
         lastWriteError
       };
     }
