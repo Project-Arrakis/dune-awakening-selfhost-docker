@@ -33,7 +33,7 @@ import * as duneDb from "./duneDb.js";
 import { addSafetyFromProbe } from "./baseContainerAddSafety.js";
 import { audit, installAuditShutdownHooks, recordAdminHistory } from "./audit.js";
 import { redact } from "./redact.js";
-import { buildingUnlockStatus, buildingUnlockStatusOf, customizationGrantGroups, customizationGrantStatus, customizationsListAnswer, isBuildingUnlockItem, isCustomizationGrantItem, itemRequiresDatabaseGrant, listBuildingUnlockItems, planBulkBuildingUnlockGrant, listCatalogItems, listCustomizationGrantItems, planCustomizationGrant, resolveCatalogItem, resolveFillableCatalogItem, resolveItemVolume } from "./adminCatalog.js";
+import { buildingUnlockStatus, buildingUnlockStatusOf, customizationGrantGroups, customizationGrantStatus, customizationsListAnswer, isBuildingUnlockItem, isCustomizationGrantItem, itemRequiresDatabaseGrant, listBuildingUnlockItems, planBulkBuildingUnlockGrant, listCatalogItems, listCustomizationGrantItems, planCustomizationGrant, resolveCatalogItem, resolveContainerCatalogItem, resolveItemVolume } from "./adminCatalog.js";
 import { buildBroadcastCommand, buildShutdownBroadcastCommand, publishCarePackageWhisper, publishServerCommand } from "./rmq.js";
 import { clearCarePackageHistory, enableCarePackage, ensureCarePackageServerPersona, grantEligibleCarePackages, grantCarePackage, retryCarePackageGrant, runCarePackageAutoScan, maintainCarePackageHistory, saveCarePackageConfig, carePackageCapabilities, carePackageConfig, carePackageEligiblePlayers, carePackageHistory } from "./carePackage.js";
 import { readJsonBody, readMultipartForm, readRawBody, streamRequestToFile } from "./httpSafety.js";
@@ -7119,7 +7119,7 @@ async function storageGiveItemRoute(req, res, path) {
 async function storageFillItemRoute(req, res, path) {
   const storageId = decodeURIComponent(path.split("/")[3]);
   return directDbMutation(req, res, "storage.fill-item", "FILL ITEM TO STORAGE", async (body) => {
-    const resolved = resolveFillableCatalogItem(config.repoRoot, body);
+    const resolved = resolveContainerCatalogItem(config.repoRoot, body);
     const itemVolume = resolved.volume || resolveItemVolume(config.repoRoot, resolved.itemId);
     return duneDb.fillItemToStorage(db, config.repoRoot, storageId, { ...body, templateId: resolved.itemId, itemVolume });
   }, { storageId });
@@ -8239,17 +8239,9 @@ async function baseContainerGiveItemRoute(req, res, path) {
   if (baseDeletePending(baseId)) return json(res, 409, { error: BASE_DELETE_PENDING_MESSAGE });
   if (await baseBackedUp(baseId)) return json(res, 409, { error: BASE_BACKED_UP_MESSAGE });
   return directDbMutation(req, res, "bases.container-give-item", "GIVE ITEM TO STORAGE", async (body) => {
-    // Restricted to raw_resource/refined_resource/component (issue #347
-    // follow-up, per explicit operator direction, found via a real catalog
-    // item -- "Robe of the Sisterhood" -- appearing in the Give combobox
-    // despite being clothing): this Base Inventory tab's Give action is
-    // scoped the same as Fill, using resolveFillableCatalogItem() instead of
-    // the unrestricted resolveCatalogItem(). This does NOT apply to the
-    // older, standalone Storage tab's own Give Item action
-    // (storageGiveItemRoute), which intentionally keeps accepting any
-    // catalog item -- a separate, pre-existing feature this change does not
-    // touch.
-    const resolved = resolveFillableCatalogItem(config.repoRoot, body);
+    // Any catalog item (issue 1615 item b): resolveContainerCatalogItem() refuses an id the catalog does not carry and
+    // the items the picker hides; a type-restricted container's own list is checked in the write layer.
+    const resolved = resolveContainerCatalogItem(config.repoRoot, body);
     const itemVolume = resolved.volume || resolveItemVolume(config.repoRoot, resolved.itemId);
     return duneDb.giveItemToBaseContainer(db, baseId, placeableId, { ...body, templateId: resolved.itemId, itemVolume });
   }, { baseId, placeableId });
@@ -8275,10 +8267,9 @@ async function baseContainerGiveItemsRoute(req, res, path) {
     if (!Array.isArray(body?.items) || body.items.length < 1 || body.items.length > 50) {
       throw new Error("Give Multiple Items requires 1-50 items");
     }
-    // Same raw_resource/refined_resource/component restriction as
-    // baseContainerGiveItemRoute above -- see its comment for why.
+    // Same item rule as baseContainerGiveItemRoute above.
     const items = body.items.map((item) => {
-      const resolved = resolveFillableCatalogItem(config.repoRoot, item);
+      const resolved = resolveContainerCatalogItem(config.repoRoot, item);
       const itemVolume = resolved.volume || resolveItemVolume(config.repoRoot, resolved.itemId);
       return { ...item, templateId: resolved.itemId, itemVolume };
     });
@@ -8293,7 +8284,7 @@ async function baseContainerFillItemRoute(req, res, path) {
   if (baseDeletePending(baseId)) return json(res, 409, { error: BASE_DELETE_PENDING_MESSAGE });
   if (await baseBackedUp(baseId)) return json(res, 409, { error: BASE_BACKED_UP_MESSAGE });
   return directDbMutation(req, res, "bases.container-fill-item", "FILL ITEM TO STORAGE", async (body) => {
-    const resolved = resolveFillableCatalogItem(config.repoRoot, body);
+    const resolved = resolveContainerCatalogItem(config.repoRoot, body);
     const itemVolume = resolved.volume || resolveItemVolume(config.repoRoot, resolved.itemId);
     return duneDb.fillItemToBaseContainer(db, config.repoRoot, baseId, placeableId, { ...body, templateId: resolved.itemId, itemVolume });
   }, { baseId, placeableId });

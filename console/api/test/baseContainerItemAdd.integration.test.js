@@ -369,13 +369,14 @@ test("container writes use catalog spelling before applying stack and volume lim
     assert.equal(refused.skippedNotAccepted[0].templateId, "ScrapMetal");
     assert.match(refused.message, /ScrapMetal/);
     assert.deepEqual(await itemsIn(pool, CHEST_INVENTORY), rows);
+    // An id the catalog does not carry is refused by a typed container unless its own list names it (#1615 b).
     const custom = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "CustomUnlistedId", quantity: 1 });
-    assert.equal(custom.added.templateId, "CustomUnlistedId");
-    assert.ok((await itemsIn(pool, CHEST_INVENTORY)).some(row => row.template_id === "CustomUnlistedId"));
+    assert.equal(custom.skippedNotAccepted[0].templateId, "CustomUnlistedId");
+    assert.deepEqual(await itemsIn(pool, CHEST_INVENTORY), rows);
   });
 });
 
-// The Components container still permits uncatalogued items. A catalogued ID
+// An uncatalogued id is refused by the Components container too (only its own list is accepted). A catalogued ID
 // written in another case must follow its existing rule.
 test("real PostgreSQL: case variants of refused IDs write nothing to a Components container", async (t) => {
   await withDatabase(t, async (pool) => {
@@ -559,7 +560,7 @@ test("real PostgreSQL (1369): an item with no catalogued volume skips the volume
   });
 });
 
-test("real PostgreSQL (1369): a container holding an item of unknown volume refuses a volume-tracked add rather than guessing", async (t) => {
+test("real PostgreSQL (1369): a plain container holding an item of unknown volume counts it as 0 and still takes a volume-tracked add", async (t) => {
   await withDatabase(t, async (pool) => {
     const db = pgTransactionalDb(pool);
     await withVolumeColumns(pool, 1000);
@@ -567,11 +568,9 @@ test("real PostgreSQL (1369): a container holding an item of unknown volume refu
       insert into dune.items (inventory_id, template_id, stack_size, position_index, stats)
       values ($1, 'TotallyUncataloguedTestItem', 5, 10, '{}'::jsonb)`, [CHEST_INVENTORY]);
     const before = await itemsIn(pool, CHEST_INVENTORY);
-    await assert.rejects(
-      () => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP),
-      /volume cannot be calculated safely/
-    );
-    assert.deepEqual(await itemsIn(pool, CHEST_INVENTORY), before);
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP);
+    assert.equal(result.ok, true);
+    assert.equal((await itemsIn(pool, CHEST_INVENTORY)).length, before.length + 1, "the unknown resident did not block the add");
   });
 });
 
