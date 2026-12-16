@@ -1,4 +1,7 @@
-FROM node:24-trixie-slim AS web-build
+# Both node stages and the Go builder are pinned by digest (S15): a moved tag cannot change what is built. The node tag names the patch release (24.24.0, past the Brotli fix in 24.22.1), so the level can be read from the file. Dependabot's
+# docker ecosystem proposes the digest updates; to update by hand, resolve the tag's multi-platform digest
+# (`docker buildx imagetools inspect <tag>`), change tag and digest together and run the image scan.
+FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS web-build
 WORKDIR /app/web
 COPY console/web/package.json ./
 COPY console/web/package-lock.json ./
@@ -16,11 +19,11 @@ RUN npm run build \
 # changed source stops the build (the downloaded-binary hashes this replaces guarded the same thing).
 # klauspost/compress is already at v1.20.5 in this tag (fixed in 1.20.2). To update: change the tag and
 # the commit id together, read what `go get` changes (`git diff go.mod`), and run the image scan.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine3.23 AS compose-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS compose-build
 ARG TARGETARCH
 ARG COMPOSE_VERSION=v5.8.1
 ARG COMPOSE_COMMIT=60046ef6022f64924562cb01806aaee0353ea5a1
-ARG X_NET_VERSION=v0.62.0
+ARG X_NET_VERSION=v0.64.0
 RUN apk add --no-cache git \
     && git clone --quiet --depth 1 --branch "${COMPOSE_VERSION}" https://github.com/docker/compose /src
 WORKDIR /src
@@ -30,7 +33,7 @@ RUN test "$(git rev-parse HEAD)" = "${COMPOSE_COMMIT}" \
         -ldflags "-w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" \
         -o /out/docker-compose ./cmd
 
-FROM node:24-trixie-slim
+FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
 LABEL io.github.red-blink.dune-selfhost.component="console"
 WORKDIR /app
 ENV NODE_ENV=production
@@ -95,6 +98,8 @@ ENV NODE_ENV=production
 # openssl 3.5.10-1~deb13u1 in trixie-security as fixed, DSA-6682-1; the base image carries 3.5.9-1~deb13u1).
 # libc6 and libc-bin are targeted the same way (2026-12-09, trivy-image-scan: CVE-2026-136270, HIGH,
 # OUTPUT_CHARSET not sanitized; fixed in trixie as 2.41-12+deb13u6, the base image carries 2.41-12+deb13u5).
+# login.defs and passwd (both from the shadow source package) are targeted the same way (2026-12-16, trivy-image-scan:
+# a HIGH finding in login.defs; trixie-security carries the fixed 1:4.17.5-0+deb13u1, the base image 1:4.17.4-2).
 # Deliberately NOT a blanket `apt-get
 # upgrade` (hadolint DL3005, and see .hadolint.yaml's own note on why
 # OS-package freshness is handled via targeted fixes/base-image bumps, not
@@ -109,6 +114,8 @@ RUN apt-get update \
         openssl-provider-legacy \
         libc6 \
         libc-bin \
+        login.defs \
+        passwd \
     && apt-get install -y --no-install-recommends \
         iproute2 \
         ca-certificates \
@@ -124,12 +131,12 @@ RUN apt-get update \
     && arch="$(dpkg --print-architecture)" \
     && case "$arch" in \
         amd64) docker_arch="x86_64"; \
-               docker_sha="3fb5d1f13014c18cc54945bc177c58a9056a482dada031e17d12cf2e6922c973" ;; \
+               docker_sha="6813af07af22b513006ef8c5a06ce9de8e19342274fdd300999ebd11ef5501d9" ;; \
         arm64) docker_arch="aarch64"; \
-               docker_sha="1b27fd739378ef938401e81ce5afb73b7ad7432d4f598814a9ff5f826bb464d2" ;; \
+               docker_sha="99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f" ;; \
         *) echo "Unsupported architecture for Docker CLI: $arch" >&2; exit 1 ;; \
        esac \
-    && curl -fsSL --proto '=https' --proto-redir '=https' "https://download.docker.com/linux/static/stable/${docker_arch}/docker-29.9.3.tgz" -o /tmp/docker.tgz \
+    && curl -fsSL --proto '=https' --proto-redir '=https' "https://download.docker.com/linux/static/stable/${docker_arch}/docker-29.10.2.tgz" -o /tmp/docker.tgz \
     && printf '%s  %s\n' "${docker_sha}" /tmp/docker.tgz >/tmp/docker.sha256 \
     && sha256sum -c /tmp/docker.sha256 \
     && tar -xzf /tmp/docker.tgz -C /tmp \
