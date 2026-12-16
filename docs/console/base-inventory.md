@@ -799,6 +799,26 @@ actor id; a vehicle has no building type and is never restricted.
 - Whether the game keeps or removes an item the database already holds in a restricted container is
   unverified.
 
+### After a game patch
+
+Regenerate `runtime/data/admin-items.json` and `runtime/data/typed-container-rules.json` **together**, from the same
+game build. The rules file's `tagMembers` lists which catalog items carry each tag, so a catalog that moves
+without its rules file (or the reverse) makes a typed container refuse a new item, or accept one it should not.
+An item id the catalog does not carry is refused by every typed container, so a patch that adds items is
+refused until both files carry them. Run the typed-container tests after the regeneration.
+
+### Known limits
+
+- **Overfill on plain containers.** A plain (not type-restricted) container whose slots or volume are already
+  full is not refused for an unknown-volume resident: the unknown item counts as 0 volume (operator decision).
+  Typed containers still refuse with "Storage volume cannot be calculated safely because ...", except for a
+  resident the container's own list names. The Console shows no warning for this overfill.
+- **The Storage tab's Give and Add keep the unrestricted resolver:** a plain container accepts a manually typed
+  item id the catalog does not carry; a typed container refuses it.
+- **0 versus 40 slots / 225 volume.** The screen shows 40 slots and 225 volume for a player backpack whose
+  stored row holds 0, while the capacity check treats a stored 0 as "no limit".
+- Smaller edge cases from the independent review are tracked in fork issue 1698.
+
 Code: `console/api/src/duneDb/typedContainerRules.js` (`containerAcceptsItem`), `notAcceptedEntry()` in
 `console/api/src/duneDb.js`.
 
