@@ -8680,7 +8680,7 @@
     "All Categories ({count0})": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 85,
+        "line": 84,
         "nearby": [
           "Choose Category",
           "Filter Items",
@@ -14470,7 +14470,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 98,
+        "line": 97,
         "nearby": [
           "Item Name",
           "Item ID",
@@ -15958,7 +15958,7 @@
     "Choose Category": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 83,
+        "line": 82,
         "nearby": [
           "All Categories ({count0})",
           "Filter Items"
@@ -27414,7 +27414,7 @@
     "Filter Items": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 89,
+        "line": 88,
         "nearby": [
           "Choose Category",
           "All Categories ({count0})",
@@ -30305,7 +30305,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 91,
+        "line": 90,
         "nearby": [
           "Filter Items",
           "Item catalog view",
@@ -32848,7 +32848,7 @@
     "Item catalog view": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 90,
+        "line": 89,
         "nearby": [
           "All Categories ({count0})",
           "Filter Items",
@@ -32997,7 +32997,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 98,
+        "line": 97,
         "nearby": [
           "Preview",
           "Item Name",
@@ -33057,7 +33057,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 98,
+        "line": 97,
         "nearby": [
           "Loading Items...",
           "Preview",
@@ -34600,7 +34600,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 92,
+        "line": 91,
         "nearby": [
           "Grid view",
           "Loading Items..."
@@ -35386,7 +35386,7 @@
     "Loading Items...": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 97,
+        "line": 96,
         "nearby": [
           "List view",
           "Preview",
@@ -40151,7 +40151,7 @@
     "No items match your filters.": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 123,
+        "line": 122,
         "nearby": [
           "Source",
           "Requires",
@@ -40278,7 +40278,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 286,
+        "line": 285,
         "nearby": [
           "The game has not given this item a final name. It is listed after the named items and can still be selected.",
           "Unfinished Name",
@@ -46585,7 +46585,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 98,
+        "line": 97,
         "nearby": [
           "List view",
           "Loading Items...",
@@ -51069,7 +51069,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 119,
+        "line": 118,
         "nearby": [
           "Category",
           "Source",
@@ -51485,7 +51485,7 @@
     "Resolved on grant": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 378,
+        "line": 377,
         "nearby": [
           "Start typing to search…",
           "Unknown"
@@ -60412,7 +60412,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 98,
+        "line": 97,
         "nearby": [
           "Item ID",
           "Category",
@@ -60975,7 +60975,7 @@
     "Start typing to search…": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 286,
+        "line": 285,
         "nearby": [
           "Unfinished Name",
           "No matching items.",
@@ -63735,7 +63735,7 @@
     "The game has not given this item a final name. It is listed after the named items and can still be selected.": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 136,
+        "line": 135,
         "nearby": [
           "Requires",
           "No items match your filters.",
@@ -67038,7 +67038,7 @@
     "Unfinished Name": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 136,
+        "line": 135,
         "nearby": [
           "No items match your filters.",
           "The game has not given this item a final name. It is listed after the named items and can still be selected.",
