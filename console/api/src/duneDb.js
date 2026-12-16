@@ -13048,7 +13048,7 @@ function batchItemLabel(templateId) {
 function notAcceptedEntry(buildingType, templateId, typeName = "") {
   const id = String(templateId || "");
   const metadata = adminItemMetadata();
-  if (containerAcceptsItem(buildingType, id, undefined, { unknownItem: !metadata.has(id) }).accepted) return null;
+  if (containerAcceptsItem(buildingType, id).accepted) return null;
   const name = metadata.get(id)?.name || id;
   const container = typeName || "this container";
   const label = name === id ? name : `${name} (${id})`;
