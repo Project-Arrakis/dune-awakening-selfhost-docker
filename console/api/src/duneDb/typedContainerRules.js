@@ -64,8 +64,8 @@ function typedContainerRules() {
 // { accepted: true } when the item may go in; { accepted: false } only when
 // the container has a rule, every tag of it is resolved, and the id is not
 // allowed. Ids compare case-insensitively like the engine's template ids. An id
-// outside the item catalog (unknownItem) is no exception: the container takes it
-// only if its own list names it.
+// outside the item catalog is no exception: the container takes it only if its
+// own list names it.
 export function containerAcceptsItem(buildingType, templateId, rules = typedContainerRules()) {
   const rule = rules.get(normalizeContainerType(buildingType));
   if (!rule) return { accepted: true };

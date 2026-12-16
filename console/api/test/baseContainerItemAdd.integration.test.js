@@ -376,7 +376,7 @@ test("container writes use catalog spelling before applying stack and volume lim
   });
 });
 
-// The Components container still permits uncatalogued items. A catalogued ID
+// An uncatalogued id is refused by the Components container too (only its own list is accepted). A catalogued ID
 // written in another case must follow its existing rule.
 test("real PostgreSQL: case variants of refused IDs write nothing to a Components container", async (t) => {
   await withDatabase(t, async (pool) => {

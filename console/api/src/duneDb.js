@@ -13318,12 +13318,17 @@ export async function inventoryVolumeState(tx, inventoryId, override = true) {
 }
 
 // A resident item with no known volume counts as 0 in a plain container's volume sum (slots and stack size still
-// limit it), so one odd row never blocks every later give. A type-restricted container keeps the refusal: its volume
-// is the game's own and the rows in it are the Console's to reason about.
+// limit it), so one odd row never blocks every later give. A type-restricted container keeps the refusal for a
+// resident its own list does not name: its volume is the game's own and the rows in it are the Console's to reason about.
 function requireCompleteInventoryVolume(state, buildingType) {
   if (state.unknownTemplates.length === 0 || !isTypedContainerType(buildingType)) return;
-  const preview = state.unknownTemplates.slice(0, 3).join(", ");
-  const more = state.unknownTemplates.length > 3 ? ` and ${state.unknownTemplates.length - 3} more` : "";
+  // A resident the container's own list names (the Medical Storage Bin lists one id the catalog lacks, and three
+  // Schematic Archive members have no catalog volume) counts as 0, or the container would lock itself the moment
+  // it was given that item. Any other unknown resident still refuses.
+  const unknown = state.unknownTemplates.filter((id) => !containerAcceptsItem(buildingType, id).accepted);
+  if (unknown.length === 0) return;
+  const preview = unknown.slice(0, 3).join(", ");
+  const more = unknown.length > 3 ? ` and ${unknown.length - 3} more` : "";
   throw new Error(`Storage volume cannot be calculated safely because ${preview}${more} has no known item volume. Remove the unknown item or update the item catalog before adding more.`);
 }
 

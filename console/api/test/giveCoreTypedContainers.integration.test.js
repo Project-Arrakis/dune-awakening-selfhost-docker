@@ -6,6 +6,7 @@ import {
   addBaseContainerItem,
   fillItemToBaseContainer,
   fillItemToStorage,
+  giveItemToStorage,
   giveItemToBaseContainer,
   giveMultipleItemsToBaseContainer,
   requireFillToCapacityBasis
@@ -189,6 +190,37 @@ for (const [path, call] of UNKNOWN_VOLUME_PATHS) {
       batch: (db) => giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: [own] })
     }[path];
     await assert.rejects(() => call2(pgTransactionalDb(pool)), /volume cannot be calculated safely/);
+    assert.deepEqual(await chestRows(pool), before, "a refusal writes nothing");
+  });
+}
+
+// Review P2-1: an id the container's own list names but the catalog cannot size must not lock the container.
+inDatabase("real PostgreSQL (b/B): a listed resident with no known volume does not lock a typed container", async (pool) => {
+  await setType(pool, "C4MedicalContainer_Placeable");
+  await pool.query(`update dune.inventories set max_item_volume = 5000, max_item_count = 45 where id = ${CHEST_INVENTORY}`);
+  await pool.query(`
+    insert into dune.items (inventory_id, template_id, stack_size, position_index, stats)
+    values (${CHEST_INVENTORY}, 'B1C4_Unique_Consumable', 2, 10, '{}'::jsonb)`);
+  const result = await giveItemToBaseContainer(pgTransactionalDb(pool), BUILDING_ACTOR, CHEST, request("HealthPack_Channeled"));
+  assert.equal(result.ok, true);
+  assert.ok((await chestRows(pool)).some((row) => row.startsWith("HealthPack_Channeled@")));
+});
+
+// Review P2-2: the other four decision-B call sites keep the typed refusal too (Storage give, Storage fill,
+// and both fill-to-capacity forms).
+const TYPED_OWN = { templateId: "CopperBar", quantity: 3, itemVolume: volumeOf("CopperBar") || 0.5 };
+const TYPED_CAPACITY = { ...TYPED_OWN, quantity: 0 };
+for (const [label, call] of [
+  ["Storage give", (db) => giveItemToStorage(db, CHEST, TYPED_OWN)],
+  ["Storage fill", (db) => fillItemToStorage(db, REPO_ROOT, CHEST, TYPED_OWN)],
+  ["Storage fill to capacity", (db) => fillItemToStorage(db, REPO_ROOT, CHEST, TYPED_CAPACITY)],
+  ["base fill to capacity", (db) => fillItemToBaseContainer(db, REPO_ROOT, BUILDING_ACTOR, CHEST, TYPED_CAPACITY)]
+]) {
+  inDatabase(`real PostgreSQL (b/B): ${label} on a typed container still refuses when a resident has no known volume`, async (pool) => {
+    await setType(pool, "C4OreContainer_Placeable");
+    await capVolumeWithUnknownResident(pool);
+    const before = await chestRows(pool);
+    await assert.rejects(() => call(pgTransactionalDb(pool)), /volume cannot be calculated safely/);
     assert.deepEqual(await chestRows(pool), before, "a refusal writes nothing");
   });
 }
