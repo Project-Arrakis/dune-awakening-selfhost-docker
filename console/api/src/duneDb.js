@@ -16554,8 +16554,8 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
     // so this runs at READ COMMITTED, where the FOR UPDATE above makes a second
     // adder block until the first commits and then re-evaluate rather than
     // abort. These two reads are separate statements taking fresh snapshots, so
-    // the waiter sees the committed insert and computes max+1, not the stale
-    // value. The delete's `for update of i, inv` -- specifically the inv -- is
+    // the waiter sees the committed insert and claims the next free slot, not a
+    // stale one. The delete's `for update of i, inv` -- specifically the inv -- is
     // what serializes a concurrent delete against this; trimming it there would
     // silently break the guarantee here.
     //
