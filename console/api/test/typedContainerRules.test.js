@@ -5,6 +5,8 @@ import { resolveBuildingDisplayName } from "../src/duneDb.js";
 import {
   buildTypedContainerRules,
   containerAcceptsItem,
+  isTypedContainerType,
+  listedTemplateId,
   normalizeContainerType,
   typedContainerAcceptedIds,
   typedContainerListsItem
@@ -194,8 +196,22 @@ test("a tag with its members listed is resolved and then refuses a non-member", 
   assert.equal(containerAcceptsItem("AmmoContainer_Placeable", "Stone", rules).accepted, false);
 });
 
-test("an unreadable rules file leaves every container open", () => {
-  assert.equal(containerAcceptsItem("OreContainer_Placeable", "SpiceSand", buildTypedContainerRules(null)).accepted, true);
+test("an unreadable rules file makes every specialized container refuse writes", () => {
+  const none = buildTypedContainerRules(null);
+  for (const type of ["Schematic", "Ore", "Sand", "Components", "Medical", "Ammo"]) {
+    assert.equal(containerAcceptsItem(`${type}Container_Placeable`, "SpiceSand", none).accepted, false, type);
+    assert.equal(containerAcceptsItem(`C4${type}Container_Placeable`, "SpiceSand", none).accepted, false, `C4${type}`);
+    assert.equal(isTypedContainerType(`${type}Container_Placeable`, none), true, `${type} stays typed`);
+    assert.deepEqual(typedContainerAcceptedIds(`${type}Container_Placeable`, none), [], `${type} offers nothing`);
+  }
+  assert.equal(containerAcceptsItem("StorageContainer_Placeable", "SpiceSand", none).accepted, true, "an ordinary container stays open");
+  assert.equal(typedContainerAcceptedIds("StorageContainer_Placeable", none), null);
+});
+
+test("listedTemplateId gives the data file's spelling of an id any container lists, whatever case the caller used", () => {
+  const rules = buildTypedContainerRules({ containers: { MedicalContainer_Placeable: { ids: ["B1C4_Unique_Consumable"] } } });
+  assert.equal(listedTemplateId("b1c4_unique_consumable", rules), "B1C4_Unique_Consumable");
+  assert.equal(listedTemplateId("NotListedAnywhere", rules), null);
 });
 
 // The in-game names of the six containers, from the game's placeable display

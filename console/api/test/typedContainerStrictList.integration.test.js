@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addBaseContainerItem, fillItemToBaseContainer, giveItemToBaseContainer, giveMultipleItemsToBaseContainer, requireFillToCapacityBasis } from "../src/duneDb.js";
+import { addBaseContainerItem, adminItemMetadata, fillItemToBaseContainer, giveItemToBaseContainer, giveMultipleItemsToBaseContainer, requireFillToCapacityBasis } from "../src/duneDb.js";
 import { typedContainerAcceptedIds, containerAcceptsItem } from "../src/duneDb/typedContainerRules.js";
 import { pgTransactionalDb } from "../test-support/pgIntegrationDb.js";
 import { BUILDING_ACTOR, CHEST, itemsIn, withBaseContainerDatabase } from "../test-support/baseContainerFixture.js";
@@ -8,9 +8,10 @@ import { BUILDING_ACTOR, CHEST, itemsIn, withBaseContainerDatabase } from "../te
 // Issues 497 and 498: a type-restricted 1.6.0 container takes only the items on its own list, every other item of the
 // catalog is refused, and so is an id the catalog does not carry. Real
 // PostgreSQL: every refusal must leave the inventory byte-identical.
-// Not carried over from upstream's version of this file (fork decisions, see CHANGELOG): a plain container takes any
-// catalog item, and an item with no catalogued volume is allowed into a volume-capped container, so the tests for
-// upstream's resource-group rule, its unknown-volume refusal and its one-unit rule for unlisted ids are left out.
+// Not carried over from upstream's version of this file (fork decisions, see docs/console/base-inventory.md,
+// "Deliberate differences from upstream"): a plain container takes any catalog item, and an item with no catalogued
+// volume is allowed into a volume-capped container, so the tests for upstream's resource-group rule and its
+// unknown-volume refusal are left out. Upstream's "Unknown stack limit" refusal is replaced by one row per unit.
 const CHEST_INVENTORY = CHEST * 10;
 const TYPES = [
   "C4SchematicContainer_Placeable",
@@ -86,7 +87,10 @@ test("real PostgreSQL: an item the catalog gives no stack size is written one un
   await withDatabase(t, async (pool) => {
     const db = pgTransactionalDb(pool);
     await prepare(pool, TYPES[0]);
-    const unique = typedContainerAcceptedIds(TYPES[0])[0];
+    // A schematic whose catalog entry has no stack size (the first listed one has a stack size of 1 and would pass anyway).
+    const unique = "B1C6_Unique_Kindjal1_Schematic";
+    assert.ok(typedContainerAcceptedIds(TYPES[0]).includes(unique), "the container lists it");
+    assert.ok(adminItemMetadata().has(unique) && !(adminItemMetadata().get(unique).stackSize > 0), "the catalog gives it no stack size");
     const rowsOf = async () => (await itemsIn(pool, CHEST_INVENTORY)).filter((row) => row.template_id === unique);
     const give = await giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, { templateId: unique, quantity: 3 });
     assert.equal(give.skippedNotAccepted, undefined);
@@ -98,5 +102,22 @@ test("real PostgreSQL: an item the catalog gives no stack size is written one un
     assert.equal(rows.length, 7, "batch: two more rows");
     assert.ok(rows.every((row) => Number(row.stack_size) === 1), "no row carries more than one unit");
 
+  });
+});
+
+// An id the item catalog does not carry but a typed list names (today one Medical id): it may go anywhere a catalog
+// item may (a plain container too), but never as one row of the whole quantity, and it is stored as the list spells it.
+test("real PostgreSQL: a listed id the catalog lacks is written one unit per row on a plain container, in the list's spelling", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await prepare(pool, "StorageContainer_Placeable");
+    const listed = "B1C4_Unique_Consumable";
+    const rowsOf = async () => (await itemsIn(pool, CHEST_INVENTORY)).filter((row) => row.template_id === listed);
+    const give = await giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, { templateId: listed.toLowerCase(), quantity: 3 });
+    assert.equal(give.skippedNotAccepted, undefined);
+    assert.deepEqual((await rowsOf()).map((row) => Number(row.stack_size)), [1, 1, 1], "three rows of one unit, spelled as the list spells it");
+    const fill = await fillItemToBaseContainer(db, process.cwd(), BUILDING_ACTOR, CHEST, { templateId: listed, quantity: 2 });
+    assert.equal(fill.skippedNotAccepted, undefined);
+    assert.equal((await rowsOf()).length, 5);
   });
 });
