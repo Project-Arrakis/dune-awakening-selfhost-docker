@@ -3,11 +3,11 @@ import { Brain, Building2, Car, ChevronDown, ChevronUp, Hammer, House, Map as Ma
 import { adminApi } from "../../api/admin";
 import { playersApi, type CharacterRecoveryInspection } from "../../api/players";
 import type { Task } from "../../api/setup";
-import { compareTableValues, DataTable, useResizableColumns, useSortableRows, useSortState } from "../../components/common/DataTable";
+import { activateWithKeyboard, compareTableValues, DataTable, useResizableColumns, useSortableRows, useSortState } from "../../components/common/DataTable";
 import { InfoTooltip } from "../../components/common/DisplayPrimitives";
 import { InlineActionResult } from "../../components/common/InlineActionResult";
 import { AugmentDropdown } from "../../components/common/AugmentDropdown";
-import { ItemCatalogSelector, ItemGradeSelect, PackageItemPreview, catalogItemId, catalogItemMinimumGrade, catalogItemTakesNoGrade, catalogItemName, grantItemDurability, itemGrade, normalizeItemGrade, type CatalogItem } from "../../components/common/ItemCatalog";
+import { ItemCatalogSelector, ItemGradeSelect, PackageItemPreview, catalogItemId, catalogItemIsSchematic, catalogItemMinimumGrade, catalogItemTakesNoGrade, catalogItemName, grantItemDurability, itemGrade, normalizeItemGrade, type CatalogItem } from "../../components/common/ItemCatalog";
 import { confirmLargeQuantities, parseGiveQuantity } from "../../components/common/itemGiveRules";
 import { useItemGiveForm } from "../../components/common/useItemGiveForm";
 import { firstDefined, formatCell } from "../../lib/display";
@@ -74,7 +74,7 @@ type QueuedGiveItem = { itemName?: string; itemId?: string; image?: string; cate
 type JourneyRow = { id: string; name: string; rawName: string; category: string; depth: number; parentId: string; dependency?: string; status: string; complete: boolean; readOnly?: boolean; revealed?: boolean; pendingReward?: boolean; tags?: number; state?: number | null };
 type CurrencyOption = { id: number; label: string };
 
-type ConfirmAction = (message: string, options?: { title?: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean; details?: { label: string; value: string; tone?: "accent" | "success" | "danger" }[] }) => Promise<boolean>;
+type ConfirmAction = (message: string, options?: { title?: string; confirmLabel?: string; cancelLabel?: string; warning?: string; danger?: boolean; details?: { label: string; value: string; tone?: "accent" | "success" | "danger" }[] }) => Promise<boolean>;
 
 function playerAdmin_itemUsesDatabaseGrant(item: { itemId?: string; id?: string; category?: string; source?: string; quality?: unknown; grade?: unknown; durability?: unknown; augments?: string[] }) {
   const id = String(item.itemId || item.id || "").trim();
@@ -149,9 +149,8 @@ export function CharacterAdminUI({ detail, fallback, dbPlayerId, actionPlayerId,
   const playerAdmin_iceForm = useItemGiveForm({ defaultQuantity: "100" });
   const playerAdmin_factionForm = useItemGiveForm({ defaultQuantity: "100", maxQuantity: Number.MAX_SAFE_INTEGER });
   const [playerAdmin_summaryRefreshKey, playerAdmin_setSummaryRefreshKey] = useState(0);
-  // Item, quantity and grade of the Give Items form live in one shared hook (#435): choosing an
-  // item resets quantity and grade to that item's defaults, and a successful give resets the form.
-  const playerAdmin_giveForm = useItemGiveForm();
+  // Allow another grant of the same item. Choosing a different item still loads its defaults.
+  const playerAdmin_giveForm = useItemGiveForm({ resetOnSuccess: false });
   const { item: playerAdmin_selectedItem, quantity: playerAdmin_quantity, grade: playerAdmin_grade, setQuantity: playerAdmin_setQuantity, setGrade: playerAdmin_setGrade } = playerAdmin_giveForm;
   const [playerAdmin_itemName, playerAdmin_setItemName] = useState("");
   const [playerAdmin_itemId, playerAdmin_setItemId] = useState("");
@@ -228,7 +227,9 @@ export function CharacterAdminUI({ detail, fallback, dbPlayerId, actionPlayerId,
   const playerAdmin_selectedCurrency = playerAdmin_currencyOptions.find((option) => String(option.id) === playerAdmin_currencyType) || playerAdmin_currencyOptions[0];
   const playerAdmin_faction = playerAssignedFaction(playerAdmin_profile.faction, playerAdmin_profile.faction_assigned);
   const playerAdmin_craftingCategories = ["Essentials", "Water Discipline", "Combat", "Construction", "Exploration", "Vehicles"];
-  const playerAdmin_isOnline = String(firstDefined(playerAdmin_profile.actual_online_status, playerAdmin_profile.online_status, fallback.actual_online_status, fallback.online_status) || "").toLowerCase() === "online";
+  const playerStatus = String(firstDefined(playerAdmin_profile.actual_online_status, playerAdmin_profile.online_status, fallback.actual_online_status, fallback.online_status) || "").toLowerCase();
+  const playerAdmin_isOnline = playerStatus === "online";
+  const repairOffline = playerStatus === "offline";
   const playerAdmin_isBanned = Boolean(firstDefined(playerAdmin_profile.is_banned, fallback.is_banned));
   const playerAdmin_canRunLiveAction = Boolean(actionPlayerId) && playerAdmin_isOnline;
   // Say why no augment picker shows for a wearable or weapon (missing compatibility data), instead of hiding it silently.
@@ -250,7 +251,11 @@ export function CharacterAdminUI({ detail, fallback, dbPlayerId, actionPlayerId,
     augmentQuality: playerAdmin_allowedSelectedAugments.length > 0 ? playerAdmin_augmentGrade(playerAdmin_augmentGradeValue) : undefined
   }] : [];
   const playerAdmin_hasGrantItems = playerAdmin_selectedGrantItems.length > 0;
-  const playerAdmin_allGrantItemsUseDb = playerAdmin_hasGrantItems && playerAdmin_selectedGrantItems.every(playerAdmin_itemUsesDatabaseGrant);
+  // Offline grants use the backpack even for ungraded resources. Physical
+  // (rank zero) schematics still require the live game to verify delivery.
+  const playerAdmin_allGrantItemsUseDb = playerAdmin_hasGrantItems && playerAdmin_selectedGrantItems.every(item =>
+    playerAdmin_itemUsesDatabaseGrant(item) || (playerStatus === "offline" && !catalogItemIsSchematic(item))
+  );
   const playerAdmin_quantityBlocksGive = !playerAdmin_multiList.length && Boolean(playerAdmin_selectedItem) && Boolean(playerAdmin_giveForm.quantityError);
   const playerAdmin_editQuantity = parseGiveQuantity(playerAdmin_itemEditDraft.quantity);
   const playerAdmin_canGiveSelectedItems = playerAdmin_hasGrantItems && !playerAdmin_quantityBlocksGive && (
@@ -330,6 +335,68 @@ export function CharacterAdminUI({ detail, fallback, dbPlayerId, actionPlayerId,
       return { message: String(response.result?.message || `${playerName}'s earned faction progression and reputation were repaired. Relog required.`) };
     }, `${playerName}'s earned faction progression and reputation were repaired. Relog required.`, { actionType: "Repair Faction", target: playerName, amount: "1" });
   }
+  const itemRepairVersion = useRef(0);
+  useEffect(() => {
+    playerAdmin_setActionResult(current => current?.key === "repairItems" ? null : current);
+    return () => { itemRepairVersion.current++; };
+  }, [dbPlayerId, playerStatus]);
+
+  async function repairItems() {
+    if (!dbPlayerId || !repairOffline || playerAdmin_actionResult?.pending) return;
+    const version = ++itemRepairVersion.current;
+    onError("");
+    playerAdmin_showResult("repairItems", "Checking items...", "neutral", true);
+    try {
+      const preview = await playersApi.previewInventoryRepair(dbPlayerId);
+      if (version !== itemRepairVersion.current) return;
+      if (!preview.stacks) {
+        playerAdmin_showResult("repairItems", "No items need repair.");
+        return;
+      }
+      const approved = await confirmAction("Clear unsupported grades and durability from these items?", {
+        title: "Repair Items",
+        confirmLabel: "Back Up and Repair",
+        warning: "The Console will create a backup first. Keep the player offline until the repair finishes.",
+        details: [
+          { label: "Player", value: playerName, tone: "accent" },
+          { label: "Items", value: preview.items.map(item => item.name).join(", ") },
+          { label: "Item Stacks", value: String(preview.stacks) },
+          { label: "Grades to Clear", value: String(preview.grades) },
+          { label: "Durability Records to Clear", value: String(preview.durability) }
+        ]
+      });
+      if (version !== itemRepairVersion.current) return;
+      if (!approved) {
+        playerAdmin_setActionResult(null);
+        return;
+      }
+      playerAdmin_showResult("repairItems", "Backing up and repairing items...", "neutral", true);
+      const response = await playersApi.repairItems(dbPlayerId, preview.previewId);
+      if (version !== itemRepairVersion.current) return;
+      if (!response.backupCreated || response.result.stacks !== preview.stacks) {
+        throw new Error("Repair could not be verified. Check the items again.");
+      }
+      playerAdmin_showResult("repairItems", "Backup created. Items repaired.");
+      playerAdmin_addLog("Repair Items", playerName, String(response.result.stacks), "Succeeded");
+      await playerAdmin_loadInventoryRows();
+    } catch (error) {
+      if (version !== itemRepairVersion.current) return;
+      const message = error instanceof Error ? error.message : "Item repair failed.";
+      playerAdmin_showResult("repairItems", message, "danger");
+      playerAdmin_addLog("Repair Items", playerName, "0", message);
+    }
+  }
+  async function repairThirdAbilitySlot() {
+    if (!(await confirmAction(`Check the Fourth Trial for ${playerName} and restore the missing Spice unlock? This creates a safety backup before any change and keeps all Journey progress. The player must stay offline until the repair finishes.`, {
+      title: "Repair Third Ability Slot",
+      confirmLabel: "Repair Slot",
+      details: [{ label: "Player", value: playerName, tone: "accent" }]
+    }))) return;
+    await playerAdmin_runAction("repairThirdAbilitySlot", "Checking the Fourth Trial…", async () => {
+      const response = await playersApi.repairThirdAbilitySlot(dbPlayerId, "REPAIR THIRD ABILITY SLOT");
+      return { message: response.result?.message };
+    }, "Third ability slot check complete.", { actionType: "Repair Third Ability Slot", target: playerName, amount: "1" });
+  }
   async function playerAdmin_repairLandsraadQuests() {
     if (!(await confirmAction(`Check and repair known Landsraad quest problems for ${playerName}? The player must be offline. A full safety backup is created only when a repair is needed.`, {
       title: "Repair Landsraad Quests",
@@ -392,8 +459,7 @@ export function CharacterAdminUI({ detail, fallback, dbPlayerId, actionPlayerId,
     playerAdmin_setSelectedAugments([]);
     playerAdmin_setAugmentGradeValue("1");
   }
-  // Everything the Give Items form holds for one player. Used after a successful give and when the
-  // player changes, so nothing typed for one player can reach another.
+  // Clear the whole draft on player changes and after an unchanged package is delivered.
   function playerAdmin_resetGiveDrafts() {
     playerAdmin_chooseItem(null);
     playerAdmin_setMultiList([]);
@@ -470,7 +536,7 @@ export function CharacterAdminUI({ detail, fallback, dbPlayerId, actionPlayerId,
       draftUnchanged = isCurrent();
       return ok;
     });
-    if (!gave) return;
+    if (!gave || !playerAdmin_multiList.length) return;
     if (draftUnchanged) playerAdmin_resetGiveDrafts();
     else playerAdmin_setMultiList((current) => current.filter((item) => !sent.includes(item)));
   }
@@ -480,14 +546,14 @@ export function CharacterAdminUI({ detail, fallback, dbPlayerId, actionPlayerId,
       playerAdmin_showResult("giveMultiple", "Select at least one item before granting.", "danger");
       return false;
     }
-    const allItemsUseDb = items.every(playerAdmin_itemUsesDatabaseGrant);
+    const allItemsUseDb = playerAdmin_allGrantItemsUseDb;
     if (!playerAdmin_canRunLiveAction && !allItemsUseDb) {
-      playerAdmin_showResult("giveMultiple", "Normal Grade 0 items and Grade 0 physical schematics require the player to be online. Item Grades 1-5, ranked schematics, and standalone augments can be granted while the player is offline.", "danger");
+      playerAdmin_showResult("giveMultiple", "Grade 0 physical schematics require an online player.", "danger");
       return false;
     }
     const hasOfflineOnlyPreAugmentedItem = items.some((item) => item.augments?.length);
     if (playerAdmin_isOnline && hasOfflineOnlyPreAugmentedItem) {
-      playerAdmin_showResult("giveMultiple", "Pre-augmented item grants require the player to be offline. Grade 0 items with no augments can be granted while the player is online. Item Grades 1-5 or Augment Grades 1-5 require the player to be offline.", "danger");
+      playerAdmin_showResult("giveMultiple", "Pre-augmented item grants require the player to be offline.", "danger");
       return false;
     }
     const grantTargetId = allItemsUseDb && dbPlayerId ? dbPlayerId : actionPlayerId;
@@ -1436,7 +1502,7 @@ export function CharacterAdminUI({ detail, fallback, dbPlayerId, actionPlayerId,
     return (
     <div className="playerAdmin_tableWrap">
       <table className="playerAdmin_table playerAdmin_compactTable playerAdmin_fullResultTable playerAdmin_journeyTable">
-        <thead><tr>{playerAdmin_journeyColumns.map((col) => <th key={col.key} className="sortable" style={resize.columnStyle(col.key)} onClick={() => sort.onSort(col.key)}>{col.label}{sort.sortColumn === col.key && <span className="sort-indicator">{sort.sortDirection === "desc" ? " ↓" : " ↑"}</span>}{resize.resizeHandle(col.key)}</th>)}<th>Result</th><th>Action</th></tr></thead>
+        <thead><tr>{playerAdmin_journeyColumns.map((col) => <th key={col.key} data-column={col.key} scope="col" tabIndex={0} onKeyDown={activateWithKeyboard} aria-sort={sort.sortColumn === col.key ? (sort.sortDirection === "desc" ? "descending" : "ascending") : "none"} className="sortable" style={resize.columnStyle(col.key)} onClick={() => sort.onSort(col.key)}>{col.label}{sort.sortColumn === col.key && <span className="sort-indicator">{sort.sortDirection === "desc" ? " ↓" : " ↑"}</span>}{resize.resizeHandle(col.key)}</th>)}<th>Result</th><th>Action</th></tr></thead>
         <tbody>
           {visibleRows.map((row) => {
             const key = `journey:${row.category}:${row.id}`;
@@ -1710,7 +1776,23 @@ export function CharacterAdminUI({ detail, fallback, dbPlayerId, actionPlayerId,
       {playerAdmin_activeTab === "Blueprints" && <div className="playerAdmin_content"><section className="playerAdmin_box"><h4>Blueprints</h4><BlueprintsPanel dbPlayerId={dbPlayerId} playerName={playerName} onError={onError} confirmAction={confirmAction} /></section></div>}
       {playerAdmin_activeTab === "Bases" && <div className="playerAdmin_content"><Suspense fallback={<section className="playerAdmin_box"><div className="loading-panel"><span className="spinner" aria-hidden="true" /><strong className="loading-dots">Loading Bases</strong></div></section>}><PlayerBasesPanel key={dbPlayerId} playerId={dbPlayerId} playerName={playerName} embedded onError={onError} confirmAction={confirmAction} restartGate={restartGate} formatMutationResult={formatMutationResult} /></Suspense>{/* Picked-up bases sit with the player's bases rather than in a 13th tab. */}<BaseBackupsView key={`backups-${dbPlayerId}`} playerId={dbPlayerId} playerName={playerName} playerOnline={playerAdmin_isOnline} embedded onError={onError} confirmAction={confirmAction} /></div>}
       {playerAdmin_activeTab === "Vehicles" && <PlayerVehiclesTab playerId={dbPlayerId} playerName={playerName} confirmAction={confirmAction} />}
-      {playerAdmin_activeTab === "Admin" && <div className="playerAdmin_content"><section className="playerAdmin_box"><h4>Player Admin Actions</h4><p>Use this area for player maintenance and high-impact admin actions. Some actions require the player to be online, while database repairs require the player to be offline.</p><PlayerFactionAssignment playerId={dbPlayerId} playerName={playerName} currentFaction={String(playerAdmin_profile.faction || "Neutral")} guild={playerAdmin_profile.guild} supported={playerAdmin_capabilities.assignFaction === true} confirmAction={confirmAction} onRefresh={() => { onRefresh(); playerAdmin_setSummaryRefreshKey((current) => current + 1); }} onActionLog={(actionType, target, amount, notes) => playerAdmin_addLog(actionType, target, amount, notes)} /><div className="playerAdmin_section playerAdmin_repairSection"><h5>Repair</h5><div className="playerAdmin_repairRow playerAdmin_characterRecoveryRow"><span className="playerAdmin_repairLabel"><span>Recover Deleted Character</span><em>{playerAdmin_isOnline ? "The player must be offline." : playerAdmin_characterRecoveryLoading ? "Checking deleted character history..." : playerAdmin_characterRecoveryError || (playerAdmin_characterRecovery?.candidates.some((candidate) => candidate.recoverable) ? "Restores the selected character's saved data while preserving the current Funcom identity. A safety backup and Sietch restart are included." : "No recoverable deleted character was detected.")}</em></span><span className="playerAdmin_characterRecoveryControls">{playerAdmin_characterRecovery?.candidates.some((candidate) => candidate.recoverable) && <select aria-label="Deleted character to recover" value={playerAdmin_recoveryCandidateId} onChange={(event) => playerAdmin_setRecoveryCandidateId(event.target.value)}>{playerAdmin_characterRecovery.candidates.filter((candidate) => candidate.recoverable).map((candidate) => <option key={candidate.characterStateId} value={candidate.characterStateId}>{candidate.characterName} · {candidate.itemCount} Items · {candidate.deletedAt ? new Date(candidate.deletedAt).toLocaleString() : "Unknown Date"}</option>)}</select>}<button disabled={!dbPlayerId || playerAdmin_isOnline || playerAdmin_characterRecoveryLoading || !playerAdmin_recoveryCandidateId || playerAdmin_actionResult?.pending} onClick={() => void playerAdmin_recoverDeletedCharacter()}>Recover Character</button></span><InlineActionResult result={playerAdmin_actionResult} resultKey="recoverDeletedCharacter" /></div><div className="playerAdmin_repairRow"><span className="playerAdmin_repairLabel"><span>Repair Faction</span><em>{playerAdmin_isOnline ? "The player must be offline." : "Restores earned story progression and synchronizes reputation. Relog required."}</em></span><button disabled={!dbPlayerId || playerAdmin_isOnline || playerAdmin_actionResult?.pending} onClick={() => void playerAdmin_repairFactionReputation()}>Repair Faction</button><InlineActionResult result={playerAdmin_actionResult} resultKey="repairFactionReputation" /></div><div className="playerAdmin_repairRow"><span className="playerAdmin_repairLabel"><span>Repair Landsraad Quests</span><em>{playerAdmin_isOnline ? "The player must be offline." : "Repairs recognized stuck Landsraad quest states. A safety backup is created when needed."}</em></span><button disabled={!dbPlayerId || playerAdmin_isOnline || playerAdmin_actionResult?.pending} onClick={() => void playerAdmin_repairLandsraadQuests()}>Repair Quests</button><InlineActionResult result={playerAdmin_actionResult} resultKey="repairLandsraadQuests" /></div><div className="playerAdmin_repairRow"><span className="playerAdmin_repairLabel"><span>Repair Gear</span><em>{playerAdmin_isOnline ? "The player must be offline." : "Equipped and carried gear durability. Relog required."}</em></span><button disabled={!dbPlayerId || playerAdmin_isOnline || playerAdmin_actionResult?.pending} onClick={async () => {
+      {playerAdmin_activeTab === "Admin" && <div className="playerAdmin_content"><section className="playerAdmin_box"><h4>Player Admin Actions</h4><p>Use this area for player maintenance and high-impact admin actions. Some actions require the player to be online, while database repairs require the player to be offline.</p><PlayerFactionAssignment playerId={dbPlayerId} playerName={playerName} currentFaction={String(playerAdmin_profile.faction || "Neutral")} guild={playerAdmin_profile.guild} supported={playerAdmin_capabilities.assignFaction === true} confirmAction={confirmAction} onRefresh={() => { onRefresh(); playerAdmin_setSummaryRefreshKey((current) => current + 1); }} onActionLog={(actionType, target, amount, notes) => playerAdmin_addLog(actionType, target, amount, notes)} /><div className="playerAdmin_section playerAdmin_repairSection"><h5>Repair</h5><div className="playerAdmin_repairRow playerAdmin_characterRecoveryRow"><span className="playerAdmin_repairLabel"><span>Recover Deleted Character</span><em>{playerAdmin_isOnline ? "The player must be offline." : playerAdmin_characterRecoveryLoading ? "Checking deleted character history..." : playerAdmin_characterRecoveryError || (playerAdmin_characterRecovery?.candidates.some((candidate) => candidate.recoverable) ? "Restores the selected character's saved data while preserving the current Funcom identity. A safety backup and Sietch restart are included." : "No recoverable deleted character was detected.")}</em></span><span className="playerAdmin_characterRecoveryControls">{playerAdmin_characterRecovery?.candidates.some((candidate) => candidate.recoverable) && <select aria-label="Deleted character to recover" value={playerAdmin_recoveryCandidateId} onChange={(event) => playerAdmin_setRecoveryCandidateId(event.target.value)}>{playerAdmin_characterRecovery.candidates.filter((candidate) => candidate.recoverable).map((candidate) => <option key={candidate.characterStateId} value={candidate.characterStateId}>{candidate.characterName} · {candidate.itemCount} Items · {candidate.deletedAt ? new Date(candidate.deletedAt).toLocaleString() : "Unknown Date"}</option>)}</select>}<button disabled={!dbPlayerId || playerAdmin_isOnline || playerAdmin_characterRecoveryLoading || !playerAdmin_recoveryCandidateId || playerAdmin_actionResult?.pending} onClick={() => void playerAdmin_recoverDeletedCharacter()}>Recover Character</button></span><InlineActionResult result={playerAdmin_actionResult} resultKey="recoverDeletedCharacter" /></div><div className="playerAdmin_repairRow"><span className="playerAdmin_repairLabel"><span>Repair Faction</span><em>{playerAdmin_isOnline ? "The player must be offline." : "Restores earned story progression and synchronizes reputation. Relog required."}</em></span><button disabled={!dbPlayerId || playerAdmin_isOnline || playerAdmin_actionResult?.pending} onClick={() => void playerAdmin_repairFactionReputation()}>Repair Faction</button><InlineActionResult result={playerAdmin_actionResult} resultKey="repairFactionReputation" /></div>
+        <div className="playerAdmin_repairRow">
+          <span className="playerAdmin_repairLabel"><span>Third Ability Slot</span>
+            <em>{repairOffline ? "Restores the Spice unlock if the Fourth Trial is complete. Requires Spice Addiction on the server." : "The player must be fully offline."}</em>
+          </span>
+          <button disabled={!dbPlayerId || !repairOffline || playerAdmin_actionResult?.pending} onClick={() => void repairThirdAbilitySlot()}>Repair Slot</button>
+          <InlineActionResult result={playerAdmin_actionResult} resultKey="repairThirdAbilitySlot" />
+        </div>
+        <div className="playerAdmin_repairRow"><span className="playerAdmin_repairLabel"><span>Repair Landsraad Quests</span><em>{playerAdmin_isOnline ? "The player must be offline." : "Repairs recognized stuck Landsraad quest states. A safety backup is created when needed."}</em></span><button disabled={!dbPlayerId || playerAdmin_isOnline || playerAdmin_actionResult?.pending} onClick={() => void playerAdmin_repairLandsraadQuests()}>Repair Quests</button><InlineActionResult result={playerAdmin_actionResult} resultKey="repairLandsraadQuests" /></div>
+        <div className="playerAdmin_repairRow">
+          <span className="playerAdmin_repairLabel"><span>Item Grades and Durability</span>
+            <em>{repairOffline ? "Checks for grades and durability on items that cannot have them. Keeps normal gear wear." : "The player must be fully offline."}</em>
+          </span>
+          <button disabled={!dbPlayerId || !repairOffline || playerAdmin_actionResult?.pending} onClick={() => void repairItems()}>Repair Items</button>
+          <InlineActionResult result={playerAdmin_actionResult} resultKey="repairItems" />
+        </div>
+        <div className="playerAdmin_repairRow"><span className="playerAdmin_repairLabel"><span>Repair Gear</span><em>{playerAdmin_isOnline ? "The player must be offline." : "Equipped and carried gear durability. Relog required."}</em></span><button disabled={!dbPlayerId || playerAdmin_isOnline || playerAdmin_actionResult?.pending} onClick={async () => {
         if (!(await confirmAction(`Repair gear for ${playerName}? The player must be offline and should relog after this.`))) return;
         void playerAdmin_runAction("repairGear", `Repairing ${playerName}'s gear`, async () => {
           const response = await playersApi.repairGear(dbPlayerId, "REPAIR GEAR");

@@ -45,12 +45,12 @@ const SEED_ROWS = ["ScrapMetal@0x500", "MagnetiteOre@1x200", "ScrapMetal@2x400"]
 const SPICE = { templateId: "SpiceSand", quantity: 5, itemVolume: 0.15 };
 const COPPER = { templateId: "CopperBar", quantity: 5, itemVolume: 0.25 };
 const TYPED_PATHS = [
-  ["Storage give", (db, request) => giveItemToStorage(db, CHEST, request), "Spice Sand was not given: Spice Sand is not on the allowed-item list of this container. Nothing was changed.", "Storage is full by item slot count"],
-  ["base give", (db, request) => giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, request), "Spice Sand was not given: Spice Sand is not on the allowed-item list of Mineral Vault. Nothing was changed.", "Storage is full by item slot count"],
-  ["Storage fill", (db, request) => fillItemToStorage(db, REPO_ROOT, CHEST, request), "Spice Sand was not filled: Spice Sand is not on the allowed-item list of this container. Nothing was changed.", "Storage is full by item slot count"],
-  ["base fill", (db, request) => fillItemToBaseContainer(db, REPO_ROOT, BUILDING_ACTOR, CHEST, request), "Spice Sand was not filled: Spice Sand is not on the allowed-item list of Mineral Vault. Nothing was changed.", "Storage is full by item slot count"],
+  ["Storage give", (db, request) => giveItemToStorage(db, CHEST, request), "Spice Sand was not given: Spice Sand (SpiceSand) is not on the allowed-item list of this container. Nothing was changed.", "Storage is full by item slot count"],
+  ["base give", (db, request) => giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, request), "Spice Sand was not given: Spice Sand (SpiceSand) is not on the allowed-item list of Mineral Vault. Nothing was changed.", "Storage is full by item slot count"],
+  ["Storage fill", (db, request) => fillItemToStorage(db, REPO_ROOT, CHEST, request), "Spice Sand was not filled: Spice Sand (SpiceSand) is not on the allowed-item list of this container. Nothing was changed.", "Storage is full by item slot count"],
+  ["base fill", (db, request) => fillItemToBaseContainer(db, REPO_ROOT, BUILDING_ACTOR, CHEST, request), "Spice Sand was not filled: Spice Sand (SpiceSand) is not on the allowed-item list of Mineral Vault. Nothing was changed.", "Storage is full by item slot count"],
   // The add takes the item id and uses the catalog volume (CopperBar 0.25) when none is sent.
-  ["add", (db, request) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: request.templateId, quantity: request.quantity }), "Spice Sand was not added: Spice Sand is not on the allowed-item list of Mineral Vault. Nothing was changed.", "This container is full: 3 of 3 slots are used. Delete an item to make room."]
+  ["add", (db, request) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: request.templateId, quantity: request.quantity }), "Spice Sand was not added: Spice Sand (SpiceSand) is not on the allowed-item list of Mineral Vault. Nothing was changed.", "This container is full: 3 of 3 slots are used. Delete an item to make room."]
 ];
 const VOLUME_FULL = "Storage is full by volume (195.0/195.0 used, no room for even 1 unit of CopperBar)";
 
@@ -86,7 +86,7 @@ const LABELS = [
   ["playerLock", /where actor_id = \$1 and inventory_type = 0/],
   ["playerResolve", /from dune\.actors a\s+left join dune\.player_state/],
   ["count", /select count\(\*\)::int as count from dune\.items where inventory_id = \$1/],
-  ["volume", /select template_id, stack_size, (?:volume_override|null::real as volume_override) from dune\.items where inventory_id = \$1/],
+  ["volume", /select template_id, stack_size(?:, volume_override)? from dune\.items where inventory_id = \$1/],
   ["positions", /^\s*select position_index from dune\.items where inventory_id = \$1\s*$/],
   ["maxPosition", /coalesce\(max\(position_index\), -1\)::int \+ 1/],
   ["rollPayload", /stats \? 'FAugmentItemStats'/],
@@ -120,7 +120,7 @@ const LOCK_ORDER = [
   ["base fill", "base", (db) => fillItemToBaseContainer(db, REPO_ROOT, BUILDING_ACTOR, CHEST, SCRAP_1200), ["baseLock", "count", "volume", "positions", ...INSERTS_3]],
   ["batch give", "base", (db) => giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: [SCRAP_1200] }), ["baseLock", "count", "volume", "positions", ...INSERTS_3]],
   // One row of 300 (under the 500 stack): max+1 = 3 is inside the grid, so no lowest-free read follows.
-  ["add", "base", (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 300 }), ["baseLock", "count", "volume", "maxPosition", "insert"]],
+  ["add", "base", (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 300 }), ["baseLock", "count", "volume", "positions", "insert"]],
   // The player give has no volume read.
   ["player give", "player", (db) => giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 1200 }), ["playerResolve", "playerLock", "count", "positions", ...INSERTS_3]]
 ];
@@ -174,7 +174,7 @@ inDatabase("real PostgreSQL (gap 3): a failure right after the add's insert roll
 // refusal never throws on any path (gap 1).
 const ERRORS = [
   ["Storage-tab ownership refusal", "base", null, (db) => giveItemToStorage(db, GENERATOR, SCRAP_1200),
-    { message: "That id is not a Storage container or vehicle the Storage tab lists, so nothing was written.", code: undefined, statusCode: undefined }],
+    { message: "Select a Storage container at a base or a vehicle. Nothing was written.", code: undefined, statusCode: undefined }],
   ["base container not found", "base", null, (db) => giveItemToBaseContainer(db, BUILDING_ACTOR, OTHER_CHEST, SCRAP_1200),
     { message: "That container was not found at the selected base.", code: undefined, statusCode: undefined }],
   ["group not storage", "base", null, (db) => fillItemToBaseContainer(db, REPO_ROOT, BUILDING_ACTOR, REFINERY, SCRAP_1200),
@@ -186,7 +186,7 @@ const ERRORS = [
   ["fill to capacity with no volume left", "base", (pool) => chest(pool, "max_item_volume = 195"), (db) => fillItemToStorage(db, REPO_ROOT, CHEST, { templateId: "ScrapMetal", quantity: 0, itemVolume: 0.15 }),
     { message: "Container is full (no volume remaining)", code: undefined, statusCode: undefined }],
   ["container grade 6", "base", null, (db) => giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, { templateId: "AtreLMG1", quantity: 1, quality: 6 }),
-    { message: "Invalid quality", code: undefined, statusCode: undefined }],
+    { message: "Invalid grade", code: undefined, statusCode: undefined }],
   ["add quantity 0", "base", null, (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 0 }),
     { message: "Invalid quantity", code: undefined, statusCode: undefined }],
   ["batch of 51 items", "base", null, (db) => giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: Array.from({ length: 51 }, () => ({ templateId: "ScrapMetal", quantity: 1 })) }),

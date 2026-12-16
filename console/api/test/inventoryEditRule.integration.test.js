@@ -415,3 +415,13 @@ test("real PostgreSQL: durability values in stats must be numbers, and a string 
     assert.equal(currentDurability(await row(pool, sword)), 60);
   });
 });
+
+test("a different spelling of a catalog resource still cannot take a grade or durability", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    const id = await addItem(pool, "scrapmetal");
+    await assert.rejects(() => updateInventoryItem(db, PLAYER_ACTOR, id, { quality_level: 5 }), refusal(/takes no grade/i));
+    await assert.rejects(() => updateTableRow(db, "dune", "items", rowIdOf(id), { stats: FULL_OBJ }), refusal(/no durability/i));
+    assert.equal((await row(pool, id)).grade, 0);
+  });
+});

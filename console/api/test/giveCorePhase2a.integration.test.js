@@ -54,7 +54,7 @@ const LABELS = [
   ["playerLock", /where actor_id = \$1 and inventory_type = 0[\s\S]*for update/],
   ["playerResolve", /from dune\.actors a\s+left join dune\.player_state/],
   ["count", /select count\(\*\)::int as count from dune\.items where inventory_id = \$1/],
-  ["volume", /select template_id, stack_size, (?:volume_override|null::real as volume_override) from dune\.items where inventory_id = \$1/],
+  ["volume", /select template_id, stack_size(?:, volume_override)? from dune\.items where inventory_id = \$1/],
   ["positions", /^\s*select position_index from dune\.items where inventory_id = \$1\s*$/],
   ["maxPosition", /coalesce\(max\(position_index\), -1\)::int \+ 1/],
   ["rollPayload", /stats \? 'FAugmentItemStats'/],
@@ -112,7 +112,7 @@ inDatabase("real PostgreSQL (2a gap 3): a batch with an item a typed container r
   const { db, labelled, statements } = recording(pool);
   await assert.rejects(
     () => batch(db, [{ templateId: "SpiceSand", quantity: 5, itemVolume: 0.15 }, { templateId: "SpiceResidue", quantity: 3, itemVolume: 0.08 }]),
-    /^Error: Nothing was given: Spice Sand is not on the allowed-item list of /
+    /^Error: Nothing was given\. Item 1 is not allowed\. Spice Sand \(SpiceSand\) is not on the allowed-item list of /
   );
   assert.deepEqual(labelled(), ["baseLock", "count", "volume"]);
   assert.deepEqual(await snapshotRows(pool), before, "a refused batch writes nothing");
@@ -125,17 +125,17 @@ inDatabase("real PostgreSQL (2a gap 7): the add of a standalone augment loads it
   const { db, labelled } = recording(pool);
   const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: AUGMENT.templateId, quantity: 1, quality: 3 });
   assert.equal(result.ok, true);
-  assert.deepEqual(labelled(), ["baseLock", "count", "volume", "maxPosition", "rollPayload", "insert"]);
+  assert.deepEqual(labelled(), ["baseLock", "count", "volume", "positions", "rollPayload", "insert"]);
 });
 
-inDatabase("real PostgreSQL (2a gap 7): the add reads the occupied slots after the highest slot when max+1 would leave the grid", "base", async (pool) => {
+inDatabase("real PostgreSQL (2a gap 7): the add reads the occupied slots once and takes the highest free one", "base", async (pool) => {
   await chest(pool, "max_item_volume = 1000");
   await takeTopSlot(pool);
   const { db, labelled } = recording(pool);
   const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 5 });
   assert.equal(result.ok, true);
-  assert.deepEqual(labelled(), ["baseLock", "count", "volume", "maxPosition", "positions", "insert"]);
-  assert.equal(result.added.positionIndex, 3, "the lowest free slot");
+  assert.deepEqual(labelled(), ["baseLock", "count", "volume", "positions", "insert"]);
+  assert.equal(result.added.positionIndex, 43, "the highest free slot");
 });
 
 // Gap 6: the player give of a pre-augmented item. The augment slot keystones are written after the roll load
@@ -182,7 +182,7 @@ inDatabase("real PostgreSQL (2a gap 4): batch with a volume clamp then a slot cl
   await chest(pool, "max_item_count = 5, max_item_volume = 495");
   await assert.rejects(
     () => batch(pgTransactionalDb(pool), [SCRAP(3000), SCRAP(5)]),
-    /^Error: Nothing was given: only 1,000 of 3,000 Salvaged Metal fit, because of the container's item slot count\.$/
+    /^Error: Nothing was given\. Item 1 \(Salvaged Metal\) exceeds free slots\. Only 1000 of 3000 fit\.$/
   );
   assert.deepEqual(await chestRows(pool), SEED_ROWS, "nothing was written");
 });
@@ -193,7 +193,7 @@ inDatabase("real PostgreSQL (2a gap 4): batch with a volume clamp the slots do n
   await chest(pool, "max_item_count = 5, max_item_volume = 240");
   await assert.rejects(
     () => batch(pgTransactionalDb(pool), [SCRAP(3000), SCRAP(5)]),
-    /^Error: Nothing was given: only 300 of 3,000 Salvaged Metal fit, because of the container's volume limit\.$/
+    /^Error: Nothing was given\. Item 1 \(Salvaged Metal\) exceeds the container volume limit\. Only 300 of 3000 fit\.$/
   );
   assert.deepEqual(await chestRows(pool), SEED_ROWS, "nothing was written");
 });
@@ -229,7 +229,7 @@ function injecting(pool, pattern) {
 const SLOT_READ_FAILURES = [
   ["batch give (occupied slots read)", "base", async (pool) => chest(pool, CAPPED), "positions", (db) => batch(db, [SCRAP(1200)])],
   ["batch give (highest slot read, uncapped chest)", "base", async (pool) => chest(pool, UNCAPPED), "maxPosition", (db) => batch(db, [SCRAP(1200)])],
-  ["add (highest slot read)", "base", null, "maxPosition", (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 300 })],
+  ["add (highest slot read)", "base", null, "positions", (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 300 })],
   ["add (occupied slots read after the highest slot)", "base", takeTopSlot, "positions", (db) => addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 5 })],
   ["player give (occupied slots read)", "player", null, "positions", (db) => giveItemToPlayer(db, PLAYER_ACTOR, { templateId: "ScrapMetal", quantity: 1200 })]
 ];

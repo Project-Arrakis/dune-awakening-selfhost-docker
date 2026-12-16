@@ -160,30 +160,21 @@ function parseExchangeExclusions(text) {
     throw new Error(`${EXCHANGE_EXCLUSIONS_LABEL} has no valid "consoleAdditions" list`);
   }
   const game = idList(data.game, "game");
-  // An empty list, or one whose length differs from the count its provenance records, is suspect: a generator run that lost
-  // its input, or a file cut short at a clean boundary. It is not trusted to replace a good list, but its ids are still
-  // enforced (never less than was listed), see loadExchangeExclusions.
-  let suspect = "";
-  const recorded = data.provenance?.gameCount;
-  if (!game.length) suspect = `${EXCHANGE_EXCLUSIONS_LABEL} has no game ids (an empty list is not trusted)`;
-  else if (!Number.isInteger(recorded)) suspect = `${EXCHANGE_EXCLUSIONS_LABEL} does not record a game count in its provenance, so its length cannot be checked`;
-  else if (recorded !== game.length) suspect = `${EXCHANGE_EXCLUSIONS_LABEL} lists ${game.length} game ids but its provenance records ${recorded}`;
+  const count = data.provenance?.gameCount;
+  if (!game.length || new Set(game).size !== game.length || (count !== undefined && game.length !== count)) {
+    throw new Error(EXCHANGE_EXCLUSIONS_LABEL + " has an incomplete or duplicate game list");
+  }
   return {
     game,
     gameGrantIds: idList(data.gameGrantIds, "gameGrantIds", { optional: true }),
     console: additions.map((entry) => entry.id.trim()),
-    build: typeof data.provenance?.gameBuild === "string" ? data.provenance.gameBuild : "",
-    suspect
+    build: typeof data.provenance?.gameBuild === "string" ? data.provenance.gameBuild : ""
   };
 }
 
-// The list as it is now, fail closed:
-// - A file that reads and has the right shape but fails the count check (empty, shorter or longer than its recorded count)
-//   is enforced as listed, together with the last good list if there is one (the union, never less); the status says
-//   degraded. This holds right after a restart too, when there is no last good list in memory.
-// - A file that cannot be read, is not JSON or has invalid ids never replaces what was read before: the last good list
-//   (and the last suspect one) stay in force. With nothing read yet, only the built-in additions apply.
-// The problem is kept for the status and logged once per change.
+// The list as it is now. A file that cannot be read or has the wrong shape never replaces a list that was read
+// before: the last good one stays in force and the problem is kept for the status and logged once. With no good list
+// yet, only the built-in additions apply (stricter than nothing, never looser than before this list existed).
 function loadExchangeExclusions(repoRoot) {
   const path = resolve(repoRoot, EXCHANGE_EXCLUSIONS_FILE);
   let entry = exchangeExclusionsCache.get(path);
@@ -197,7 +188,7 @@ function loadExchangeExclusions(repoRoot) {
   if (entry && entry.stamp === stamp) return entry;
   if (!entry) {
     if (exchangeExclusionsCache.size > 16) exchangeExclusionsCache.clear();
-    entry = { stamp, good: null, suspect: null, problem: "", reported: "" };
+    entry = { stamp, good: null, problem: "", reported: "" };
     exchangeExclusionsCache.set(path, entry);
   }
   entry.stamp = stamp;
@@ -212,16 +203,8 @@ function loadExchangeExclusions(repoRoot) {
     }
     if (text !== null) {
       try {
-        const parsed = parseExchangeExclusions(text);
-        if (parsed.suspect) {
-          // Two suspect files in a row: the ids of the first stay enforced too (never less than was listed).
-          entry.suspect = entry.suspect ? unionLists(entry.suspect, parsed) : parsed;
-          entry.problem = parsed.suspect;
-        } else {
-          entry.good = parsed;
-          entry.suspect = null;
-          entry.problem = "";
-        }
+        entry.good = parseExchangeExclusions(text);
+        entry.problem = "";
       } catch (error) {
         // Only this module's own shape messages reach here (they name the file, never a path).
         entry.problem = error instanceof Error ? error.message : `${EXCHANGE_EXCLUSIONS_LABEL} is damaged`;
@@ -229,9 +212,7 @@ function loadExchangeExclusions(repoRoot) {
     }
   }
   if (entry.problem !== entry.reported) {
-    const using = entry.suspect && entry.good ? "enforcing the listed ids together with the last good list"
-      : entry.suspect ? "enforcing the listed ids"
-        : entry.good ? "keeping the last good list" : "only the built-in Processed Ice and Solari rules apply";
+    const using = entry.good ? "keeping the last good list" : "only the built-in Processed Ice and Solari rules apply";
     if (entry.problem) exchangeExclusionLog.warn(`[exchange exclusions] ${entry.problem}; ${using}.`);
     else exchangeExclusionLog.warn(`[exchange exclusions] ${EXCHANGE_EXCLUSIONS_LABEL} is readable again.`);
     entry.reported = entry.problem;
@@ -242,45 +223,36 @@ function loadExchangeExclusions(repoRoot) {
 // For the market bot status: whether the game's list is in force, and why not if it is not.
 export function readExchangeExclusionStatus(repoRoot) {
   const entry = loadExchangeExclusions(repoRoot);
-  const enforced = enforcedLists(entry);
-  const gameIds = new Set(enforced.flatMap((list) => [...list.game, ...list.gameGrantIds]));
-  const hasList = gameIds.size > 0;
   return {
-    state: hasList ? (entry.problem ? "degraded" : "ok") : "unavailable",
+    state: entry.good ? (entry.problem ? "degraded" : "ok") : "unavailable",
     usingLastGood: Boolean(entry.good && entry.problem),
     problem: entry.problem,
-    gameBuild: (entry.suspect || entry.good)?.build || "",
-    gameCount: enforced.length ? Math.max(...enforced.map((list) => list.game.length)) : 0,
-    // Changes whenever the enforced ids change, so a notice about changed exclusions can show again.
-    version: createHash("sha1").update([...gameIds, ...enforced.flatMap((list) => list.console)].sort().join("\n")).digest("hex").slice(0, 8)
+    gameBuild: entry.good?.build || "",
+    gameCount: entry.good?.game.length || 0,
+    // Changes whenever the enforced ids change, so the Market Bot reseed notice can show again (the web keys on it).
+    version: createHash("sha1").update([...(entry.good?.game || []), ...(entry.good?.gameGrantIds || []), ...(entry.good?.console || [])].sort().join("\n")).digest("hex").slice(0, 8)
   };
-}
-
-function unionLists(older, newer) {
-  return {
-    ...newer,
-    game: [...new Set([...older.game, ...newer.game])],
-    gameGrantIds: [...new Set([...older.gameGrantIds, ...newer.gameGrantIds])],
-    console: [...new Set([...older.console, ...newer.console])]
-  };
-}
-
-// What is in force: the last good list and the last suspect one (both, so the result is never less than either).
-function enforcedLists(entry) {
-  return [entry.good, entry.suspect].filter(Boolean);
 }
 
 // id -> "console" | "game": the built-in additions, plus the game list, its grant ids and the file's additions.
 function exchangeExclusionSources(repoRoot) {
   const sources = new Map(CONSOLE_EXCHANGE_ADDITION_IDS.map((id) => [id, "console"]));
-  for (const list of enforcedLists(loadExchangeExclusions(repoRoot))) {
-    for (const id of [...list.game, ...list.gameGrantIds]) if (!sources.has(id)) sources.set(id, "game");
-    for (const id of list.console) sources.set(id, "console");
+  const good = loadExchangeExclusions(repoRoot).good;
+  if (good) {
+    for (const id of [...good.game, ...good.gameGrantIds]) if (!sources.has(id)) sources.set(id, "game");
+    for (const id of good.console) sources.set(id, "console");
   }
   return sources;
 }
 
 // Every id the Exchange never carries (the game's list and the Console's additions).
+// Template ids are case-insensitive in the game. Keep their original spelling
+// for the UI and diagnostics, but compare all Exchange blocklists folded.
+export function exchangeIdSet(ids) {
+  const folded = new Set(ids.map((id) => String(id).trim().toLowerCase()));
+  return { has: (id) => folded.has(String(id).trim().toLowerCase()) };
+}
+
 export function readExchangeExclusionIds(repoRoot) {
   return [...exchangeExclusionSources(repoRoot).keys()];
 }
@@ -484,8 +456,8 @@ export function saveMarketItemOverrides(repoRoot, payload = {}) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new Error("Bot item overrides payload must be a JSON object.");
   }
-  const unsafeSet = new Set(readUnsafeTemplateIds(repoRoot));
-  const exclusionSources = exchangeExclusionSources(repoRoot);
+  const unsafeSet = exchangeIdSet(readUnsafeTemplateIds(repoRoot));
+  const exclusionSources = new Map([...exchangeExclusionSources(repoRoot)].map(([id, source]) => [id.toLowerCase(), source]));
   const baseTemplateIds = new Set(readBaseMarketTemplateIds(repoRoot));
   const previous = readMarketItemOverrides(repoRoot);
   const nextOverrides = {};
@@ -498,8 +470,9 @@ export function saveMarketItemOverrides(repoRoot, payload = {}) {
   for (const [rawId, byQuality] of Object.entries(payload.overrides || {})) {
     const templateId = validateTemplateId(rawId);
     // An old override for an excluded or unsafe id can be cleared (an empty patch) but never set again.
-    const blocked = exclusionSources.has(templateId)
-      ? exchangeExclusionMessage(templateId, exclusionSources.get(templateId), "edited")
+    const source = exclusionSources.get(templateId.toLowerCase());
+    const blocked = source
+      ? exchangeExclusionMessage(templateId, source, "edited")
       : (unsafeSet.has(templateId) ? `${templateId} is flagged unsafe and cannot be edited.` : "");
     if (!isPlainObject(byQuality)) throw new Error(`Item override for ${templateId} must be an object keyed by quality level.`);
     for (const [rawQuality, rawRow] of Object.entries(byQuality)) {
@@ -523,7 +496,8 @@ export function saveMarketItemOverrides(repoRoot, payload = {}) {
 
   for (const [rawId, rawRow] of Object.entries(payload.newItems || {})) {
     const templateId = validateTemplateId(rawId);
-    if (exclusionSources.has(templateId)) throw new Error(exchangeExclusionMessage(templateId, exclusionSources.get(templateId), "added"));
+    const source = exclusionSources.get(templateId.toLowerCase());
+    if (source) throw new Error(exchangeExclusionMessage(templateId, source, "added"));
     if (unsafeSet.has(templateId)) throw new Error(`${templateId} is flagged unsafe and cannot be added.`);
     if (baseTemplateIds.has(templateId)) throw new Error(`${templateId} is already in the base catalog; edit it there instead of adding it as new.`);
     const catalogEntry = findCatalogEntry(repoRoot, templateId);
@@ -560,7 +534,7 @@ function newItemStatsJson(durCur, durMax) {
 // enabled:false plan row, or unsafe id) is dropped entirely, matching what the old commodityStacks-only
 // override could never do for anything outside its ~30-item allowlist.
 export function mergeMarketSeedPlanWithOverrides(plan, overrides, unsafeIds = []) {
-  const unsafeSet = new Set([...unsafeIds, ...CONSOLE_EXCHANGE_ADDITION_IDS]);
+  const unsafeSet = exchangeIdSet([...unsafeIds, ...CONSOLE_EXCHANGE_ADDITION_IDS]);
   const overrideMap = overrides?.overrides || {};
   const newItems = overrides?.newItems || {};
   const planKeys = planRowKeys(plan);
@@ -595,7 +569,7 @@ export function mergeMarketSeedPlanWithOverrides(plan, overrides, unsafeIds = []
 // price per template+grade). Listings overrides don't apply here; only price
 // and enabled/disable matter for a buyback cap.
 export function mergeBuybackSeedPlanWithOverrides(plan, overrides, unsafeIds = []) {
-  const unsafeSet = new Set([...unsafeIds, ...CONSOLE_EXCHANGE_ADDITION_IDS]);
+  const unsafeSet = exchangeIdSet([...unsafeIds, ...CONSOLE_EXCHANGE_ADDITION_IDS]);
   const overrideMap = overrides?.overrides || {};
   const newItems = overrides?.newItems || {};
   const planKeys = planRowKeys(plan);
@@ -638,7 +612,7 @@ export function mergeBuybackSeedPlanWithOverrides(plan, overrides, unsafeIds = [
 // Picker results for the "add item" flow: the admin-items.json catalog minus
 // excluded categories and anything the upstream generator flagged unsafe.
 export function listBotItemCatalogPickerItems(repoRoot, { q = "", category = "" } = {}) {
-  const unsafe = new Set(readUnsafeTemplateIds(repoRoot));
+  const unsafe = exchangeIdSet(readUnsafeTemplateIds(repoRoot));
   const baseTemplateIds = new Set(readBaseMarketTemplateIds(repoRoot));
   const safeCategory = String(category || "").trim().toLowerCase();
   return listCatalogItems(repoRoot, { q, limit: 3000 })

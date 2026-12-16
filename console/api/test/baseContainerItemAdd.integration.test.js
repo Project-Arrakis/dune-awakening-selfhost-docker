@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addBaseContainerItem, deleteBaseContainerItem, giveItemToBaseContainer, giveItemToStorage, giveMultipleItemsToBaseContainer } from "../src/duneDb.js";
+import { addBaseContainerItem, deleteBaseContainerItem, fillItemToBaseContainer, giveItemToBaseContainer, giveItemToStorage, giveMultipleItemsToBaseContainer } from "../src/duneDb.js";
 import { pgConnectionConfig, pgTransactionalDb } from "../test-support/pgIntegrationDb.js";
 import pg from "pg";
 import {
@@ -41,7 +41,7 @@ function withDatabase(t, run) {
 
 const SCRAP = { itemId: "ScrapMetal", quantity: 25 };
 
-test("real PostgreSQL: an add lands in the next free slot and leaves every existing row untouched", async (t) => {
+test("real PostgreSQL: an add lands in the highest free slot and leaves every existing row untouched", async (t) => {
   await withDatabase(t, async (pool) => {
     const db = pgTransactionalDb(pool);
     const before = await itemsIn(pool, CHEST_INVENTORY);
@@ -49,7 +49,7 @@ test("real PostgreSQL: an add lands in the next free slot and leaves every exist
 
     const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP);
     assert.equal(result.ok, true);
-    assert.equal(result.added.positionIndex, 3);
+    assert.equal(result.added.positionIndex, 44);
     assert.equal(result.group, "storage");
 
     const after = await itemsIn(pool, CHEST_INVENTORY);
@@ -57,22 +57,20 @@ test("real PostgreSQL: an add lands in the next free slot and leaves every exist
     // The three pre-existing rows are byte-identical -- an add must not
     // renumber, reorder or restack anything already in the box.
     assert.deepEqual(after.slice(0, 3), before);
-    assert.equal(Number(after[3].position_index), 3);
+    assert.equal(Number(after[3].position_index), 44);
     assert.equal(Number(after[3].stack_size), 25);
   });
 });
 
-test("real PostgreSQL: an add to an empty container starts at slot zero", async (t) => {
+test("real PostgreSQL: an add to an empty container starts at the top of its grid", async (t) => {
   await withDatabase(t, async (pool) => {
     const db = pgTransactionalDb(pool);
-    // The orphan chest has an inventory but no items -- coalesce(max(...), -1)+1
-    // is the branch that has to produce 0 rather than NULL or 1.
     await pool.query("delete from dune.items where inventory_id = $1", [CHEST_INVENTORY]);
     const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP);
-    assert.equal(result.added.positionIndex, 0);
+    assert.equal(result.added.positionIndex, 44);
     const rows = await itemsIn(pool, CHEST_INVENTORY);
     assert.equal(rows.length, 1);
-    assert.equal(Number(rows[0].position_index), 0);
+    assert.equal(Number(rows[0].position_index), 44);
   });
 });
 
@@ -157,7 +155,7 @@ test("real PostgreSQL: an add never merges into an existing stack of the same te
     // Slot 0 already holds 500 ScrapMetal. Adding more must be a new row, not a
     // top-up -- the add panel states this contract to the operator out loud.
     const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 300 });
-    assert.equal(result.added.positionIndex, 3);
+    assert.equal(result.added.positionIndex, 44);
 
     const rows = await itemsIn(pool, CHEST_INVENTORY);
     const scrap = rows.filter((row) => row.template_id === "ScrapMetal");
@@ -226,7 +224,7 @@ test("real PostgreSQL: two concurrent adds serialize onto distinct slots", async
   await retryOnTransientDisconnect(() => withDatabase(t, async (pool) => {
     return withSecondConnection(await currentDatabase(pool), async (client) => {
       // A holds the inventory row. B's ownership query must block on it rather
-      // than racing ahead to read the same max(position_index).
+      // than racing ahead to claim the same slot.
       await client.query("begin");
       await client.query("select id from dune.inventories where id = $1 for update", [CHEST_INVENTORY]);
 
@@ -234,19 +232,19 @@ test("real PostgreSQL: two concurrent adds serialize onto distinct slots", async
       const pending = addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP);
       assert.equal(await waitUntilBlockedOnLock(pool), true, "the add must block on the held row lock");
 
-      // A inserts at slot 3 and commits. B then re-evaluates under READ
-      // COMMITTED, sees the committed row, and must compute 4 -- not 3.
+      // A inserts at slot 44 and commits. B then re-evaluates under READ
+      // COMMITTED, sees the committed row, and must compute 43 -- not 44.
       await client.query(`
         insert into dune.items (inventory_id, template_id, stack_size, position_index, stats)
-        values ($1, 'Water', 10, 3, '{}'::jsonb)`, [CHEST_INVENTORY]);
+        values ($1, 'Water', 10, 44, '{}'::jsonb)`, [CHEST_INVENTORY]);
       await client.query("commit");
 
       const result = await pending;
-      assert.equal(result.added.positionIndex, 4, "the waiter must not reuse the slot taken while it blocked");
+      assert.equal(result.added.positionIndex, 43, "the waiter must not reuse the slot taken while it blocked");
 
       const rows = await itemsIn(pool, CHEST_INVENTORY);
       const indices = rows.map((row) => Number(row.position_index));
-      assert.deepEqual(indices, [0, 1, 2, 3, 4]);
+      assert.deepEqual(indices, [0, 1, 2, 43, 44]);
       assert.equal(new Set(indices).size, indices.length, "no two rows share a slot");
     });
   }));
@@ -257,7 +255,7 @@ test("real PostgreSQL: an add blocks while a delete holds its item and inventory
     return withSecondConnection(await currentDatabase(pool), async (client) => {
       // What this proves, precisely: WHEN a transaction holds the lock
       // deleteBaseContainerItem takes, an add blocks on it and then reads
-      // max(position_index) fresh. That is a statement about the ADD's
+      // the occupied positions afresh. That is a statement about the ADD's
       // locking, and it was verified by mutation -- removing the add's
       // `for update of inv` makes this test fail.
       //
@@ -267,7 +265,8 @@ test("real PostgreSQL: an add blocks while a delete holds its item and inventory
       // The guard for that is the unit assertion in db.test.js, "container
       // item delete locks the item and its inventory rather than the CTE".
       // Both are needed; neither covers the other.
-      const target = (await itemsIn(pool, CHEST_INVENTORY)).find((row) => Number(row.position_index) === 2);
+      await pool.query("update dune.items set position_index=44 where inventory_id=$1 and position_index=2", [CHEST_INVENTORY]);
+      const target = (await itemsIn(pool, CHEST_INVENTORY)).find((row) => Number(row.position_index) === 44);
       await client.query("begin");
       await client.query(
         "select i.id from dune.items i join dune.inventories inv on inv.id = i.inventory_id where i.id = $1 for update of i, inv",
@@ -282,12 +281,10 @@ test("real PostgreSQL: an add blocks while a delete holds its item and inventory
       await client.query("commit");
 
       const result = await pending;
-      // Slot 2 is free again, so the next free index is 2, not 3 -- the add
-      // read max(position_index) AFTER the delete committed, which is the
-      // whole point of having waited.
-      assert.equal(result.added.positionIndex, 2);
+      // The waiter sees the committed delete and reuses the newly freed high slot.
+      assert.equal(result.added.positionIndex, 44);
       const indices = (await itemsIn(pool, CHEST_INVENTORY)).map((row) => Number(row.position_index));
-      assert.deepEqual(indices, [0, 1, 2]);
+      assert.deepEqual(indices, [0, 1, 44]);
       assert.equal(new Set(indices).size, indices.length);
     });
   }));
@@ -319,11 +316,9 @@ test("real PostgreSQL: a Mineral Vault refuses an item off its list and takes on
     assert.equal(added.added, undefined);
     const given = await giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, { templateId: "SpiceSand", quantity: 5 });
     assert.deepEqual(given.skippedNotAccepted.map((entry) => entry.templateId), ["SpiceSand"]);
-    // The batch refuses the whole request for an item the container does not accept (#1615, all or nothing).
-    await assert.rejects(
-      () => giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: [{ templateId: "SpiceSand", quantity: 5 }] }),
-      /^Error: Nothing was given: Spice Sand is not on the allowed-item list of /
-    );
+    await assert.rejects(giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, {
+      items: [{ templateId: "SpiceSand", quantity: 5 }]
+    }), /Nothing was given.*SpiceSand/);
     const direct = await giveItemToStorage(db, CHEST, { templateId: "SpiceSand", quantity: 5 });
     assert.deepEqual(direct.skippedNotAccepted.map((entry) => entry.templateId), ["SpiceSand"]);
     const unknown = await giveItemToStorage(db, CHEST, { templateId: "FixtureCustomOre", quantity: 5 });
@@ -351,6 +346,35 @@ test("real PostgreSQL: a Mineral Vault refuses an item off its list and takes on
   });
 });
 
+test("container writes use catalog spelling before applying stack and volume limits", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await withVolumeColumns(pool, 0);
+    await pool.query("update dune.placeables set building_type = 'C4OreContainer_Placeable' where id = $1", [CHEST]);
+    await pool.query("delete from dune.items where inventory_id = $1", [CHEST_INVENTORY]);
+    const item = { itemId: "scrapmetal", quantity: 5 };
+    const add = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { ...item, quantity: 600 });
+    assert.equal(add.added.templateId, "ScrapMetal");
+    const give = await giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, item);
+    assert.equal(give.inserted.template_id, "ScrapMetal");
+    const fill = await fillItemToBaseContainer(db, process.cwd(), BUILDING_ACTOR, CHEST, item);
+    assert.equal(fill.inserted.template_id, "ScrapMetal");
+    await giveMultipleItemsToBaseContainer(db, BUILDING_ACTOR, CHEST, { items: [item] });
+    await giveItemToStorage(db, CHEST, item);
+    const rows = await itemsIn(pool, CHEST_INVENTORY);
+    assert.deepEqual(rows.map(row => row.template_id), Array(5).fill("ScrapMetal"));
+    assert.deepEqual(rows.map(row => Number(row.stack_size)).sort((a, b) => a - b), [5, 5, 5, 5, 500]);
+    await pool.query("update dune.placeables set building_type = 'C4ComponentsContainer_Placeable' where id = $1", [CHEST]);
+    const refused = await giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, item);
+    assert.equal(refused.skippedNotAccepted[0].templateId, "ScrapMetal");
+    assert.match(refused.message, /ScrapMetal/);
+    assert.deepEqual(await itemsIn(pool, CHEST_INVENTORY), rows);
+    const custom = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "CustomUnlistedId", quantity: 1 });
+    assert.equal(custom.added.templateId, "CustomUnlistedId");
+    assert.ok((await itemsIn(pool, CHEST_INVENTORY)).some(row => row.template_id === "CustomUnlistedId"));
+  });
+});
+
 // The Components container still permits uncatalogued items. A catalogued ID
 // written in another case must follow its existing rule.
 test("real PostgreSQL: case variants of refused IDs write nothing to a Components container", async (t) => {
@@ -361,9 +385,9 @@ test("real PostgreSQL: case variants of refused IDs write nothing to a Component
     await pool.query("alter table dune.inventories add column if not exists max_item_volume real");
     const before = await itemsIn(pool, CHEST_INVENTORY);
     const added = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "spicesand", quantity: 5 });
-    assert.deepEqual(added.skippedNotAccepted.map((entry) => entry.templateId), ["spicesand"]);
+    assert.deepEqual(added.skippedNotAccepted.map((entry) => entry.templateId), ["SpiceSand"]);
     const given = await giveItemToBaseContainer(db, BUILDING_ACTOR, CHEST, { templateId: "SPICESAND", quantity: 5 });
-    assert.deepEqual(given.skippedNotAccepted.map((entry) => entry.templateId), ["SPICESAND"]);
+    assert.deepEqual(given.skippedNotAccepted.map((entry) => entry.templateId), ["SpiceSand"]);
     assert.deepEqual(await itemsIn(pool, CHEST_INVENTORY), before, "a refused item must write nothing");
   });
 });
@@ -400,9 +424,9 @@ test("real PostgreSQL (1369): a taken top slot sends the new row to a free slot 
     assert.equal((await itemsIn(pool, CHEST_INVENTORY)).length, 4, "not full: 4 of 45");
 
     const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP);
-    assert.equal(result.added.positionIndex, 3, "the lowest free slot, not max+1 = 45");
+    assert.equal(result.added.positionIndex, 43, "the highest free slot inside the grid, not max+1 = 45");
     const indices = await indicesIn(pool, CHEST_INVENTORY);
-    assert.deepEqual(indices, [0, 1, 2, 3, CHEST_SLOTS - 1]);
+    assert.deepEqual(indices, [0, 1, 2, 43, CHEST_SLOTS - 1]);
     assert.ok(indices.every((index) => index < CHEST_SLOTS), "no row outside the slot grid");
   });
 });
@@ -414,7 +438,7 @@ test("real PostgreSQL (1369): rows already outside the grid do not push the new 
       insert into dune.items (inventory_id, template_id, stack_size, position_index, stats)
       values ($1, 'Filler', 1, 45, '{}'::jsonb), ($1, 'Filler', 1, 46, '{}'::jsonb), ($1, 'Filler', 1, 90, '{}'::jsonb)`, [CHEST_INVENTORY]);
     const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, SCRAP);
-    assert.equal(result.added.positionIndex, 3);
+    assert.equal(result.added.positionIndex, CHEST_SLOTS - 1);
     assert.ok(result.added.positionIndex < CHEST_SLOTS);
   });
 });
@@ -455,7 +479,8 @@ test("real PostgreSQL (1369): an add that fits the remaining volume is written w
     const db = pgTransactionalDb(pool);
     await withVolumeColumns(pool, SEED_CHEST_VOLUME + 3);
     // 20 x 0.15 = 3.0 exactly fills the container.
-    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "ScrapMetal", quantity: 20 });
+    const result = await addBaseContainerItem(db, BUILDING_ACTOR, CHEST, { itemId: "sCrApMeTaL", quantity: 20 });
+    assert.equal(result.added.templateId, "ScrapMetal");
     assert.equal(result.added.quantity, 20);
     assert.equal(result.clamped, false);
     assert.equal((await itemsIn(pool, CHEST_INVENTORY)).length, 4);
@@ -578,5 +603,16 @@ test("real PostgreSQL (1369): a volume-capped container still limits an add when
     assert.equal(result.added.quantity, 20);
     assert.equal(result.clamped, true);
     assert.equal(result.clampReason, "volume");
+  });
+});
+
+test("Add skips occupied high slots and keeps low holes free", async t => {
+  await withDatabase(t, async pool => {
+    await pool.query("update dune.items set position_index=44 where inventory_id=$1 and position_index=1", [CHEST_INVENTORY]);
+    const result = await addBaseContainerItem(pgTransactionalDb(pool), BUILDING_ACTOR, CHEST, { ...SCRAP, quality: 4 });
+    assert.equal(result.added.positionIndex, 43);
+    assert.equal(result.added.qualityLevel, 0);
+    assert.equal(result.gradeIgnored, 4);
+    assert.deepEqual((await itemsIn(pool, CHEST_INVENTORY)).map(row => Number(row.position_index)), [0, 2, 43, 44]);
   });
 });

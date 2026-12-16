@@ -638,7 +638,7 @@ export const basesApi = {
     }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/items/${encodeURIComponent(itemId)}`,
       { method: "DELETE", body: JSON.stringify(count === undefined ? { confirmation } : { confirmation, count }) }),
   // Creates a stored item. Always inserts a NEW row -- it never tops up a
-  // matching stack -- and always appends to the next free slot. There is no
+  // matching stack. Fixed grids use the highest free slot. There is no
   // slot parameter by design: clicking an empty cell in the grid is a shortcut
   // to the form, not a placement target, so nothing in the UI may promise one.
   addContainerItem: (baseId: string, placeableId: string, item: AddContainerItemRequest, confirmation: string) =>

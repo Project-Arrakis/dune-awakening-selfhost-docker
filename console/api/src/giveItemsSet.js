@@ -1,22 +1,8 @@
-// Give Multiple Items: plan every item before the first grant, then grant.
-//
-// planPlayerItemGrant holds every refusal that can be known before a write: the item cannot be resolved or is
-// ambiguous, an event cosmetic, a grade 0 physical schematic for an offline player, a graded or augmented item with no
-// actor id, a bad item or augment grade, a quantity that is not an integer from 1 to 1000000, and an augmented item for an online player. runGiveItemsSet plans each item
-// in order, checks its augments against the item, and only when all of them pass grants them one at a time. A refusal
-// at any position answers 400 with failedIndex and no results, and nothing is granted. The one refusal that is not
-// a 400: a player who cannot be read again after the plan answers the read's own status (404, 409, otherwise 503), with no failedIndex.
-//
-// Before the first grant the whole set is also checked against the player's backpack (fork issue #1615, decision (a)): the
-// items together must fit the free slots and free volume, or the set is refused as a 400 naming the first item that does not
-// fit, and nothing is granted. The check is exact only for the database path, which re-checks each item under the inventory lock;
-// for an online player's live game-command grant it is a best-effort read of the stored backpack row (the game may hold items
-// the database does not yet show).
-//
-// A write-time failure is recorded per item and later entries are still attempted. The response is 207 when any
-// entry fails after preflight (a full inventory, a database error): those are the only partial sets left.
+// Plan each item, recheck the player and validate the entire backpack demand
+// before sending anything. Database-only sets roll back as a unit. A live
+// command cannot be rolled back, so mixed/live failures report per-item results.
 import { isDirectCustomizationUnlock, itemIsRankedSchematic, itemIsSchematic, itemRequiresDatabaseGrant, resolveCatalogItem } from "./adminCatalog.js";
-import { itemTakesGrade, preflightItemAugments } from "./duneDb.js";
+import { checkPlayerGrantCapacity, itemTakesGrade, preflightItemAugments } from "./duneDb.js";
 
 export function validateGrantGrade(value) {
   const n = Number(value);
@@ -30,7 +16,7 @@ export function validateAugmentGrantGrade(value) {
   return n;
 }
 
-// ctx: { repoRoot, mockMode }. Throws on any refusal; returns what the grant needs.
+// ctx: { repoRoot, mockMode, db }. Throws on any refusal; returns what the grant needs.
 export function planPlayerItemGrant(ctx, playerId, item, target) {
   const resolved = item.itemId ? resolveCatalogItem(ctx.repoRoot, { itemId: item.itemId }) : resolveCatalogItem(ctx.repoRoot, item);
   if (isDirectCustomizationUnlock(resolved)) throw new Error("Event cosmetics must be unlocked from Customizations while the player is offline.");
@@ -40,23 +26,20 @@ export function planPlayerItemGrant(ctx, playerId, item, target) {
   if (!Number.isInteger(quantity) || quantity < 1 || quantity > 1000000) throw new Error("Expected quantity as an integer 1-1000000");
   const operation = resolved.itemId ? "adminGiveItemId" : "adminGiveItem";
   const hasExplicitGrade = item.quality !== undefined || item.grade !== undefined;
-  const selectedGrade = hasExplicitGrade ? validateGrantGrade(item.quality ?? item.grade) : undefined;
+  const requestedGrade = hasExplicitGrade ? validateGrantGrade(item.quality ?? item.grade) : undefined;
+  const gradeIgnored = requestedGrade > 0 && resolved.itemId && !itemTakesGrade(resolved.itemId) ? requestedGrade : undefined;
+  const selectedGrade = gradeIgnored ? 0 : requestedGrade;
   const selectedAugmentGrade = item.augmentQuality === undefined ? 1 : validateAugmentGrantGrade(item.augmentQuality);
   const schematic = itemIsSchematic(resolved);
   const rankedSchematic = itemIsRankedSchematic(resolved, selectedGrade);
-  // A grade on an item that takes none is ignored: the item is given at 0 (and the caller is told), so the grade alone never
-  // sends the give down the database path, which exists to write a grade (review L4 on #1637).
-  const takesGrade = !resolved.itemId || rankedSchematic || itemTakesGrade(resolved.itemId);
-  const effectiveGrade = selectedGrade === undefined ? undefined : (takesGrade ? selectedGrade : 0);
-  const gradeIgnored = selectedGrade !== undefined && !takesGrade && selectedGrade > 0 ? selectedGrade : undefined;
-  const usesDatabaseGrant = Boolean(rankedSchematic || (!schematic && (!target.online || (effectiveGrade !== undefined && effectiveGrade > 0) || itemRequiresDatabaseGrant(resolved) || (item.augments && item.augments.length > 0))));
-  const databaseGrade = hasExplicitGrade ? effectiveGrade : 0;
+  const usesDatabaseGrant = rankedSchematic || (!schematic && (!target.online || (selectedGrade !== undefined && selectedGrade > 0) || itemRequiresDatabaseGrant(resolved) || (item.augments && item.augments.length > 0)));
+  const databaseGrade = hasExplicitGrade ? selectedGrade : 0;
   const payload = {
     playerId: target.actionId || playerId,
     itemId: resolved.itemId,
     itemName: item.itemName,
     quantity: item.quantity ?? 1,
-    quality: hasExplicitGrade ? effectiveGrade : undefined,
+    quality: hasExplicitGrade ? selectedGrade : undefined,
     durability: 1,
     augments: item.augments || [],
     augmentQuality: selectedAugmentGrade
@@ -70,16 +53,16 @@ export function planPlayerItemGrant(ctx, playerId, item, target) {
       throw new Error("Pre-augmented item grants require the player to be offline. Grade 0 items with no augments can be granted while the player is online. Item Grades 1-5 or Augment Grades 1-5 require the player to be offline.");
     }
   }
-  return { resolved, operation, hasExplicitGrade, selectedGrade, gradeIgnored, selectedAugmentGrade, schematic, rankedSchematic, usesDatabaseGrant, databaseGrade, payload };
+  return { resolved, operation, hasExplicitGrade, gradeIgnored, selectedGrade, selectedAugmentGrade, schematic, rankedSchematic, usesDatabaseGrant, databaseGrade, payload };
 }
 
 // grant(playerId, item, target, plan) does one write. redact cleans an error message for the response.
 // refreshTarget() (optional) reads the player's grant target again: once after the plan, and again before each
 // database grant of an augmented item, because a player who logs in, or whose character is replaced, during a long set must not receive augmented
-// items. Items without augments are not re-read and keep the target of the plan (accepted: the window is the length of one set): a
-// player who logs in during the set still receives them through the database grant, as before this change. A change of online state or actor id seen after the plan re-plans the whole set, so it is still
+// items. Items without augments keep the target of the plan (accepted: the window is the length of one set). Items without augments are not re-read: a player who logs in during the set still receives them
+// through the database grant, as before this change. A change of online state or actor id seen after the plan re-plans the whole set, so it is still
 // all-or-nothing.
-export async function runGiveItemsSet({ ctx, playerId, items, target, grant, redact = (message) => message, refreshTarget = null, preflightSet = null }) {
+export async function runGiveItemsSet({ ctx, playerId, items, target, grant, redact = (message) => message, refreshTarget = null }) {
   const planAll = (current) => {
     const plans = [];
     for (const [index, item] of items.entries()) {
@@ -120,39 +103,43 @@ export async function runGiveItemsSet({ ctx, playerId, items, target, grant, red
     }
   }
   const { plans } = planned;
-  if (preflightSet) {
-    // One entry per item whose template is known (an item known only by name has no volume to check); an error that
-    // carries entryIndex names the first entry that does not fit.
-    const entries = [];
+  const database = !ctx.mockMode && ctx.db;
+  // Database-only sets hold the backpack lock through every insert. Never
+  // keep that lock open across a game command. Live checks are best effort.
+  const deliver = async (transaction) => {
+    if (database) {
+      await checkPlayerGrantCapacity(transaction || database, current.actorId, plans.map(({ resolved, payload }) => ({
+        templateId: resolved.itemId || payload.itemName, quantity: payload.quantity
+      })), Boolean(transaction));
+    }
+    const results = [];
     for (const [index, item] of items.entries()) {
-      const templateId = plans[index].resolved?.itemId;
-      if (templateId) entries.push({ index, templateId, quantity: Number(item.quantity ?? 1) });
-    }
-    if (entries.length > 0) {
       try {
-        await preflightSet(entries, current);
+        let itemTarget = current;
+        if (refreshTarget && !ctx.mockMode && plans[index].usesDatabaseGrant && plans[index].payload.augments.length > 0) {
+          itemTarget = await refreshTarget();
+          if (itemTarget?.online) throw new Error("The player came online while the set was being granted, so this augmented item was not granted.");
+          if (String(itemTarget?.actorId ?? "") !== String(current.actorId ?? "")) throw new Error("The player's character changed while the set was being granted, so this augmented item was not granted.");
+        }
+        const plan = plans[index];
+        const outcome = await grant(playerId, item, itemTarget, transaction ? { ...plan, transaction } : plan);
+        if (transaction && !outcome.ok) throw new Error(outcome.error || "Database grant failed.");
+        results.push({ index, ...outcome });
       } catch (error) {
-        const failed = entries[error?.entryIndex];
-        if (!failed) throw error;
-        const label = items[failed.index]?.itemId || items[failed.index]?.itemName || "unnamed item";
-        const message = redact(`Item ${failed.index + 1} (${label}): ${error.message} Nothing was granted.`);
-        return { status: 400, refused: true, error: message, body: { ok: false, error: message, failedIndex: failed.index, results: [] }, results: [] };
+        if (transaction) throw error;
+        results.push({ index, ok: false, item, error: redact(error?.message || "Unexpected error.") });
       }
     }
-  }
-  const results = [];
-  for (const [index, item] of items.entries()) {
-    try {
-      let itemTarget = current;
-      if (refreshTarget && !ctx.mockMode && plans[index].usesDatabaseGrant && plans[index].payload.augments.length > 0) {
-        itemTarget = await refreshTarget();
-        if (itemTarget?.online) throw new Error("The player came online while the set was being granted, so this augmented item was not granted.");
-        if (String(itemTarget?.actorId ?? "") !== String(current.actorId ?? "")) throw new Error("The player's character changed while the set was being granted, so this augmented item was not granted.");
-      }
-      results.push({ index, ...(await grant(playerId, item, itemTarget, plans[index])) });
-    } catch (error) {
-      results.push({ index, ok: false, item, error: redact(error?.message || "Unexpected error.") });
-    }
+    return results;
+  };
+  let results;
+  try {
+    results = database && plans.every(plan => plan.usesDatabaseGrant)
+      ? await database.transaction(deliver)
+      : await deliver();
+  } catch (error) {
+    const message = redact((error?.message || "Cannot verify backpack capacity.") + " Nothing was granted.");
+    return { status: 400, refused: true, error: message, body: { ok: false, error: message, results: [] }, results: [] };
   }
   const ok = results.every((result) => result.ok);
   const clampMessages = results
@@ -175,8 +162,7 @@ export async function handleGiveItems(deps, req, res, path) {
   const target = await deps.resolvePlayerGrantTarget(playerId);
   const outcome = await runGiveItemsSet({
     ctx: deps.grantContext, playerId, items: body.items, target, grant: deps.grant, redact: deps.redact,
-    refreshTarget: () => deps.resolvePlayerGrantTarget(playerId),
-    preflightSet: deps.preflightPlayerSet || null
+    refreshTarget: () => deps.resolvePlayerGrantTarget(playerId)
   });
   const friendly = body.historyFriendly || "Grant Items";
   if (outcome.refused) {

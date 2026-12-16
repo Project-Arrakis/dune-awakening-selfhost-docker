@@ -33,7 +33,7 @@ const POINTS = {
   // The player's backpack read and lock.
   playerLock: /where actor_id = \$1 and inventory_type = 0/,
   count: /select count\(\*\)::int as count from dune\.items where inventory_id = \$1/,
-  volume: /select template_id, stack_size, (?:volume_override|null::real as volume_override) from dune\.items where inventory_id = \$1/,
+  volume: /select template_id, stack_size(?:, volume_override)? from dune\.items where inventory_id = \$1/,
   rollPayload: /stats \? 'FAugmentItemStats'/,
   insert: /insert into dune\.items/
 };

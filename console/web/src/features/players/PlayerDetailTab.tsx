@@ -217,7 +217,7 @@ export function PlayerDetailTab({
     const itemId = String(editRow.id || "");
     const templateId = String(editRow.template_id || "Unknown item");
 
-    const canEditDurability = editRow.current_durability != null && editRow.max_durability != null;
+    const canEditDurability = editRow.takes_durability !== false && editRow.current_durability != null && editRow.max_durability != null;
     const durabilityError = inventoryDurabilityError(editValues.current_durability, editRow.max_durability, canEditDurability);
     if (durabilityError) {
       setMessage(durabilityError);
@@ -317,7 +317,7 @@ export function PlayerDetailTab({
   function renderEditPanel(row: Record<string, unknown>) {
     const hasCurrentAtLoad = row.current_durability != null;
     const hasMaxAtLoad = row.max_durability != null;
-    const canEditDurability = hasCurrentAtLoad && hasMaxAtLoad;
+    const canEditDurability = row.takes_durability !== false && hasCurrentAtLoad && hasMaxAtLoad;
     return <div className="result-panel database-edit-panel">
       <div className="panel-title"><strong>Edit Inventory Item</strong></div>
       <div className="database-edit-grid inventory-edit-grid">
@@ -348,7 +348,7 @@ export function PlayerDetailTab({
           </label>;
         })}
       </div>
-      {hasMaxAtLoad && <p className="muted inventory-durability-note">Maximum durability is set by the game when the item is created. Current durability can be repaired up to that stored maximum.</p>}
+      {hasMaxAtLoad && row.takes_durability !== false && <p className="muted inventory-durability-note">Maximum durability is set by the game when the item is created. Current durability can be repaired up to that stored maximum.</p>}
       <div className="action-line">
         <button disabled={editSaving} onClick={() => void saveEditItem()}>{editSaving ? "Saving..." : "Save Item"}</button>
         <button onClick={closeEditItem}>Cancel</button>

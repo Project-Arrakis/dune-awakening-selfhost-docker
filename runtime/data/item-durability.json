@@ -1,8 +1,9 @@
 {
 "build": "1.6.0.1",
-"rule": "A new item is stored with CurrentDurability, MaxDurability and DecayedMaxDurability 100 when its id is listed; any other item only with DecayedMaxDurability 0.",
+"rule": "A new item is stored with CurrentDurability, MaxDurability and DecayedMaxDurability 100 when its id is listed; other catalog items keep an empty durability record.",
 "source": "StackAndDurability.MaxDurability of every DT_BaseItems_* row",
 "itemsSeen": 4761,
+"durableCount": 1060,
 "durable": [
 "ArmorPack_BeneGeserit",
 "ArmorPack_Mentat",
