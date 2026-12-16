@@ -374,8 +374,23 @@ test("the market bot status reports the state of the exclusion list", async () =
     return marketBotStatus({ repoRoot: repo }, db).then((status) => {
       assert.equal(status.exchangeExclusions?.state, "ok");
       assert.equal(status.exchangeExclusions?.gameCount, 1);
+      // The web keys its reseed notice on this; a status without it never shows the notice again.
+      assert.match(status.exchangeExclusions?.version, /^[0-9a-f]{8}$/);
     });
   });
+});
+
+test("the exclusion status version changes when the listed ids change and not when they do not", () => {
+  const read = (ids) => {
+    let version;
+    withRepo((repo) => {
+      writeFileSync(join(repo, EXCLUSIONS), JSON.stringify({ consoleAdditions: [], game: ids, provenance: { gameCount: ids.length } }));
+      version = overrides.readExchangeExclusionStatus(repo).version;
+    });
+    return version;
+  };
+  assert.equal(read([GAME_SAMPLE]), read([GAME_SAMPLE]));
+  assert.notEqual(read([GAME_SAMPLE]), read([GAME_SAMPLE, "AnotherListedId"]));
 });
 
 test("grant ids the game tags are honoured at run time as well as the catalog ids they matched", () => {

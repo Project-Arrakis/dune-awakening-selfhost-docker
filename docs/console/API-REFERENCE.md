@@ -860,7 +860,7 @@ the item shows in game after the owning map restarts. Only the Storage-group
 rule refuses (`addSafety.safe` is `false` for Crafting and Refining
 containers); `addSafety.map` and `partitionId` are informational. It needs `bases:add-item`, not
 `bases:mutate`. The add never merges into an existing stack and always
-appends to `max(position_index) + 1`; the caller cannot pick a slot.
+takes the highest free slot (the same claimer Give uses); the caller cannot pick a slot.
 
 `DELETE …/containers/{placeableId}/items/{itemId}` (and the bulk
 `DELETE …/items` / `DELETE …/all-items` routes), plus

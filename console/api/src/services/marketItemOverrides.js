@@ -11,6 +11,7 @@
 // unsafe-ids lookup below duplicates the few lines of plan-path resolution
 // addonSeedJob.js already duplicates into addonJobs.js for the same reason.
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { writeJsonAtomic, clampInt } from "../jsonStore.js";
@@ -227,7 +228,9 @@ export function readExchangeExclusionStatus(repoRoot) {
     usingLastGood: Boolean(entry.good && entry.problem),
     problem: entry.problem,
     gameBuild: entry.good?.build || "",
-    gameCount: entry.good?.game.length || 0
+    gameCount: entry.good?.game.length || 0,
+    // Changes whenever the enforced ids change, so the Market Bot reseed notice can show again (the web keys on it).
+    version: createHash("sha1").update([...(entry.good?.game || []), ...(entry.good?.gameGrantIds || []), ...(entry.good?.console || [])].sort().join("\n")).digest("hex").slice(0, 8)
   };
 }
 
