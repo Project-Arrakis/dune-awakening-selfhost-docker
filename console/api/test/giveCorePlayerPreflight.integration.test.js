@@ -27,14 +27,14 @@ inDatabase("real PostgreSQL (a): a quantity that needs more slots than are free 
   await backpack(pool, "max_item_count = 4"); // 2 used, 2 free; ScrapMetal 1200 needs 3 rows
   await assert.rejects(
     () => give(pool, "ScrapMetal", 1200),
-    /^Error: Not enough free backpack slots for ScrapMetal\.$/
+    /^Error: Not enough free backpack slots for ScrapMetal: it needs 3 slots and 2 are free \(2 of 4 used\)\.$/
   );
   assert.deepEqual(await backpackRows(pool), SEED);
 });
 
 inDatabase("real PostgreSQL (a): a backpack with no free slot refuses even one item", async (pool) => {
   await backpack(pool, "max_item_count = 2");
-  await assert.rejects(() => give(pool, "ScrapMetal", 5), /^Error: Not enough free backpack slots for ScrapMetal\.$/);
+  await assert.rejects(() => give(pool, "ScrapMetal", 5), /^Error: Not enough free backpack slots for ScrapMetal: it needs 1 slot and 0 are free \(2 of 2 used\)\.$/);
   assert.deepEqual(await backpackRows(pool), SEED);
 });
 
@@ -51,14 +51,14 @@ inDatabase("real PostgreSQL (a): the volume limit is enforced, and refuses a qua
   await backpack(pool, "max_item_volume = 40"); // 30 used, 10 free = 66 ScrapMetal at 0.15
   await assert.rejects(
     () => give(pool, "ScrapMetal", 100),
-    /^Error: Not enough backpack volume for ScrapMetal\.$/
+    /^Error: Not enough backpack volume for ScrapMetal: it needs 15 and 10 is free \(30 of 40 used\)\.$/
   );
   assert.deepEqual(await backpackRows(pool), SEED);
 });
 
 inDatabase("real PostgreSQL (a): the last unit that fits by volume is accepted and the next is refused", async (pool) => {
   await backpack(pool, "max_item_volume = 40");
-  await assert.rejects(() => give(pool, "ScrapMetal", 67), /^Error: Not enough backpack volume for ScrapMetal\.$/);
+  await assert.rejects(() => give(pool, "ScrapMetal", 67), /^Error: Not enough backpack volume for ScrapMetal: it needs 10\.05 and 10 is free \(30 of 40 used\)\.$/);
   assert.deepEqual(await backpackRows(pool), SEED);
   const result = await give(pool, "ScrapMetal", 66);
   assert.equal(result.given, 66);
@@ -77,7 +77,7 @@ inDatabase("real PostgreSQL (a): an item with no known volume skips the volume c
   const result = await give(pool, "Polarcap_ColdProtection_Consumable_T2", 30);
   assert.equal(result.given, 30);
   await backpack(pool, "max_item_count = 3");
-  await assert.rejects(() => give(pool, "Polarcap_ColdProtection_Consumable_T2", 30), /^Error: Not enough free backpack slots for Polarcap_ColdProtection_Consumable_T2\.$/);
+  await assert.rejects(() => give(pool, "Polarcap_ColdProtection_Consumable_T2", 30), /^Error: Not enough free backpack slots for Polarcap_ColdProtection_Consumable_T2: it needs \d+ slots? and \d+ (is|are) free \(\d+ of 3 used\)\.$/);
 });
 
 inDatabase("real PostgreSQL (a): more than the per-operation stack-row cap is refused naming the cap", async (pool) => {
@@ -89,6 +89,6 @@ inDatabase("real PostgreSQL (a): more than the per-operation stack-row cap is re
 inDatabase("real PostgreSQL (a): a refused augmented give writes no augment slot unlock either", async (pool) => {
   await backpack(pool, "max_item_count = 2");
   const before = JSON.stringify(await snapshotRows(pool));
-  await assert.rejects(() => give(pool, "UniqueSword_05", 1, { quality: 0, augments: ["T6_Augment_Melee1"], augmentQuality: 4 }), /^Error: Not enough free backpack slots for UniqueSword_05\.$/);
+  await assert.rejects(() => give(pool, "UniqueSword_05", 1, { quality: 0, augments: ["T6_Augment_Melee1"], augmentQuality: 4 }), /^Error: Not enough free backpack slots for UniqueSword_05: it needs 1 slot and 0 are free \(2 of 2 used\)\.$/);
   assert.equal(JSON.stringify(await snapshotRows(pool)), before, "no row of any table changed");
 });
