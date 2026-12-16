@@ -76,3 +76,10 @@ Each call to an old route adds one to a counter. The counter holds, per route, t
 - A missing file starts at zero. A file that cannot be read is moved aside as `give-route-calls.json.corrupt-<time>`, a warning is logged, and counting starts again from zero.
 - A folder that cannot be written is a warning in the log (once per run of failures) and the counts stay in memory. A counter that fails never fails a give.
 - `GET /api/give/route-calls` shows the counts, whether they are saved (`persisted`) and the last write error. It needs `server:read`.
+
+## Known limits
+
+- A live player grant is checked best effort and without a lock (see "Live grants" above): two live grants that arrive at the same moment, or the game changing the backpack between the check and the delivery, can still overfill a backpack. The saved-row path is locked.
+- A backpack that stores 0 slots or 0 volume is not enforced. Whether to enforce the 40 slots and 225 volume the screen shows for such a row is a separate decision (fork follow-up issue, category api, priority 3).
+- Storage give takes one item per call in this version.
+- The call counter is written every 30 seconds and when the Console stops; a crash can lose up to 30 seconds of counts.
