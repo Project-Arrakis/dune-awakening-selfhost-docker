@@ -43,13 +43,87 @@ test("the generator keeps catalog ids only, records the grant id of an item it m
   });
 });
 
+test("the generator refuses to write a list with no game ids, or from a table with no tags, and leaves the old file alone", () => {
+  withFiles(({ dir, generate }) => {
+    const before = readFileSync(join(dir, "out.json"), "utf8");
+    writeFileSync(join(dir, "game.json"), JSON.stringify([{ id: "Tagged_01", tags: [] }, { id: "Plain", tags: ["Items.Something"] }]));
+    const none = generate();
+    assert.notEqual(none.status, 0, "nothing tagged: refuse");
+    assert.match(none.stderr, /no .*tagged|0 game ids/i);
+    writeFileSync(join(dir, "game.json"), JSON.stringify([{ id: "Tagged_01" }, { id: "Plain" }]));
+    const noTags = generate();
+    assert.notEqual(noTags.status, 0, "rows with no tags field: refuse");
+    assert.match(noTags.stderr, /tags/i);
+    assert.equal(readFileSync(join(dir, "out.json"), "utf8"), before, "the old file is untouched");
+  });
+});
+
+test("the generator refuses to rewrite when the previous output is damaged, and never takes a flag as another flag's value", () => {
+  withFiles(({ dir, generate }) => {
+    writeFileSync(join(dir, "out.json"), "{ not json");
+    const damaged = generate();
+    assert.notEqual(damaged.status, 0, "do not silently drop the Console additions");
+    assert.match(damaged.stderr, /damaged|not readable|additions/i);
+    assert.equal(readFileSync(join(dir, "out.json"), "utf8"), "{ not json");
+  });
+  const flag = spawnSync(process.execPath, [SCRIPT, "--items", "--build", "--check"], { encoding: "utf8" });
+  assert.equal(flag.status, 2, "a missing value is a usage error");
+});
+
+test("the generator refuses a previous output that parses but is not an object with a consoleAdditions list", () => {
+  for (const damaged of ["null", "[]", "{}", '{"consoleAdditions": "x"}']) {
+    withFiles(({ dir, generate }) => {
+      writeFileSync(join(dir, "out.json"), damaged);
+      const run = generate();
+      assert.notEqual(run.status, 0, `previous output ${damaged}`);
+      assert.match(run.stderr, /consoleAdditions/);
+      assert.equal(readFileSync(join(dir, "out.json"), "utf8"), damaged);
+    });
+  }
+});
+
+test("the shrink guard allows exactly 10 percent and refuses more; a previous output without game skips the guard", () => {
+  const run = (previousCount, newCount) => withFiles(({ dir, generate }) => {
+    const ids = Array.from({ length: newCount }, (_, index) => `New_${index}`);
+    writeFileSync(join(dir, "game.json"), JSON.stringify(ids.map((id) => ({ id, tags: ["Items.ExcludeFromExchange"] }))));
+    writeFileSync(join(dir, "catalog.json"), JSON.stringify(ids.map((id) => ({ id }))));
+    writeFileSync(join(dir, "out.json"), JSON.stringify({ consoleAdditions: [], game: Array.from({ length: previousCount }, (_, index) => `Old_${index}`) }));
+    return generate().status;
+  });
+  assert.equal(run(20, 18), 0, "20 to 18 is exactly 10 percent: allowed");
+  assert.equal(run(20, 17), 3, "20 to 17 is more than 10 percent: refused");
+  assert.equal(run(0, 2), 0, "a previous output without game ids has nothing to compare with");
+});
+
+test("the generator refuses a list much smaller than the previous one unless --allow-shrink is given", () => {
+  withFiles(({ dir, generate, read }) => {
+    const previousGame = Array.from({ length: 20 }, (_, index) => `Old_${index}`);
+    writeFileSync(join(dir, "out.json"), JSON.stringify({ consoleAdditions: [{ id: "ProcessedIce", reason: "Console addition: currency" }], game: previousGame }));
+    const refused = generate();
+    assert.equal(refused.status, 3, "2 ids after 20 is a shrink of 90 percent");
+    assert.match(refused.stderr, /allow-shrink/);
+    assert.deepEqual(read().game, previousGame, "the old file is untouched");
+    const allowed = generate("--allow-shrink");
+    assert.equal(allowed.status, 0, allowed.stderr);
+    assert.deepEqual(read().game, ["GrantX2", "Tagged_01"]);
+  });
+  withFiles(({ dir, generate }) => {
+    writeFileSync(join(dir, "out.json"), JSON.stringify({ consoleAdditions: [], game: ["Old_1", "Old_2"] }));
+    assert.equal(generate().status, 0, "a same-size list is not a shrink");
+  });
+});
+
 test("the generator writes atomically and --check reports a stale or a current file", () => {
   withFiles(({ dir, generate }) => {
     assert.equal(generate("--check").status, 1, "a file that was never generated is stale");
     assert.equal(generate().status, 0);
     assert.deepEqual(readdirSync(dir).sort(), ["catalog.json", "game.json", "out.json"], "no temporary file is left behind");
     assert.equal(generate("--check").status, 0);
-    writeFileSync(join(dir, "game.json"), JSON.stringify([{ id: "Tagged_01", tags: [] }]));
+    writeFileSync(join(dir, "game.json"), JSON.stringify([{ id: "Tagged_01", tags: ["Items.ExcludeFromExchange"] }]));
     assert.equal(generate("--check").status, 1, "a changed game table makes the file stale");
+    writeFileSync(join(dir, "game.json"), JSON.stringify([{ id: "Tagged_01", tags: [] }]));
+    assert.equal(generate("--check").status, 3, "a table with no tagged item is the wrong table, not a stale file");
+    writeFileSync(join(dir, "game.json"), JSON.stringify([{ id: "Tagged_01" }]));
+    assert.equal(generate("--check").status, 3, "so is one with no tags field");
   });
 });
