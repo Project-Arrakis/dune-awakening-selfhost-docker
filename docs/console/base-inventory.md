@@ -798,6 +798,9 @@ actor id; a vehicle has no building type and is never restricted.
   in one notice (`console/web/src/features/bases/notAccepted.ts`).
 - Whether the game keeps or removes an item the database already holds in a restricted container is
   unverified.
+- **After a game patch**, regenerate `runtime/data/admin-items.json` and `runtime/data/typed-container-rules.json`
+  together. A typed container refuses an item that the patch added to the game's list but that the rules file does
+  not name yet, because the Console cannot tell it from a mistyped id.
 
 ### After a game patch
 

@@ -1529,7 +1529,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
               Uses the highest free slot in a fixed grid. Existing stacks are never topped up.
             </p>
 
-            <ItemCatalogSelector label="Select item to add" selected={addItem} onSelect={(picked) => { addForm.setItem(picked); setAddAugments([]); setAddAugmentGrade("1"); }} />
+            <ItemCatalogSelector allowedIds={acceptedIds} placeholder="Filter items…" label="Select item to add" selected={addItem} onSelect={(picked) => { addForm.setItem(picked); setAddAugments([]); setAddAugmentGrade("1"); }} />
 
             <div className="bases-inventory-add-controls">
               <label className="bases-inventory-add-field">
@@ -1791,6 +1791,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
               </span>
             </p>
 
+            {acceptedIds?.size === 0 && <p role="status">No item rules are available for this container. Check the Console version and reload.</p>}
             <div className="bases-inventory-add-row">
               <ItemCatalogCombobox
                 value={selectedItem}

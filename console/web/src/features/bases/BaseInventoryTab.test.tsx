@@ -797,6 +797,92 @@ describe("BaseInventoryTab", () => {
     await waitFor(() => expect(screen.getByText(/This container accepts only: SteelBar, Granite Stone\./)).toBeTruthy());
   });
 
+  // A type-restricted container sends the ids it takes (acceptedItemIds): the picker offers only those and a
+  // slot click on any other item does not populate it.
+  it("on a type-restricted container the picker offers only its own items and a slot click on another item does nothing", async () => {
+    mockInventory({
+      ...PAYLOAD,
+      containers: PAYLOAD.containers.map((container) => container.placeableId === "40001"
+        ? { ...container, acceptedItemIds: ["SteelBar", "stone"] }
+        : container)
+    } as BaseInventory);
+    mockSlots({
+      ...SLOTS,
+      inventories: [{
+        ...SLOTS.inventories[0],
+        slots: [{ itemId: "901", templateId: "SilverSword_Ranger", name: "SilverSword_Ranger", positionIndex: 0, quantity: 1, qualityLevel: 0, currentDurability: null, maxDurability: null, augments: [] }]
+      }]
+    });
+    renderTab();
+    await loaded();
+    await openVaultContents();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "SilverSword_Ranger" })[0]);
+    expect(screen.queryByRole("combobox", { name: "Item to give" })).toBeNull();
+
+    await showGiveFill();
+    const giveInput = screen.getByRole("combobox", { name: "Item to give" });
+    expect(giveInput.getAttribute("placeholder")).toBe("Filter items…");
+    fireEvent.change(giveInput, { target: { value: "" } });
+    fireEvent.focus(giveInput);
+    await waitFor(() => expect(screen.getByRole("option", { name: /SteelBar/ })).toBeTruthy());
+    expect(screen.getByRole("option", { name: /Granite Stone/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /AzuriteOre/ })).toBeNull();
+    expect(screen.queryByRole("option", { name: /SilverSword_Ranger/ })).toBeNull();
+  });
+
+  it("filters Add Item by the same container list, including the category counts", async () => {
+    mockInventory({
+      ...PAYLOAD,
+      containers: PAYLOAD.containers.map(c => ({ ...c, acceptedItemIds: ["stone"] }))
+    });
+    renderTab();
+    await loaded();
+    await openVaultContents();
+    fireEvent.click(screen.getByRole("button", { name: /Add Item/ }));
+    const picker = await screen.findByLabelText("Select item to add");
+    await waitFor(() => expect(within(picker).getByText("Granite Stone")).toBeTruthy());
+    expect(within(picker).queryAllByRole("button")).toHaveLength(1);
+    expect(screen.getByText("All Categories (1)")).toBeTruthy();
+  });
+
+  it("keeps specialized grants unavailable when an older API omits the rules", async () => {
+    mockInventory({
+      ...PAYLOAD,
+      containers: PAYLOAD.containers.map(c => ({ ...c, buildingType: "C4MedicalContainer_Placeable" }))
+    });
+    renderTab();
+    await loaded();
+    await openVaultContents();
+    await showGiveFill();
+    fireEvent.focus(screen.getByRole("combobox", { name: "Item to give" }));
+    expect(screen.getByText(/No item rules are available/)).toBeTruthy();
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+  });
+
+  it("a refusal on a type-restricted container names what the container accepts", async () => {
+    mockInventory({
+      ...PAYLOAD,
+      containers: PAYLOAD.containers.map((container) => container.placeableId === "40001"
+        ? { ...container, acceptedItemIds: ["SteelBar", "Stone"] }
+        : container)
+    } as BaseInventory);
+    vi.mocked(basesApi.giveContainerItem).mockResolvedValue({
+      supported: true,
+      result: { ok: true, requested: 20, given: 0, clamped: false, skippedNotAccepted: [{ templateId: "AzuriteOre", name: "Azurite Ore" }] }
+    } as never);
+    renderTab();
+    await loaded();
+    await openVaultContents();
+    await showGiveFill();
+
+    await pickItem("Item to give", "SteelBar");
+    fireEvent.change(screen.getByLabelText("Quantity to give"), { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Give Item" }));
+
+    await waitFor(() => expect(screen.getByText(/This container accepts only: SteelBar, Granite Stone\./)).toBeTruthy());
+  });
+
   it("does not populate Give/Fill for an item not present in the loaded catalog at all, and does not reveal the panel", async () => {
     mockInventory();
     renderTab();
@@ -2232,7 +2318,7 @@ describe("BaseInventoryTab", () => {
   // CORRECTED 2026-08-19 (real operator report): the selected item used to
   // clear on every mode switch, forcing an operator who glanced at Fill
   // and switched back to Give to re-search the same item. Give and Fill
-  // both filter to the exact same FILLABLE_GROUPS, so there is no reason
+  // both offer the same items, so there is no reason
   // an item valid in one mode would ever be invalid in the other -- the
   // selection now persists across a mode switch. Only the quantity field
   // resets to that mode's own default, since a half-typed Give quantity
