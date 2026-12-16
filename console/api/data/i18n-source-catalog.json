@@ -2302,6 +2302,7 @@
     "No guilds have been found yet.",
     "No inventory items match this filter.",
     "No inventory items were found.",
+    "No item rules are available for this container. Check the Console version and reload.",
     "No items match this filter.",
     "No items match your filters.",
     "No items need repair.",
@@ -7546,7 +7547,7 @@
       },
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1867,
+        "line": 1868,
         "nearby": [
           "Fill to Capacity",
           "Enter a quantity between 1 and 1,000,000.",
@@ -7653,7 +7654,7 @@
       },
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1870,
+        "line": 1871,
         "nearby": [
           "Add an item to this container",
           "Adding items is unavailable for this container.",
@@ -7758,7 +7759,7 @@
     "Add to Batch": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1818,
+        "line": 1819,
         "nearby": [
           "Quantity to give",
           "Quantity to fill",
@@ -7849,7 +7850,7 @@
       },
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1868,
+        "line": 1869,
         "nearby": [
           "Enter a quantity between 1 and 1,000,000.",
           "Add an item to this container",
@@ -8681,7 +8682,7 @@
     "All Categories ({count0})": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 84,
+        "line": 85,
         "nearby": [
           "Choose Category",
           "Filter Items",
@@ -14471,7 +14472,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 97,
+        "line": 98,
         "nearby": [
           "Item Name",
           "Item ID",
@@ -15959,7 +15960,7 @@
     "Choose Category": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 82,
+        "line": 83,
         "nearby": [
           "All Categories ({count0})",
           "Filter Items"
@@ -25449,7 +25450,7 @@
       },
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1835,
+        "line": 1836,
         "nearby": [
           "Filling…",
           "Fill to Capacity",
@@ -27077,7 +27078,7 @@
           "Give or Fill",
           "Give",
           "Given and filled items are not visible in-game until the Survival server restarts. Restart it from Server Control or Bases when convenient — all connected players will be disconnected for a few minutes.",
-          "Item to give"
+          "No item rules are available for this container. Check the Console version and reload."
         ]
       }
     ],
@@ -27096,7 +27097,7 @@
     "Fill Amount": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1827,
+        "line": 1828,
         "nearby": [
           "Give Item",
           "Filling…",
@@ -27149,7 +27150,7 @@
     "Fill to Capacity": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1831,
+        "line": 1832,
         "nearby": [
           "Fill Amount",
           "Filling…",
@@ -27161,7 +27162,7 @@
     "Filling…": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1827,
+        "line": 1828,
         "nearby": [
           "Giving…",
           "Give Item",
@@ -27170,7 +27171,7 @@
       },
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1831,
+        "line": 1832,
         "nearby": [
           "Fill Amount",
           "Fill to Capacity",
@@ -27415,7 +27416,7 @@
     "Filter Items": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 88,
+        "line": 89,
         "nearby": [
           "Choose Category",
           "All Categories ({count0})",
@@ -27433,6 +27434,16 @@
           "Filter base inventory",
           "Filter containers…",
           "Search"
+        ]
+      },
+      {
+        "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
+        "line": 1532,
+        "nearby": [
+          "slots used",
+          "Uses the highest free slot in a fixed grid. Existing stacks are never topped up.",
+          "Select item to add",
+          "Quantity"
         ]
       }
     ],
@@ -29490,7 +29501,7 @@
       },
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1822,
+        "line": 1823,
         "nearby": [
           "Add to Batch",
           "Giving…",
@@ -29589,15 +29600,15 @@
         "nearby": [
           "Give",
           "Fill",
-          "Item to give",
-          "Item to fill"
+          "No item rules are available for this container. Check the Console version and reload.",
+          "Item to give"
         ]
       }
     ],
     "Giving…": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1822,
+        "line": 1823,
         "nearby": [
           "Quantity to fill",
           "Add to Batch",
@@ -30306,7 +30317,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 90,
+        "line": 91,
         "nearby": [
           "Filter Items",
           "Item catalog view",
@@ -32849,7 +32860,7 @@
     "Item catalog view": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 89,
+        "line": 90,
         "nearby": [
           "All Categories ({count0})",
           "Filter Items",
@@ -32998,7 +33009,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 97,
+        "line": 98,
         "nearby": [
           "Preview",
           "Item Name",
@@ -33058,7 +33069,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 97,
+        "line": 98,
         "nearby": [
           "Loading Items...",
           "Preview",
@@ -33106,9 +33117,9 @@
     "Item to fill": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1799,
+        "line": 1800,
         "nearby": [
-          "Given and filled items are not visible in-game until the Survival server restarts. Restart it from Server Control or Bases when convenient — all connected players will be disconnected for a few minutes.",
+          "No item rules are available for this container. Check the Console version and reload.",
           "Item to give",
           "Type to search this container's items…",
           "Type to search items…"
@@ -33118,10 +33129,10 @@
     "Item to give": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1799,
+        "line": 1800,
         "nearby": [
-          "Fill",
           "Given and filled items are not visible in-game until the Survival server restarts. Restart it from Server Control or Bases when convenient — all connected players will be disconnected for a few minutes.",
+          "No item rules are available for this container. Check the Console version and reload.",
           "Item to fill",
           "Type to search this container's items…"
         ]
@@ -34601,7 +34612,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 91,
+        "line": 92,
         "nearby": [
           "Grid view",
           "Loading Items..."
@@ -35387,7 +35398,7 @@
     "Loading Items...": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 96,
+        "line": 97,
         "nearby": [
           "List view",
           "Preview",
@@ -40137,6 +40148,18 @@
         ]
       }
     ],
+    "No item rules are available for this container. Check the Console version and reload.": [
+      {
+        "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
+        "line": 1794,
+        "nearby": [
+          "Fill",
+          "Given and filled items are not visible in-game until the Survival server restarts. Restart it from Server Control or Bases when convenient — all connected players will be disconnected for a few minutes.",
+          "Item to give",
+          "Item to fill"
+        ]
+      }
+    ],
     "No items match this filter.": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
@@ -40152,7 +40175,7 @@
     "No items match your filters.": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 122,
+        "line": 123,
         "nearby": [
           "Source",
           "Requires",
@@ -40279,7 +40302,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 284,
+        "line": 285,
         "nearby": [
           "The game has not given this item a final name. It is listed after the named items and can still be selected.",
           "Unfinished Name",
@@ -46586,7 +46609,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 97,
+        "line": 98,
         "nearby": [
           "List view",
           "Loading Items...",
@@ -47577,7 +47600,7 @@
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
         "line": 1536,
         "nearby": [
-          "Uses the highest free slot in a fixed grid. Existing stacks are never topped up.",
+          "Filter items…",
           "Select item to add",
           "Quantity to add",
           "Grade"
@@ -47618,7 +47641,7 @@
     "Quantity to fill": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1810,
+        "line": 1811,
         "nearby": [
           "Type to search items…",
           "Quantity to give",
@@ -47630,7 +47653,7 @@
     "Quantity to give": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1810,
+        "line": 1811,
         "nearby": [
           "Type to search this container's items…",
           "Type to search items…",
@@ -51070,7 +51093,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 118,
+        "line": 119,
         "nearby": [
           "Category",
           "Source",
@@ -51486,7 +51509,7 @@
     "Resolved on grant": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 376,
+        "line": 377,
         "nearby": [
           "Start typing to search…",
           "Unknown"
@@ -57154,8 +57177,8 @@
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
         "line": 1532,
         "nearby": [
-          "slots used",
           "Uses the highest free slot in a fixed grid. Existing stacks are never topped up.",
+          "Filter items…",
           "Quantity",
           "Quantity to add"
         ]
@@ -60042,7 +60065,7 @@
           "Delete this stack",
           "Add Item",
           "Uses the highest free slot in a fixed grid. Existing stacks are never topped up.",
-          "Select item to add"
+          "Filter items…"
         ]
       }
     ],
@@ -60413,7 +60436,7 @@
       },
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 97,
+        "line": 98,
         "nearby": [
           "Item ID",
           "Category",
@@ -60976,7 +60999,7 @@
     "Start typing to search…": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 284,
+        "line": 285,
         "nearby": [
           "Unfinished Name",
           "No matching items.",
@@ -63736,7 +63759,7 @@
     "The game has not given this item a final name. It is listed after the named items and can still be selected.": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 135,
+        "line": 136,
         "nearby": [
           "Requires",
           "No items match your filters.",
@@ -66784,7 +66807,7 @@
     "Type to search items…": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1800,
+        "line": 1801,
         "nearby": [
           "Item to fill",
           "Type to search this container's items…",
@@ -66796,7 +66819,7 @@
     "Type to search this container's items…": [
       {
         "file": "console/web/src/features/bases/BaseInventoryTab.tsx",
-        "line": 1800,
+        "line": 1801,
         "nearby": [
           "Item to give",
           "Item to fill",
@@ -67039,7 +67062,7 @@
     "Unfinished Name": [
       {
         "file": "console/web/src/components/common/ItemCatalog.tsx",
-        "line": 135,
+        "line": 136,
         "nearby": [
           "No items match your filters.",
           "The game has not given this item a final name. It is listed after the named items and can still be selected.",
@@ -68763,8 +68786,8 @@
         "nearby": [
           "Add Item",
           "slots used",
-          "Select item to add",
-          "Quantity"
+          "Filter items…",
+          "Select item to add"
         ]
       }
     ],
