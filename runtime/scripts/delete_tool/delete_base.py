@@ -41,7 +41,55 @@ class DeleteTransaction(WriteTransaction):
 MAY_INSERT = {"item_audit_log"}
 
 
-def measure_delete(tx, manifest):
+_COUNTERS = ("select s.schemaname, s.relname, s.n_tup_ins, s.n_tup_upd, s.n_tup_del, "
+             "coalesce((select o.relname from pg_class o join pg_namespace n on n.oid = o.relnamespace "
+             "          where o.reltoastrelid = s.relid and n.nspname = 'dune'), '') "
+             "from pg_stat_xact_all_tables s where s.n_tup_ins + s.n_tup_upd + s.n_tup_del > 0")
+
+
+def read_counters(tx):
+    """The transaction's own row counters so far: {(schema, table): (ins, upd, del, owner of toast)}."""
+    return {(r[0], r[1]): (int(r[2]), int(r[3]), int(r[4]), r[5]) for r in tx.query(_COUNTERS)}
+
+
+def _since(now, baseline):
+    """Counters minus a baseline taken earlier in the same transaction (zero rows dropped)."""
+    out = {}
+    for key, (ins, upd, dele, owner) in now.items():
+        b = baseline.get(key, (0, 0, 0, owner))
+        d = (ins - b[0], upd - b[1], dele - b[2], owner)
+        if d[0] or d[1] or d[2]:
+            out[key] = d
+    return out
+
+
+# What a shared-base hand-over may change besides the rank rows: the game's own base-marker upsert.
+HANDOVER_MAY_CHANGE = {"markers", "player_markers"}
+
+
+def measure_handover(tx, entries, baseline):
+    """The hand-over (spec 4.6.1) changed exactly the rank rows it should and, besides, only the
+    base markers the game's function writes."""
+    want_ins = sum(1 for e in entries if e["server_rank"] is None)
+    want_upd = len(entries) + sum(1 for e in entries if e["server_rank"] is not None)
+    problems, seen = [], {}
+    for (schema_name, table), (ins, upd, dele, owner) in _since(read_counters(tx), baseline).items():
+        if owner:                              # out-of-line storage of a dune table
+            if owner not in HANDOVER_MAY_CHANGE | {"permission_actor_rank"}:
+                problems.append("storage of dune.%s changed" % owner)
+        elif schema_name != "dune":
+            problems.append("%s.%s changed" % (schema_name, table))
+        elif table == "permission_actor_rank":
+            seen = {"ins": ins, "upd": upd, "del": dele}
+        elif table not in HANDOVER_MAY_CHANGE or dele:
+            problems.append("dune.%s changed (ins %d upd %d del %d)" % (table, ins, upd, dele))
+    if seen != {"ins": want_ins, "upd": want_upd, "del": 0}:
+        problems.append("rank rows changed %s, expected inserts %d updates %d" % (seen, want_ins, want_upd))
+    if problems:
+        raise DeleteError("the hand-over did not do what the plan says: " + "; ".join(problems))
+
+
+def measure_delete(tx, manifest, baseline=None):
     """Compare what the DELETE statement really did (the transaction's own row counters) with the backup.
 
     The closure walk is a prediction; this is the measurement. Rows deleted per table must equal the
@@ -54,12 +102,10 @@ def measure_delete(tx, manifest):
         want_upd[t] = want_upd.get(t, 0) + n
     problems = []
     seen_del, seen_upd = {}, {}
-    for schema_name, table, ins, upd, dele, owner in tx.query(
-            "select s.schemaname, s.relname, s.n_tup_ins, s.n_tup_upd, s.n_tup_del, "
-            "coalesce((select o.relname from pg_class o join pg_namespace n on n.oid = o.relnamespace "
-            "          where o.reltoastrelid = s.relid and n.nspname = 'dune'), '') "
-            "from pg_stat_xact_all_tables s where s.n_tup_ins + s.n_tup_upd + s.n_tup_del > 0"):
-        ins, upd, dele = int(ins), int(upd), int(dele)
+    counters = read_counters(tx)
+    if baseline is not None:
+        counters = _since(counters, baseline)
+    for (schema_name, table), (ins, upd, dele, owner) in counters.items():
         if owner:
             # The out-of-line storage of a dune table (long values): its chunks go with the rows of
             # the table that owns it, so they are allowed exactly where that table's rows change.

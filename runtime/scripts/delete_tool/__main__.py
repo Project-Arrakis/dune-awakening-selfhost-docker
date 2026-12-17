@@ -442,7 +442,8 @@ def _delete_one_player(args, partition_checker, full_backup, prompt, interactive
         return 3
     players_dir = os.path.join(run, "players")
     parent = os.path.dirname(run)
-    all_actors = sorted({a for v in views for a in v["roots"]["actors"]})
+    all_actors = sorted({a for v in views for a in v["roots"]["actors"]}
+                        | {h["actor"] for v in views for h in v["roots"].get("handovers", [])})
     batch = {c["controller"] for v in views for c in v["plan"]["characters"]}
     plan_members = {}
     for v in views:
@@ -563,6 +564,8 @@ def _delete_one_player(args, partition_checker, full_backup, prompt, interactive
                     return stopped(3, "player %d of %d (%s)" % (i + 1, len(views), label))
                 info = {"account": roots["account"], "characters": sorted(roots["characters"]),
                         "controllers": sorted(c["controller"] for c in plan["characters"])}
+                if roots.get("handovers"):
+                    info["handovers"] = roots["handovers"]      # restore puts these rosters back (spec 4.6.1)
                 spec = [("actors", "id", roots["actors"]),
                         ("encrypted_player_state", "id", roots["characters"]),
                         ("encrypted_accounts", "id", [roots["account"]])]
@@ -581,6 +584,12 @@ def _delete_one_player(args, partition_checker, full_backup, prompt, interactive
                 state["players"][i].update(status="done" if code == 0 else
                                            "deleted-unverified" if code == 7 else "failed", code=code)
                 if code == 0:
+                    if info.get("handovers"):
+                        state["players"][i]["handed_to_server"] = [h["actor"] for h in info["handovers"]]
+                        _say("%d shared base(s) of %s now belong to the Server identity: %s (the roster before is in "
+                             "the backup's manifest; a restore of the player puts it back)" % (
+                                 len(info["handovers"]), label, ", ".join(str(h["actor"]) for h in info["handovers"])),
+                             err=False)
                     done_order.append(rel)
                     restore_order()
                     save()

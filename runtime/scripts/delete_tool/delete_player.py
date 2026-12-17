@@ -20,12 +20,12 @@ Two things only a player delete needs:
 import json
 import os
 
-from . import backup, closure, partition, plan_player, triggers
+from . import backup, closure, handover, partition, plan_player, triggers
 from .db import WriteTransaction  # noqa: F401  (kept for symmetry with delete_base)
 from .db import query_rows
 from .delete_base import (BackupInvalid, DeleteError, DeleteTransaction, PreflightRefused,  # noqa: F401
-                          _ownerless, _safe_rollback, measure_delete)
-from .restore import RestoreError, _check_partitions, _partitions_of, reach_tables
+                          _ownerless, _safe_rollback, measure_delete, measure_handover, read_counters)
+from .restore import RestoreError, _check_partitions, _partitions_of, handover_partitions, reach_tables
 
 
 def _read_manifest(backup_dir):
@@ -104,6 +104,9 @@ def delete_player(backup_dir, partition_checker=None, report=None, progress=None
         if (now["actors"] != actor_ids or sorted(now["characters"]) != sorted(info["characters"])
                 or now["account"] != account):
             raise PreflightRefused("the player changed since the backup: what a delete removes is different now")
+        if now["handovers"] != info.get("handovers", []):
+            raise PreflightRefused("the player changed since the backup: the shared bases that go to the server "
+                                   "or their rosters are different now")
         before = closure.collect_roots(tx, roots, fks)
         counts = {t: len(k) for t, k in before["deleted"].items() if k}
         ncounts = {"%s(%s)" % (t, ",".join(c)): len(k) for (t, c), k in before["nulled"].items()}
@@ -116,15 +119,25 @@ def delete_player(backup_dir, partition_checker=None, report=None, progress=None
         if any(k.split("(")[0] in ("placeables", "building_instances") for k in manifest["nulled_rows"]):
             raise PreflightRefused("another base's pieces or placeables point at this player's things: not deleted")
         ownerless_before, orphans_before = _ownerless(tx), _stored_orphans(tx)
-        partitions = _partitions_of(tx, by_table)
+        partitions = _partitions_of(tx, by_table) | handover_partitions(tx.query, now["handovers"])
         try:
             _check_partitions(partitions, checker)           # first write is next
         except RestoreError as exc:
             raise PreflightRefused(str(exc))
         progress["phase"] = "deleting"
+        baseline = None
+        if now["handovers"]:
+            # Spec 4.6.1 rule 1: before anything of the player is deleted, in this transaction.
+            before_handover = read_counters(tx)
+            try:
+                handover.apply(tx, now["handovers"])
+            except handover.HandoverError as exc:
+                raise PreflightRefused(str(exc))
+            measure_handover(tx, now["handovers"], before_handover)
+            baseline = read_counters(tx)
         tx.execute_update("delete from dune.encrypted_accounts where id = %d" % account)
         tx.execute_update("delete from dune.actors where id in (%s)" % ",".join(str(i) for i in actor_ids))
-        measure_delete(tx, manifest)
+        measure_delete(tx, manifest, baseline)
         still = closure.count_present(tx, before["deleted"])
         if still:
             raise DeleteError("backed-up rows are still present after the delete: " + ", ".join(

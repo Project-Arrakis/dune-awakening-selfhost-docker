@@ -55,15 +55,22 @@ def entry(plan, roots, query=None):
         "blocks": list(roots["blocks"]),
         "notices": list(roots["notices"]),
         "guild_disbands": list(roots.get("guild_disbands", [])),
+        "handovers": [{"actor": h["actor"], "owner": h["owner"], "with": list(h.get("with", [])),
+                       "roster": h["roster"]} for h in roots.get("handovers", [])],
     }
 
 
 def plan_hash(entries):
     """Eight hex characters over what a delete would remove: accounts, characters with their state,
     the actors, and the blocks."""
-    keep = sorted(({k: e[k] for k in ("account", "characters", "actors_sha", "blocks", "guild_disbands",
-                                         "last_login", "guilds", "active")} for e in entries),
-                  key=lambda e: (e["account"] or 0, json.dumps(e, sort_keys=True)))
+    keep = []
+    for e in entries:
+        d = {k: e[k] for k in ("account", "characters", "actors_sha", "blocks", "guild_disbands",
+                               "last_login", "guilds", "active")}
+        if e.get("handovers"):              # only when there is one, so a plan without keeps its old hash
+            d["handovers"] = e["handovers"]
+        keep.append(d)
+    keep.sort(key=lambda e: (e["account"] or 0, json.dumps(e, sort_keys=True)))
     return hashlib.sha256(json.dumps(keep, sort_keys=True).encode("utf-8")).hexdigest()[:8]
 
 
@@ -71,16 +78,19 @@ def step_digest(plan, roots):
     """What one player's step re-checks right before its backup: the same account, characters (state and
     exact last login), actors and no block. Guild membership is checked by the guild step itself."""
     chars = sorted([c["character_id"], c["state"], c["last_login"]] for c in plan["characters"])
-    return hashlib.sha256(json.dumps([roots["account"], chars, roots["actors"], roots["blocks"]],
-                                     sort_keys=True).encode("utf-8")).hexdigest()
+    parts = [roots["account"], chars, roots["actors"], roots["blocks"]]
+    if roots.get("handovers"):
+        parts.append(roots["handovers"])
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode("utf-8")).hexdigest()
 
 
 def _row(e):
     c = e["counts"]
-    return "  %-18s %-7s last login %-10s  bases %d  vehicles %d  stored %d  loose %d  guild %s" % (
+    return "  %-18s %-7s last login %-10s  bases %d  vehicles %d  stored %d  loose %d  guild %s%s" % (
         e["label"], "Active" if e["active"] else "Deleted", e["last_login"] or "never",
         c.get("bases", 0), c.get("vehicles", 0), c.get("stored", 0), c.get("loose", 0),
-        ",".join(str(g) for g in e["guilds"]) or "-")
+        ",".join(str(g) for g in e["guilds"]) or "-",
+        "  TO SERVER %d" % len(e["handovers"]) if e.get("handovers") else "")
 
 
 def render(entries, selection=()):
@@ -90,6 +100,10 @@ def render(entries, selection=()):
     lines = []
     for e in entries:
         lines += ["NOTICE %s: %s" % (e["label"], n) for n in e["notices"]]
+        lines += ["TO SERVER %s: base %d stays, owner %d goes to rank 2, the Server identity becomes owner; "
+                  "roster before %s" % (e["label"], h["actor"], h["owner"],
+                                        ",".join("%d:%d" % (p, r) for p, r in h["roster"]))
+                  for h in e.get("handovers", [])]
     if active:
         lines.append("%d ACTIVE player(s) will be deleted:" % len(active))
         lines += [_row(e) for e in active]
@@ -105,10 +119,12 @@ def render(entries, selection=()):
     if guilds:
         lines.append("%d guild(s) will be disbanded first, in their own steps (restored last): %s"
                      % (len(guilds), ", ".join(str(g) for g in guilds)))
+    shared = sum(len(e.get("handovers", [])) for e in entries)
     lines.append("PLAN SUMMARY: %d players (%d Active, %d Deleted), %d bases, %d vehicles, %d stored vehicles, "
-                 "%d loose placeables, %d guilds disbanded%s, plan hash %s" % (
+                 "%d loose placeables, %d guilds disbanded%s%s, plan hash %s" % (
                      len(active) + len(deleted), len(active), len(deleted), total["bases"], total["vehicles"],
                      total["stored"], total["loose"], len(guilds),
+                     ", %d shared base(s) to the server" % shared if shared else "",
                      "".join("; " + n for n in selection), plan_hash(entries)))
     return lines
 

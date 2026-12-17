@@ -24,7 +24,7 @@ import json
 import os
 import re
 
-from . import backup, closure, db, partition, schema, triggers
+from . import backup, closure, db, handover, partition, schema, triggers
 from .db import WriteTransaction
 
 
@@ -66,6 +66,20 @@ def _partitions_from(query, actors):
             "select partition_id from dune.world_partition where dimension_index in (%s)"
             % ",".join(str(d) for d in sorted(dims))))
     return ids
+
+
+def handover_partitions(query, entries):
+    """Partitions that could be running the surviving bases a hand-over changes (spec 4.6.1): the
+    restore changes their rosters, so the stopped-partition rule covers them too. A base that no longer
+    exists adds nothing."""
+    if not entries:
+        return set()
+    rows = query("select partition_id, dimension_index from dune.actors where id in (%s)"
+                 % ",".join(str(int(e["actor"])) for e in entries))
+    if not rows:
+        return set()
+    return _partitions_from(query, [{"partition_id": None if p in ("", None) else p,
+                                     "dimension_index": None if d in ("", None) else d} for p, d in rows])
 
 
 def _check_partitions(ids, checker):
@@ -115,7 +129,8 @@ def _validate_layout(manifest, rows_by_table, nulled, fks):
 # the map's markers are cleared): rows of these whose parent is gone are skipped and reported, never
 # a reason to refuse the whole restore. Guild rows are NOT here: a guild is restored first.
 SKIPPABLE = frozenset({"player_markers", "landsraad_task_player_contributions",
-                       "landsraad_task_progress_player", "dungeon_completion_players"})
+                       "landsraad_task_progress_player", "dungeon_completion_players",
+                       "permission_actor_rank"})        # a base removed since the delete takes its rank rows
 
 
 _KEY_TEXT = re.compile(r"[A-Za-z0-9_.:\- ]{0,100}")
@@ -200,6 +215,8 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
             partitions = partitions_of_roots(actors) if actors else set()
         else:
             partitions = _partitions_of(tx, rows_by_table)
+        shared = manifest.get("player", {}).get("handovers") if isinstance(manifest.get("player"), dict) else None
+        partitions = set(partitions) | handover_partitions(tx.query, shared)
         for table, column, ids in roots:
             present = tx.query("select count(*) from dune.%s where %s in (%s)" % (
                 table, column, ",".join(str(int(i)) for i in ids)))[0][0]
@@ -213,6 +230,8 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
                     raise RestoreError("this player has logged in again (account %s exists for the same "
                                        "identity): delete that account first, then restore" % again[0][0])
         _check_partitions(partitions, checker)          # first write is next
+        if shared:
+            handover.lock(tx, shared)                   # the Console's roster lock, held to the commit
         dropped = _drop_rows_of_vanished_parents(tx, fks, rows_by_table)
         if dropped and report is not None:
             report.extend("skipped %d row(s) of %s: the row they belong to no longer exists" % (n, t)
@@ -239,6 +258,13 @@ def restore(directory, partition_checker=None, fk_edges=None, report=None):
         if counts != want or ncounts != manifest["nulled_rows"]:
             raise RestoreError("restored closure differs from the backup: %s %s vs %s %s"
                                % (counts, ncounts, want, manifest["nulled_rows"]))
+        if shared:                                      # spec 4.6.1 rule 5: the rosters go back as they were
+            try:
+                notes = handover.reverse(tx, shared)
+            except handover.HandoverError as exc:
+                raise RestoreError(str(exc))
+            if report is not None:
+                report.extend(notes)
         _check_partitions(partitions, checker)          # again, right before the commit
         tx.commit()
         return {t: len(k) for t, k in inserted.items()}
