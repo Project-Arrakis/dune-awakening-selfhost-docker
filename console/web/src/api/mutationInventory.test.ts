@@ -24,7 +24,7 @@ export function mutatingFunctions(files: Record<string, string>): string[] {
         ?? line.match(/^export (?:async )?function ([A-Za-z0-9_]+)/)?.[1]
         ?? line.match(/^export const ([A-Za-z0-9_]+)\s*=\s*(?:async\s*)?\(/)?.[1];
       if (name) current = name;
-      if (current && /\b(post|put|patch|del|postForm)\s*[<(]|method:\s*["'](POST|PUT|PATCH|DELETE)["']/i.test(line)) found.add(`${module}.${current}`);
+      if (current && /\b(post|put|patch|del|postForm|giveRequest)\s*[<(]|method:\s*["'](POST|PUT|PATCH|DELETE)["']/i.test(line)) found.add(`${module}.${current}`);
     }
   }
   return [...found].sort();

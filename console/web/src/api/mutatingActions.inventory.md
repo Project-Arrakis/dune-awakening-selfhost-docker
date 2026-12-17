@@ -103,6 +103,7 @@
 | `discordHostedBotApi.startAutoInvite` | one-off | unaudited |
 | `encryptedApi.setEnabled` | settings | unaudited |
 | `exchange.saveConfig` | settings | unaudited |
+| `give.giveRequest` | one-off | unaudited |
 | `guilds.addMember` | one-off | unaudited |
 | `guilds.demote` | destructive | unaudited |
 | `guilds.disband` | destructive | unaudited |

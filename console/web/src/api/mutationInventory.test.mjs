@@ -9,7 +9,7 @@ import inventory from "./mutationInventory.json";
 const sourceRoot = fileURLToPath(new URL("../", import.meta.url));
 const transportFile = join(sourceRoot, "api", "client.ts");
 const writeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-const helperMethods = new Map([["post", "POST"], ["put", "PUT"], ["patch", "PATCH"], ["del", "DELETE"], ["apiUpload", "POST"]]);
+const helperMethods = new Map([["post", "POST"], ["put", "PUT"], ["patch", "PATCH"], ["del", "DELETE"], ["apiUpload", "POST"], ["giveRequest", "POST"]]);
 const requestHelpers = new Set(["api", "apiDownload", "fetch"]);
 
 function requestMethod(call, source) {
