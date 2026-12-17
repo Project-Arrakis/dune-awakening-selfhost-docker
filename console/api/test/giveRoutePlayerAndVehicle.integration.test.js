@@ -344,7 +344,7 @@ test("real HTTP: asList gives one plain item to an online player through the lis
 
 test("real HTTP: a refused unified player give with a history scope records the failure in the admin history (#1738)", async (t) => {
   await withServer(t, async ({ call, root }) => {
-    const answer = await call("POST", "/api/give", { ...give(OFFLINE, [{ itemId: "ScrapMetal", quantity: 9999 }]), historyScope: "admin-tools", historyFriendly: "Hydrate All" });
+    const answer = await call("POST", "/api/give", { ...give(OFFLINE, [SCRAP, { itemId: "not a valid id!!", quantity: 1 }]), historyScope: "admin-tools", historyFriendly: "Hydrate All" });
     assert.notEqual(answer.status, 200);
     const history = readFileSync(join(root, "runtime/generated/admin-command-history.tsv"), "utf8");
     assert.match(history, /Hydrate All\tplayers\.give-items\tfailed/);
