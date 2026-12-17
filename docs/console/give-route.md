@@ -1,6 +1,6 @@
 # The unified give route and the shared capacity decision
 
-Fork issue #1702 (part of the give refactor, #1615). Two separate changes ship together: one internal decision for "does this fit", and one new route, `POST /api/give`.
+Fork issue #1702 (part of the give refactor, #1615). Two separate changes ship together: one internal decision for "does this fit", and one new route, `POST /api/give`. Fork issue #1734 adds a player target, a typed Storage target and the vehicle cargo hold fix to the same route.
 
 ## One capacity decision
 
@@ -28,10 +28,10 @@ Some backpack rows store 0 or -1 for slots and volume. The screen shows 40 slots
 
 ## `POST /api/give`
 
-One route, with the target in the body. Version 1:
+One route, with the target in the body:
 
-- Targets: `baseContainer` (`baseId`, `containerId`) and `storage` (`storageId`). There is no player target; the player give routes stay.
-- Modes: `give` takes a list of items, `fill` and `add` take exactly one. A Storage `give` takes one item per call in this version (the Storage tab has no batch write). `add` is for base containers.
+- Targets: `baseContainer` (`baseId`, `containerId`), `storage` (`actorId`, a placeable chest or a vehicle; `storageId` is the old name for the same thing) and `player` (`playerId`, give only).
+- Modes: `give` takes a list of items, `fill` and `add` take exactly one. A Storage `give` takes one item per call in this version (the Storage tab has no batch write). `add` is for base containers. A player target takes `give` only (1 to 25 items); `fill` and `add` are refused with a 400.
 - No dry run.
 
 ```json
@@ -52,20 +52,59 @@ The route reads the body, then runs the matching old route's handler with the bo
 | `add`, `baseContainer` | `…/items` | `ADD ITEM TO CONTAINER` | `bases:add-item` |
 | `give`, `storage` | `POST /api/storage/{storageId}/give-item` | `GIVE ITEM TO STORAGE` | `storage:mutate` |
 | `fill`, `storage` | `POST /api/storage/{storageId}/fill-item` | `FILL ITEM TO STORAGE` | `storage:mutate` |
+| `give`, `player`, one item with an `itemId` | `POST /api/players/{playerId}/give-item-id` | none | `players:give-item` |
+| `give`, `player`, one item with an `itemName` | `POST /api/players/{playerId}/give-item` | none | `players:give-item` |
+| `give`, `player`, two or more items | `POST /api/players/{playerId}/give-items` | none | `players:give-item` |
 
 As with the old routes, items given or filled into storage appear in the game only after the owning map restarts.
 
 **A base container `give` is always the batch.** It never clamps: a quantity that does not fit is refused as a whole, with nothing given. The old single-item `give-item` route clamps (it gives what fits and reports `clamped`). A caller that moves from `give-item` to `/api/give` and relied on the clamp gets a refusal instead; send a smaller quantity, or use `fill` for "as much as fits".
 
+### A Storage target says what it resolved (fork issue #1734)
+
+A Storage target is an actor id. A bare number cannot be told from an inventory id by looking at it: on a live copy the same number was a chest's inventory id and the actor id of a loose Storage-tab box. So the write says what it resolved, in `result.target`: `{ actorId, kind, name, class }`, where `kind` is `placeable` or `vehicle`, `name` is the name the Storage tab lists, and `class` is the building type of a placeable or the class of a vehicle. A caller who meant another container sees the mismatch in the answer.
+
+The request can say what it expects, and a mismatch is **refused with nothing written**:
+
+- `expect`: `placeable` or `vehicle`. Another kind is refused (`Storage target 738 is a placeable, not a vehicle.`).
+- `expectName`: the name the target must have. Case and runs of spaces are ignored. Another name is refused.
+
+What is refused and what is only echoed:
+
+| | Refused (nothing written) | Only echoed |
+|---|---|---|
+| An actor that is no Storage container at a base and no vehicle (a player's backpack, a refinery, a generator, an ownerless chest, a ghost) | yes, as before | |
+| `expect` or `expectName` that do not match | yes | |
+| `actorId` and `storageId` both sent and different | yes | |
+| A vehicle with no cargo hold (`inventory_type` 0), or with more than one | yes | |
+| An inventory id sent as if it were an actor id, when a Storage container happens to have that actor id | | yes: the write goes to that actor and the answer names it |
+
+**A vehicle's cargo hold.** A vehicle's actor owns several inventories: the cargo hold is `inventory_type` 0, and the per-component holds are `inventory_type` NULL with no capacity. The Storage give and fill used to take the lowest inventory id of the actor, which could be a component hold. On a database with the column they now take only `inventory_type` 0. A database without the column keeps the old pick. Nothing already in a component hold is moved.
+
+### A player target (fork issue #1734)
+
+`give` to a player runs the old player routes' own code, and the route picks the delivery path with their rules. The answer says which one it used in `delivery`:
+
+| `delivery` | Meaning |
+|---|---|
+| `database` | The Console wrote the item row in the player's backpack (all or nothing for a list). Graded items, ranked schematics and pre-augmented items take this path, and so does a plain item for an offline player in a list. Some of these need the player to log in again before the item shows. |
+| `live` | The Console asked the game to give the item. Checked against the backpack first, best effort and without a lock (see "Live grants"). |
+| `queued` | One plain item with no grade and no augments is queued as a game command and answered with `202` and a task, whatever the player's online state. |
+| `mixed` | A list whose items took different paths. Each entry of `results` carries its own `delivery`. |
+
+The old player routes ask for no confirmation phrase, so this target asks for none. A `confirmation` key is ignored. There is no player fill: a player has no container to fill, and `fill` and `add` return `400`. A list is checked as a whole before anything is written or sent: one bad item, or a set that does not fit the backpack, refuses all of it with `Nothing was granted.` The Care Package and the add-on item grant API grant items through their own code and are not part of this route (see "Known limits").
+
 ### Authorization
 
-The route is gated on its own action, `bases:unified-give`, and then on the action in the last column. It can only narrow access: a principal needs both. The shipped owner and admin policies grant both through `*` and `bases:*`/`storage:*`. A policy that lists actions one by one (a saved `iam-policies.json` replaces the defaults) does not contain `bases:unified-give` and cannot use the new route until the operator adds it; the old routes keep working for that policy. The name shares no prefix with `bases:give-item`, `bases:fill-item` or `bases:add-item`, so a `bases:give-item*` wildcard does not grant it by accident.
+The route is gated on its own action, `bases:unified-give`, and then on the action in the last column (`players:give-item` for a player target). It can only narrow access: a principal needs both. The shipped owner and admin policies grant both through `*` and `bases:*`/`storage:*`. A policy that lists actions one by one (a saved `iam-policies.json` replaces the defaults) does not contain `bases:unified-give` and cannot use the new route until the operator adds it; the old routes keep working for that policy. The name shares no prefix with `bases:give-item`, `bases:fill-item` or `bases:add-item`, so a `bases:give-item*` wildcard does not grant it by accident.
 
 ## The old routes
 
-The six routes below keep working unchanged and are deprecated:
+The nine routes below keep working unchanged and are deprecated:
 
-`POST …/containers/{placeableId}/give-item`, `give-items`, `fill-item`, `POST …/containers/{placeableId}/items`, `POST /api/storage/{storageId}/give-item`, `POST /api/storage/{storageId}/fill-item`.
+`POST …/containers/{placeableId}/give-item`, `give-items`, `fill-item`, `POST …/containers/{placeableId}/items`, `POST /api/storage/{storageId}/give-item`, `POST /api/storage/{storageId}/fill-item`, and (since #1734) `POST /api/players/{playerId}/give-item`, `give-item-id` and `give-items`.
+
+A saved policy that lists actions one by one needs `players:give-item` and `bases:unified-give` to use a player target. The old player routes keep needing only `players:give-item`.
 
 Each answers (for a caller who is signed in and allowed to use it) with the RFC 9745 `Deprecation` header (a date, the day this shipped) and `Link: </api/give>; rel="successor-version"`. There is no `Sunset` header: that promise needs a date the operator has not set.
 
@@ -75,6 +114,7 @@ They are removed only after two releases and 90 days with a call count of zero a
 
 Each call to an old route adds one to a counter. The counter holds, per route, the number of calls and the time of the first and last call. It never holds a request body, an item, a player, a base, a user or an address. It is kept in `runtime/generated/give-route-calls.json`, written in batches (every 30 seconds while calls come in, and when the Console stops), through the same atomic writer as the other Console stores.
 
+- A counter file written by the release before #1734 has no entry for the three player routes; they start at zero and the other counts are kept.
 - A missing file starts at zero. A file that cannot be read is moved aside as `give-route-calls.json.corrupt-<time>`, a warning is logged, and counting starts again from zero.
 - A folder that cannot be written is a warning in the log (once per run of failures) and the counts stay in memory. A counter that fails never fails a give.
 - `GET /api/give/route-calls` shows the counts, whether they are saved (`persisted`) and the last write error. It needs `server:read`.
