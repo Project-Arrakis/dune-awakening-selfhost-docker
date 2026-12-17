@@ -1671,15 +1671,16 @@ async function handleApi(req, res, path) {
   // resolve to a different (or newly revoked) key than the first one did.
   req.authApiKey = bearer?.key || null;
 
-  const action = actionForRoute(path, req.method);
+  let action = actionForRoute(path, req.method);
   // A key gets its own answer for a route the console does not know: the
   // account message below sent key owners looking at the wrong thing.
   if (bearer && !action) return apiKeyDenials.refuse(req, res, json, bearer.key, null);
   // The unified give route lets in a principal with its own action or with one of the specific actions its modes narrow to
-  // (fork issue #1738: a policy saved before the route existed must keep working on the pages that call it); the specific
-  // action is still required inside the handler (requireAction), and an explicit Deny of the route's own action still refuses.
-  const gateAction = action === GIVE_ROUTE_ACTION ? (unifiedGiveEntryAction(session, bearer?.key) || action) : action;
-  if (!action || !evaluate(session, gateAction)) {
+  // (fork issue #1738: a policy saved before the route existed must keep working on the pages that call it). The gate below then
+  // checks that action; the specific action the mode needs is still required inside the handler (requireAction), and an
+  // explicit Deny of the route's own action still refuses (unifiedGiveEntryAction returns null, the route's own action is checked).
+  if (action === GIVE_ROUTE_ACTION) action = unifiedGiveEntryAction(session, bearer?.key) || action;
+  if (!action || !evaluate(session, action)) {
     return json(res, 403, { error: "Your account does not have permission to access this resource." });
   }
   if (resolveSessionTier(session) === "player") {
@@ -1691,8 +1692,8 @@ async function handleApi(req, res, path) {
   // settings:* and database:* are denied inside allows(), so a key can never
   // reach the routes below that mint, list or revoke keys.
   if (bearer) {
-    if (!apiKeys.allows(bearer.key, gateAction)) {
-      return apiKeyDenials.refuse(req, res, json, bearer.key, gateAction);
+    if (!apiKeys.allows(bearer.key, action)) {
+      return apiKeyDenials.refuse(req, res, json, bearer.key, action);
     }
     apiKeys.recordUse(bearer.key.id, remoteIpOf(req));
   }
