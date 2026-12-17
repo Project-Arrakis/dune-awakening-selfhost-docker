@@ -129,7 +129,7 @@ Building-set patents with Preview, Building Set, Item ID, group, Requires (DLC o
 
 ## Customizations tab
 
-Grant complete cosmetic sets (**Grant All Sets** or one set) or individual variants and swatches, by token delivery; Halloween 2026 cosmetics unlock directly and need the player fully offline. What Available / Pending / Delivered / Unlocked mean, and the skip rules: [customization-unlocks.md](customization-unlocks.md). `GET …/customizations`; `POST …/customizations/grant` (`players:grant`).
+Grant complete cosmetic sets (**Grant All Customizations** or one set) or individual variants and swatches, by token delivery; Halloween 2026 cosmetics unlock directly and need the player fully offline. What Available / Pending / Delivered / Unlocked mean, and the skip rules: [customization-unlocks.md](customization-unlocks.md). `GET …/customizations`; `POST …/customizations/grant` (`players:grant`).
 
 ## Skills tab
 
@@ -168,6 +168,8 @@ If the fourth trial is already complete and the third ability slot is locked, ch
 - **Category selector**: an icon rail with All Categories plus the game's Story, Contracts, Codex and Tutorial pictures. Nothing is selected by default, so all four boxes show; choosing one shows only that box and opens it.
 - **Filter** (name, ID, status or dependency) keeps each matching entry with its parents and children. Curly apostrophes in game titles match a typed straight apostrophe.
 - Columns: Name (expandable tree), Type, ID, Depends On, Status (`/ Pending Reward` when applicable), Tags, Result, Action.
+- **Complete** updates progress and known unlocks. When a step grants recipes, Result shows how many were granted and how many the game kept locked. XP, Solaris and inventory items are excluded.
+- **Contract Reset** clears completion flags and keeps learned skills, including those shared by multiple contracts. Result tells you when there was no progress to reset.
 - **Contract titles**: contract rows show the game's own title from `contract_titles` in `runtime/data/journey-tags.json`, falling back to a name derived from the contract id.
 - **Tags**: the number of journey tags the entry carries (`-` for Tutorial). A contract with no known tags is shown **Read-only** (hover: the game manages related rewards, schematics, and tags). Completing an entry sets the tags of it and everything under it from `journey_node_tags`, falling back to the tags on the game's journey card for a node that map has no entry for.
 

@@ -107,6 +107,8 @@ const FILL_ONLY_CASES = [
   ["to-capacity-volume-limited", "volumeLimited", SCRAP(0)],
   ["to-capacity-volume-no-room", "volumeNoRoom", SCRAP(0)],
   ["to-capacity-full-slots", "fullSlots", SCRAP(0)],
+  // Storage tab: hits the per-operation row limit. Base container: refused, because a container with no slot limit and
+  // no volume limit has no measurable capacity (upstream rule, taken in the upstream sync).
   ["to-capacity-unlimited-hits-row-limit", "unlimited", SCRAP(0)],
   ["to-capacity-no-catalog-volume", "roomy", { templateId: NO_VOLUME_ITEM, quantity: 0 }],
   ["to-capacity-typed-container-refuses-spicesand", "typed", { templateId: "SpiceSand", quantity: 0, itemVolume: 0.15 }]

@@ -33,7 +33,7 @@ import * as duneDb from "./duneDb.js";
 import { addSafetyFromProbe } from "./baseContainerAddSafety.js";
 import { audit, installAuditShutdownHooks, recordAdminHistory } from "./audit.js";
 import { redact } from "./redact.js";
-import { buildingUnlockStatus, buildingUnlockStatusOf, customizationGrantGroups, customizationGrantStatus, customizationsListAnswer, isBuildingUnlockItem, isCustomizationGrantItem, itemRequiresDatabaseGrant, listBuildingUnlockItems, planBulkBuildingUnlockGrant, listCatalogItems, listCustomizationGrantItems, planCustomizationGrant, resolveCatalogItem, resolveContainerCatalogItem, resolveItemVolume } from "./adminCatalog.js";
+import { buildingUnlockStatus, buildingUnlockStatusOf, customizationGrantStatus, customizationsListAnswer, isBuildingUnlockItem, isCustomizationGrantItem, itemRequiresDatabaseGrant, listBuildingUnlockItems, planBulkBuildingUnlockGrant, listCatalogItems, listCustomizationGrantItems, planCustomizationGrant, resolveCatalogItem, resolveContainerCatalogItem, resolveItemVolume } from "./adminCatalog.js";
 import { buildBroadcastCommand, buildShutdownBroadcastCommand, publishCarePackageWhisper, publishServerCommand } from "./rmq.js";
 import { clearCarePackageHistory, enableCarePackage, ensureCarePackageServerPersona, grantEligibleCarePackages, grantCarePackage, retryCarePackageGrant, runCarePackageAutoScan, maintainCarePackageHistory, saveCarePackageConfig, carePackageCapabilities, carePackageConfig, carePackageEligiblePlayers, carePackageHistory } from "./carePackage.js";
 import { readJsonBody, readMultipartForm, readRawBody, streamRequestToFile } from "./httpSafety.js";
@@ -8239,8 +8239,7 @@ async function baseContainerGiveItemRoute(req, res, path) {
   if (baseDeletePending(baseId)) return json(res, 409, { error: BASE_DELETE_PENDING_MESSAGE });
   if (await baseBackedUp(baseId)) return json(res, 409, { error: BASE_BACKED_UP_MESSAGE });
   return directDbMutation(req, res, "bases.container-give-item", "GIVE ITEM TO STORAGE", async (body) => {
-    // Any catalog item (issue 1615 item b): resolveContainerCatalogItem() refuses an id the catalog does not carry and
-    // the items the picker hides; a type-restricted container's own list is checked in the write layer.
+    // The locked destination determines the allowed item list and capacity limits.
     const resolved = resolveContainerCatalogItem(config.repoRoot, body);
     const itemVolume = resolved.volume || resolveItemVolume(config.repoRoot, resolved.itemId);
     return duneDb.giveItemToBaseContainer(db, baseId, placeableId, { ...body, templateId: resolved.itemId, itemVolume });
@@ -9050,18 +9049,18 @@ async function customizationGrantRoute(req, res, path) {
 
   try {
     const catalog = listCustomizationGrantItems(config.repoRoot);
-    const groups = new Set(customizationGrantGroups(config.repoRoot).map((group) => group.id));
     let selected;
     if (body.itemId) {
-      const resolved = resolveCatalogItem(config.repoRoot, { itemId: body.itemId });
-      if (!isCustomizationGrantItem(resolved) || !catalog.some((item) => item.itemId === resolved.itemId)) {
-        throw new Error("Select a verified entry from the Customizations catalog.");
-      }
-      selected = catalog.filter((item) => item.itemId === resolved.itemId);
+      // Resolve only against this build's grantable cosmetics, including
+      // tokens that intentionally have no general Give Item entry.
+      const item = catalog.find((entry) => entry.itemId === body.itemId);
+      if (!item || !isCustomizationGrantItem(item)) throw new Error("Select a verified entry from the Customizations catalog.");
+      selected = [item];
     } else if (body.groupId === "all") {
       selected = catalog;
-    } else if (groups.has(String(body.groupId || ""))) {
+    } else if (body.groupId) {
       selected = catalog.filter((item) => item.groupId === body.groupId);
+      if (!selected.length) throw new Error("Select a verified customization group.");
     } else {
       throw new Error("Select a verified customization group.");
     }

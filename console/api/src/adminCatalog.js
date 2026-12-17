@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { supportsBloodAndIce } from "./services/installedGameBuild.js";
+import { installedWorldBuild, supportsBloodAndIce } from "./services/installedGameBuild.js";
 import { typedContainerListsItem } from "./duneDb/typedContainerRules.js";
 
 const adminItemsCache = new Map();
@@ -304,8 +304,22 @@ export function isBuildingUnlockItem(item = {}) {
     String(item.source || "").toLowerCase() === "buildingsets";
 }
 
+// DT_BaseItems_BuildingSets in 1.6.05.0 lists these two placeholders,
+// without verified building-set unlocks. Keep them outside the grant catalog.
+const BUILD_16050 = 2205802;
+const UNFINISHED_PATENTS = [
+  ["MTX_Movie_Props_Patent", "XX_Movie_Props NAME"],
+  ["MTX_Painting_Pack_1_Patent", "XX_Painting Pack 1 Patent NAME"]
+];
+
 export function listBuildingUnlockItems(repoRoot) {
   const { items } = loadAdminItemsCatalog(repoRoot);
+  const previews = installedWorldBuild(repoRoot) >= BUILD_16050
+    ? UNFINISHED_PATENTS.filter(([id]) => !items.some(item => item.id === id)).map(([id, name]) => ({
+      ...normalizeItem({ id, name, category: "buildings", source: "BuildingSets" }, repoRoot),
+      group: "Experimental", experimental: true, readOnly: true
+    }))
+    : [];
   return items
     .filter(isBuildingUnlockItem)
     .map((item) => ({
@@ -313,6 +327,7 @@ export function listBuildingUnlockItems(repoRoot) {
       group: buildingUnlockGroup(item),
       experimental: buildingUnlockIsExperimental(item)
     }))
+    .concat(previews)
     .sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.itemId.localeCompare(b.itemId));
 }
 
@@ -341,7 +356,7 @@ export function planBulkBuildingUnlockGrant(items, statusOf) {
   return { toGrant, alreadyHave, experimental };
 }
 
-export function listCustomizationGrantItems(repoRoot) {
+function standardCustomizationItems(repoRoot) {
   const { items } = loadAdminItemsCatalog(repoRoot);
   return CUSTOMIZATION_GROUPS.flatMap((group) => items
     .filter(isCustomizationGrantItem)
@@ -350,13 +365,12 @@ export function listCustomizationGrantItems(repoRoot) {
     .sort((a, b) => a.group.localeCompare(b.group) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.itemId.localeCompare(b.itemId));
 }
 
+export function listCustomizationGrantItems(repoRoot) {
+  return customizationCatalog(repoRoot).rows.filter((item) => !item.readOnly);
+}
+
 export function customizationGrantGroups(repoRoot) {
-  const items = listCustomizationGrantItems(repoRoot);
-  return CUSTOMIZATION_GROUPS.map(({ id, name }) => ({
-    id,
-    name,
-    count: items.filter((item) => item.groupId === id).length
-  }));
+  return customizationCatalog(repoRoot).groups.filter((group) => !group.readOnly);
 }
 
 // runtime/data/customization-unlocks.json maps each cosmetic item (a token that unlocks cosmetics) to the customization ids it unlocks,
@@ -462,20 +476,97 @@ export function grantSkipOptions(body) {
   return { single: Boolean(body?.itemId) };
 }
 
-// The answer of GET /api/players/{playerId}/customizations. state is playerCustomizationGrantState(); library is null when the
-// character has no customization library (libraryAvailable false), and libraryCount counts distinct lower-cased ids.
+// Exact token IDs verified against DT_ItemTableCustomizations in world build
+// 2205802. Some have no general inventory entry. Keep those scoped to this set.
+const DECEMBER_CUSTOMIZATIONS = [
+  ["DLC_B1C2_Renegade_Light_Set", "Renegade"],
+  ["DLC_B1C2_WaterCrisis_Social_outfit_Set", "Water Crisis"],
+  ["DLC_B1C2_ScrapGlassKnife_Variant", "December 2026"],
+  ["WaterShipperLight", "Water Shipper"],
+  ["MTX_B1C4_WaterS_Light_Orni_Variant", "Water Shipper"],
+  ["MTX_PS_Swatch", "PlayStation"],
+  ["MTX_Xbox_Swatch", "Xbox"],
+  // Reuse the general catalog names where available.
+  ["DLC_B1C2_Atreides_Stillsuit_Set", "Atreides"],
+  ["DLC_B1C2_Harkonnen_Stillsuit_Set", "Harkonnen"],
+  ["DLC_B1C2_DunePart3_Stillsuit1_Set", "Dune: Part Three"],
+  ["DLC_B2C2_DunePart3_Stillsuit2_Set", "Dune: Part Three"],
+  ["DLC_B3C3_DunePart3_Stillsuit3_Set", "Dune: Part Three"],
+  ["MTX_AtreFormalSetVariant_Bottom", "Atreides Officer"],
+  ["MTX_AtreFormalSetVariant_Footwear", "Atreides Officer"],
+  ["MTX_AtreFormalSetVariant_Gloves", "Atreides Officer"],
+  ["MTX_AtreFormalSetVariant_Top", "Atreides Officer"],
+  ["MTX_DesertMechanicSetVariant_Bottom", "Desert Mechanic"],
+  ["MTX_DesertMechanicSetVariant_Top", "Desert Mechanic"],
+  ["MTX_DesertMechanicSetVariant_Gloves", "Desert Mechanic"],
+  ["MTX_DesertMechanicSetVariant_Headwear", "Desert Mechanic"],
+  ["MTX_DesertMechanicSetVariant_Footwear", "Desert Mechanic"],
+  ["MTX_Community16_Swatch", "Community"],
+  // Native names from the December item table. The two Karpov entries
+  // share a display name, but unlock different customization IDs.
+  ["DLC_B1C2_EF_Light_Armor_Set", "Defiant", "Defiant Light Armor"],
+  ["DLC_B1C2_EF_Heavy_Armor_Set", "Defiant", "Defiant Heavy Armor"],
+  ["DLC_B1C2_Fremen_Light_Armor_Set", "Dervish", "Dervish Raiment"],
+  ["DLC_B1C2_Movie_Fremen_Heavy_Set", "Dervish", "Dervish Warplate"],
+  ["DLC_B1C2_EF_Swatch", "Defiant", "Defiant Universal Swatch"],
+  ["DLC_B1C2_MovieProps_Swatch", "Residence", "Residence Universal Swatch"],
+  ["DLC_B1C2_Harkonnen_Pilot_Helmet", "Harkonnen", "Interceptor Helmet"],
+  ["MTX_Fremen_Drillshot", "Dervish", "Dervish Karpov"],
+  ["MTX_Fremen_Rifle_Variant", "Dervish", "Dervish Karpov"],
+  ["MTX_Metal_Freemen_Dual_Daggers", "Dervish", "Dervish Twin Blades"],
+  ["MTX_EF_Lasgun", "Defiant", "LS47 Defiant Lasgun"],
+  ["MTX_Hoyts_Sword", "December 2026", "Divided Loyalty"],
+  ["MTX_EF_Sword", "Defiant", "Defiant Service Sword"],
+  // New in 1.6.05.0. Keep these out of the general item delivery catalog.
+  ["MTX_Manta_Light_Orni_Variant", "Manta", "Manta Scout Ornithopter"],
+  ["MTX_Manta_Swatch", "Manta", "Manta Universal Swatch"],
+  ["MTX_Scytale_Dirk_Variant", "December 2026", "Final Courtesy"]
+];
+
+// GET and POST use the same server-selected list. An older or unverified
+// installation can still browse December without queuing unsupported tokens.
+function customizationCatalog(repoRoot, unlocks = loadCustomizationUnlocks(repoRoot)) {
+  const rows = standardCustomizationItems(repoRoot);
+  const groups = CUSTOMIZATION_GROUPS.map(({ id, name }) => ({
+    id, name, count: rows.filter((item) => item.groupId === id).length
+  }));
+  const { byId } = loadAdminItemsCatalog(repoRoot);
+  const readOnly = !(installedWorldBuild(repoRoot) >= BUILD_16050 &&
+    DECEMBER_CUSTOMIZATIONS.every(([id]) => unlocks.has(id.toLowerCase())));
+  const group = { id: "december-2026", name: "December 2026", readOnly };
+  const december = DECEMBER_CUSTOMIZATIONS.flatMap(([id, collection, name]) => {
+    const item = byId.get(id);
+    if (item && (!isCustomizationGrantItem(item) || item.id !== id || item.grantId)) return [];
+    if (!item && !(name && unlocks.has(id.toLowerCase()))) return [];
+    const token = item || { id, name, category: "customizations", source: "Customizations", volume: 0, stackSize: 1 };
+    const row = normalizeItem(token, repoRoot);
+    if (!item && row.image === "/images/items/image-unavailable.png") {
+      row.image = id.endsWith("_Swatch")
+        ? "/images/items/generic/T_UI_IconTmogItemSwatches_D.png"
+        : "/images/items/generic/T_UI_IconTmogItemVariant_D.png";
+    }
+    if (id.startsWith("DLC_")) row.entitlementControlled = true;
+    return [{ ...row, groupId: group.id, group: group.name, readOnly, collection }];
+  }).sort((a, b) => a.name.localeCompare(b.name) || a.itemId.localeCompare(b.itemId));
+  if (december.length) groups.push({ ...group, count: december.length });
+  return { groups, rows: rows.concat(december) };
+}
+
 export function buildCustomizationsAnswer(state, repoRoot) {
   const library = customizationLibrarySet(state?.library);
   const unlocks = loadCustomizationUnlocks(repoRoot);
+  const { rows, groups } = customizationCatalog(repoRoot, unlocks);
   return {
     capabilities: state?.capabilities,
     libraryAvailable: library !== null,
     libraryCount: library ? library.size : 0,
-    groups: customizationGrantGroups(repoRoot),
-    rows: listCustomizationGrantItems(repoRoot).map((item) => ({
-      ...item,
-      status: customizationGrantStatus(item.itemId, { ...state, library, unlocks })
-    }))
+    groups,
+    rows: rows.map((item) => {
+      const status = customizationGrantStatus(item.itemId, { ...state, library, unlocks });
+      if (!item.readOnly || status !== "Available") return { ...item, status };
+      const known = library && unlocks.get(item.itemId.toLowerCase())?.length;
+      return { ...item, status: known ? "Not Unlocked" : "Unknown" };
+    })
   };
 }
 
@@ -521,6 +612,7 @@ export function buildingUnlockStatus(itemId, { owned = [], pending = [], support
 // (itemId is the catalog id) or from resolveCatalogItem (itemId is the grant id and
 // catalogId the catalog id).
 export function buildingUnlockStatusOf(item, state = {}) {
+  if (item.readOnly) return "Unknown";
   return buildingUnlockStatus(item.catalogId || item.itemId, { ...state, grantId: item.grantId || "" });
 }
 
@@ -598,13 +690,12 @@ export function hasPlaceholderName(item = {}) {
   return name === String(item.id || "") && !/\s/.test(name) && (/_/.test(name) || /\d$/.test(name) || /[a-z][A-Z]/.test(name));
 }
 
-// Blood and Ice still lists this emote in its item table after removing
-// GA_Emote_Chestpump. Keep the item selectable for existing saves.
-const BLOOD_AND_ICE_REMOVED_ABILITIES = new Set(["Emote_Chestpump"]);
-
+// The 1.6.05.0 server ships GA_Emote_Chestpump and references it in
+// DT_ItemTableEmotes again. Only earlier Blood and Ice builds lost it.
 export function hasRemovedAbility(item = {}, repoRoot = "") {
-  const id = String(item.itemId || item.id || "").trim();
-  return BLOOD_AND_ICE_REMOVED_ABILITIES.has(id) && Boolean(repoRoot) && supportsBloodAndIce(repoRoot);
+  if (!repoRoot || (item.itemId || item.id) !== "Emote_Chestpump") return false;
+  const build = installedWorldBuild(repoRoot);
+  return build >= 2194562 && build < BUILD_16050;
 }
 
 // Blood Marks were the currency of the ended Scourge event. Blood and Ice
