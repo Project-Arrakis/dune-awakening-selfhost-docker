@@ -81,10 +81,10 @@ import { fetchWithTimeoutAndRetry } from "./services/httpWithRetry.js";
 import { createHandoff } from "./integrations/discord/handoff.js";
 import { actionForRoute, ROUTE_ACTIONS, NAMESPACES } from "./actions.js";
 import { checkLiveGrantCapacity } from "./liveGrantCapacity.js";
-import { parseUnifiedGiveRequest } from "./giveRoute.js";
+import { GIVE_ROUTE_ACTION, GIVE_ROUTE_ALTERNATIVE_ACTIONS, parseUnifiedGiveRequest } from "./giveRoute.js";
 import { GIVE_ROUTE_DEPRECATION_DATE, createGiveRouteCounter, deprecationHeaders, oldGiveRouteKey } from "./giveRouteCalls.js";
 import { resolvePlayerScope } from "./playerScope.js";
-import { evaluate, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
+import { evaluate, isExplicitlyDenied, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
 import { AppearanceError, appearanceCacheMs, createAppearanceGate, createBaseAppearanceReader, isDatabaseUnavailable, isStatementTimeout, parseEntityId, playerAppearance, vehicleAppearance } from "./appearance.js";
 import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, ownedAccountHashFrom, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
@@ -1254,6 +1254,16 @@ function dockerPsNames() {
   });
 }
 
+// The action that lets this principal (session policy and, for a key, the key's scopes) into POST /api/give, or null: the route's
+// own action first, then each specific action a mode narrows to. An explicit Deny of the route's own action refuses at once.
+function unifiedGiveEntryAction(session, key) {
+  if (!session || isExplicitlyDenied(session, GIVE_ROUTE_ACTION)) return null;
+  for (const candidate of [GIVE_ROUTE_ACTION, ...GIVE_ROUTE_ALTERNATIVE_ACTIONS]) {
+    if (evaluate(session, candidate) && (!key || apiKeys.allows(key, candidate))) return candidate;
+  }
+  return null;
+}
+
 // Second authorization gate, for a route whose action depends on the request
 // BODY. actionForRoute runs in handleApi's gate with no body in hand, so a
 // route spanning two blast radii (POST /api/database/query: SELECT vs DROP)
@@ -1661,10 +1671,15 @@ async function handleApi(req, res, path) {
   // resolve to a different (or newly revoked) key than the first one did.
   req.authApiKey = bearer?.key || null;
 
-  const action = actionForRoute(path, req.method);
+  let action = actionForRoute(path, req.method);
   // A key gets its own answer for a route the console does not know: the
   // account message below sent key owners looking at the wrong thing.
   if (bearer && !action) return apiKeyDenials.refuse(req, res, json, bearer.key, null);
+  // The unified give route lets in a principal with its own action or with one of the specific actions its modes narrow to
+  // (fork issue #1738: a policy saved before the route existed must keep working on the pages that call it). The gate below then
+  // checks that action; the specific action the mode needs is still required inside the handler (requireAction), and an
+  // explicit Deny of the route's own action still refuses (unifiedGiveEntryAction returns null, the route's own action is checked).
+  if (action === GIVE_ROUTE_ACTION) action = unifiedGiveEntryAction(session, bearer?.key) || action;
   if (!action || !evaluate(session, action)) {
     return json(res, 403, { error: "Your account does not have permission to access this resource." });
   }

@@ -1,4 +1,5 @@
 import { api, post } from "./client";
+import { giveRequest } from "./give";
 import type { Task } from "./setup";
 
 export type DungeonRun = {
@@ -87,8 +88,11 @@ export const playersApi = {
   events: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}/events`),
   stats: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}/stats`),
   history: (playerId: string) => api<Record<string, unknown>>(`/api/players/${encodeURIComponent(playerId)}/history`),
-  giveItems: (playerId: string, items: { itemName?: string; itemId?: string; quantity: number; durability?: number; quality?: number; grade?: number; augments?: string[]; augmentQuality?: number }[], options: { historyScope?: string; historyFriendly?: string } = {}) => post<{ ok: boolean; results: Record<string, unknown>[]; message?: string }>(`/api/players/${encodeURIComponent(playerId)}/give-items`, { items, ...options }),
-  giveItemId: (playerId: string, body: { itemId: string; quantity: number; durability?: number; quality?: number; grade?: number; augments?: string[]; augmentQuality?: number }) => post<{ task: Task }>(`/api/players/${encodeURIComponent(playerId)}/give-item-id`, body),
+  giveItems: (playerId: string, items: { itemName?: string; itemId?: string; quantity: number; durability?: number; quality?: number; grade?: number; augments?: string[]; augmentQuality?: number }[], options: { historyScope?: "admin-tools"; historyFriendly?: string } = {}) =>
+    // One or more items, always through the list route (asList), so the answer keeps the list shape the pages read (ok, results[], message) for a single entry too.
+    giveRequest<{ ok: boolean; results: Record<string, unknown>[]; message?: string; delivery?: string }>({ mode: "give", target: { type: "player", playerId }, items, asList: true, ...options }),
+  giveItemId: (playerId: string, body: { itemId: string; quantity: number; durability?: number; quality?: number; grade?: number; augments?: string[]; augmentQuality?: number }) =>
+    giveRequest<{ task: Task; delivery?: string }>({ mode: "give", target: { type: "player", playerId }, items: [body] }),
   addXp: (playerId: string, amount: number) => post<{ task: Task }>(`/api/players/${encodeURIComponent(playerId)}/add-xp`, { amount }),
   setSkillPoints: (playerId: string, points: number) => post<{ task: Task }>(`/api/players/${encodeURIComponent(playerId)}/set-skill-points`, { points }),
   setSkillModule: (playerId: string, body: { module: string; level: number }) => post<{ task: Task }>(`/api/players/${encodeURIComponent(playerId)}/set-skill-module`, body),

@@ -17,13 +17,21 @@
 // prefix with bases:give-item, bases:fill-item or bases:add-item, so a "bases:give-item*" style wildcard in a hand-written
 // policy does not grant it by accident; the shipped owner and admin policies grant it through "*" and "bases:*".
 export const GIVE_ROUTE_ACTION = "bases:unified-give";
+// The route's gate lets a principal in with its own action OR with any of the specific actions a mode can narrow to, and the
+// specific action is still required afterwards (requireAction). A policy saved before the route existed lists those actions
+// one by one and must keep working on the pages that now call the route (fork issue #1738). An explicit Deny of the route's own
+// action still refuses. players:give-item is a player target's action (PLAYER_GIVE_ACTION below).
+export const GIVE_ROUTE_ALTERNATIVE_ACTIONS = Object.freeze(["bases:give-item", "bases:fill-item", "bases:add-item", "storage:mutate", "players:give-item"]);
 
 export const GIVE_MAX_ITEMS = 50;
 // The old Give Multiple Items route takes 1-25 items; a player target keeps that limit.
 export const PLAYER_GIVE_MAX_ITEMS = 25;
 export const PLAYER_GIVE_ACTION = "players:give-item";
 const STORAGE_KINDS = new Set(["placeable", "vehicle"]);
-const PLAYER_ID = /^[A-Za-z0-9][A-Za-z0-9_#.:@-]{0,127}$/;
+// The old player routes took the id as the page held it and looked it up (an unknown id was a 404); this is no stricter: any
+// 1-256 characters with a visible one and no control character. It is only looked up and sent URL-encoded, never put in a query.
+const PLAYER_ID = /^(?=.*\S)[^\u0000-\u001f\u007f]{1,256}$/u;
+const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/gu;
 
 const POSITIVE_ID = /^[1-9][0-9]{0,15}$/;
 const asId = (value) => {
@@ -48,17 +56,43 @@ const STORAGE_PLAN = {
 
 // A player target: give only, one to 25 items, and the route the old player routes would have taken for this shape of request:
 // a list goes through Give Multiple Items; one item goes through Give Item (by name) or Give Item by id.
-function parsePlayerRequest(mode, target, items) {
+// The Admin Tools page records its give in the admin history: the list route reads historyScope (only "admin-tools" does anything)
+// and historyFriendly (the label) from its body. They are carried on to it, and a request that names a scope always runs as a list
+// (of one if need be), because only the list route records the history (fork issue #1738). A label alone, with one item, has nothing
+// to label (the single routes record no admin history) and is dropped.
+const HISTORY_SCOPE = "admin-tools";
+const HISTORY_FRIENDLY_MAX = 80;
+function parseHistoryFields(body) {
+  const { historyScope, historyFriendly } = body;
+  if (historyScope !== undefined && historyScope !== HISTORY_SCOPE) return fail(`historyScope must be ${HISTORY_SCOPE}.`);
+  // Control characters are cut (a label goes into the admin history file and the log), then the label must still be 1-80 characters.
+  const label = typeof historyFriendly === "string" ? historyFriendly.replace(CONTROL_CHARACTERS, " ").replace(/\s+/g, " ").trim() : historyFriendly;
+  if (historyFriendly !== undefined && (typeof label !== "string" || label === "" || label.length > HISTORY_FRIENDLY_MAX)) {
+    return fail(`historyFriendly must be a label of 1-${HISTORY_FRIENDLY_MAX} characters.`);
+  }
+  const fields = {};
+  if (historyScope !== undefined) fields.historyScope = historyScope;
+  if (historyFriendly !== undefined) fields.historyFriendly = label;
+  return { ok: true, fields };
+}
+
+function parsePlayerRequest(mode, target, items, body = {}) {
   if (mode !== "give") return fail("A player target takes give only; fill and add are for containers.");
   const rawId = typeof target.playerId === "number" ? (Number.isSafeInteger(target.playerId) && target.playerId > 0 ? String(target.playerId) : null) : target.playerId;
-  if (typeof rawId !== "string" || !PLAYER_ID.test(rawId)) return fail("target.playerId must be the player's id (letters, digits and _ # . : @ -, up to 128 characters).");
+  if (typeof rawId !== "string" || !PLAYER_ID.test(rawId)) return fail("target.playerId must be the player's id (1 to 256 characters, no control characters).");
   if (!Array.isArray(items) || items.length < 1) return fail("items must be a list with at least one item.");
   if (items.some((item) => !item || typeof item !== "object" || Array.isArray(item))) return fail("each item must be an object.");
   if (items.length > PLAYER_GIVE_MAX_ITEMS) return fail(`Give to a player takes 1-${PLAYER_GIVE_MAX_ITEMS} items.`);
   // The request's own phrase rules: none. A "confirmation" key inside an item is dropped so it can never travel on.
   const cleaned = items.map(({ confirmation: _confirmation, ...item }) => item);
-  const playerRoute = cleaned.length > 1 ? "give-items" : (cleaned[0].itemId ? "give-item-id" : "give-item");
-  const innerBody = playerRoute === "give-items" ? { items: cleaned } : cleaned[0];
+  const history = parseHistoryFields(body);
+  if (!history.ok) return history;
+  // asList: a page that sends one item but reads the list route's answer (Give Multiple Items with a single entry) asks for the
+  // list route's rules and answer. Without it, one item is a single give (queued or by id), as it always was.
+  if (body.asList !== undefined && typeof body.asList !== "boolean") return fail("asList must be true or false.");
+  const asList = cleaned.length > 1 || body.asList === true || history.fields.historyScope !== undefined;
+  const playerRoute = asList ? "give-items" : (cleaned[0].itemId ? "give-item-id" : "give-item");
+  const innerBody = asList ? { items: cleaned, ...history.fields } : cleaned[0];
   return { ok: true, mode: "give", targetType: "player", playerId: rawId, items: cleaned, playerRoute, innerBody, action: PLAYER_GIVE_ACTION, phrase: null, audit: `players.${playerRoute}` };
 }
 
@@ -69,7 +103,9 @@ export function parseUnifiedGiveRequest(body) {
   if (!target || typeof target !== "object" || Array.isArray(target)) return fail("target is required: { type, ... }.");
   if (target.type !== "baseContainer" && target.type !== "storage" && target.type !== "player") return fail("target.type must be baseContainer, storage or player.");
   if (target.type !== "storage" && (target.expect !== undefined || target.expectName !== undefined)) return fail("expect and expectName are for a Storage target.");
-  if (target.type === "player") return parsePlayerRequest(mode, target, items);
+  if (target.type !== "player" && (body.historyScope !== undefined || body.historyFriendly !== undefined)) return fail("historyScope and historyFriendly are for a player target.");
+  if (target.type !== "player" && body.asList !== undefined) return fail("asList is for a player target.");
+  if (target.type === "player") return parsePlayerRequest(mode, target, items, body);
 
   let ids;
   if (target.type === "baseContainer") {

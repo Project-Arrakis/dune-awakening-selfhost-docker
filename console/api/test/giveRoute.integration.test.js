@@ -394,14 +394,43 @@ test("real HTTP: the route asks for the action the mode needs, so a narrow polic
   }, { policies });
 });
 
-test("real HTTP: a policy without the new action cannot use the route at all", async (t) => {
+// A policy saved before the route existed lists the old actions one by one. The Console's pages call the route, so such a
+// policy must keep working with no change (fork issue #1738, review finding H1): the route's own action is one way in, any
+// specific action the mode needs is the other, and the specific action is always required.
+test("real HTTP: a policy with only the old actions uses the route for the modes it grants (no new action needed)", async (t) => {
   const policies = structuredClone(DEFAULT_POLICIES);
-  policies.owner.statements = [{ Effect: "Allow", Action: ["settings:write", "bases:give-item", "bases:fill-item", "bases:add-item", "storage:mutate"] }];
+  policies.owner.statements = [{ Effect: "Allow", Action: ["settings:write", "bases:read", "storage:read", "bases:give-item", "storage:mutate"] }];
+  await withServer(t, async ({ pool, call }) => {
+    const give = await call("POST", "/api/give", { mode: "give", target: BASE_TARGET, confirmation: "GIVE ITEMS TO STORAGE", items: [{ itemId: "AzuriteOre", quantity: 4 }] });
+    assert.equal(give.status, 200, JSON.stringify(give.body));
+    assert.equal((await itemsIn(pool, INV)).length, 3);
+    const storage = await call("POST", "/api/give", { mode: "give", target: STORAGE_TARGET, confirmation: "GIVE ITEM TO STORAGE", items: [{ itemId: "AzuriteOre", quantity: 4 }] });
+    assert.equal(storage.status, 200, JSON.stringify(storage.body));
+    const fill = await call("POST", "/api/give", { mode: "fill", target: BASE_TARGET, confirmation: "FILL ITEM TO STORAGE", items: [{ itemId: "ScrapMetal", quantity: 4 }] });
+    assert.equal(fill.status, 403, "fill is a mode this policy does not grant");
+    const old = await call("POST", `${PREFIX}/give-item`, { confirmation: "GIVE ITEM TO STORAGE", itemId: "AzuriteOre", quantity: 4 });
+    assert.equal(old.status, 200, "the old routes still work for that policy");
+  }, { policies });
+});
+
+test("real HTTP: a principal with none of the route's actions is refused, and an explicit Deny of the route's action wins", async (t) => {
+  const neither = structuredClone(DEFAULT_POLICIES);
+  neither.owner.statements = [{ Effect: "Allow", Action: ["settings:write", "bases:read", "storage:read"] }];
   await withServer(t, async ({ pool, call }) => {
     const answer = await call("POST", "/api/give", { mode: "give", target: BASE_TARGET, confirmation: "GIVE ITEMS TO STORAGE", items: [{ itemId: "AzuriteOre", quantity: 4 }] });
     assert.equal(answer.status, 403);
     assert.equal((await itemsIn(pool, INV)).length, 2);
+  }, { policies: neither });
+  const denied = structuredClone(DEFAULT_POLICIES);
+  denied.owner.statements = [
+    { Effect: "Allow", Action: ["settings:write", "bases:read", "storage:read", "bases:give-item"] },
+    { Effect: "Deny", Action: ["bases:unified-give"] }
+  ];
+  await withServer(t, async ({ pool, call }) => {
+    const answer = await call("POST", "/api/give", { mode: "give", target: BASE_TARGET, confirmation: "GIVE ITEMS TO STORAGE", items: [{ itemId: "AzuriteOre", quantity: 4 }] });
+    assert.equal(answer.status, 403, "an operator who denied the route's action keeps it denied");
+    assert.equal((await itemsIn(pool, INV)).length, 2);
     const old = await call("POST", `${PREFIX}/give-item`, { confirmation: "GIVE ITEM TO STORAGE", itemId: "AzuriteOre", quantity: 4 });
-    assert.equal(old.status, 200, "the old routes still work for that policy");
-  }, { policies });
+    assert.equal(old.status, 200, "the old route is not covered by that deny");
+  }, { policies: denied });
 });

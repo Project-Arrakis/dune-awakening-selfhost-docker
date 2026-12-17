@@ -133,6 +133,22 @@ export function evaluate(session, action, policies = null) {
   return allowed;
 }
 
+// True when a statement with Effect "Deny" matches the action for this session's tier. evaluate() already refuses such an
+// action; this tells a caller that offers a second way in (the unified give route) that the operator denied THIS action on
+// purpose, so the second way must not override it.
+export function isExplicitlyDenied(session, action, policies = null) {
+  const tier = resolveSessionTier(session);
+  if (!tier) return false;
+  const policy = getPolicy(tier, policies);
+  if (!policy) return false;
+  for (const stmt of policy.statements || []) {
+    if (stmt.Effect !== "Deny") continue;
+    const actions = Array.isArray(stmt.Action) ? stmt.Action : [stmt.Action];
+    if (actions.some((pattern) => matchAction(pattern, action))) return true;
+  }
+  return false;
+}
+
 // `observer` was the pre-rename name of the (now stricter) `player` tier. It is
 // aliased, never honoured as a tier of its own: a stale session, a signed handoff
 // from an older bot, or a saved policy that still says "observer" must land on

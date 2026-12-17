@@ -1,4 +1,5 @@
 import { api, post } from "./client";
+import { giveRequest } from "./give";
 import { accessQuery, type PlayerAccessFilter } from "../lib/playerAccess";
 
 export type RefillDeviceResult = {
@@ -501,6 +502,8 @@ function basesListQuery(params: BasesListParams) {
   return qs ? `?${qs}` : "";
 }
 
+const baseContainerTarget = (baseId: string, placeableId: string) => ({ type: "baseContainer" as const, baseId, containerId: placeableId });
+
 export const basesApi = {
   list: (params: BasesListParams = {}) => api<BasesListResponse>(`/api/bases${basesListQuery(params)}`),
   forPlayer: (playerId: string, params: BasesListParams = {}) =>
@@ -645,7 +648,7 @@ export const basesApi = {
   // slot parameter by design: clicking an empty cell in the grid is a shortcut
   // to the form, not a placement target, so nothing in the UI may promise one.
   addContainerItem: (baseId: string, placeableId: string, item: AddContainerItemRequest, confirmation: string) =>
-    post<{
+    giveRequest<{
       supported: boolean;
       result?: {
         ok: boolean;
@@ -668,8 +671,7 @@ export const basesApi = {
       };
       error?: string;
       reason?: string;
-    }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/items`,
-      { ...item, confirmation }),
+    }>({ mode: "add", target: baseContainerTarget(baseId, placeableId), items: [item], confirmation }),
   // Deletes several selected whole stacks in one confirmation. Storage-group
   // only -- the backend re-verifies ownership and group itself, this is not
   // a trust boundary the frontend enforces.
@@ -714,14 +716,15 @@ export const basesApi = {
   // runtime -- currently latent (no caller here reads `.inserted` yet), but
   // any future caller trusting the old declared type would have gotten
   // `undefined` silently instead of a compile error.
+  // One item: a list of one through POST /api/give (fork issue #1738). The list route refuses an item that does not fully fit, or that
+  // the container does not take, with an error, so a success holds the whole amount.
   giveContainerItem: (baseId: string, placeableId: string, body: { itemName?: string; itemId?: string; quantity: number; confirmation: string }) =>
-    api<{
+    giveRequest<{
       supported: boolean;
-      result?: { ok: boolean; inserted?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }; insertedStacks?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }[]; stacks?: number; requested: number; given: number; clamped: boolean; clampReason?: "volume" | "slots" | "stack-rows" | null; skippedNotAccepted?: SkippedNotAccepted[]; message?: string };
+      result?: { ok: boolean; results?: { templateId?: string; requested: number; given: number }[] };
       error?: string;
       reason?: string;
-    }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/give-item`,
-      { method: "POST", body: JSON.stringify(body) }),
+    }>({ mode: "give", target: baseContainerTarget(baseId, placeableId), items: [{ itemName: body.itemName, itemId: body.itemId, quantity: body.quantity }], confirmation: body.confirmation }),
   // Gives several distinct item templates to a Storage-group container in
   // one confirmation and one server-side transaction -- not N sequential
   // calls, which would let some items succeed and others fail on the same
@@ -734,7 +737,7 @@ export const basesApi = {
   // kept in the type for a response from an older server, which stopped at
   // the first item that did not fit and skipped refused items.
   giveContainerItems: (baseId: string, placeableId: string, items: { itemName?: string; itemId?: string; quantity: number }[], confirmation: string) =>
-    api<{
+    giveRequest<{
       supported: boolean;
       result?: {
         ok: boolean;
@@ -759,8 +762,7 @@ export const basesApi = {
       };
       error?: string;
       reason?: string;
-    }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/give-items`,
-      { method: "POST", body: JSON.stringify({ items, confirmation }) }),
+    }>({ mode: "give", target: baseContainerTarget(baseId, placeableId), items, confirmation }),
   // Fills a Storage-group container with any catalog item (a type-restricted
   // container takes only the items on its own list; fill to capacity needs the
   // item to have a stack size or a volume).
@@ -772,13 +774,12 @@ export const basesApi = {
   // shape, not the camelCase this type previously (and incorrectly)
   // declared.
   fillContainerItem: (baseId: string, placeableId: string, body: { itemName?: string; itemId?: string; quantity: number; confirmation: string }) =>
-    api<{
+    giveRequest<{
       supported: boolean;
       result?: { ok: boolean; inserted?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }; insertedStacks?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }[]; stacks?: number; requested: number | null; given: number; clamped: boolean; clampReason?: "volume" | "slots" | "stack-rows" | null; skippedNotAccepted?: SkippedNotAccepted[]; message?: string };
       error?: string;
       reason?: string;
-    }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/fill-item`,
-      { method: "POST", body: JSON.stringify(body) }),
+    }>({ mode: "fill", target: baseContainerTarget(baseId, placeableId), items: [{ itemName: body.itemName, itemId: body.itemId, quantity: body.quantity }], confirmation: body.confirmation }),
   // A refill for a map that is currently running comes back as
   // `result.queued`: the write is deferred to the next time that map is down.
   refillWater: (baseId: string) =>

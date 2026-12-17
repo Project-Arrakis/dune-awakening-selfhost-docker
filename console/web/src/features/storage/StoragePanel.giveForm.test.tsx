@@ -286,3 +286,34 @@ describe("Storage give and fill form (issue 1580)", () => {
     expect(screen.getByText("SecondContainerItem")).toBeTruthy();
   });
 });
+
+describe("Storage give and fill name the kind of container the row shows (fork issue #1738)", () => {
+  it("sends the row's kind as expect, and nothing when the row has no kind", async () => {
+    vi.mocked(worldDataApi.storage).mockResolvedValue({
+      rows: [{ id: 105, actor_name: "Dev-1", type: "placeable" }, { id: 106, actor_name: "Dev-2", type: "vehicle" }, { id: 107, actor_name: "Dev-3" }],
+      capabilities: { storageGiveItem: true, storageFillItem: true }
+    });
+    vi.mocked(worldDataApi.storageGiveItem).mockResolvedValue({ supported: true, result: { ok: true, given: 1 } });
+    vi.mocked(worldDataApi.storageFillItem).mockResolvedValue({ supported: true, result: { ok: true, given: 1 } });
+    renderPanel();
+    await openContainer("Dev-2");
+    typeName("Copper Ingot");
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(worldDataApi.storageGiveItem).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(worldDataApi.storageGiveItem).mock.calls[0]).toEqual(["106", { itemName: "Copper Ingot", quantity: 1, confirmation: "GIVE ITEM TO STORAGE" }, "vehicle"]);
+    fireEvent.click(fillButton());
+    await waitFor(() => expect(worldDataApi.storageFillItem).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(worldDataApi.storageFillItem).mock.calls[0][2]).toBe("vehicle");
+  });
+
+  it("a row without a kind is sent without expect", async () => {
+    vi.mocked(worldDataApi.storage).mockResolvedValue({ rows: [{ id: 107, actor_name: "Dev-3" }], capabilities: { storageGiveItem: true, storageFillItem: true } });
+    vi.mocked(worldDataApi.storageGiveItem).mockResolvedValue({ supported: true, result: { ok: true, given: 1 } });
+    renderPanel();
+    await openContainer("Dev-3");
+    typeName("Copper Ingot");
+    fireEvent.click(giveButton());
+    await waitFor(() => expect(worldDataApi.storageGiveItem).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(worldDataApi.storageGiveItem).mock.calls[0]).toHaveLength(2);
+  });
+});

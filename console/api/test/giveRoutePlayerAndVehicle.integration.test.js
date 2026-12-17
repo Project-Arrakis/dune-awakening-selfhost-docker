@@ -261,6 +261,13 @@ test("real HTTP: a player give needs the player give action as well as the route
     const answer = await call("POST", "/api/give", give(OFFLINE, [SCRAP, STONE]));
     assert.equal(answer.status, 403);
     assert.equal(await allRows(pool), baseline);
+    assert.equal(await allRows(pool), baseline);
+  }, only("bases:unified-give", "bases:give-item", "storage:mutate", "bases:fill-item", "bases:add-item"));
+  // A policy that worked on the old player routes (players:give-item alone) works on the route the pages call (#1738).
+  await withServer(t, async ({ pool, call }) => {
+    const answer = await call("POST", "/api/give", give(OFFLINE, [SCRAP, STONE]));
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    assert.equal((await rowsIn(pool, 9001)).length, 2);
     const old = await call("POST", `/api/players/${OFFLINE}/give-items`, { items: [SCRAP, STONE] });
     assert.equal(old.status, 200, "the old route needs the action it always did");
   }, only("players:give-item"));
@@ -316,6 +323,38 @@ test("real HTTP: a unified player give leaves the same audit entry the old route
     await call("POST", "/api/give", give(OFFLINE, [SCRAP, STONE]));
     const audit = readFileSync(join(root, "runtime/generated/web-admin-audit.jsonl"), "utf8");
     assert.match(audit, /players\.give-items/);
+  });
+});
+
+test("real HTTP: a unified player give with a history scope records the admin history like the old list route (#1738)", async (t) => {
+  await withServer(t, async ({ call, root }) => {
+    const answer = await call("POST", "/api/give", { ...give(OFFLINE, [SCRAP]), historyScope: "admin-tools", historyFriendly: "Hydrate All" });
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    assert.equal(answer.body.delivery, "database");
+    assert.equal(answer.body.results.length, 1, "a list of one: the answer has the list route's shape");
+    const history = readFileSync(join(root, "runtime/generated/admin-command-history.tsv"), "utf8");
+    assert.match(history, /web-hydrate-all\t.*\tHydrate All\tplayers\.give-items\tpublished/);
+  });
+});
+
+test("real HTTP: asList gives one plain item to an online player through the list route: sent live at once, list-shaped answer (#1738)", async (t) => {
+  await withServer(t, async ({ call, grants }) => {
+    const answer = await call("POST", "/api/give", { ...give(ONLINE, [SCRAP]), asList: true });
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    assert.equal(answer.body.ok, true);
+    assert.equal(answer.body.delivery, "live");
+    assert.equal(answer.body.results.length, 1);
+    assert.equal(answer.body.task, undefined, "not queued as a task: that is the single route");
+    assert.equal(grants().length, 1);
+  });
+});
+
+test("real HTTP: a refused unified player give with a history scope records the failure in the admin history (#1738)", async (t) => {
+  await withServer(t, async ({ call, root }) => {
+    const answer = await call("POST", "/api/give", { ...give(OFFLINE, [SCRAP, { itemId: "not a valid id!!", quantity: 1 }]), historyScope: "admin-tools", historyFriendly: "Hydrate All" });
+    assert.notEqual(answer.status, 200);
+    const history = readFileSync(join(root, "runtime/generated/admin-command-history.tsv"), "utf8");
+    assert.match(history, /Hydrate All\tplayers\.give-items\tfailed/);
   });
 });
 

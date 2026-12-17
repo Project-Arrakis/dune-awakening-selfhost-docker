@@ -45,6 +45,7 @@
     "api/chat.ts#chatApi.clear DELETE",
     "api/discordAdapterSettings.ts#discordAdapterSettingsApi.disable POST",
     "api/discordAdapterSettings.ts#discordAdapterSettingsApi.restart POST",
+    "api/give.ts#giveRequest POST",
     "api/guilds.ts#guildsApi.addMember POST",
     "api/guilds.ts#guildsApi.demote POST",
     "api/guilds.ts#guildsApi.disband DELETE",
