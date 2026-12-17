@@ -204,7 +204,7 @@ test("real HTTP: fill and add are refused for a player, and nothing is written o
 test("real HTTP: an unknown player is refused with 404-style text and nothing is written", async (t) => {
   await withServer(t, async ({ pool, call, grants, baseline }) => {
     const answer = await call("POST", "/api/give", give("99999999", [SCRAP, STONE]));
-    assert.ok(answer.status === 404 || answer.status === 400, `status ${answer.status}`);
+    assert.equal(answer.status, 404);
     assert.match(JSON.stringify(answer.body), /not found/i);
     assert.equal(await allRows(pool), baseline);
     assert.deepEqual(grants(), []);

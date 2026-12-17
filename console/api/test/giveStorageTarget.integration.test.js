@@ -123,8 +123,15 @@ for (const [mode, run] of MODES) {
       const answer = await run(pgTransactionalDb(pool), CHEST);
       assert.equal(answer.given, 5);
       assert.equal(await rowsIn(pool, CHEST * 10), before + 1);
-      const vehicle = await run(pgTransactionalDb(pool), VEHICLE);
-      assert.equal(vehicle.given, 5, "a vehicle on an old schema keeps the old pick: its only inventory");
+    }, { inventoryType: false });
+  });
+
+  // Fail closed (V2 finding L1): without inventory_type the cargo hold cannot be told from a component hold, so a vehicle is
+  // refused rather than given the lowest-id inventory, which can be a component hold.
+  test(`real PostgreSQL: the Storage ${mode} refuses a vehicle on a database without the inventory_type column and writes nothing`, async (t) => {
+    await withDatabase(t, async (pool, baseline) => {
+      await assert.rejects(() => run(pgTransactionalDb(pool), VEHICLE), /cargo hold|inventory_type|not supported/i);
+      assert.equal(await allRows(pool), baseline);
     }, { inventoryType: false });
   });
 
@@ -199,7 +206,7 @@ for (const [mode, run] of MODES) {
     await withDatabase(t, async (pool, baseline) => {
       await pool.query("update dune.inventories set inventory_type = 3 where actor_id = $1", [LOOSE_CHEST]);
       await pool.query("insert into dune.inventories (id, actor_id, inventory_type, max_item_count) values ($1, $2, 12, 10)", [LOOSE_CHEST * 10 + 2, LOOSE_CHEST]);
-      await assert.rejects(() => run(pgTransactionalDb(pool), LOOSE_CHEST), /no storage inventory|not found|storage module/i);
+      await assert.rejects(() => run(pgTransactionalDb(pool), LOOSE_CHEST), /separate storage inventories/i);
       assert.equal(await allRows(pool), baseline);
     });
   });
