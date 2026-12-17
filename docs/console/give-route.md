@@ -100,7 +100,7 @@ The old player routes ask for no confirmation phrase, so this target asks for no
 
 ### The Console's own pages use this route (fork issue #1738)
 
-Every page of the Console that gives, fills or adds items now calls `POST /api/give`: the base inventory tab (Give Item, Give Multiple Items, Fill, Add Item), the Storage tab (Give, Fill), the player pages (Give Items, Give Ice) and Admin Tools (Hydrate All and the other sends). The request each page sends:
+Every page of the Console that gives, fills or adds items now calls `POST /api/give`: the base inventory tab (Give Item, Give Multiple Items, Fill, Add Item), the Storage tab (Give, Fill), the player pages (Give Items, Give Ice, Give Water) and Admin Tools (Hydrate All is the only give there). The request each page sends:
 
 | Page action | Request |
 |---|---|
@@ -109,7 +109,7 @@ Every page of the Console that gives, fills or adds items now calls `POST /api/g
 | Base tab: Add Item | `add`, target `baseContainer`, phrase `ADD ITEM TO CONTAINER` |
 | Storage tab: Give, Fill | `give` or `fill`, target `storage` with `expect` set to the row's kind (`placeable` or `vehicle`) when the row has one, phrase `GIVE ITEM TO STORAGE` or `FILL ITEM TO STORAGE` |
 | Player pages: Give Items | `give`, target `player`, `asList: true` (one entry too), no phrase |
-| Player pages: Give Ice | `give`, target `player`, one item (queued, `202` with a task) |
+| Player pages: Give Ice, Give Water | `give`, target `player`, one item by id (queued, `202` with a task) |
 | Admin Tools: Hydrate All | the Give Items request with `historyScope: "admin-tools"` and `historyFriendly` |
 
 Two request fields exist for these pages, both for a `player` target only (any other target refuses them with `400`):
@@ -117,11 +117,13 @@ Two request fields exist for these pages, both for a `player` target only (any o
 - `asList: true` runs one item through the list route's rules and answers in the list's shape (`ok`, `results[]`, `delivery`). Without it, one plain item is queued as a single give, as before. The player pages' Give Multiple Items form always sends it, because it reads `results[]`.
 - `historyScope: "admin-tools"` with an optional `historyFriendly` label (1 to 80 characters) makes the list route write the Admin Tools history row, as the old route did for Hydrate All. A scope forces the list route even for one item. A label alone is ignored for a single plain item (it has no history row to name) and is passed on for a list. Any other scope is refused.
 
-Two visible differences, both because Give Item for one item on the base tab now runs as a list of one: (1) the old single `give-item` route clamped the amount to what fits; the list route refuses an item that does not fully fit and writes nothing, so the page shows the refusal (with the numbers) instead of a smaller amount. (2) A type-restricted container used to answer `200` with `skippedNotAccepted`, and the page showed "This container does not accept this item" with the list of what it takes; the list route refuses with an error (`Nothing was given. Item 1 is not allowed. <item> is not on the allowed-item list of <container>.`), which the page now shows as its error text, without the "accepts only" list. Nothing is written in either case. The rest of the page text is unchanged.
+Three visible differences, all because Give Item for one item on the base tab now runs as a list of one: (1) the old single `give-item` route clamped the amount to what fits; the list route refuses an item that does not fully fit and writes nothing, so the page shows the refusal (with the numbers) instead of a smaller amount. (2) A type-restricted container used to answer `200` with `skippedNotAccepted`, and the page showed "This container does not accept this item" with the list of what it takes; the list route refuses with an error (`Nothing was given. Item 1 is not allowed. <item> is not on the allowed-item list of <container>.`), which the page now shows as its error text, without the "accepts only" list. (3) A single give that needs more rows than the 1,000-row batch limit used to stop at the cap with "run Give again"; the list route refuses it whole and writes nothing. Nothing is written in cases (1) to (3). The rest of the page text is unchanged.
+
+Audit and rate limit: a single base give through the list route is recorded as `bases.container-give-items` (it was `bases.container-give-item`), and single and several gives now share one rate-limit bucket, named after that audit action.
 
 ### Authorization
 
-The route is gated on its own action, `bases:unified-give`, and then on the action in the last column (`players:give-item` for a player target). It can only narrow access: a principal needs both. The shipped owner and admin policies grant both through `*` and `bases:*`/`storage:*`. A policy that lists actions one by one (a saved `iam-policies.json` replaces the defaults) does not contain `bases:unified-give` and cannot use the new route until the operator adds it; the old routes keep working for that policy. The name shares no prefix with `bases:give-item`, `bases:fill-item` or `bases:add-item`, so a `bases:give-item*` wildcard does not grant it by accident.
+The action the mode and target need (the last column: `players:give-item` for a player target, `storage:mutate` for a Storage target, `bases:give-item`, `bases:fill-item` or `bases:add-item` for a base container) is always required. To get in at all, a principal holds either `bases:unified-give` or any one of those specific actions, so a saved policy that lists the specific actions one by one (a saved `iam-policies.json` replaces the defaults) works on the Console's pages with **no change** (fork issue #1738). The route can only narrow access: holding `bases:unified-give` alone, without the action the mode needs, is refused. An explicit `Deny` of `bases:unified-give` refuses the route even for a principal who holds a specific action (the old routes are not covered by that deny); the policy engine does support `Deny` statements. An API key needs the same: the scope for `bases:unified-give` or for one of the specific actions, and then the scope the mode needs. The name shares no prefix with `bases:give-item`, `bases:fill-item` or `bases:add-item`, so a `bases:give-item*` wildcard does not grant it by accident.
 
 ## The old routes
 
@@ -129,7 +131,7 @@ The nine routes below keep working unchanged and are deprecated:
 
 `POST …/containers/{placeableId}/give-item`, `give-items`, `fill-item`, `POST …/containers/{placeableId}/items`, `POST /api/storage/{storageId}/give-item`, `POST /api/storage/{storageId}/fill-item`, and (since #1734) `POST /api/players/{playerId}/give-item`, `give-item-id` and `give-items`.
 
-A saved policy that lists actions one by one needs `players:give-item` and `bases:unified-give` to use a player target. The old player routes keep needing only `players:give-item`.
+A player target needs `players:give-item` (and, to get in, either that or `bases:unified-give`); the old player routes need only `players:give-item`.
 
 Each answers (for a caller who is signed in and allowed to use it) with the RFC 9745 `Deprecation` header (a date, the day this shipped) and `Link: </api/give>; rel="successor-version"`. There is no `Sunset` header: that promise needs a date the operator has not set.
 

@@ -72,8 +72,12 @@ test("a player target takes at most 25 items, like Give Multiple Items", () => {
 test("a player target refuses fill and add, and a bad player id", () => {
   refused({ mode: "fill", target: { type: "player", playerId: "71001" }, items: [ITEM] }, /player.*give/i);
   refused({ mode: "add", target: { type: "player", playerId: "71001" }, items: [ITEM] }, /player.*give/i);
-  for (const playerId of ["", " ", "../x", "a/b", "x".repeat(129), null, undefined, {}, ["1"]]) {
+  for (const playerId of ["", " ", null, undefined, {}, ["1"], 0, -3, 1.5]) {
     refused({ mode: "give", target: { type: "player", playerId }, items: [ITEM] }, /playerId/i);
+  }
+  // The old routes did not refuse a slash or a long id at the route (the lookup answered 404); the id only travels URL-encoded.
+  for (const playerId of ["../x", "a/b", "x".repeat(129)]) {
+    assert.equal(ok({ mode: "give", target: { type: "player", playerId }, items: [ITEM] }).playerId, playerId);
   }
 });
 

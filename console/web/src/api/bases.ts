@@ -504,18 +504,6 @@ function basesListQuery(params: BasesListParams) {
 
 const baseContainerTarget = (baseId: string, placeableId: string) => ({ type: "baseContainer" as const, baseId, containerId: placeableId });
 
-// A single give goes through the list route (POST /api/give runs a base container give as a list of one), whose answer holds the
-// item's own figures under results[0]. The page reads the single give's fields (given, requested, clamped, skippedNotAccepted),
-// so they are lifted out here, once. The list route refuses an item that does not fully fit instead of clamping it (fork issue
-// #1615), so a refusal arrives as an error, not as given < requested.
-function singleGiveAnswer<T extends { supported: boolean; result?: Record<string, unknown> & { results?: Record<string, unknown>[] } }>(response: T): T {
-  const result = response.result;
-  if (!result?.results) return response;
-  const first = result.results[0] || {};
-  const { results: _results, ...rest } = result;
-  return { ...response, result: { ...first, ...rest } } as T;
-}
-
 export const basesApi = {
   list: (params: BasesListParams = {}) => api<BasesListResponse>(`/api/bases${basesListQuery(params)}`),
   forPlayer: (playerId: string, params: BasesListParams = {}) =>
@@ -728,14 +716,15 @@ export const basesApi = {
   // runtime -- currently latent (no caller here reads `.inserted` yet), but
   // any future caller trusting the old declared type would have gotten
   // `undefined` silently instead of a compile error.
+  // One item: a list of one through POST /api/give (fork issue #1738). The list route refuses an item that does not fully fit, or that
+  // the container does not take, with an error, so a success holds the whole amount.
   giveContainerItem: (baseId: string, placeableId: string, body: { itemName?: string; itemId?: string; quantity: number; confirmation: string }) =>
     giveRequest<{
       supported: boolean;
-      result?: { ok: boolean; inserted?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }; insertedStacks?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }[]; stacks?: number; requested: number; given: number; clamped: boolean; clampReason?: "volume" | "slots" | "stack-rows" | null; skippedNotAccepted?: SkippedNotAccepted[]; message?: string };
+      result?: { ok: boolean; results?: { templateId?: string; requested: number; given: number }[] };
       error?: string;
       reason?: string;
-    }>({ mode: "give", target: baseContainerTarget(baseId, placeableId), items: [{ itemName: body.itemName, itemId: body.itemId, quantity: body.quantity }], confirmation: body.confirmation })
-      .then(singleGiveAnswer),
+    }>({ mode: "give", target: baseContainerTarget(baseId, placeableId), items: [{ itemName: body.itemName, itemId: body.itemId, quantity: body.quantity }], confirmation: body.confirmation }),
   // Gives several distinct item templates to a Storage-group container in
   // one confirmation and one server-side transaction -- not N sequential
   // calls, which would let some items succeed and others fail on the same

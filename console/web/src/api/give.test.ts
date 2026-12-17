@@ -24,17 +24,14 @@ describe("base container wrappers", () => {
     } }]);
   });
 
-  it("give one: a list of one, and the answer's single-item fields are lifted out of results[0] for the page", async () => {
-    vi.mocked(post).mockResolvedValue({
-      supported: true,
-      result: { ok: true, results: [{ templateId: "AzuriteOre", requested: 20, given: 20, clamped: false, attempted: true }], skippedNotAccepted: [{ templateId: "X", name: "X" }] }
-    } as never);
-    const answer = await basesApi.giveContainerItem("1006", "40001", { itemId: "AzuriteOre", quantity: 20, confirmation: "GIVE ITEMS TO STORAGE" });
+  it("give one: a list of one with the list route's phrase; the answer is passed through unchanged", async () => {
+    const answer = { supported: true, result: { ok: true, results: [{ templateId: "AzuriteOre", requested: 20, given: 20 }] } };
+    vi.mocked(post).mockResolvedValue(answer as never);
+    const got = await basesApi.giveContainerItem("1006", "40001", { itemId: "AzuriteOre", quantity: 20, confirmation: "GIVE ITEMS TO STORAGE" });
     expect(sent()).toEqual([{ path: "/api/give", body: {
       mode: "give", target: BASE_TARGET, items: [{ itemId: "AzuriteOre", quantity: 20 }], confirmation: "GIVE ITEMS TO STORAGE"
     } }]);
-    expect(answer.result).toMatchObject({ ok: true, given: 20, requested: 20, clamped: false, skippedNotAccepted: [{ templateId: "X", name: "X" }] });
-    expect("results" in (answer.result as object)).toBe(false);
+    expect(got).toEqual(answer);
   });
 
   it("fill: a fill request with one item", async () => {

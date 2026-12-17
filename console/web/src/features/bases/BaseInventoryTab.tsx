@@ -916,23 +916,10 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
         if (!response.supported || !response.result?.ok) {
           throw new Error(response.error || response.reason || "The item could not be given.");
         }
-        // Never rejected outright -- a request exceeding remaining volume
-        // is clamped to whatever fits (issue #347 follow-up). The
-        // clamped case is reported plainly rather than claiming the full
-        // requested amount was given when it was not.
-        const { given, requested, clamped, clampReason, skippedNotAccepted } = response.result;
-        // "stack-rows" = only the runaway row backstop stopped it (the
-        // container has room) -- saying it "fit" would be false. See the
-        // fill handler's matching note.
-        setDeleteNotice(skippedNotAccepted?.length
-          ? notAcceptedNotice(skippedNotAccepted, false, containerAccepts)
-          : clamped
-          ? (clampReason === "stack-rows"
-            ? `${given.toLocaleString()} of the requested ${requested.toLocaleString()} x ${pending[0].itemName} was given -- stopped at the per-operation stack cap, not because the container is full; run Give again to add more.`
-            : `Only ${given.toLocaleString()} of the requested ${requested.toLocaleString()} x ${pending[0].itemName} fit and was given to the container.`)
-          : `${pending[0].itemName} was given to the container.`);
-        // Nothing was written (a refusal, or no room): the form keeps its values.
-        if (given === 0) return false;
+        // A single give runs as a list of one through POST /api/give (fork issue #1738): the list route refuses an item that
+        // does not fully fit, or that the container does not take, with an error (thrown above or by the request), so a
+        // success has the whole amount in the container.
+        setDeleteNotice(`${pending[0].itemName} was given to the container.`);
       } else {
         const response = await basesApi.giveContainerItems(baseId, contentsFor, pending.map((item) => ({ itemName: item.itemName, itemId: item.itemId, quantity: item.quantity })), "GIVE ITEMS TO STORAGE");
         if (!response.supported || !response.result?.ok) {

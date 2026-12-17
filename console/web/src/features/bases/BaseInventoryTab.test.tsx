@@ -770,17 +770,15 @@ describe("BaseInventoryTab", () => {
     expect(screen.queryByRole("option", { name: /SilverSword_Ranger/ })).toBeNull();
   });
 
-  it("a refusal on a type-restricted container names what the container accepts", async () => {
+  it("a single give refused by a type-restricted container shows the server's refusal and nothing is shown as given (#1738)", async () => {
     mockInventory({
       ...PAYLOAD,
       containers: PAYLOAD.containers.map((container) => container.placeableId === "40001"
         ? { ...container, acceptedItemIds: ["SteelBar", "Stone"] }
         : container)
     } as BaseInventory);
-    vi.mocked(basesApi.giveContainerItem).mockResolvedValue({
-      supported: true,
-      result: { ok: true, requested: 20, given: 0, clamped: false, skippedNotAccepted: [{ templateId: "AzuriteOre", name: "Azurite Ore" }] }
-    } as never);
+    // POST /api/give runs a single give as a list of one; the list route refuses a type the container does not take, whole.
+    vi.mocked(basesApi.giveContainerItem).mockRejectedValue(new Error("Nothing was given. Item 1 is not allowed. Azurite Ore (AzuriteOre) is not on the allowed-item list of Mineral Vault."));
     renderTab();
     await loaded();
     await openVaultContents();
@@ -790,7 +788,8 @@ describe("BaseInventoryTab", () => {
     fireEvent.change(screen.getByLabelText("Quantity to give"), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Give Item" }));
 
-    await waitFor(() => expect(screen.getByText(/This container accepts only: SteelBar, Granite Stone\./)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Nothing was given\. Item 1 is not allowed\. Azurite Ore \(AzuriteOre\) is not on the allowed-item list of Mineral Vault\./)).toBeTruthy());
+    expect(screen.queryByText(/was given to the container/)).toBeNull();
   });
 
   // A type-restricted container sends the ids it takes (acceptedItemIds): the picker offers only those and a
@@ -1722,16 +1721,11 @@ describe("BaseInventoryTab", () => {
     await waitFor(() => expect((screen.getByRole("combobox", { name: "Item to give" }) as HTMLInputElement).value).toBe(""));
   });
 
-  // Per explicit operator direction: Give never rejects on hitting a
-  // capacity limit -- a requested quantity that would exceed remaining
-  // volume is clamped to whatever fits and given, and the UI must say so
-  // plainly rather than claiming the full requested amount succeeded.
-  it("reports a clamped give (less given than requested) rather than claiming full success", async () => {
+  // A single give runs as a list of one through POST /api/give (fork issue #1738), and the list route refuses an item that does
+  // not fully fit instead of clamping it (fork issue #1615), so the page shows that refusal, with its numbers, and no success text.
+  it("shows the refusal of a single give that does not fit, and does not claim any amount was given", async () => {
     mockInventory();
-    vi.mocked(basesApi.giveContainerItem).mockResolvedValue({
-      supported: true,
-      result: { ok: true, inserted: { id: "601", templateId: "AzuriteOre", stackSize: 25 }, requested: 50, given: 25, clamped: true }
-    } as never);
+    vi.mocked(basesApi.giveContainerItem).mockRejectedValue(new Error("Nothing was given. Item 1 (AzuriteOre) exceeds free slots. Only 25 of 50 fit."));
     renderTab();
     await loaded();
     await openVaultContents();
@@ -1742,18 +1736,17 @@ describe("BaseInventoryTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Give Item" }));
 
     await waitFor(() => expect(basesApi.giveContainerItem).toHaveBeenCalled());
-    await waitFor(() => expect(screen.getByText(/Only 25 of the requested 50 x AzuriteOre fit/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Nothing was given\. Item 1 \(AzuriteOre\) exceeds free slots\. Only 25 of 50 fit\./)).toBeTruthy());
+    expect(screen.queryByText(/was given to the container/)).toBeNull();
+    expect(screen.queryByText(/fit and was given/)).toBeNull();
   });
 
-  // Type-restricted 1.6.0 containers (issue 1418): the server writes nothing for
-  // a refused item and names it in skippedNotAccepted; the tab must say so
-  // instead of claiming the item was given.
+  // Type-restricted 1.6.0 containers (issue 1418): the server writes nothing for a refused item; the tab must say so instead of
+  // claiming the item was given. Add and Fill answer 200 with skippedNotAccepted (tests below); a single give now runs as a list of
+  // one and is refused whole with an error that names the item.
   it("names an item a restricted container refused instead of claiming it was given", async () => {
     mockInventory();
-    vi.mocked(basesApi.giveContainerItem).mockResolvedValue({
-      supported: true,
-      result: { ok: true, requested: 20, given: 0, clamped: false, skippedNotAccepted: [{ templateId: "AzuriteOre", name: "Azurite Ore" }] }
-    } as never);
+    vi.mocked(basesApi.giveContainerItem).mockRejectedValue(new Error("Nothing was given. Item 1 is not allowed. Azurite Ore (AzuriteOre) is not on the allowed-item list of Mineral Vault."));
     renderTab();
     await loaded();
     await openVaultContents();
@@ -1763,7 +1756,7 @@ describe("BaseInventoryTab", () => {
     fireEvent.change(screen.getByLabelText("Quantity to give"), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Give Item" }));
 
-    await waitFor(() => expect(screen.getByText(/does not accept this item, so it was skipped: Azurite Ore\. Nothing was added/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Item 1 is not allowed\. Azurite Ore \(AzuriteOre\) is not on the allowed-item list of Mineral Vault\./)).toBeTruthy());
     expect(screen.queryByText(/was given to the container/)).toBeNull();
   });
 
@@ -2736,7 +2729,8 @@ describe("BaseInventoryTab", () => {
 
     it("Give and Fill: the values stay when nothing was written (the container refused the item)", async () => {
       const refused = { supported: true, result: { ok: true, requested: 20, given: 0, clamped: false, skippedNotAccepted: [{ templateId: "AzuriteOre" }] } } as never;
-      vi.mocked(basesApi.giveContainerItem).mockResolvedValue(refused);
+      // Fill answers 200 with skippedNotAccepted; a single give (a list of one) is refused whole with an error.
+      vi.mocked(basesApi.giveContainerItem).mockRejectedValue(new Error("Nothing was given. Item 1 is not allowed. Azurite Ore (AzuriteOre) is not on the allowed-item list of Mineral Vault."));
       vi.mocked(basesApi.fillContainerItem).mockResolvedValue(refused);
       await openGive();
       await pickItem("Item to give", "AzuriteOre");
