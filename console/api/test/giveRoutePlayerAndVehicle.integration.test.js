@@ -319,6 +319,26 @@ test("real HTTP: a unified player give leaves the same audit entry the old route
   });
 });
 
+test("real HTTP: a unified player give with a history scope records the admin history like the old list route (#1738)", async (t) => {
+  await withServer(t, async ({ call, root }) => {
+    const answer = await call("POST", "/api/give", { ...give(OFFLINE, [SCRAP]), historyScope: "admin-tools", historyFriendly: "Hydrate All" });
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    assert.equal(answer.body.delivery, "database");
+    assert.equal(answer.body.results.length, 1, "a list of one: the answer has the list route's shape");
+    const history = readFileSync(join(root, "runtime/generated/admin-command-history.tsv"), "utf8");
+    assert.match(history, /web-hydrate-all\t.*\tHydrate All\tplayers\.give-items\tpublished/);
+  });
+});
+
+test("real HTTP: a refused unified player give with a history scope records the failure in the admin history (#1738)", async (t) => {
+  await withServer(t, async ({ call, root }) => {
+    const answer = await call("POST", "/api/give", { ...give(OFFLINE, [{ itemId: "ScrapMetal", quantity: 9999 }]), historyScope: "admin-tools", historyFriendly: "Hydrate All" });
+    assert.notEqual(answer.status, 200);
+    const history = readFileSync(join(root, "runtime/generated/admin-command-history.tsv"), "utf8");
+    assert.match(history, /Hydrate All\tplayers\.give-items\tfailed/);
+  });
+});
+
 // A vehicle, through the Storage target.
 const STORAGE = (actorId, extra = {}) => ({ type: "storage", actorId, ...extra });
 const STORAGE_GIVE = { itemId: "ScrapMetal", quantity: 5 };

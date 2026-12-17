@@ -85,3 +85,43 @@ test("a confirmation key inside a player item never stands in for anything", () 
 test("the old refusals for a bad target type name the allowed types, now including player", () => {
   refused({ mode: "give", target: { type: "vehicle", actorId: 1 }, items: [ITEM] }, /baseContainer, storage or player/);
 });
+
+// The Admin Tools page records its give in the admin history through the list route's historyScope and historyFriendly fields
+// (fork issue #1738). A player target carries them on to that route; a request that names a scope always runs as a list, because
+// only the list route records the history.
+const PLAYER = { type: "player", playerId: "71001" };
+
+test("a player target passes historyScope and historyFriendly on to the list route", () => {
+  const parsed = ok({ mode: "give", target: PLAYER, items: [ITEM, { itemId: "Stone", quantity: 2 }], historyScope: "admin-tools", historyFriendly: "Hydrate All" });
+  assert.equal(parsed.playerRoute, "give-items");
+  assert.deepEqual(parsed.innerBody, { items: parsed.items, historyScope: "admin-tools", historyFriendly: "Hydrate All" });
+});
+
+test("a player target with a history scope runs one item as a list of one, so the history is recorded", () => {
+  const parsed = ok({ mode: "give", target: PLAYER, items: [ITEM], historyScope: "admin-tools", historyFriendly: "Hydrate All" });
+  assert.equal(parsed.playerRoute, "give-items");
+  assert.equal(parsed.audit, "players.give-items");
+  assert.deepEqual(parsed.innerBody, { items: [ITEM], historyScope: "admin-tools", historyFriendly: "Hydrate All" });
+});
+
+test("a player target without history fields is unchanged: one item still takes the single route", () => {
+  const parsed = ok({ mode: "give", target: PLAYER, items: [ITEM] });
+  assert.equal(parsed.playerRoute, "give-item-id");
+  assert.deepEqual(parsed.innerBody, ITEM);
+  assert.equal("historyScope" in ok({ mode: "give", target: PLAYER, items: [ITEM, ITEM] }).innerBody, false);
+});
+
+test("historyFriendly alone is passed on and the single route is kept (the list route is only forced by a scope)", () => {
+  const parsed = ok({ mode: "give", target: PLAYER, items: [ITEM, ITEM], historyFriendly: "Starter kit" });
+  assert.equal(parsed.innerBody.historyFriendly, "Starter kit");
+  assert.equal("historyScope" in parsed.innerBody, false);
+});
+
+test("the history fields are checked: only the admin-tools scope, a short text, and only on a player target", () => {
+  refused({ mode: "give", target: PLAYER, items: [ITEM], historyScope: "everything" }, /historyScope must be admin-tools/);
+  refused({ mode: "give", target: PLAYER, items: [ITEM], historyFriendly: "" }, /historyFriendly/);
+  refused({ mode: "give", target: PLAYER, items: [ITEM], historyFriendly: "x".repeat(81) }, /historyFriendly/);
+  refused({ mode: "give", target: PLAYER, items: [ITEM], historyFriendly: 5 }, /historyFriendly/);
+  refused({ mode: "give", target: { type: "storage", actorId: 5 }, items: [ITEM], historyScope: "admin-tools" }, /history.*player target/i);
+  refused({ mode: "give", target: { type: "baseContainer", baseId: 1, containerId: 2 }, items: [ITEM], historyFriendly: "x" }, /history.*player target/i);
+});
