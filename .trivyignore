@@ -421,3 +421,17 @@ CVE-2026-115506 exp:2026-12-19  # libexpat1 -- entity amplification detected too
 # the one script that imports tarfile (runtime/scripts/verify-game-images.py) uses the library
 # interface, which is not affected. Not checked: anything an operator runs by hand inside the container.
 CVE-2026-115791 exp:2026-12-19  # python3.13 and libpython3.13 -- tarfile/zipfile/gzip CLI module shadowing; no trixie fix yet
+
+# CVE-2026-137717, MIT krb5 1.21.3-5+deb13u2 from Debian trixie, reported in four libraries of the image
+# (libkrb5-3, libgssapi-krb5-2, libk5crypto3, libkrb5support0). Trivy 2026-12-16: status affected, no
+# fixed version. The Debian tracker lists trixie and trixie-security as vulnerable and a fix only in
+# forky and sid (1.22.3-1), so no bump or targeted upgrade is possible here. The flaw is in the Kerberos
+# key distribution centre (KDC): an unauthenticated request with many padata elements exhausts the KDC's
+# stack. The console image runs no KDC and no Kerberos service. The four libraries come in as
+# dependencies of the PostgreSQL client (libpq5 depends on libgssapi-krb5-2); the console's own Node
+# database driver is pure JavaScript, and nothing in the repository sets a GSSAPI or Kerberos option
+# (searched all scripts, code and compose files for gssapi, kerberos, gsslib, krbsrvname and krb5).
+# Not checked: the dependency path inside a built image (no image build on the test runner), and
+# anything an operator configures by hand inside the container. Re-check on the next base-image bump
+# or apt layer rebuild, and remove these lines when trixie-security publishes a fixed krb5.
+CVE-2026-137717 exp:2027-01-07  # libkrb5-3, libgssapi-krb5-2, libk5crypto3, libkrb5support0 -- KDC DoS; no trixie fix (triaged 2026-12-16)

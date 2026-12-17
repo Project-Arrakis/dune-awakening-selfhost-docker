@@ -10,14 +10,23 @@ type CustomizationRow = {
   name: string;
   groupId: string;
   group: string;
-  status: "Available" | "Pending" | "Delivered" | "Processing" | "Unlocked";
+  status: "Available" | "Pending" | "Delivered" | "Processing" | "Unlocked" | "Not Unlocked" | "Unknown";
+  readOnly?: boolean;
+  collection?: string;
   directUnlock?: boolean;
   image?: string;
   requiredDlc?: string;
   entitlementControlled?: boolean;
 };
 
-type CustomizationGroup = { id: string; name: string; count: number };
+type CustomizationGroup = { id: string; name: string; count: number; readOnly?: boolean };
+
+// A set request addresses the entire set on the server. Wait for a reload
+// after live delivery so a still-processing token cannot be sent twice.
+function canGrantSet(rows: CustomizationRow[]) {
+  return rows.some(row => row.status === "Available" && !row.readOnly)
+    && !rows.some(row => row.status === "Delivered" || row.status === "Processing");
+}
 
 type ConfirmAction = (message: string, options?: {
   title?: string;
@@ -72,6 +81,8 @@ export function CustomizationsTab({ dbPlayerId, playerName, confirmAction, onAct
         name: String(row.name || row.itemId || row.id || "Customization"),
         groupId: String(row.groupId || ""),
         group: String(row.group || "Customizations"),
+        readOnly: Boolean(row.readOnly),
+        collection: String(row.collection || ""),
         status: String(row.status || "Available") as CustomizationRow["status"],
         image: String(row.image || ""),
         requiredDlc: String(row.requiredDlc || ""),
@@ -90,13 +101,14 @@ export function CustomizationsTab({ dbPlayerId, playerName, confirmAction, onAct
 
   useEffect(() => { void load(); }, [dbPlayerId]);
 
-  async function grant(selection: { itemId?: string; groupId?: string; label: string; count: number }) {
-    const selectedRows = rows.filter((row) => selection.itemId ? row.itemId === selection.itemId : selection.groupId === "all" || row.groupId === selection.groupId);
-    if (selectedRows.length === 0) return;  // nothing is loaded (a failed load), so the confirmation would not describe what the server grants
+  const grantableRows = rows.filter((row) => !row.readOnly);
+  async function grant(selection: { itemId?: string; groupId?: string; label: string }) {
+    const selectedRows = grantableRows.filter((row) => selection.itemId ? row.itemId === selection.itemId : selection.groupId === "all" || row.groupId === selection.groupId);
+    if (!canGrantSet(selectedRows)) return;
     const pending = selectedRows.filter((row) => row.status === "Pending").length;
     const owned = selectedRows.filter((row) => row.status === "Unlocked").length;
     const direct = selectedRows.filter((row) => row.directUnlock && row.status !== "Unlocked").length;
-    const deliverable = Math.max(0, selection.count - pending - owned - direct);
+    const deliverable = Math.max(0, selectedRows.length - pending - owned - direct);
     const requiredDlcs = [...new Set(selectedRows.map((row) => row.requiredDlc).filter(Boolean))];
     const entitlementControlled = selectedRows.some((row) => row.entitlementControlled);
     const dlcWarning = requiredDlcs.length
@@ -117,6 +129,7 @@ export function CustomizationsTab({ dbPlayerId, playerName, confirmAction, onAct
       details: [
         { label: "Player", value: playerName, tone: "accent" },
         { label: selection.itemId ? "Customization" : "Set", value: selection.label },
+        ...(selection.itemId ? [{ label: "Item ID", value: selection.itemId }] : []),
         { label: "Tokens", value: String(deliverable) },
         ...(direct ? [{ label: "Direct Unlocks", value: String(direct) }] : []),
         ...(requiredDlcs.length
@@ -172,12 +185,12 @@ export function CustomizationsTab({ dbPlayerId, playerName, confirmAction, onAct
 
   const filteredRows = useMemo(() => {
     const terms = filter.toLowerCase().split(/\s+/).map((term) => term.trim()).filter(Boolean);
-    return rows.filter((row) => (!selectedGroup || row.groupId === selectedGroup) && terms.every((term) => `${row.name} ${row.itemId} ${row.group} ${row.status}`.toLowerCase().includes(term)));
+    return rows.filter((row) => (!selectedGroup || row.groupId === selectedGroup) && terms.every((term) => `${row.name} ${row.itemId} ${row.group} ${row.collection} ${row.status}`.toLowerCase().includes(term)));
   }, [filter, rows, selectedGroup]);
   const sorted = useSortableRows(filteredRows.map((row) => ({
     ...row,
     customizationName: row.name,
-    requirement: row.requiredDlc || (row.entitlementControlled ? "Account Entitlement" : "None")
+    requirement: row.readOnly ? "Unverified" : row.requiredDlc || (row.entitlementControlled ? "Account Entitlement" : "None")
   })));
 
   return <div className="playerAdmin_content">
@@ -185,35 +198,46 @@ export function CustomizationsTab({ dbPlayerId, playerName, confirmAction, onAct
       <div className="playerAdmin_boxHeaderLine playerAdmin_customizationHeader">
         <div>
           <h4>Customizations</h4>
-          <p>Grant complete cosmetic sets or choose individual variants and swatches.</p>
+          <p>Grant eligible sets or individual cosmetics. Grant All Customizations skips view-only entries.</p>
         </div>
-        <button disabled={!dbPlayerId || loading || Boolean(busyKey) || rows.length === 0} onClick={() => void grant({ groupId: "all", label: "all customization sets", count: rows.length })}>Grant All Customizations</button>
+        <button disabled={!dbPlayerId || loading || Boolean(busyKey) || !canGrantSet(grantableRows)} onClick={() => void grant({ groupId: "all", label: "all customization sets" })}>Grant All Customizations</button>
       </div>
       <p className="playerAdmin_note">
-        <span>Halloween 2026 cosmetics unlock directly while the player is offline. Other cosmetics use tokens; token delivery does not grant or verify DLC or account entitlements.</span>{" "}
-        <span>Available: no token is pending and the character's customization library does not hold every unlock the cosmetic gives.</span>{" "}
-        <span>Pending: a token is already waiting for the character's next login (shown as Pending Login), so it is not delivered again.</span>{" "}
-        <span>Delivered: a token was sent to a character who is online; the game is still processing it.</span>{" "}
-        <span>Unlocked: this character's library already holds it; that does not show that the account owns the DLC or entitlement.</span>
+        <span>Halloween 2026 cosmetics unlock directly while the player is offline. Other grants use tokens. Delivery cannot grant or verify DLC or account entitlements.</span>{" "}
         {libraryAvailable === false && <>{" "}<span>This character has no customization library on record, so no cosmetic can be shown as Unlocked here.</span></>}
         {libraryAvailable && <>{" "}{libraryCount === 1
           ? <span>The character's library holds 1 unlocked customization id.</span>
           : <span>{`The character's library holds ${libraryCount} unlocked customization ids.`}</span>}</>}
         {libraryAvailable && libraryStale && <>{" "}<span>This count is from the last load; use Reload to refresh it.</span></>}
       </p>
+      <details className="playerAdmin_customizationHelp">
+        <summary>How it works</summary>
+        <span>Available: no token is pending and the character's customization library does not hold every unlock the cosmetic gives.</span>
+        <span>Pending: a token is already waiting for the character's next login (shown as Pending Login), so it is not delivered again.</span>
+        <span>Delivered: a token was sent to a character who is online; the game is still processing it.</span>
+        <span>Unlocked: this character's library already holds it; that does not show that the account owns the DLC or entitlement.</span>
+      </details>
       <div className="playerAdmin_customizationCards">
         {groups.map((group) => {
           const groupRows = rows.filter((row) => row.groupId === group.id);
+          const available = groupRows.filter(row => row.status === "Available").length;
           const pending = groupRows.filter((row) => row.status === "Pending").length;
           const unlocked = groupRows.filter((row) => row.status === "Unlocked").length;
           const requiredDlcs = [...new Set(groupRows.map((row) => row.requiredDlc).filter(Boolean))];
-          const requirement = requiredDlcs.length ? `Requires ${requiredDlcs.join(", ")}` : groupRows.some((row) => row.entitlementControlled) ? "Entitlement Controlled" : "";
+          const requirement = group.readOnly ? "" : requiredDlcs.length ? `Requires ${requiredDlcs.join(", ")}` : groupRows.some((row) => row.entitlementControlled) ? "Entitlement Controlled" : "";
           return <article className={`playerAdmin_customizationCard${selectedGroup === group.id ? " active" : ""}`} key={group.id}>
-            <button className="playerAdmin_customizationCardSelect" type="button" onClick={() => setSelectedGroup((current) => current === group.id ? "" : group.id)}>
+            <button className="playerAdmin_customizationCardSelect" type="button" aria-pressed={selectedGroup === group.id} onClick={() => setSelectedGroup((current) => current === group.id ? "" : group.id)}>
               <strong>{group.name}</strong>
-              <span>{group.count} Cosmetics{requirement ? ` · ${requirement}` : ""}{pending ? ` · ${pending} Pending` : ""}{unlocked ? ` · ${unlocked} Unlocked` : ""}</span>
+              <span className="playerAdmin_customizationCounts">
+                <span>{group.count} Cosmetics</span>
+                {available > 0 && available < group.count && <span>{available} Available</span>}
+                {pending > 0 && <span>{pending} Pending</span>}
+                {unlocked > 0 && <span>{unlocked} Unlocked</span>}
+              </span>
+              {requirement && <span>{requirement}</span>}
             </button>
-            <button disabled={!dbPlayerId || Boolean(busyKey) || groupRows.length === 0} onClick={() => void grant({ groupId: group.id, label: group.name, count: groupRows.length })}>{busyKey === `group:${group.id}` ? "Granting..." : "Grant Set"}</button>
+            {group.readOnly ? <span className="playerAdmin_note">View Only</span> :
+              <button disabled={!dbPlayerId || Boolean(busyKey) || !canGrantSet(groupRows)} onClick={() => void grant({ groupId: group.id, label: group.name })}>{busyKey === `group:${group.id}` ? "Granting..." : "Grant Set"}</button>}
           </article>;
         })}
       </div>
@@ -245,13 +269,15 @@ export function CustomizationsTab({ dbPlayerId, playerName, confirmAction, onAct
         rowKey={(item) => String(item.itemId)}
         renderCell={(item, column) => column === "image"
           ? <CatalogItemThumb item={{ id: String(item.itemId), name: String(item.name), image: String(item.image || "") }} small />
-          : column === "itemId" ? <code title={String(item.itemId)}>{String(item.itemId)}</code> : column === "status" ? <span className={item.status === "Unlocked" ? "badge" : `badge ${item.status === "Available" ? "ok" : "warn"}`}>{item.status === "Pending" ? "Pending Login" : item.status === "Processing" ? "Delivered" : String(item.status)}</span> : String(item[column] || "")}
+          : column === "group" && item.collection ? String(item.collection)
+          : column === "itemId" ? <code title={String(item.itemId)}>{String(item.itemId)}</code> : column === "status" ? <span className={item.status === "Unlocked" || item.readOnly ? "badge" : `badge ${item.status === "Available" ? "ok" : "warn"}`}>{item.status === "Pending" ? "Pending Login" : item.status === "Processing" ? "Delivered" : String(item.status)}</span> : String(item[column] || "")}
         actionClassName="playerAdmin_schematicActionCell"
         action={(item) => {
           const row = item as unknown as CustomizationRow;
-          const disabled = row.status !== "Available" || Boolean(busyKey);
+          if (row.readOnly) return <span className="playerAdmin_note">View Only</span>;
+          const disabled = !dbPlayerId || loading || row.status !== "Available" || Boolean(busyKey);
           const label = busyKey === `item:${row.itemId}` ? "Granting..." : row.status === "Available" ? "Grant" : row.status === "Pending" ? "Pending" : row.status === "Unlocked" ? "Unlocked" : "Delivered";
-          return <button className="playerAdmin_stateActionButton" disabled={disabled} onClick={() => void grant({ itemId: row.itemId, label: row.name, count: 1 })}>{label}</button>;
+          return <button className="playerAdmin_stateActionButton" disabled={disabled} onClick={() => void grant({ itemId: row.itemId, label: row.name })}>{label}</button>;
         }}
       />}
     </section>

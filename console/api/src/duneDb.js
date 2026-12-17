@@ -14,7 +14,7 @@ import { withLiveMapSector } from "./liveMapSector.js";
 import { HAGGA_BASIN_REGIONS } from "./haggaBasinRegions.js";
 import { POLAR_SINK_REGIONS } from "./polarSinkRegions.js";
 import { renderPlayerMessageTemplate } from "./services/messageTemplate.js";
-import { containerAcceptsItem, isTypedContainerType, typedContainerAcceptedIds } from "./duneDb/typedContainerRules.js";
+import { containerAcceptsItem, isTypedContainerType, listedTemplateId, typedContainerAcceptedIds, typedContainerListsItem } from "./duneDb/typedContainerRules.js";
 import {
   MAX_STACK_ROWS_PER_OPERATION,
   checkContainerSlots,
@@ -11945,7 +11945,7 @@ export async function completeJourneyNode(db, id, { nodeId }, journeyTagsData = 
       const removed = await applyDirectJourneyTags(tx, player, removeTags, "remove", schema.tagIdColumn, tagIdentityId);
       const changedTags = [...tagResult.changedTags, ...removed.changedTags];
       if (changedTags.length) await changeJourneyCard(tx, player, schema, null, true, changedTags);
-      const skillsGranted = await mutateContractSkills(tx, player.actorId, skills, "add");
+      const skillsGranted = await grantContractSkills(tx, player.actorId, skills);
       const dismissedContracts = await dismissActiveContracts(tx, player.actorId, contractShortNames(safeNodeId, journeyTagsData));
       const trackedContractCleared = await clearDanglingTrackedContract(tx, player.actorId);
       return { ok: true, player, nodeId: safeNodeId, updatedRows: 0, tagsApplied: tags.length, tagsRemoved: removeTags.length,
@@ -11989,12 +11989,14 @@ export async function resetJourneyNode(db, id, { nodeId }, journeyTagsData = {})
     const tagIdentityId = playerJourneyIdentity(player, schema.tagIdColumn);
     if (isContractNode(safeNodeId, journeyTagsData)) {
       const tags = contractTagsForNode(safeNodeId, journeyTagsData);
-      const skills = catalogStrings(journeyTagsData?.contract_skill_grants?.[safeNodeId]);
       const removed = await applyDirectJourneyTags(tx, player, tags, "remove", schema.tagIdColumn, tagIdentityId);
       if (removed.changedTags.length) await changeJourneyCard(tx, player, schema, null, false, removed.changedTags);
-      const skillsRemoved = await mutateContractSkills(tx, player.actorId, skills, "remove");
-      return { ok: true, player, nodeId: safeNodeId, updatedRows: 0, tagsRemoved: tags.length, skillsRemoved, contract: true,
-        message: "Contract flags were reset for the next login. A contract item already consumed by completion is not recreated." };
+      // A skill can predate this contract or be shared with another one. Its rank cannot establish its source.
+      const tagsRemoved = removed.changedTags.length;
+      return { ok: true, player, nodeId: safeNodeId, updatedRows: 0, tagsRemoved, skillsRemoved: 0, contract: true,
+        message: tagsRemoved
+          ? "Contract progress was reset for the next login. Learned skills are kept. Consumed contract items are not restored."
+          : "No contract progress to reset." };
     }
     if (Object.hasOwn(journeyCards, safeNodeId)) return changeJourneyCard(tx, player, schema, safeNodeId, false);
     const journeyIdColumn = quoteIdentifier(schema.journeyIdColumn);
@@ -13023,9 +13025,10 @@ function maxStackSizeForTemplate(templateId) {
 function containerStackSize(templateId) {
   const known = maxStackSizeForTemplate(templateId);
   if (known > 0) return known;
-  // Only a catalogued item: an id the catalog does not carry at all (a custom item) may well stack, so it keeps
-  // the single row of the whole quantity.
-  return adminItemMetadata().has(String(templateId || "")) ? 1 : 0;
+  // Only a catalogued item, or an id a typed container's list names (the catalog lacks it, so its stack size is
+  // unknown): an id the catalog does not carry at all (a custom item) may well stack, so it keeps the single row of
+  // the whole quantity.
+  return adminItemMetadata().has(String(templateId || "")) || typedContainerListsItem(templateId) ? 1 : 0;
 }
 
 // Fill to capacity needs something to fill against: a stack size (slots x stack) or a
@@ -13044,7 +13047,9 @@ export function requireFillToCapacityBasis(templateId, itemVolumeNum) {
 // refuses -- see typedContainerRules.js, which fails open only for an unresolved tag). Whether the game keeps or
 // removes an item the database wrote into a restricted container is unverified.
 function containerTemplateId(value) {
-  return canonicalCatalogItemId(adminItemMetadata(), validateTemplateId(value));
+  const id = canonicalCatalogItemId(adminItemMetadata(), validateTemplateId(value));
+  // An id the catalog lacks but a typed list names is stored as the list spells it.
+  return adminItemMetadata().has(id) ? id : listedTemplateId(id) || id;
 }
 
 // The catalog name of an item for a refusal message, the template id when the catalog does not know it.
@@ -13619,7 +13624,13 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
     const count = await tx.query("select count(*)::int as count from dune.items where inventory_id = $1", [inventory.id]);
     const currentCount = Number(count.rows[0]?.count || 0);
     checkContainerSlots({ max: inventory.max_item_count, used: currentCount });
-    if (toCapacity) requireFillToCapacityBasis(resolvedTemplate, itemVolumeNum);
+    if (toCapacity) {
+      requireFillToCapacityBasis(resolvedTemplate, itemVolumeNum);
+      // The transaction row limit is a safeguard, never a measure of capacity.
+      if (!(inventory.max_item_count > 0 || (inventory.max_item_volume > 0 && itemVolumeNum > 0))) {
+        throw new Error("Storage has no measurable capacity for this item. Enter a quantity instead.");
+      }
+    }
     const volume = await containerVolumeFor(tx, inventory, itemVolumeNum, resolved.building_type);
     const { plan, clamped, clampReason } = decideContainerGrant({ templateId: resolvedTemplate, quantity: stackSize, toCapacity, stackSize: containerStackSize(resolvedTemplate), unitVolume: itemVolumeNum, slots: { max: inventory.max_item_count, used: currentCount }, volume });
     // Fill creates its claimer before the roll load (Give creates it after).
@@ -17800,19 +17811,14 @@ async function grantJourneyTechRecipe(db, actorId, recipeId) {
   return changed;
 }
 
-async function mutateContractSkills(db, actorId, skills, mode) {
+async function grantContractSkills(db, actorId, skills) {
   let changed = 0;
   for (const skill of skills) {
     const key = `(TagName="${skill}")`;
-    const result = mode === "add"
-      ? await db.query(`update dune.fgl_entities fe
-          set components = jsonb_set(fe.components, array['FLevelComponent','1','ModuleData',$2], '{"SkillPointsSpent":1}'::jsonb, true)
-          where fe.entity_id = (select entity_id from dune.actor_fgl_entities where actor_id = $1 and slot_name = 'DuneCharacter')
-            and coalesce((fe.components->'FLevelComponent'->1->'ModuleData'->$2->>'SkillPointsSpent')::int, 0) < 1`, [actorId, key])
-      : await db.query(`update dune.fgl_entities fe
-          set components = jsonb_set(fe.components, array['FLevelComponent','1','ModuleData'], (fe.components->'FLevelComponent'->1->'ModuleData') - $2)
-          where fe.entity_id = (select entity_id from dune.actor_fgl_entities where actor_id = $1 and slot_name = 'DuneCharacter')
-            and coalesce((fe.components->'FLevelComponent'->1->'ModuleData'->$2->>'SkillPointsSpent')::int, 0) <= 1`, [actorId, key]);
+    const result = await db.query(`update dune.fgl_entities fe
+      set components = jsonb_set(fe.components, array['FLevelComponent','1','ModuleData',$2], '{"SkillPointsSpent":1}'::jsonb, true)
+      where fe.entity_id = (select entity_id from dune.actor_fgl_entities where actor_id = $1 and slot_name = 'DuneCharacter')
+        and coalesce((fe.components->'FLevelComponent'->1->'ModuleData'->$2->>'SkillPointsSpent')::int, 0) < 1`, [actorId, key]);
     changed += Number(result.rowCount || 0);
   }
   return changed;
