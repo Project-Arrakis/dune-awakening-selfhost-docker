@@ -1,6 +1,6 @@
 // The old give, fill and add routes: a call counter and the deprecation notice (fork issue #1702, part 2).
 //
-// POST /api/give replaces six routes. They keep working; each answers with the RFC 9745 Deprecation header and a Link to the
+// POST /api/give replaces nine routes. They keep working; each answers with the RFC 9745 Deprecation header and a Link to the
 // successor, and each call is counted. The operator removes the old routes only after two releases, 90 days, a count of zero
 // and their own word, so the count has to outlive a restart: it is a small JSON file written in batches.
 //
@@ -10,14 +10,19 @@
 import { existsSync, readFileSync, renameSync } from "node:fs";
 import { writeJsonAtomic, writeJsonAtomicAsync } from "./jsonStore.js";
 
-// The six routes, as a method and a path pattern. The key is what the count and the status route show.
+// The nine routes, as a method and a path pattern. The key is what the count and the status route show.
 export const OLD_GIVE_ROUTES = [
   { key: "POST /api/bases/:baseId/containers/:containerId/give-item", method: "POST", pattern: /^\/api\/bases\/[^/]+\/containers\/[^/]+\/give-item$/ },
   { key: "POST /api/bases/:baseId/containers/:containerId/give-items", method: "POST", pattern: /^\/api\/bases\/[^/]+\/containers\/[^/]+\/give-items$/ },
   { key: "POST /api/bases/:baseId/containers/:containerId/fill-item", method: "POST", pattern: /^\/api\/bases\/[^/]+\/containers\/[^/]+\/fill-item$/ },
   { key: "POST /api/bases/:baseId/containers/:containerId/items", method: "POST", pattern: /^\/api\/bases\/[^/]+\/containers\/[^/]+\/items$/ },
   { key: "POST /api/storage/:storageId/give-item", method: "POST", pattern: /^\/api\/storage\/[^/]+\/give-item$/ },
-  { key: "POST /api/storage/:storageId/fill-item", method: "POST", pattern: /^\/api\/storage\/[^/]+\/fill-item$/ }
+  { key: "POST /api/storage/:storageId/fill-item", method: "POST", pattern: /^\/api\/storage\/[^/]+\/fill-item$/ },
+  // Added with the player target of the unified route (fork issue #1734). A counter file from the release before has no entry
+  // for these three; they start at zero.
+  { key: "POST /api/players/:playerId/give-item", method: "POST", pattern: /^\/api\/players\/[^/]+\/give-item$/ },
+  { key: "POST /api/players/:playerId/give-item-id", method: "POST", pattern: /^\/api\/players\/[^/]+\/give-item-id$/ },
+  { key: "POST /api/players/:playerId/give-items", method: "POST", pattern: /^\/api\/players\/[^/]+\/give-items$/ }
 ];
 
 export function oldGiveRouteKey(method, path) {

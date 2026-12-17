@@ -148,6 +148,23 @@ export async function runGiveItemsSet({ ctx, playerId, items, target, grant, red
   return { status: ok ? 200 : 207, refused: false, ok, results, body: { ok, results, message: clampMessages.length > 0 ? clampMessages.join(" ") : undefined } };
 }
 
+// Which way one grant was delivered (the unified give route names it in its answer, fork issue #1734): "database" when the
+// console wrote the row (the player needs a relog for some of these), "live" when it asked the game to give the item. A
+// result that carries no operation (the grant threw before it ran) has no delivery.
+export function deliveryOfResult(result) {
+  if (!result || typeof result !== "object" || typeof result.operation !== "string") return null;
+  return result.operation === "dbGiveItemToPlayer" ? "database" : "live";
+}
+
+// The set's answer with the delivery of each result and one for the whole set: database, live or mixed. A refusal has no
+// results, so it carries none.
+export function annotateDelivery(body) {
+  if (!body || !Array.isArray(body.results) || body.results.length === 0) return body;
+  const results = body.results.map((result) => ({ ...result, delivery: deliveryOfResult(result) }));
+  const seen = new Set(results.map((result) => result.delivery).filter(Boolean));
+  return { ...body, results, delivery: seen.size > 1 ? "mixed" : (seen.values().next().value ?? undefined) };
+}
+
 // The give-items route with its dependencies passed in, so a test can run it with a spy grant.
 export async function handleGiveItems(deps, req, res, path) {
   const body = await deps.readJson(req);
@@ -177,5 +194,5 @@ export async function handleGiveItems(deps, req, res, path) {
     deps.recordAdminHistory({ command: "web-hydrate-all", target: "all", friendly, path: "players.give-items", result: outcome.ok ? "published" : "failed", message: `${friendly} for ${playerId}` });
   }
   // A clamped grant (per-item stack limit x free-slot budget, issue #430) reaches the operator through body.message.
-  return deps.json(res, outcome.status, outcome.body);
+  return deps.json(res, outcome.status, deps.annotateDelivery ? annotateDelivery(outcome.body) : outcome.body);
 }

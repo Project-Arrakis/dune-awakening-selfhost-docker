@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { handleGiveItems, planPlayerItemGrant } from "./giveItemsSet.js";
+import { annotateDelivery, deliveryOfResult, handleGiveItems, planPlayerItemGrant } from "./giveItemsSet.js";
 import { loadRefiningRecipes } from "./refiningRecipes.js";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
@@ -5700,7 +5700,7 @@ function dbPlayerUnsupported(res, path, feature) {
   });
 }
 
-async function task(req, res, type, operation, payload, options = {}) {
+async function task(req, res, type, operation, payload, options = {}, responseExtras = {}) {
   try {
     buildDuneArgs(operation, payload);
   } catch (error) {
@@ -5734,7 +5734,7 @@ async function task(req, res, type, operation, payload, options = {}) {
   // Only `payload` is audited. Secrets travel in options.env, which is never
   // written to the audit log nor stored on the task -- keep it that way.
   audit(config, req, `task.${operation}`, payload);
-  return json(res, 202, { task: tasks.create(type, operation, payload, options) });
+  return json(res, 202, { task: tasks.create(type, operation, payload, options), ...responseExtras });
 }
 
 // Restart Queue gate. When the queue is enabled and real players are online, a
@@ -7128,7 +7128,7 @@ async function storageGiveItemRoute(req, res, path) {
     // Only items the catalog actually has a volume for (raw/refined
     // resources, components) gain the new volume enforcement.
     const itemVolume = resolved.volume || resolveItemVolume(config.repoRoot, resolved.itemId);
-    return duneDb.giveItemToStorage(db, storageId, { ...body, templateId: resolved.itemId, itemVolume });
+    return duneDb.giveItemToStorage(db, storageId, { ...body, templateId: resolved.itemId, itemVolume }, { ...req.storageExpectations });
   }, { storageId });
 }
 
@@ -7137,7 +7137,7 @@ async function storageFillItemRoute(req, res, path) {
   return directDbMutation(req, res, "storage.fill-item", "FILL ITEM TO STORAGE", async (body) => {
     const resolved = resolveContainerCatalogItem(config.repoRoot, body);
     const itemVolume = resolved.volume || resolveItemVolume(config.repoRoot, resolved.itemId);
-    return duneDb.fillItemToStorage(db, config.repoRoot, storageId, { ...body, templateId: resolved.itemId, itemVolume });
+    return duneDb.fillItemToStorage(db, config.repoRoot, storageId, { ...body, templateId: resolved.itemId, itemVolume }, { ...req.storageExpectations });
   }, { storageId });
 }
 
@@ -8824,17 +8824,25 @@ async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
   }
 }
 
-// POST /api/give: the one route to give, fill or add items to a base container or a Storage-tab container (fork issue #1702,
-// part 2). It reads the body, asks for the action the mode and target need (the gate only asked for the route's own action,
-// so this can only narrow access), then runs the matching old route's handler with the body that route would have read, so
-// the write, the phrase check, the rate limit, the pending-delete and backup checks and the audit entry are the old route's
-// own and cannot drift. Player targets are not part of version 1.
+// POST /api/give: the one route to give, fill or add items to a base container, a Storage-tab container (a placeable chest or a
+// vehicle) or, for give only, a player (fork issues #1702 and #1734). It reads the body, asks for the action the mode and target
+// need (the gate only asked for the route's own action, so this can only narrow access), then runs the matching old route's
+// handler with the body that route would have read, so the write, the phrase check, the rate limit, the pending-delete and
+// backup checks and the audit entry are the old route's own and cannot drift.
 async function unifiedGiveRoute(req, res) {
   const request = parseUnifiedGiveRequest(await readJson(req));
   if (!request.ok) return json(res, 400, { supported: false, error: request.error, reason: request.error });
   if (!requireAction(req, res, request.action)) return;
   req.presetJsonBody = request.innerBody;
+  if (request.targetType === "player") {
+    // The player routes' own rules pick the delivery path; the answer names it ("delivery": database, live, queued or mixed).
+    const path = `/api/players/${encodeURIComponent(request.playerId)}/${request.playerRoute}`;
+    if (request.playerRoute === "give-items") return giveItemsRoute(req, res, path, { annotate: true });
+    return giveSingleItemRoute(req, res, path, request.playerRoute === "give-item-id" ? "adminGiveItemId" : "adminGiveItem", { annotate: true });
+  }
   if (request.targetType === "storage") {
+    // What the caller expects the actor to be is checked inside the write's own transaction, before any row is written.
+    req.storageExpectations = { expect: request.expect, expectName: request.expectName };
     const path = `/api/storage/${request.storageId}/${request.mode === "give" ? "give-item" : "fill-item"}`;
     return request.mode === "give" ? storageGiveItemRoute(req, res, path) : storageFillItemRoute(req, res, path);
   }
@@ -8849,8 +8857,10 @@ function giveRouteCallsStatus() {
   return { deprecatedSince: GIVE_ROUTE_DEPRECATION_DATE, successor: "/api/give", ...giveRouteCounter.snapshot() };
 }
 
-async function giveItemsRoute(req, res, path) {
+async function giveItemsRoute(req, res, path, { annotate = false } = {}) {
   return handleGiveItems({
+    // The unified route asks for the delivery path to be named in the answer; the old route's answer is unchanged.
+    annotateDelivery: annotate,
     readJson,
     applyMutationRateLimit,
     resolvePlayerGrantTarget,
@@ -8864,7 +8874,7 @@ async function giveItemsRoute(req, res, path) {
   }, req, res, path);
 }
 
-async function giveSingleItemRoute(req, res, path, operation) {
+async function giveSingleItemRoute(req, res, path, operation, { annotate = false } = {}) {
   const body = await readJson(req);
   const playerId = decodeURIComponent(path.split("/")[3]);
   if (!applyMutationRateLimit(req, res, operation === "adminGiveItemId" ? "players.give-item-id" : "players.give-item")) return;
@@ -8886,7 +8896,8 @@ async function giveSingleItemRoute(req, res, path, operation) {
           return json(res, 400, { ok: false, error: redact(error.message) });
         }
       }
-      return task(req, res, "admin", operation, { ...body, playerId });
+      // One plain item goes to the game as a queued command (202), whatever the player's online state.
+      return task(req, res, "admin", operation, { ...body, playerId }, {}, annotate ? { delivery: "queued" } : {});
     }
   }
   const item = operation === "adminGiveItemId"
@@ -8896,7 +8907,7 @@ async function giveSingleItemRoute(req, res, path, operation) {
     const plan = planPlayerItemGrant(grantContext(), playerId, item, target);
     const result = await grantPlayerItem(playerId, item, target, plan);
     audit(config, req, operation === "adminGiveItemId" ? "players.give-item-id" : "players.give-item", { playerId, ok: result.ok, result });
-    return json(res, result.ok ? 200 : 207, result);
+    return json(res, result.ok ? 200 : 207, annotate ? { ...result, delivery: deliveryOfResult(result) } : result);
   } catch (error) {
     audit(config, req, operation === "adminGiveItemId" ? "players.give-item-id" : "players.give-item", { playerId, ok: false, error: redact(error?.message || "Unexpected error.") });
     return json(res, 400, { ok: false, error: redact(error?.message || "Unexpected error.") });
