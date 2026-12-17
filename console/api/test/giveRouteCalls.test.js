@@ -13,15 +13,24 @@ const KEY = "POST /api/bases/:baseId/containers/:containerId/give-item";
 const warnings = () => { const lines = []; return { lines, warn: (line) => lines.push(String(line)) }; };
 const counter = (file, extra = {}) => createGiveRouteCounter({ file, flushMs: 0, ...warnings(), ...extra });
 
-test("the old routes are the six the unified route replaces, recognised by method and path", () => {
+test("the old routes are the nine the unified route replaces, recognised by method and path", () => {
   assert.deepEqual(OLD_GIVE_ROUTES.map((route) => route.key), [
     "POST /api/bases/:baseId/containers/:containerId/give-item",
     "POST /api/bases/:baseId/containers/:containerId/give-items",
     "POST /api/bases/:baseId/containers/:containerId/fill-item",
     "POST /api/bases/:baseId/containers/:containerId/items",
     "POST /api/storage/:storageId/give-item",
-    "POST /api/storage/:storageId/fill-item"
+    "POST /api/storage/:storageId/fill-item",
+    "POST /api/players/:playerId/give-item",
+    "POST /api/players/:playerId/give-item-id",
+    "POST /api/players/:playerId/give-items"
   ]);
+  assert.equal(oldGiveRouteKey("POST", "/api/players/71001/give-item"), "POST /api/players/:playerId/give-item");
+  assert.equal(oldGiveRouteKey("POST", "/api/players/71001/give-item-id"), "POST /api/players/:playerId/give-item-id");
+  assert.equal(oldGiveRouteKey("POST", "/api/players/71001/give-items"), "POST /api/players/:playerId/give-items");
+  assert.equal(oldGiveRouteKey("GET", "/api/players/71001/give-items"), null);
+  assert.equal(oldGiveRouteKey("POST", "/api/players/71001/give-items/extra"), null);
+  assert.equal(oldGiveRouteKey("POST", "/api/players/71001/repair-items"), null);
   assert.equal(oldGiveRouteKey("POST", "/api/bases/12/containers/345/give-item"), KEY);
   assert.equal(oldGiveRouteKey("POST", "/api/storage/9/fill-item"), "POST /api/storage/:storageId/fill-item");
   assert.equal(oldGiveRouteKey("POST", "/api/bases/12/containers/345/items"), "POST /api/bases/:baseId/containers/:containerId/items");

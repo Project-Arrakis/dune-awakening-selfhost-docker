@@ -1,9 +1,16 @@
-// POST /api/give: the one route to give, fill or add items to a base container or a Storage-tab container (fork issue #1702,
-// part 2). This module only reads and checks the request body and says which action the request needs; server.js runs it
-// through the same write functions, phrase checks, rate limits and audit entries as the old routes.
+// POST /api/give: the one route to give, fill or add items to a base container, a Storage-tab container (a placeable chest
+// or a vehicle) or, for give only, a player (fork issues #1702 and #1734). This module only reads and checks the request body
+// and says which action the request needs; server.js runs it through the same write functions, phrase checks, rate limits and
+// audit entries as the old routes.
 //
-// Version 1, as approved in the design discussion: one route with the target in the body; no player target (the player
-// give routes stay); give takes a list, fill and add take one item; no dry run.
+// One route with the target in the body; give takes a list, fill and add take one item; no dry run.
+//
+// A Storage target is an actor id, typed: "actorId" (the old "storageId" stays an alias). A bare number cannot be told from an
+// inventory id by looking at it, so the write says what it resolved (kind, name, class), and the request may say what it
+// expects: "expect" (placeable or vehicle) and "expectName" are checked against that, and a mismatch writes nothing.
+//
+// A player target is give only. The route picks the delivery path with the old player routes' own rules (see server.js) and the
+// answer says which one it used ("delivery"). The old player routes ask for no confirmation phrase, so this one asks for none.
 
 // The gate action. A body-dependent route is gated on a fixed action first (handleApi cannot read the body), then on the
 // action its mode and target need (requireAction in server.js), so this route can only narrow access. The name shares no
@@ -12,6 +19,11 @@
 export const GIVE_ROUTE_ACTION = "bases:unified-give";
 
 export const GIVE_MAX_ITEMS = 50;
+// The old Give Multiple Items route takes 1-25 items; a player target keeps that limit.
+export const PLAYER_GIVE_MAX_ITEMS = 25;
+export const PLAYER_GIVE_ACTION = "players:give-item";
+const STORAGE_KINDS = new Set(["placeable", "vehicle"]);
+const PLAYER_ID = /^[A-Za-z0-9][A-Za-z0-9_#.:@-]{0,127}$/;
 
 const POSITIVE_ID = /^[1-9][0-9]{0,15}$/;
 const asId = (value) => {
@@ -34,13 +46,30 @@ const STORAGE_PLAN = {
   fill: { action: "storage:mutate", phrase: "FILL ITEM TO STORAGE", audit: "storage.fill-item" }
 };
 
+// A player target: give only, one to 25 items, and the route the old player routes would have taken for this shape of request:
+// a list goes through Give Multiple Items; one item goes through Give Item (by name) or Give Item by id.
+function parsePlayerRequest(mode, target, items) {
+  if (mode !== "give") return fail("A player target takes give only; fill and add are for containers.");
+  const rawId = typeof target.playerId === "number" ? (Number.isSafeInteger(target.playerId) && target.playerId > 0 ? String(target.playerId) : null) : target.playerId;
+  if (typeof rawId !== "string" || !PLAYER_ID.test(rawId)) return fail("target.playerId must be the player's id (letters, digits and _ # . : @ -, up to 128 characters).");
+  if (!Array.isArray(items) || items.length < 1) return fail("items must be a list with at least one item.");
+  if (items.some((item) => !item || typeof item !== "object" || Array.isArray(item))) return fail("each item must be an object.");
+  if (items.length > PLAYER_GIVE_MAX_ITEMS) return fail(`Give to a player takes 1-${PLAYER_GIVE_MAX_ITEMS} items.`);
+  // The request's own phrase rules: none. A "confirmation" key inside an item is dropped so it can never travel on.
+  const cleaned = items.map(({ confirmation: _confirmation, ...item }) => item);
+  const playerRoute = cleaned.length > 1 ? "give-items" : (cleaned[0].itemId ? "give-item-id" : "give-item");
+  const innerBody = playerRoute === "give-items" ? { items: cleaned } : cleaned[0];
+  return { ok: true, mode: "give", targetType: "player", playerId: rawId, items: cleaned, playerRoute, innerBody, action: PLAYER_GIVE_ACTION, phrase: null, audit: `players.${playerRoute}` };
+}
+
 export function parseUnifiedGiveRequest(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return fail("The request body must be a JSON object.");
   const { mode, target, items } = body;
   if (mode !== "give" && mode !== "fill" && mode !== "add") return fail("mode must be give, fill or add.");
   if (!target || typeof target !== "object" || Array.isArray(target)) return fail("target is required: { type, ... }.");
-  if (target.type === "player") return fail("A player target is not part of this route; use the player give routes.");
-  if (target.type !== "baseContainer" && target.type !== "storage") return fail("target.type must be baseContainer or storage.");
+  if (target.type !== "baseContainer" && target.type !== "storage" && target.type !== "player") return fail("target.type must be baseContainer, storage or player.");
+  if (target.type !== "storage" && (target.expect !== undefined || target.expectName !== undefined)) return fail("expect and expectName are for a Storage target.");
+  if (target.type === "player") return parsePlayerRequest(mode, target, items);
 
   let ids;
   if (target.type === "baseContainer") {
@@ -51,9 +80,17 @@ export function parseUnifiedGiveRequest(body) {
     ids = { baseId, placeableId };
   } else {
     if (mode === "add") return fail("add is for base containers; a Storage target takes give and fill.");
-    const storageId = asId(target.storageId);
-    if (storageId === null) return fail("target.storageId must be a positive whole number.");
-    ids = { storageId: String(storageId) };
+    // actorId is the typed name; storageId is the old name for the same thing. Both may be sent if they agree.
+    const named = [["actorId", target.actorId], ["storageId", target.storageId]].filter(([, value]) => value !== undefined);
+    if (named.length === 0) return fail("target.actorId (the old name storageId also works) must be a positive whole number.");
+    const parsed = named.map(([name, value]) => [name, asId(value)]);
+    const bad = parsed.find(([, value]) => value === null);
+    if (bad) return fail(`target.${bad[0]} must be a positive whole number.`);
+    if (new Set(parsed.map(([, value]) => value)).size > 1) return fail("target.actorId and target.storageId must be the same actor.");
+    const actorId = String(parsed[0][1]);
+    if (target.expect !== undefined && !STORAGE_KINDS.has(target.expect)) return fail("target.expect must be placeable or vehicle.");
+    if (target.expectName !== undefined && (typeof target.expectName !== "string" || target.expectName.trim() === "" || target.expectName.length > 200)) return fail("target.expectName must be a name of 1-200 characters.");
+    ids = { storageId: actorId, actorId, expect: target.expect, expectName: target.expectName };
   }
 
   if (!Array.isArray(items) || items.length < 1) return fail("items must be a list with at least one item.");
