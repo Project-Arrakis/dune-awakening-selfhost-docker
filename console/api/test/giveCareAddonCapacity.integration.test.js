@@ -20,7 +20,9 @@ import { INJECTED, failingOnInsert } from "../test-support/failingInsertDb.js";
 const PLAYER_ACTOR = 123;
 const BACKPACK = 9001;
 
-function withDatabase(t, { slots = 40 } = {}, run) {
+function withDatabase(t, optionsOrRun, maybeRun) {
+  const { slots = 40 } = typeof optionsOrRun === "function" ? {} : optionsOrRun;
+  const run = typeof optionsOrRun === "function" ? optionsOrRun : maybeRun;
   return withIsolatedDatabase(t, { namePrefix: "dune_give_care_addon", unavailableLabel: "the Care Package and add-on capacity integration test" }, async (pool) => {
     await pool.query(`
       create schema dune;
