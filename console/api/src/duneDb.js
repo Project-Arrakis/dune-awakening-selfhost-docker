@@ -13896,22 +13896,33 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
   });
 }
 
-export async function removeItemsFromStorage(db, storageId, { itemIds = [] } = {}) {
+// Deletes whole stacks, by id, from one Storage-tab container: a chest at a base or a vehicle's cargo hold.
+//
+// The inventory is picked as Storage give and fill pick it (fork issues #1734 and #1736), not as "the lowest inventory id of the
+// actor": a vehicle owns several inventories and its component holds have lower ids than its cargo hold, so the old pick found
+// an item of the cargo hold in no inventory at all and deleted an item of a component hold. A vehicle's cargo hold is the one
+// resolveVehicleCargoHold names (the same function the cargo delete uses, with its refusals for a vehicle that is travelling or in
+// recovery), a chest's is the one selectStorageInventory names, and any other actor id is refused with nothing deleted. A caller
+// may say what it expects the actor to be ({ expect, expectName }); a mismatch deletes nothing.
+export async function removeItemsFromStorage(db, storageId, { itemIds = [] } = {}, { ...expectations } = {}) {
   await requireCapability(await supportsInventoryDelete(db), "Storage item removal requires dune.items, dune.inventories, and dune.delete_item(bigint).");
   const target = intParam(storageId, "storage id", 1);
   const safeIds = [...new Set((Array.isArray(itemIds) ? itemIds : []).map((id) => intParam(id, "item id", 1)))];
   if (!safeIds.length) throw new Error("At least one item ID is required");
 
   return db.transaction(async (tx) => {
-    const storage = await tx.query(`
-      select id, actor_id
-      from dune.inventories
-      where actor_id = $1
-      order by id
-      limit 1
-      for update`, [target]);
-    if (!storage.rows[0]) throw new Error("Storage inventory was not found for the selected storage — if this is a vehicle, it may not have a storage module attached");
-    const inventory = storage.rows[0];
+    const kind = await requireStorageTabTarget(tx, target);
+    const resolvedTarget = await describeStorageTarget(tx, target, kind);
+    checkStorageExpectation(resolvedTarget, expectations);
+    let inventory;
+    if (kind === "vehicle") {
+      // dune.delete_item references its tables unqualified (see deleteVehicleStorageItem).
+      await tx.query("set local search_path to dune, public");
+      const hold = await resolveVehicleCargoHold(tx, target);
+      inventory = { id: hold.inventory_id, actor_id: hold.actor_id };
+    } else {
+      inventory = await selectStorageInventory(tx, target, { kind, missing: "Storage inventory was not found for the selected storage actor." });
+    }
 
     let removed = 0;
     for (const itemId of safeIds) {
@@ -13929,7 +13940,7 @@ export async function removeItemsFromStorage(db, storageId, { itemIds = [] } = {
       removed++;
     }
 
-    return { ok: true, removed, storageId: inventory.actor_id };
+    return { ok: true, removed, storageId: inventory.actor_id, target: resolvedTarget };
   });
 }
 

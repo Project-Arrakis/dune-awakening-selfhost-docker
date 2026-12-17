@@ -81,8 +81,8 @@ import { fetchWithTimeoutAndRetry } from "./services/httpWithRetry.js";
 import { createHandoff } from "./integrations/discord/handoff.js";
 import { actionForRoute, ROUTE_ACTIONS, NAMESPACES } from "./actions.js";
 import { checkLiveGrantCapacity } from "./liveGrantCapacity.js";
-import { GIVE_ROUTE_ACTION, GIVE_ROUTE_ALTERNATIVE_ACTIONS, parseUnifiedGiveRequest } from "./giveRoute.js";
-import { GIVE_ROUTE_DEPRECATION_DATE, createGiveRouteCounter, deprecationHeaders, oldGiveRouteKey } from "./giveRouteCalls.js";
+import { DELETE_ROUTE_ACTION, DELETE_ROUTE_ALTERNATIVE_ACTIONS, GIVE_ROUTE_ACTION, GIVE_ROUTE_ALTERNATIVE_ACTIONS, parseUnifiedGiveRequest } from "./giveRoute.js";
+import { DELETE_ROUTE_DEPRECATION_DATE, GIVE_ROUTE_DEPRECATION_DATE, createGiveRouteCounter, deprecationHeaders, deprecationNote, oldGiveRouteKey } from "./giveRouteCalls.js";
 import { resolvePlayerScope } from "./playerScope.js";
 import { evaluate, isExplicitlyDenied, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
@@ -1255,10 +1255,13 @@ function dockerPsNames() {
 }
 
 // The action that lets this principal (session policy and, for a key, the key's scopes) into POST /api/give, or null: the route's
-// own action first, then each specific action a mode narrows to. An explicit Deny of the route's own action refuses at once.
+// own action first, then each specific action a mode narrows to, then the delete mode's own action and its specific actions (fork
+// issue #1740; the gate cannot read the body, so it cannot tell a give from a delete). An explicit Deny of the route's own action
+// refuses at once. Getting in grants nothing: the handler asks for the action the mode, target and selection need, and for a
+// delete an explicit Deny of bases:unified-delete refuses it there.
 function unifiedGiveEntryAction(session, key) {
   if (!session || isExplicitlyDenied(session, GIVE_ROUTE_ACTION)) return null;
-  for (const candidate of [GIVE_ROUTE_ACTION, ...GIVE_ROUTE_ALTERNATIVE_ACTIONS]) {
+  for (const candidate of [GIVE_ROUTE_ACTION, ...GIVE_ROUTE_ALTERNATIVE_ACTIONS, DELETE_ROUTE_ACTION, ...DELETE_ROUTE_ALTERNATIVE_ACTIONS]) {
     if (evaluate(session, candidate) && (!key || apiKeys.allows(key, candidate))) return candidate;
   }
   return null;
@@ -1703,7 +1706,11 @@ async function handleApi(req, res, path) {
   const oldGiveKey = oldGiveRouteKey(req.method, path);
   if (oldGiveKey) {
     giveRouteCounter.record(oldGiveKey);
-    for (const [name, value] of Object.entries(deprecationHeaders())) res.setHeader(name, value);
+    for (const [name, value] of Object.entries(deprecationHeaders(oldGiveKey))) res.setHeader(name, value);
+    // The same notice inside the JSON answer (json() adds it), and one log line per route per run: the route and its successor,
+    // never a body, item, player or address.
+    res.deprecationNote = deprecationNote(oldGiveKey);
+    warnOldRouteOnce(oldGiveKey);
   }
 
   if (path === "/api/setup/state") return json(res, 200, await setupState(remoteIpOf(req)));
@@ -7163,7 +7170,8 @@ async function storageFillItemRoute(req, res, path) {
 async function storageRemoveItemsRoute(req, res, path) {
   const storageId = decodeURIComponent(path.split("/")[3]);
   return directDbMutation(req, res, "storage.remove-items", "REMOVE ITEMS FROM STORAGE", async (body) => {
-    return duneDb.removeItemsFromStorage(db, storageId, body);
+    // What the caller expects the actor to be (POST /api/give sends it) is checked in the write's own transaction, before a delete.
+    return duneDb.removeItemsFromStorage(db, storageId, body, { ...req.storageExpectations });
   }, { storageId });
 }
 
@@ -8851,8 +8859,13 @@ async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
 async function unifiedGiveRoute(req, res) {
   const request = parseUnifiedGiveRequest(await readJson(req));
   if (!request.ok) return json(res, 400, { supported: false, error: request.error, reason: request.error });
+  // A delete is refused when the operator denied the delete route's own action on purpose; any other way in does not override it.
+  if (request.mode === "delete" && isExplicitlyDenied(req.authSession, DELETE_ROUTE_ACTION)) {
+    return json(res, 403, { error: "Your account does not have permission to access this resource." });
+  }
   if (!requireAction(req, res, request.action)) return;
   req.presetJsonBody = request.innerBody;
+  if (request.mode === "delete") return unifiedDeleteRoute(req, res, request);
   if (request.targetType === "player") {
     // The player routes' own rules pick the delivery path; the answer names it ("delivery": database, live, queued or mixed).
     const path = `/api/players/${encodeURIComponent(request.playerId)}/${request.playerRoute}`;
@@ -8871,9 +8884,40 @@ async function unifiedGiveRoute(req, res) {
   return baseContainerItemAddRoute(req, res, `${base}/items`);
 }
 
+// The delete mode of POST /api/give (fork issue #1740): the matching old delete route's handler runs with the body that route would
+// have read, so the phrase, the rate limit, the pending-delete and backup checks, the Storage-group rule and the audit entry are
+// the old route's own. The path is built from the ids the parser proved, in the shape each handler reads.
+async function unifiedDeleteRoute(req, res, request) {
+  if (request.targetType === "baseContainer") {
+    const base = `/api/bases/${request.baseId}/containers/${request.placeableId}`;
+    if (request.selection === "one") return baseContainerItemDeleteRoute(req, res, `${base}/items/${request.itemId}`);
+    if (request.selection === "several") return baseContainerItemsDeleteRoute(req, res, `${base}/items`);
+    return baseContainerAllItemsDeleteRoute(req, res, `${base}/all-items`);
+  }
+  if (request.targetType === "vehicle") {
+    const base = `/api/vehicles/${request.vehicleId}/storage`;
+    if (request.selection === "one") return vehicleStorageItemDeleteRoute(req, res, `${base}/items/${request.itemId}`);
+    if (request.selection === "several") return vehicleStorageItemsDeleteRoute(req, res, `${base}/items`);
+    return vehicleStorageAllItemsDeleteRoute(req, res, `${base}/all-items`);
+  }
+  if (request.targetType === "storage") {
+    req.storageExpectations = { expect: request.expect, expectName: request.expectName };
+    return storageRemoveItemsRoute(req, res, `/api/storage/${request.storageId}/remove-items`);
+  }
+  return inventoryDeleteRoute(req, res, `/api/players/${encodeURIComponent(request.playerId)}/inventory/${request.itemId}`);
+}
+
+// One log line per old route per run, so the log shows which old routes are still in use without a line for every call.
+const warnedOldRoutes = new Set();
+function warnOldRouteOnce(key) {
+  if (warnedOldRoutes.has(key)) return;
+  warnedOldRoutes.add(key);
+  console.warn(`Deprecated route called: ${key} (use POST /api/give instead).`);
+}
+
 // What the old routes' counter holds, for the operator who decides when they can go. Counts only.
 function giveRouteCallsStatus() {
-  return { deprecatedSince: GIVE_ROUTE_DEPRECATION_DATE, successor: "/api/give", ...giveRouteCounter.snapshot() };
+  return { deprecatedSince: GIVE_ROUTE_DEPRECATION_DATE, deleteDeprecatedSince: DELETE_ROUTE_DEPRECATION_DATE, successor: "/api/give", ...giveRouteCounter.snapshot() };
 }
 
 async function giveItemsRoute(req, res, path, { annotate = false } = {}) {

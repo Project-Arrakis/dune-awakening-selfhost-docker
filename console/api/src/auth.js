@@ -303,6 +303,11 @@ export function clearSessionCookie(res, config = {}) {
 }
 
 export function json(res, status, body, headers = {}) {
+  // A deprecated route (the old give, fill, add and delete routes, fork issue #1740) says so in its JSON answer too: one added
+  // `deprecated` key on an object answer, nothing else changed. handleApi sets the note on the response when it recognises the route.
+  if (res?.deprecationNote && body && typeof body === "object" && !Array.isArray(body) && body.deprecated === undefined) {
+    body = { ...body, deprecated: res.deprecationNote };
+  }
   const payload = serializeJsonResponse(body);
   const acceptEncoding = String(res?.req?.headers?.["accept-encoding"] || "").toLowerCase();
   const rawBuffer = acceptEncoding ? Buffer.from(payload, "utf8") : null;

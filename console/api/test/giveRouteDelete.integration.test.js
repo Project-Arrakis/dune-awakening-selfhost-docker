@@ -490,10 +490,13 @@ test("real HTTP: every one of the seventeen old routes carries the notice, a not
     }
     const status = await call("GET", "/api/give/route-calls");
     assert.equal(status.status, 200, JSON.stringify(status.body));
+    assert.match(status.body.deprecatedSince, /^2026-12-15/);
+    assert.match(status.body.deleteDeprecatedSince, /^2026-12-17/);
     for (const route of OLD_GIVE_ROUTES) assert.equal(status.body.routes[route.key]?.calls, 2, `${route.key} counted twice`);
     const output = getOutput();
     for (const route of OLD_GIVE_ROUTES) {
-      assert.equal(output.split(route.key).length - 1, 1, `${route.key}: one log line per run, not one per call`);
+      // "called: <key> (": a key that is the start of a longer key (items and items/:itemId) is not counted twice.
+      assert.equal(output.split(`called: ${route.key} (`).length - 1, 1, `${route.key}: one log line per run, not one per call`);
     }
     assert.doesNotMatch(output, /not the phrase|itemIds/, "a log line never carries a body");
   });
