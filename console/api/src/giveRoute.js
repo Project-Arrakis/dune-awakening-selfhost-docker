@@ -48,7 +48,25 @@ const STORAGE_PLAN = {
 
 // A player target: give only, one to 25 items, and the route the old player routes would have taken for this shape of request:
 // a list goes through Give Multiple Items; one item goes through Give Item (by name) or Give Item by id.
-function parsePlayerRequest(mode, target, items) {
+// The Admin Tools page records its give in the admin history: the list route reads historyScope (only "admin-tools" does anything)
+// and historyFriendly (the label) from its body. They are carried on to it, and a request that names a scope always runs as a list
+// (of one if need be), because only the list route records the history (fork issue #1738). A label alone, with one item, has nothing
+// to label (the single routes record no admin history) and is dropped.
+const HISTORY_SCOPE = "admin-tools";
+const HISTORY_FRIENDLY_MAX = 80;
+function parseHistoryFields(body) {
+  const { historyScope, historyFriendly } = body;
+  if (historyScope !== undefined && historyScope !== HISTORY_SCOPE) return fail(`historyScope must be ${HISTORY_SCOPE}.`);
+  if (historyFriendly !== undefined && (typeof historyFriendly !== "string" || historyFriendly.trim() === "" || historyFriendly.length > HISTORY_FRIENDLY_MAX)) {
+    return fail(`historyFriendly must be a label of 1-${HISTORY_FRIENDLY_MAX} characters.`);
+  }
+  const fields = {};
+  if (historyScope !== undefined) fields.historyScope = historyScope;
+  if (historyFriendly !== undefined) fields.historyFriendly = historyFriendly;
+  return { ok: true, fields };
+}
+
+function parsePlayerRequest(mode, target, items, body = {}) {
   if (mode !== "give") return fail("A player target takes give only; fill and add are for containers.");
   const rawId = typeof target.playerId === "number" ? (Number.isSafeInteger(target.playerId) && target.playerId > 0 ? String(target.playerId) : null) : target.playerId;
   if (typeof rawId !== "string" || !PLAYER_ID.test(rawId)) return fail("target.playerId must be the player's id (letters, digits and _ # . : @ -, up to 128 characters).");
@@ -57,8 +75,11 @@ function parsePlayerRequest(mode, target, items) {
   if (items.length > PLAYER_GIVE_MAX_ITEMS) return fail(`Give to a player takes 1-${PLAYER_GIVE_MAX_ITEMS} items.`);
   // The request's own phrase rules: none. A "confirmation" key inside an item is dropped so it can never travel on.
   const cleaned = items.map(({ confirmation: _confirmation, ...item }) => item);
-  const playerRoute = cleaned.length > 1 ? "give-items" : (cleaned[0].itemId ? "give-item-id" : "give-item");
-  const innerBody = playerRoute === "give-items" ? { items: cleaned } : cleaned[0];
+  const history = parseHistoryFields(body);
+  if (!history.ok) return history;
+  const asList = cleaned.length > 1 || history.fields.historyScope !== undefined;
+  const playerRoute = asList ? "give-items" : (cleaned[0].itemId ? "give-item-id" : "give-item");
+  const innerBody = asList ? { items: cleaned, ...history.fields } : cleaned[0];
   return { ok: true, mode: "give", targetType: "player", playerId: rawId, items: cleaned, playerRoute, innerBody, action: PLAYER_GIVE_ACTION, phrase: null, audit: `players.${playerRoute}` };
 }
 
@@ -69,7 +90,8 @@ export function parseUnifiedGiveRequest(body) {
   if (!target || typeof target !== "object" || Array.isArray(target)) return fail("target is required: { type, ... }.");
   if (target.type !== "baseContainer" && target.type !== "storage" && target.type !== "player") return fail("target.type must be baseContainer, storage or player.");
   if (target.type !== "storage" && (target.expect !== undefined || target.expectName !== undefined)) return fail("expect and expectName are for a Storage target.");
-  if (target.type === "player") return parsePlayerRequest(mode, target, items);
+  if (target.type !== "player" && (body.historyScope !== undefined || body.historyFriendly !== undefined)) return fail("historyScope and historyFriendly are for a player target.");
+  if (target.type === "player") return parsePlayerRequest(mode, target, items, body);
 
   let ids;
   if (target.type === "baseContainer") {
