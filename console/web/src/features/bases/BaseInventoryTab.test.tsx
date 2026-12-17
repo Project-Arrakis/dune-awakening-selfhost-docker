@@ -1715,7 +1715,7 @@ describe("BaseInventoryTab", () => {
 
     await waitFor(() => expect(basesApi.giveContainerItem).toHaveBeenCalled());
     expect(vi.mocked(basesApi.giveContainerItem).mock.calls[0]).toEqual([
-      "1006", "40001", { itemId: "AzuriteOre", quantity: 20, confirmation: "GIVE ITEM TO STORAGE" }
+      "1006", "40001", { itemId: "AzuriteOre", quantity: 20, confirmation: "GIVE ITEMS TO STORAGE" }
     ]);
     await waitFor(() => expect(vi.mocked(basesApi.inventory).mock.calls.length).toBeGreaterThan(1));
     // The selection clears after a successful give, ready for the next item.
