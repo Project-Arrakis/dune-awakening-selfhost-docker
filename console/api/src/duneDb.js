@@ -13130,9 +13130,13 @@ function checkStorageExpectation(target, { expect, expectName } = {}) {
 // the column, only inventory_type 0 counts, and more than one such inventory is refused rather than guessed at, as the cargo
 // delete does. A placeable with no inventory_type 0 inventory but exactly one inventory of any type keeps that one (nothing to
 // choose between, and what the old pick did); a vehicle never does. A database without the column keeps the old pick (its
-// lowest inventory id).
+// lowest inventory id) for a placeable, but a vehicle is refused: without the column its cargo hold cannot be told from a
+// component hold, and the lowest id may be the component (V2 finding L1, fail closed).
 async function selectStorageInventory(tx, actorId, { missing, kind = null }) {
   const typed = (await columnsFor(tx, "inventories")).has("inventory_type");
+  if (!typed && kind === "vehicle") {
+    throw new Error(`Storage target ${actorId} is a vehicle, and this game database has no inventory_type column to tell its cargo hold from its component holds, so this action does not support it. Nothing was written.`);
+  }
   const pick = (extraWhere, limit) => tx.query(`
     select id, actor_id, coalesce(max_item_count, 0)::int as max_item_count, coalesce(max_item_volume, 0)::real as max_item_volume
     from dune.inventories
@@ -13143,6 +13147,9 @@ async function selectStorageInventory(tx, actorId, { missing, kind = null }) {
   if (typed && found.rows.length === 0 && kind === "placeable") {
     const any = await pick("", "");
     if (any.rows.length === 1) found = any;
+    else if (any.rows.length > 1) {
+      throw new Error(`Storage target ${actorId} has ${any.rows.length} separate storage inventories, which this action does not support yet. Nothing was written.`);
+    }
   }
   if (!found.rows[0]) throw new Error(missing);
   if (found.rows.length > 1) {

@@ -79,7 +79,7 @@ What is refused and what is only echoed:
 | A vehicle with no cargo hold (`inventory_type` 0), or with more than one | yes | |
 | An inventory id sent as if it were an actor id, when a Storage container happens to have that actor id | | yes: the write goes to that actor and the answer names it |
 
-**A vehicle's cargo hold.** A vehicle's actor owns several inventories: the cargo hold is `inventory_type` 0, and the per-component holds are `inventory_type` NULL with no capacity. The Storage give and fill used to take the lowest inventory id of the actor, which could be a component hold. On a database with the column they now take only `inventory_type` 0 (a placeable that has no inventory of that type but exactly one inventory of any type keeps that one, as before; a vehicle never does). A database without the column keeps the old pick. Nothing already in a component hold is moved.
+**A vehicle's cargo hold.** A vehicle's actor owns several inventories: the cargo hold is `inventory_type` 0, and the per-component holds are `inventory_type` NULL with no capacity. The Storage give and fill used to take the lowest inventory id of the actor, which could be a component hold. On a database with the column they now take only `inventory_type` 0 (a placeable that has no inventory of that type but exactly one inventory of any type keeps that one, as before; a vehicle never does). A placeable with two or more inventories and none of type 0 is refused with the separate-inventories text. A database without the column keeps the old pick for a placeable, and refuses a vehicle (its cargo hold cannot be told from a component hold there). Nothing already in a component hold is moved.
 
 ### A player target (fork issue #1734)
 
@@ -92,7 +92,11 @@ What is refused and what is only echoed:
 | `queued` | One plain item with no grade and no augments is queued as a game command and answered with `202` and a task, whatever the player's online state. |
 | `mixed` | A list whose items took different paths. Each entry of `results` carries its own `delivery`. |
 
-The old player routes ask for no confirmation phrase, so this target asks for none. A `confirmation` key is ignored. There is no player fill: a player has no container to fill, and `fill` and `add` return `400`. A list is checked as a whole before anything is written or sent: one bad item, or a set that does not fit the backpack, refuses all of it with `Nothing was granted.` The Care Package and the add-on item grant API grant items through their own code and are not part of this route (see "Known limits").
+The old player routes ask for no confirmation phrase, so this target asks for none. A `confirmation` key is ignored. There is no player fill: a player has no container to fill, and `fill` and `add` return `400`. A list is checked as a whole before anything is written or sent: one bad item, or a set that does not fit the backpack, refuses all of it with `Nothing was granted.`
+
+**All or nothing has a limit.** A list is all or nothing only when every item takes the `database` path: the rows are written in one transaction. When some or all items take the `live` path (the Console asks the game, one command per item), an item that fails after earlier ones were delivered does not undo them: the answer is `207`, `ok: false`, and each entry of `results` says which item was delivered and which failed. Read `delivery` and `results` before retrying a `207`; do not send the whole list again.
+
+**One item and several items follow different rules** (the same as the old routes). One plain item (no grade, no augments, nothing that needs a database grant) checks that it fits the backpack and is then queued as a game command: the answer is `202` with a task and `delivery: queued`, and the game applies its own rules when it runs the command, so a refusal there shows in the task, not in the answer. Any other single item, and every item of a list of two or more, is planned first (stack sizes, volume, backpack slots, the set as a whole) and then written or sent, and the answer carries the result of each. A list with one item is a single item here. The Care Package and the add-on item grant API grant items through their own code and are not part of this route (see "Known limits").
 
 ### Authorization
 
