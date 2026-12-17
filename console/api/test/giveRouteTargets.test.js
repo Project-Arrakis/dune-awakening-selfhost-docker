@@ -140,3 +140,24 @@ test("asList must be true or false and is for a player target only", () => {
   refused({ mode: "give", target: { type: "storage", actorId: 5 }, items: [ITEM], asList: true }, /asList.*player target/i);
   refused({ mode: "give", target: { type: "baseContainer", baseId: 1, containerId: 2 }, items: [ITEM], asList: true }, /asList.*player target/i);
 });
+
+// The old player routes took whatever id the page held (no character check at the route; an unknown id was a 404), so the
+// route the pages call must not be stricter (fork issue #1738, review finding M2).
+test("a player id the old routes accepted is accepted: spaces and non-ASCII letters, up to 256 characters", () => {
+  for (const playerId of ["Dante Ö 1", "ÅSA#0042", "a b", "x".repeat(256)]) {
+    assert.equal(ok({ mode: "give", target: { type: "player", playerId }, items: [ITEM] }).playerId, playerId);
+  }
+});
+
+test("a player id with a control character, no visible character, or over 256 characters is refused", () => {
+  for (const playerId of ["a\nb", "tab\there", "\u0000", "   ", "", "x".repeat(257)]) {
+    refused({ mode: "give", target: { type: "player", playerId }, items: [ITEM] }, /playerId/);
+  }
+});
+
+// A label goes into the admin history file and the Console log: control characters are cut at the route (review finding L3).
+test("historyFriendly loses control characters and keeps its words; a label that is only control characters is refused", () => {
+  const parsed = ok({ mode: "give", target: PLAYER, items: [ITEM], historyScope: "admin-tools", historyFriendly: "Hydrate\nAll\u0007" });
+  assert.equal(parsed.innerBody.historyFriendly, "Hydrate All");
+  refused({ mode: "give", target: PLAYER, items: [ITEM], historyScope: "admin-tools", historyFriendly: "\n\u0007" }, /historyFriendly/);
+});

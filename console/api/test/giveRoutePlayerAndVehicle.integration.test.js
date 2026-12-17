@@ -261,6 +261,13 @@ test("real HTTP: a player give needs the player give action as well as the route
     const answer = await call("POST", "/api/give", give(OFFLINE, [SCRAP, STONE]));
     assert.equal(answer.status, 403);
     assert.equal(await allRows(pool), baseline);
+    assert.equal(await allRows(pool), baseline);
+  }, only("bases:unified-give", "bases:give-item", "storage:mutate", "bases:fill-item", "bases:add-item"));
+  // A policy that worked on the old player routes (players:give-item alone) works on the route the pages call (#1738).
+  await withServer(t, async ({ pool, call }) => {
+    const answer = await call("POST", "/api/give", give(OFFLINE, [SCRAP, STONE]));
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    assert.equal((await rowsIn(pool, 9001)).length, 2);
     const old = await call("POST", `/api/players/${OFFLINE}/give-items`, { items: [SCRAP, STONE] });
     assert.equal(old.status, 200, "the old route needs the action it always did");
   }, only("players:give-item"));
