@@ -121,7 +121,8 @@ async function seedRows(pool, inventoryId, templates, stack = 10) {
   }
   return ids;
 }
-const idsIn = async (pool, inventoryId) => (await pool.query("select id::text as id from dune.items where inventory_id = $1 order by id", [inventoryId])).rows.map((row) => row.id);
+// Ordered by the number (the alias is text, and "10" sorts before "9").
+const idsIn = async (pool, inventoryId) => (await pool.query("select id::text as id from dune.items where inventory_id = $1 order by dune.items.id", [inventoryId])).rows.map((row) => row.id);
 const stackOf = async (pool, itemId) => Number((await pool.query("select stack_size from dune.items where id = $1", [itemId])).rows[0]?.stack_size ?? 0);
 const totalRows = async (pool) => Number((await pool.query("select count(*) as n from dune.items")).rows[0].n);
 
