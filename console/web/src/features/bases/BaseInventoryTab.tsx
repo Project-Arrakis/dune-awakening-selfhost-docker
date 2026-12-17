@@ -301,7 +301,6 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
     if (acceptedIds && !acceptedIds.has(key)) return;
     const match = catalog.find((item) => (item.itemId || item.id).toLowerCase() === key);
     if (!match) return;
-    if (acceptedIds && !acceptedIds.has((match.itemId || match.id).toLowerCase())) return;
     // requestDestructiveControlsVisible() shows the same confirm-and-warn
     // dialog the toggle button uses when the panel is currently hidden --
     // if the operator cancels, the item must not be pre-filled into a
@@ -385,8 +384,8 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
     ? data?.containers.find((container) => container.placeableId === contentsFor) || null
     : null;
 
-  // Add, Give and Fill share the destination list. An older response missing
-  // the list for a specialized container must never expose the full catalog.
+  // Add, Give and Fill share the destination list. A container with no list takes any catalog item. The API sends an
+  // empty list for a specialized type that has no rules, so the picker then offers nothing.
   const acceptedIds = useMemo(() => {
     const ids = openContainer?.acceptedItemIds;
     return ids ? new Set(ids.map((id) => id.toLowerCase())) : undefined;

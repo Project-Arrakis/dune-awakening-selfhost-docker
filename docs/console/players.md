@@ -129,7 +129,7 @@ Building-set patents with Preview, Building Set, Item ID, group, Requires (DLC o
 
 ## Customizations tab
 
-Grant complete cosmetic sets (**Grant All Sets** or one set) or individual variants and swatches, by token delivery; Halloween 2026 cosmetics unlock directly and need the player fully offline. What Available / Pending / Delivered / Unlocked mean, and the skip rules: [customization-unlocks.md](customization-unlocks.md). `GET …/customizations`; `POST …/customizations/grant` (`players:grant`).
+Grant complete cosmetic sets (**Grant All Customizations** or one set) or individual variants and swatches, by token delivery; Halloween 2026 cosmetics unlock directly and need the player fully offline. What Available / Pending / Delivered / Unlocked mean, and the skip rules: [customization-unlocks.md](customization-unlocks.md). `GET …/customizations`; `POST …/customizations/grant` (`players:grant`).
 
 ## Skills tab
 

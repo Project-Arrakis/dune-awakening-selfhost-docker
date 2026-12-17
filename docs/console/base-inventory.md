@@ -528,8 +528,9 @@ upstream"). **Fill to Capacity** needs a known stack size or positive unit volum
 usable volume limit on the destination. When capacity is unknown, the picker explains when you can still use
 **Fill Amount**.
 
-The rules list one medical ID absent from the catalog. Only its matching container
-without a volume cap can take it, one unit per request entry. Its spelling comes from the rules file.
+The rules list one medical ID absent from the catalog. Any container can take it, written in the rules file's
+spelling and one unit per row (the fork's differences from upstream, which limits it to its matching container
+without a volume cap and one unit per request entry).
 
 The standalone Storage tab retains its existing behavior. Its specialized containers enforce the same allowed IDs.
 
@@ -741,7 +742,7 @@ actor id; a vehicle has no building type and is never restricted.
   items (`runtime/data/admin-items.json`) that carry each tag or a child of it. Ids compare
   case-insensitively. The file is read once and cached for the life of the Console process.
 - **Missing data.** An unreadable or missing rules file refuses writes to the six specialized types (logged as a
-  warning), and the picker offers nothing. An unresolved tag adds no items. Listed IDs and verified members of other
+  warning), and the picker offers nothing. An unresolved tag lets its container accept the item, because the list is incomplete (a fork difference, see below). Listed IDs and verified members of other
   tags continue to work. An item ID the catalog does not carry is refused by every specialized container unless its
   own list names the ID (the Medical Storage Bin lists one the catalog lacks). IDs are compared ignoring case, so a
   case variant of a catalogued ID follows that item's rule.
@@ -780,6 +781,7 @@ earlier difference on plain containers is gone: upstream now also lets a plain c
 |---|---|---|---|
 | Item with no catalogued volume in a volume-capped container | Refused ("missing catalogued volume data"), so no unknown-volume row is ever written | Allowed; an unknown volume counts as 0 (operator decision, see Known limits) | The container can be overfilled by such an item and the Console shows no warning |
 | Uncatalogued id a list names, quantity above 1 on a typed container | Refused ("Unknown stack limit": enter 1) | Written one unit per row, in the list's spelling | A quantity above 1 works and makes several rows |
+| Uncatalogued id a list names, on a plain container | Refused ("No item found") | Accepted, one unit per row, in the list's spelling | The container takes it; upstream refuses it |
 | Tag with no members in the rules file | Contributes no ids (refuses) | The container accepts the item, because its list is incomplete | Nothing today: every tag of the shipped file is resolved |
 | Batch planner and Add path | `planContainerBatch` and the upstream helpers | The fork's own planner and writers in `duneDb.js`; the same all-or-nothing batch and the same message wording ("Nothing was given. Item N ...") | The same messages |
 

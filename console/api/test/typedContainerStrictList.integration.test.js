@@ -10,8 +10,9 @@ import { BUILDING_ACTOR, CHEST, itemsIn, withBaseContainerDatabase } from "../te
 // PostgreSQL: every refusal must leave the inventory byte-identical.
 // Not carried over from upstream's version of this file (fork decisions, see docs/console/base-inventory.md,
 // "Deliberate differences from upstream"): a plain container takes any catalog item, and an item with no catalogued
-// volume is allowed into a volume-capped container, so the tests for upstream's resource-group rule and its
-// unknown-volume refusal are left out. Upstream's "Unknown stack limit" refusal is replaced by one row per unit.
+// volume is allowed into a volume-capped container, and an uncatalogued id a list names is also accepted on a plain
+// container, so the tests for upstream's resource-group rule, its unknown-volume refusal and its refusal of that id
+// on ordinary storage are left out. Upstream's "Unknown stack limit" refusal is replaced by one row per unit.
 const CHEST_INVENTORY = CHEST * 10;
 const TYPES = [
   "C4SchematicContainer_Placeable",

@@ -761,7 +761,7 @@ describe("BaseInventoryTab", () => {
 
     await showGiveFill();
     const giveInput = screen.getByRole("combobox", { name: "Item to give" });
-    expect(giveInput.getAttribute("placeholder")).toBe("Type to search this container's items…");
+    expect(giveInput.getAttribute("placeholder")).toBe("Filter items…");
     fireEvent.change(giveInput, { target: { value: "" } });
     fireEvent.focus(giveInput);
     await waitFor(() => expect(screen.getByRole("option", { name: /SteelBar/ })).toBeTruthy());
