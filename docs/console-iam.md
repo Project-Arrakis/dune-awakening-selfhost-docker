@@ -139,6 +139,7 @@ Add and remove stay one action deliberately: two directions of the same roster k
 | `bases:add-item` | create a new stored item |
 | `bases:give-item` | give-item, give-items |
 | `bases:fill-item` | fill an existing stack to its cap |
+| `bases:unified-delete` | the delete mode of `POST /api/give` (fork issue #1740). One way in, with any one of `bases:delete-item`, `bases:bulk-delete-items`, `vehicles:delete-item`, `vehicles:bulk-delete-items`, `storage:mutate` or `players:delete-item`; the pair's own delete action is always needed too, so holding this alone grants nothing. An explicit Deny of this action refuses every delete through the route (the old delete routes are not covered by that deny) |
 | `bases:unified-give` | one way into `POST /api/give` (holding any one of the specific actions below is the other); the mode and target always need `players:give-item` (a player target), `bases:give-item`, `bases:fill-item`, `bases:add-item` or `storage:mutate`. An explicit Deny of this action refuses the route |
 | `bases:write-config` | the auto-refill thresholds and scan intervals |
 | `bases:export-backup` | download a base backup file: an existing backup, or a live base as a backup |
