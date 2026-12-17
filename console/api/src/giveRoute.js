@@ -58,9 +58,13 @@ const fail = (error) => ({ ok: false, error });
 // exactly or as a digit string (an id past 2^53 cannot be a number). Returns the id as a string, or null.
 const ITEM_ID = /^[1-9][0-9]{0,18}$/;
 const BIGINT_MAX = 9223372036854775807n;
-const asItemId = (value) => {
+// `wide` is for the targets whose handlers read the id as a bigint (a base container, a vehicle); the Storage and player handlers
+// read it as a safe integer, so for them an id above 2^53 is refused here, before the route takes a rate-limit tick or writes an
+// audit row (V2 finding L1 of the 1746 review).
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+const asItemId = (value, wide = true) => {
   if (typeof value === "number") return Number.isSafeInteger(value) && value > 0 ? String(value) : null;
-  if (typeof value === "string" && ITEM_ID.test(value) && BigInt(value) <= BIGINT_MAX) return value;
+  if (typeof value === "string" && ITEM_ID.test(value) && BigInt(value) <= (wide ? BIGINT_MAX : MAX_SAFE)) return value;
   return null;
 };
 // Both batch delete functions refuse more than 200 ids at once.
@@ -167,6 +171,7 @@ const DELETE_PLAN = {
 const DELETE_SELECTION_KEYS = new Set(["itemId", "itemIds", "all", "count"]);
 
 function parseDeleteSelection(selection, targetType) {
+  const wide = targetType === "baseContainer" || targetType === "vehicle";
   if (!selection || typeof selection !== "object" || Array.isArray(selection)) return fail("selection is required: { itemId }, { itemIds: [...] } or { all: true }.");
   if (Object.keys(selection).some((key) => !DELETE_SELECTION_KEYS.has(key))) return fail("selection takes only itemId, itemIds, all and count.");
   const given = ["itemId", "itemIds", "all"].filter((key) => selection[key] !== undefined);
@@ -177,7 +182,7 @@ function parseDeleteSelection(selection, targetType) {
   if (targetType === "storage" && kind === "all") return fail("A Storage target takes itemId or itemIds; clearing every item is for a base container or a vehicle.");
   if (selection.count !== undefined && (targetType === "storage" || targetType === "player")) return fail("count is for a base container or a vehicle.");
   if (kind === "one") {
-    const itemId = asItemId(selection.itemId);
+    const itemId = asItemId(selection.itemId, wide);
     if (itemId === null) return fail("selection.itemId must be a positive whole number.");
     if (selection.count !== undefined && !(Number.isSafeInteger(selection.count) && selection.count > 0)) return fail("selection.count must be a positive whole number.");
     return { ok: true, kind, itemId, count: selection.count, rawId: selection.itemId };
@@ -185,7 +190,7 @@ function parseDeleteSelection(selection, targetType) {
   if (kind === "several") {
     const list = selection.itemIds;
     if (!Array.isArray(list) || list.length < 1 || list.length > DELETE_MAX_ITEMS) return fail(`selection.itemIds must be a list of 1-${DELETE_MAX_ITEMS} item ids.`);
-    if (list.some((id) => asItemId(id) === null)) return fail("every itemIds entry must be a positive whole number.");
+    if (list.some((id) => asItemId(id, wide) === null)) return fail("every itemIds entry must be a positive whole number.");
     return { ok: true, kind, itemIds: list };
   }
   if (selection.all !== true) return fail("selection.all must be true.");

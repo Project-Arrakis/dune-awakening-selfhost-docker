@@ -13896,6 +13896,32 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
   });
 }
 
+// Who owns a Storage-tab target, read before a delete so the route can apply the same pending-delete and backed-up checks the base
+// container and vehicle deletes make (V2 finding M1 of the 1746 review). A chest answers with the base ids its claim reaches (the
+// same chain requireStorageTabTarget proves), a vehicle with its own id; anything else answers empty and the write refuses it.
+// A read without locks: the write re-proves the target in its own transaction, and the queue check is as racy here as it is on
+// the base container route it mirrors.
+export async function storageTargetOwners(db, actorId) {
+  const target = intParam(actorId, "storage id", 1);
+  const owners = { baseIds: [], vehicleId: null };
+  if (await tableExists(db, "placeables")) {
+    const rows = await db.query(`
+      select distinct b.id::text as base_id
+      from dune.placeables p
+      join dune.actor_fgl_entities claim_afe on claim_afe.entity_id = p.owner_entity_id
+      join dune.actor_fgl_entities afe on afe.actor_id = claim_afe.actor_id
+      join dune.building_instances bi on bi.owner_entity_id = afe.entity_id
+      join dune.buildings b on b.id = bi.building_id
+      where p.id = $1`, [target]);
+    owners.baseIds = rows.rows.map((row) => Number(row.base_id));
+  }
+  if (owners.baseIds.length === 0 && await tableExists(db, "vehicles")) {
+    const vehicle = await db.query("select 1 from dune.vehicles where id = $1 limit 1", [target]);
+    if (vehicle.rows.length > 0) owners.vehicleId = target;
+  }
+  return owners;
+}
+
 // Deletes whole stacks, by id, from one Storage-tab container: a chest at a base or a vehicle's cargo hold.
 //
 // The inventory is picked as Storage give and fill pick it (fork issues #1734 and #1736), not as "the lowest inventory id of the

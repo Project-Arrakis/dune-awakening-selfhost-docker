@@ -7169,6 +7169,16 @@ async function storageFillItemRoute(req, res, path) {
 
 async function storageRemoveItemsRoute(req, res, path) {
   const storageId = decodeURIComponent(path.split("/")[3]);
+  // The same guards the base container and vehicle deletes make (fork issue #1740, V2 finding M1): a base with a delete queued, or
+  // one picked up into a backup, and a vehicle with a delete queued, are not changed in the meantime, whichever route names the
+  // chest. A storage id that cannot be read as a number has no owner; the write below refuses it as before.
+  let owners = { baseIds: [], vehicleId: null };
+  if (/^[1-9][0-9]{0,15}$/.test(storageId)) owners = await duneDb.storageTargetOwners(db, storageId);
+  for (const baseId of owners.baseIds) {
+    if (baseDeletePending(baseId)) return json(res, 409, { error: BASE_DELETE_PENDING_MESSAGE });
+    if (await baseBackedUp(baseId)) return json(res, 409, { error: BASE_BACKED_UP_MESSAGE });
+  }
+  if (owners.vehicleId !== null && vehicleDeletePending(owners.vehicleId)) return json(res, 409, { error: VEHICLE_DELETE_PENDING_MESSAGE });
   return directDbMutation(req, res, "storage.remove-items", "REMOVE ITEMS FROM STORAGE", async (body) => {
     // What the caller expects the actor to be (POST /api/give sends it) is checked in the write's own transaction, before a delete.
     return duneDb.removeItemsFromStorage(db, storageId, body, { ...req.storageExpectations });
