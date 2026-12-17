@@ -9942,7 +9942,7 @@
     "Apply Fills (Restart Survival)": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Storage",
           "Refresh Storage",
@@ -26732,7 +26732,7 @@
     "Export JSON": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Loading storage containers...",
           "Storage",
@@ -27230,7 +27230,7 @@
     "Fill Container": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Give Item",
           "Storage fill-item schema not detected",
@@ -27250,7 +27250,7 @@
     "Fill Container accepts refined resources and components only, respecting slot and volume limits.": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Storage fill-item schema not detected",
           "Fill Container"
@@ -27292,7 +27292,7 @@
     "Fills become visible in-game after the Survival server restarts; the restart disconnects players for a few minutes.": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Refresh Storage",
           "Apply Fills (Restart Survival)",
@@ -29601,7 +29601,7 @@
       },
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Qty",
           "Storage give-item schema not detected",
@@ -33209,7 +33209,7 @@
     "Item name or ID": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Storage",
           "Export JSON",
@@ -36069,7 +36069,7 @@
     "Loading storage containers...": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Apply Fills (Restart Survival)",
           "Fills become visible in-game after the Survival server restarts; the restart disconnects players for a few minutes.",
@@ -47594,7 +47594,7 @@
     "Qty": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Export JSON",
           "Item name or ID",
@@ -49747,7 +49747,7 @@
     "Refresh Storage": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Restart Survival",
           "Storage",
@@ -52157,7 +52157,7 @@
     "Restart Survival": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 138,
+        "line": 141,
         "nearby": [
           "Restart Survival Server",
           "Storage",
@@ -52168,7 +52168,7 @@
     "Restart Survival Server": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 138,
+        "line": 141,
         "nearby": [
           "Restart Survival",
           "Storage"
@@ -61866,7 +61866,7 @@
       },
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Restart Survival Server",
           "Restart Survival",
@@ -61878,7 +61878,7 @@
     "Storage fill-item schema not detected": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Storage give-item schema not detected",
           "Give Item",
@@ -61890,7 +61890,7 @@
     "Storage give-item schema not detected": [
       {
         "file": "console/web/src/features/storage/StoragePanel.tsx",
-        "line": 179,
+        "line": 182,
         "nearby": [
           "Item name or ID",
           "Qty",
