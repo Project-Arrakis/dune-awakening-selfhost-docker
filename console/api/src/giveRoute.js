@@ -77,7 +77,10 @@ function parsePlayerRequest(mode, target, items, body = {}) {
   const cleaned = items.map(({ confirmation: _confirmation, ...item }) => item);
   const history = parseHistoryFields(body);
   if (!history.ok) return history;
-  const asList = cleaned.length > 1 || history.fields.historyScope !== undefined;
+  // asList: a page that sends one item but reads the list route's answer (Give Multiple Items with a single entry) asks for the
+  // list route's rules and answer. Without it, one item is a single give (queued or by id), as it always was.
+  if (body.asList !== undefined && typeof body.asList !== "boolean") return fail("asList must be true or false.");
+  const asList = cleaned.length > 1 || body.asList === true || history.fields.historyScope !== undefined;
   const playerRoute = asList ? "give-items" : (cleaned[0].itemId ? "give-item-id" : "give-item");
   const innerBody = asList ? { items: cleaned, ...history.fields } : cleaned[0];
   return { ok: true, mode: "give", targetType: "player", playerId: rawId, items: cleaned, playerRoute, innerBody, action: PLAYER_GIVE_ACTION, phrase: null, audit: `players.${playerRoute}` };
@@ -91,6 +94,7 @@ export function parseUnifiedGiveRequest(body) {
   if (target.type !== "baseContainer" && target.type !== "storage" && target.type !== "player") return fail("target.type must be baseContainer, storage or player.");
   if (target.type !== "storage" && (target.expect !== undefined || target.expectName !== undefined)) return fail("expect and expectName are for a Storage target.");
   if (target.type !== "player" && (body.historyScope !== undefined || body.historyFriendly !== undefined)) return fail("historyScope and historyFriendly are for a player target.");
+  if (target.type !== "player" && body.asList !== undefined) return fail("asList is for a player target.");
   if (target.type === "player") return parsePlayerRequest(mode, target, items, body);
 
   let ids;
