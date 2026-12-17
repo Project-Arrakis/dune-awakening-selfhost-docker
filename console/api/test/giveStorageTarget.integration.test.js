@@ -67,7 +67,7 @@ function withDatabase(t, run, { inventoryType = true } = {}) {
         values (${LOOSE_CHEST * 10 + 1}, ${LOOSE_CHEST}, 30${inventoryType ? ", 0" : ""});
       insert into dune.permission_actor (actor_id, actor_name) values (${LOOSE_CHEST}, 'Dump Box');
     `);
-    return run(pool);
+    return run(pool, await allRows(pool));
   });
 }
 
@@ -94,33 +94,35 @@ for (const [mode, run] of MODES) {
   });
 
   test(`real PostgreSQL: the Storage ${mode} refuses a vehicle that has only component holds and writes nothing`, async (t) => {
-    await withDatabase(t, async (pool) => {
+    await withDatabase(t, async (pool, baseline) => {
       await assert.rejects(() => run(pgTransactionalDb(pool), ONLY_COMPONENTS_VEHICLE), /no storage inventory|cargo hold|storage module/i);
-      assert.equal(await allRows(pool), 0);
+      assert.equal(await allRows(pool), baseline);
     });
   });
 
   test(`real PostgreSQL: the Storage ${mode} refuses a vehicle with two cargo holds and writes nothing`, async (t) => {
-    await withDatabase(t, async (pool) => {
+    await withDatabase(t, async (pool, baseline) => {
       await assert.rejects(() => run(pgTransactionalDb(pool), TWO_CARGO_VEHICLE), /more than one|separate/i);
-      assert.equal(await allRows(pool), 0);
+      assert.equal(await allRows(pool), baseline);
     });
   });
 
   test(`real PostgreSQL: the Storage ${mode} into a placeable chest is unchanged by the inventory type`, async (t) => {
     await withDatabase(t, async (pool) => {
+      const before = await rowsIn(pool, CHEST * 10);
       const answer = await run(pgTransactionalDb(pool), CHEST);
       assert.equal(answer.given, 5);
-      assert.equal(await rowsIn(pool, CHEST * 10), 1);
+      assert.equal(await rowsIn(pool, CHEST * 10), before + 1);
       assert.equal(String(answer.storage.id), String(CHEST * 10));
     });
   });
 
   test(`real PostgreSQL: the Storage ${mode} still works on a database whose inventories have no inventory_type column`, async (t) => {
     await withDatabase(t, async (pool) => {
+      const before = await rowsIn(pool, CHEST * 10);
       const answer = await run(pgTransactionalDb(pool), CHEST);
       assert.equal(answer.given, 5);
-      assert.equal(await rowsIn(pool, CHEST * 10), 1);
+      assert.equal(await rowsIn(pool, CHEST * 10), before + 1);
       const vehicle = await run(pgTransactionalDb(pool), VEHICLE);
       assert.equal(vehicle.given, 5, "a vehicle on an old schema keeps the old pick: its only inventory");
     }, { inventoryType: false });
@@ -140,8 +142,9 @@ for (const [mode, run] of MODES) {
     await withDatabase(t, async (pool) => {
       // LOOSE_CHEST is the actor id AND the id of the first chest's inventory. The id means the actor; the answer must make
       // that visible, so a caller who meant the other container sees the mismatch at once.
+      const chestBefore = await rowsIn(pool, CHEST * 10);
       const answer = await run(pgTransactionalDb(pool), LOOSE_CHEST);
-      assert.equal(await rowsIn(pool, CHEST * 10), 0, "the chest whose inventory id equals the number is untouched");
+      assert.equal(await rowsIn(pool, CHEST * 10), chestBefore, "the chest whose inventory id equals the number is untouched");
       assert.equal(await rowsIn(pool, LOOSE_CHEST * 10 + 1), 1);
       assert.equal(answer.target.name, "Dump Box");
       assert.equal(answer.target.actorId, String(LOOSE_CHEST));
@@ -149,21 +152,21 @@ for (const [mode, run] of MODES) {
   });
 
   test(`real PostgreSQL: the Storage ${mode} with expect refuses a target of another kind and writes nothing`, async (t) => {
-    await withDatabase(t, async (pool) => {
+    await withDatabase(t, async (pool, baseline) => {
       const db = pgTransactionalDb(pool);
       await assert.rejects(() => run(db, CHEST, { expect: "vehicle" }), /placeable.*not a vehicle|not a vehicle/i);
       await assert.rejects(() => run(db, VEHICLE, { expect: "placeable" }), /vehicle.*not a placeable|not a placeable/i);
-      assert.equal(await allRows(pool), 0);
+      assert.equal(await allRows(pool), baseline);
       assert.equal((await run(db, VEHICLE, { expect: "vehicle" })).given, 5);
       assert.equal((await run(db, CHEST, { expect: "placeable" })).given, 5);
     });
   });
 
   test(`real PostgreSQL: the Storage ${mode} with expectName refuses another name (case and spaces ignored) and writes nothing`, async (t) => {
-    await withDatabase(t, async (pool) => {
+    await withDatabase(t, async (pool, baseline) => {
       const db = pgTransactionalDb(pool);
       await assert.rejects(() => run(db, LOOSE_CHEST, { expectName: "Ore Locker" }), /named .*Dump Box|not .*Ore Locker/i);
-      assert.equal(await allRows(pool), 0);
+      assert.equal(await allRows(pool), baseline);
       assert.equal((await run(db, LOOSE_CHEST, { expectName: "  dump BOX " })).given, 5);
     });
   });
@@ -172,11 +175,11 @@ for (const [mode, run] of MODES) {
 for (const [mode, run] of MODES) {
   for (const [nth, request] of [[1, GIVE], [2, THREE_STACKS], [3, THREE_STACKS]]) {
     test(`real PostgreSQL: a failure after inserted row ${nth} rolls the vehicle ${mode} back completely`, async (t) => {
-      await withDatabase(t, async (pool) => {
+      await withDatabase(t, async (pool, baseline) => {
         const { db, seen } = failingOnInsert(pool, nth);
         await assert.rejects(() => run(db, VEHICLE, undefined, request), new RegExp(INJECTED));
         assert.equal(seen.fired, true, `the failure was injected after insert statement ${nth} (saw ${seen.inserts})`);
-        assert.equal(await allRows(pool), 0, "a failed give leaves no partial rows");
+        assert.equal(await allRows(pool), baseline, "a failed give leaves no partial rows");
       });
     });
   }
@@ -187,6 +190,6 @@ test("real PostgreSQL: a failed Storage give leaves a vehicle's cargo hold exact
     await pool.query("insert into dune.items (inventory_id, template_id, stack_size, position_index, stats) values ($1, 'Spice', 3, 0, '{}'::jsonb)", [CARGO_HOLD]);
     const { db } = failingOnInsert(pool, 1);
     await assert.rejects(() => giveItemToStorage(db, VEHICLE, GIVE), new RegExp(INJECTED));
-    assert.deepEqual((await pool.query("select template_id, stack_size::int as n, position_index::int as p from dune.items order by id")).rows, [{ template_id: "Spice", n: 3, p: 0 }]);
+    assert.deepEqual((await pool.query("select template_id, stack_size::int as n, position_index::int as p from dune.items where inventory_id = $1 order by id", [CARGO_HOLD])).rows, [{ template_id: "Spice", n: 3, p: 0 }]);
   });
 });

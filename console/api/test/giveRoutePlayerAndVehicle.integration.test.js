@@ -106,7 +106,7 @@ async function withServer(t, run, { policies, counts } = {}) {
         return { status: response.status, body: data, headers: response.headers };
       };
       const grants = () => (existsSync(join(root, "calls.log")) ? readFileSync(join(root, "calls.log"), "utf8").split("\n").filter((line) => /^admin grant-item/.test(line)) : []);
-      await run({ pool, call, root, grants });
+      await run({ pool, call, root, grants, baseline: await allRows(pool) });
     } finally {
       await service.stop();
       rmSync(root, { recursive: true, force: true });
@@ -122,7 +122,7 @@ const STONE = { itemId: "Stone", quantity: 3 };
 const SWORD = { itemId: "UniqueSword_05", quantity: 1, quality: 3 };
 
 test("real HTTP: a list for an offline player takes the database path, says so, and writes one row per item", async (t) => {
-  await withServer(t, async ({ pool, call, grants }) => {
+  await withServer(t, async ({ pool, call, grants, baseline }) => {
     const answer = await call("POST", "/api/give", give(OFFLINE, [SCRAP, STONE]));
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     assert.equal(answer.body.delivery, "database");
@@ -133,18 +133,18 @@ test("real HTTP: a list for an offline player takes the database path, says so, 
 });
 
 test("real HTTP: a list for an online player takes the live path, says so, and sends one command per item", async (t) => {
-  await withServer(t, async ({ pool, call, grants }) => {
+  await withServer(t, async ({ pool, call, grants, baseline }) => {
     const answer = await call("POST", "/api/give", give(ONLINE, [SCRAP, STONE]));
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     assert.equal(answer.body.delivery, "live");
     assert.equal(answer.body.results.length, 2);
     assert.equal(grants().length, 2);
-    assert.equal(await allRows(pool), 0, "a live grant writes no row from the console");
+    assert.equal(await allRows(pool), baseline, "a live grant writes no row from the console");
   });
 });
 
 test("real HTTP: a list that mixes a graded item with a plain one for an online player reports mixed delivery", async (t) => {
-  await withServer(t, async ({ pool, call, grants }) => {
+  await withServer(t, async ({ pool, call, grants, baseline }) => {
     const answer = await call("POST", "/api/give", give(ONLINE, [SCRAP, SWORD]));
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     assert.equal(answer.body.delivery, "mixed");
@@ -155,7 +155,7 @@ test("real HTTP: a list that mixes a graded item with a plain one for an online 
 });
 
 test("real HTTP: one plain item is queued as a game command, whatever the player's online state, and the answer says queued", async (t) => {
-  await withServer(t, async ({ pool, call, grants }) => {
+  await withServer(t, async ({ pool, call, grants, baseline }) => {
     for (const player of [OFFLINE, ONLINE]) {
       const answer = await call("POST", "/api/give", give(player, [SCRAP]));
       assert.equal(answer.status, 202, JSON.stringify(answer.body));
@@ -165,7 +165,7 @@ test("real HTTP: one plain item is queued as a game command, whatever the player
     for (let i = 0; i < 100 && grants().length < 2; i++) await delay(50);
     assert.equal(grants().length, 2);
     assert.match(grants()[0], /grant-item-id/);
-    assert.equal(await allRows(pool), 0);
+    assert.equal(await allRows(pool), baseline);
   });
 });
 
@@ -179,7 +179,7 @@ test("real HTTP: one item by name takes the by-name command", async (t) => {
 });
 
 test("real HTTP: one graded item takes the database path and says so, with the relog warning", async (t) => {
-  await withServer(t, async ({ pool, call, grants }) => {
+  await withServer(t, async ({ pool, call, grants, baseline }) => {
     const answer = await call("POST", "/api/give", give(ONLINE, [SWORD]));
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     assert.equal(answer.body.delivery, "database");
@@ -190,39 +190,39 @@ test("real HTTP: one graded item takes the database path and says so, with the r
 });
 
 test("real HTTP: fill and add are refused for a player, and nothing is written or sent", async (t) => {
-  await withServer(t, async ({ pool, call, grants }) => {
+  await withServer(t, async ({ pool, call, grants, baseline }) => {
     for (const mode of ["fill", "add"]) {
       const answer = await call("POST", "/api/give", { mode, target: { type: "player", playerId: OFFLINE }, items: [SCRAP], confirmation: "FILL ITEM TO STORAGE" });
       assert.equal(answer.status, 400);
       assert.match(answer.body.error, /player.*give/i);
     }
-    assert.equal(await allRows(pool), 0);
+    assert.equal(await allRows(pool), baseline);
     assert.deepEqual(grants(), []);
   });
 });
 
 test("real HTTP: an unknown player is refused with 404-style text and nothing is written", async (t) => {
-  await withServer(t, async ({ pool, call, grants }) => {
+  await withServer(t, async ({ pool, call, grants, baseline }) => {
     const answer = await call("POST", "/api/give", give("99999999", [SCRAP, STONE]));
     assert.ok(answer.status === 404 || answer.status === 400, `status ${answer.status}`);
     assert.match(JSON.stringify(answer.body), /not found/i);
-    assert.equal(await allRows(pool), 0);
+    assert.equal(await allRows(pool), baseline);
     assert.deepEqual(grants(), []);
   });
 });
 
 test("real HTTP: a list with one bad item refuses the whole set and writes nothing", async (t) => {
-  await withServer(t, async ({ pool, call, grants }) => {
+  await withServer(t, async ({ pool, call, grants, baseline }) => {
     const answer = await call("POST", "/api/give", give(OFFLINE, [SCRAP, { itemId: "NotAnItemAtAll", quantity: 1 }]));
     assert.equal(answer.status, 400);
     assert.match(JSON.stringify(answer.body), /Nothing was granted|not found|unknown/i);
-    assert.equal(await allRows(pool), 0);
+    assert.equal(await allRows(pool), baseline);
     assert.deepEqual(grants(), []);
   });
 });
 
 test("real HTTP: a backpack too small for the whole list refuses it before any row is written (offline) or any command sent (single)", async (t) => {
-  await withServer(t, async ({ pool, call, grants }) => {
+  await withServer(t, async ({ pool, call, grants, baseline }) => {
     await pool.query("update dune.inventories set max_item_count = 1 where id in (9001, 9011)");
     const list = await call("POST", "/api/give", give(OFFLINE, [SCRAP, STONE]));
     assert.equal(list.status, 400, JSON.stringify(list.body));
@@ -230,7 +230,7 @@ test("real HTTP: a backpack too small for the whole list refuses it before any r
     await pool.query("insert into dune.items (inventory_id, template_id, stack_size, position_index, stats) values (9011, 'Spice', 1, 0, '{}'::jsonb)");
     const single = await call("POST", "/api/give", give(ONLINE, [SCRAP]));
     assert.equal(single.status, 400, JSON.stringify(single.body));
-    assert.equal(await allRows(pool), 1, "only the seeded row");
+    assert.equal(await allRows(pool), baseline + 1, "only the seeded row");
     assert.deepEqual(grants(), []);
   });
 });
@@ -252,19 +252,19 @@ test("real HTTP: a player give needs the player give action as well as the route
     policies.owner.statements = [{ Effect: "Allow", Action: ["settings:write", "players:read", "server:read", ...actions] }];
     return { policies };
   };
-  await withServer(t, async ({ pool, call }) => {
+  await withServer(t, async ({ pool, call, baseline }) => {
     const answer = await call("POST", "/api/give", give(OFFLINE, [SCRAP, STONE]));
     assert.equal(answer.status, 403);
-    assert.equal(await allRows(pool), 0);
+    assert.equal(await allRows(pool), baseline);
   }, only("bases:unified-give", "bases:give-item", "storage:mutate"));
-  await withServer(t, async ({ pool, call }) => {
+  await withServer(t, async ({ pool, call, baseline }) => {
     const answer = await call("POST", "/api/give", give(OFFLINE, [SCRAP, STONE]));
     assert.equal(answer.status, 403);
-    assert.equal(await allRows(pool), 0);
+    assert.equal(await allRows(pool), baseline);
     const old = await call("POST", `/api/players/${OFFLINE}/give-items`, { items: [SCRAP, STONE] });
     assert.equal(old.status, 200, "the old route needs the action it always did");
   }, only("players:give-item"));
-  await withServer(t, async ({ pool, call }) => {
+  await withServer(t, async ({ pool, call, baseline }) => {
     const answer = await call("POST", "/api/give", give(OFFLINE, [SCRAP, STONE]));
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     assert.equal((await rowsIn(pool, 9001)).length, 2);
@@ -324,7 +324,7 @@ const STORAGE = (actorId, extra = {}) => ({ type: "storage", actorId, ...extra }
 const STORAGE_GIVE = { itemId: "ScrapMetal", quantity: 5 };
 
 test("real HTTP: a vehicle given by actorId receives the item in its cargo hold and the answer names the vehicle", async (t) => {
-  await withServer(t, async ({ pool, call }) => {
+  await withServer(t, async ({ pool, call, baseline }) => {
     const answer = await call("POST", "/api/give", { mode: "give", target: STORAGE(VEHICLE, { expect: "vehicle" }), items: [STORAGE_GIVE], confirmation: "GIVE ITEM TO STORAGE" });
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     assert.deepEqual(answer.body.result.target, { actorId: String(VEHICLE), kind: "vehicle", name: "Sandy Buggy", class: "BP_Buggy_C" });
@@ -334,7 +334,7 @@ test("real HTTP: a vehicle given by actorId receives the item in its cargo hold 
 });
 
 test("real HTTP: expect and expectName refuse a mismatch with nothing written; storageId stays an alias", async (t) => {
-  await withServer(t, async ({ pool, call }) => {
+  await withServer(t, async ({ pool, call, baseline }) => {
     const send = (target, mode = "give") => call("POST", "/api/give", { mode, target, items: [STORAGE_GIVE], confirmation: mode === "give" ? "GIVE ITEM TO STORAGE" : "FILL ITEM TO STORAGE" });
     for (const mode of ["give", "fill"]) {
       const wrongKind = await send(STORAGE(CHEST, { expect: "vehicle" }), mode);
@@ -343,24 +343,24 @@ test("real HTTP: expect and expectName refuse a mismatch with nothing written; s
       const wrongName = await send(STORAGE(LOOSE_CHEST, { expectName: "Ore Locker" }), mode);
       assert.equal(wrongName.status, 400, JSON.stringify(wrongName.body));
     }
-    assert.equal(await allRows(pool), 0);
+    assert.equal(await allRows(pool), baseline);
     const alias = await send({ type: "storage", storageId: String(CHEST) });
     assert.equal(alias.status, 200, JSON.stringify(alias.body));
     assert.equal(alias.body.result.target.name, "Ore Locker");
     const conflict = await send({ type: "storage", actorId: CHEST, storageId: String(VEHICLE) });
     assert.equal(conflict.status, 400);
-    assert.equal(await allRows(pool), 1, "only the alias give wrote a row");
+    assert.equal(await allRows(pool), baseline + 1, "only the alias give wrote a row");
   });
 });
 
 test("real HTTP: the refusals of the old Storage routes are kept (a refinery-class id, a bare inventory id of no actor)", async (t) => {
-  await withServer(t, async ({ pool, call }) => {
+  await withServer(t, async ({ pool, call, baseline }) => {
     const confirmation = "GIVE ITEM TO STORAGE";
     const noActor = await call("POST", "/api/give", { mode: "give", target: STORAGE(95009), items: [STORAGE_GIVE], confirmation });
     assert.equal(noActor.status, 400, "95009 is an inventory id, not an actor");
     assert.match(noActor.body.error, /Storage container|not found/i);
     const wrongPhrase = await call("POST", "/api/give", { mode: "give", target: STORAGE(VEHICLE), items: [STORAGE_GIVE], confirmation: "nope" });
     assert.equal(wrongPhrase.status, 400);
-    assert.equal(await allRows(pool), 0);
+    assert.equal(await allRows(pool), baseline);
   });
 });
