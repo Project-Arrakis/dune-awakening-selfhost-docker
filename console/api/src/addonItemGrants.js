@@ -38,19 +38,22 @@ export function normalizeAddonItemGrant(payload = {}) {
   };
 }
 
-export function grantAddonItem(config, addonId, payload, { runDuneImpl = runDune, now = () => new Date() } = {}) {
+// checkCapacity: the shared backpack capacity check (fork issue #1739), called with the normalized grant after the receipt lookup
+// and before the live command; it throws the shared refusal text when the item does not fit. A refusal sends nothing and
+// writes no receipt, so the add-on may retry the same requestId once there is room.
+export function grantAddonItem(config, addonId, payload, { runDuneImpl = runDune, now = () => new Date(), checkCapacity = null } = {}) {
   const grant = normalizeAddonItemGrant(payload);
   const previous = addonQueues.get(addonId) || Promise.resolve();
   const current = previous
     .catch(() => {})
-    .then(() => executeGrant(config, addonId, grant, runDuneImpl, now));
+    .then(() => executeGrant(config, addonId, grant, runDuneImpl, now, checkCapacity));
   addonQueues.set(addonId, current);
   return current.finally(() => {
     if (addonQueues.get(addonId) === current) addonQueues.delete(addonId);
   });
 }
 
-async function executeGrant(config, addonId, grant, runDuneImpl, now) {
+async function executeGrant(config, addonId, grant, runDuneImpl, now, checkCapacity) {
   const receiptPath = addonReceiptPath(config, addonId);
   const receipts = readReceipts(receiptPath);
   const existing = receipts.find((receipt) => receipt.requestId === grant.requestId);
@@ -60,6 +63,7 @@ async function executeGrant(config, addonId, grant, runDuneImpl, now) {
   }
 
   if (!config.mockMode) {
+    if (checkCapacity) await checkCapacity(grant);
     const result = await runDuneImpl(config, grant.command);
     const warning = liveItemGrantWarning(result);
     if (warning) throw new Error(warning);

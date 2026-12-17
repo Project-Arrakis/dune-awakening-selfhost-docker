@@ -3730,7 +3730,14 @@ async function dispatchAddonBridgeAction(req, res, id, body, action, testContext
     const addon = assertInstalledAddonPermission(config, id, "admin:grant-items");
     if (!applyMutationRateLimit(req, res, `addon:${id}:admin.items.grant`)) return;
     try {
-      const result = await grantAddonItem(config, addon.id, body);
+      const result = await grantAddonItem(config, addon.id, body, {
+        // The shared capacity decision (fork issue #1739): the backpack of the player the grant names, looked up the way every
+        // other player give looks it up. A player the Console cannot resolve is refused here, as the other player gives refuse it.
+        checkCapacity: async (grant) => {
+          const target = await resolvePlayerGrantTarget(grant.playerId);
+          await duneDb.checkPlayerGrantCapacity(db, target.actorId, [{ templateId: grant.itemId, quantity: grant.quantity }]);
+        }
+      });
       audit(config, req, "addons.bridge", {
         id: addon.id,
         action,
