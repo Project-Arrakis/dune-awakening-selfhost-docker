@@ -10,7 +10,9 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { grantAddonItem } from "../src/addonItemGrants.js";
+import * as addonGrants from "../src/addonItemGrants.js";
+
+const { grantAddonItem } = addonGrants;
 
 const PAYLOAD = { requestId: "reward-1", playerId: "FLS_TEST", itemId: "WaterBottle_1", quantity: 2 };
 const FULL = "Not enough backpack slots: the grant needs 1 and the backpack has 0 free.";
@@ -32,7 +34,7 @@ test("an add-on grant that does not fit is refused: nothing is sent and no recei
   const { repoRoot, sent, options } = setup(t);
   const asked = [];
   await assert.rejects(
-    () => grantAddonItem({ repoRoot, mockMode: false }, "airdrop-addon", PAYLOAD, options(async (grant) => { asked.push(grant); throw new Error(FULL); })),
+    () => grantAddonItem({ repoRoot, mockMode: false }, "airdrop-addon", PAYLOAD, options(async (grant) => { asked.push(grant); throw Object.assign(new Error(FULL), { capacity: true }); })),
     /Not enough backpack slots/);
   assert.equal(sent.length, 0, "the game was never asked");
   assert.equal(existsSync(receiptFile(repoRoot)), false, "no receipt, so the same requestId can be retried");
@@ -74,4 +76,53 @@ test("mock mode sends nothing and asks nothing", async (t) => {
   assert.equal(result.duplicate, false);
   assert.equal(asked, 0);
   assert.equal(sent.length, 0);
+});
+
+// The check the Console wires into the bridge call (addonGrantCapacityCheck): a real capacity refusal blocks; a player the
+// Console cannot resolve, a backpack that cannot be read, and mock mode never do (the lenient contract of liveGrantCapacity.js).
+const GRANT = { playerId: "FLS_TEST", itemId: "WaterBottle_1", quantity: 2 };
+const refusal = () => Object.assign(new Error(FULL), { capacity: true });
+function wired(overrides = {}) {
+  const calls = { resolved: 0, checked: [], warned: [] };
+  const check = addonGrants.addonGrantCapacityCheck({
+    resolveTarget: async () => { calls.resolved += 1; return { actorId: "9001" }; },
+    check: async (_db, actorId, items) => { calls.checked.push({ actorId, items }); },
+    db: {},
+    mockMode: false,
+    warn: (line) => calls.warned.push(line),
+    ...overrides
+  });
+  return { check, calls };
+}
+
+test("the bridge check asks the shared decision with the resolved player's backpack and the granted item", async () => {
+  const { check, calls } = wired();
+  await check(GRANT);
+  assert.deepEqual(calls.checked, [{ actorId: "9001", items: [{ templateId: "WaterBottle_1", quantity: 2 }] }]);
+});
+
+test("the bridge check lets a real capacity refusal through as the grant's refusal", async () => {
+  const { check } = wired({ check: async () => { throw refusal(); } });
+  await assert.rejects(() => check(GRANT), (error) => error.capacity === true && error.message === FULL);
+});
+
+test("the bridge check does not block a player the Console cannot resolve (404 or 409): the grant goes on as before", async () => {
+  for (const statusCode of [404, 409]) {
+    const { check, calls } = wired({ resolveTarget: async () => { throw Object.assign(new Error("Player not found."), { statusCode }); } });
+    await check(GRANT);
+    assert.deepEqual(calls.checked, []);
+  }
+});
+
+test("the bridge check does not block when the backpack cannot be read", async () => {
+  const { check, calls } = wired({ check: async () => { throw new Error("Player backpack was not found"); } });
+  await check(GRANT);
+  assert.equal(calls.warned.length, 1);
+});
+
+test("the bridge check in mock mode resolves nothing and asks nothing", async () => {
+  const { check, calls } = wired({ mockMode: true });
+  await check(GRANT);
+  assert.equal(calls.resolved, 0);
+  assert.deepEqual(calls.checked, []);
 });

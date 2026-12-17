@@ -12,7 +12,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { checkPlayerGrantCapacity, giveItemToPlayer } from "../src/duneDb.js";
-import { grantAddonItem } from "../src/addonItemGrants.js";
+import * as addonGrants from "../src/addonItemGrants.js";
+const { grantAddonItem } = addonGrants;
 import { grantCarePackage, saveCarePackageConfig } from "../src/carePackage.js";
 import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
 import { INJECTED, failingOnInsert } from "../test-support/failingInsertDb.js";
@@ -118,8 +119,23 @@ test("real PostgreSQL: the game refusing a live item is that item's failure and 
     const result = await grant(config, pgTransactionalDb(pool));
     const items = result.results.filter((entry) => entry.item);
     assert.equal(items.length, 2);
-    assert.ok(items.every((entry) => entry.ok === false || /refus|fail/i.test(String(entry.error || entry.warning || ""))), JSON.stringify(items.map((e) => [e.ok, e.error, e.warning])));
+    for (const entry of items) {
+      assert.equal(entry.ok, false);
+      assert.match(entry.error, /failed with exit 1/);
+      assert.equal(entry.stdout, undefined);
+    }
+    assert.equal(result.status, "failed");
     assert.equal(sentCommands(config).length, 2, "both were attempted: one failure does not stop the package");
+  });
+});
+
+test("real PostgreSQL: a player with no backpack row is not blocked: the read error is not a refusal and the items are sent", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const config = careConfig(t);
+    saveCarePackageConfig(config, kit([{ itemId: "ScrapMetal", itemName: "Scrap Metal", quantity: 2 }]));
+    const result = await grant(config, pgTransactionalDb(pool), { actorId: 999 });
+    assert.equal(result.status, "granted");
+    assert.equal(sentCommands(config).length, 1);
   });
 });
 
@@ -155,7 +171,12 @@ test("real PostgreSQL: the add-on item grant refuses when the backpack is full, 
     const sent = [];
     const options = {
       runDuneImpl: async (_config, args) => { sent.push(args); return { code: 0, stdout: "ok", stderr: "" }; },
-      checkCapacity: (granted) => checkPlayerGrantCapacity(pgTransactionalDb(pool), PLAYER_ACTOR, [{ templateId: granted.itemId, quantity: granted.quantity }])
+      checkCapacity: addonGrants.addonGrantCapacityCheck({
+        resolveTarget: async () => ({ actorId: String(PLAYER_ACTOR) }),
+        check: checkPlayerGrantCapacity,
+        db: pgTransactionalDb(pool),
+        mockMode: false
+      })
     };
     await assert.rejects(() => grantAddonItem({ repoRoot, mockMode: false }, "airdrop-addon", ADDON, options), /slot|room|fit|full/i);
     assert.deepEqual(sent, []);
