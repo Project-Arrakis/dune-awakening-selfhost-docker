@@ -82,7 +82,7 @@ export function parseUnifiedGiveRequest(body) {
     if (mode === "add") return fail("add is for base containers; a Storage target takes give and fill.");
     // actorId is the typed name; storageId is the old name for the same thing. Both may be sent if they agree.
     const named = [["actorId", target.actorId], ["storageId", target.storageId]].filter(([, value]) => value !== undefined);
-    if (named.length === 0) return fail("target.actorId must be a positive whole number.");
+    if (named.length === 0) return fail("target.actorId (the old name storageId also works) must be a positive whole number.");
     const parsed = named.map(([name, value]) => [name, asId(value)]);
     const bad = parsed.find(([, value]) => value === null);
     if (bad) return fail(`target.${bad[0]} must be a positive whole number.`);

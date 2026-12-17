@@ -213,9 +213,9 @@ test("real HTTP: an unknown player is refused with 404-style text and nothing is
 
 test("real HTTP: a list with one bad item refuses the whole set and writes nothing", async (t) => {
   await withServer(t, async ({ pool, call, grants, baseline }) => {
-    const answer = await call("POST", "/api/give", give(OFFLINE, [SCRAP, { itemId: "NotAnItemAtAll", quantity: 1 }]));
+    const answer = await call("POST", "/api/give", give(OFFLINE, [SCRAP, { itemId: "not a valid id!!", quantity: 1 }]));
     assert.equal(answer.status, 400);
-    assert.match(JSON.stringify(answer.body), /Nothing was granted|not found|unknown/i);
+    assert.match(JSON.stringify(answer.body), /Nothing was granted|item id|invalid/i);
     assert.equal(await allRows(pool), baseline);
     assert.deepEqual(grants(), []);
   });

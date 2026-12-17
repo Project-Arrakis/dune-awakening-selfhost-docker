@@ -145,7 +145,10 @@ export async function runGiveItemsSet({ ctx, playerId, items, target, grant, red
   const clampMessages = results
     .map((entry) => (entry?.result?.clamped && entry?.result?.message ? String(entry.result.message) : null))
     .filter(Boolean);
-  return { status: ok ? 200 : 207, refused: false, ok, results, body: { ok, results, message: clampMessages.length > 0 ? clampMessages.join(" ") : undefined } };
+  // deliveries: what each item's plan chose (the console writes the row, or asks the game), so a grant that threw still says how it
+  // was going to be delivered.
+  const deliveries = plans.map((plan) => (plan.usesDatabaseGrant ? "database" : "live"));
+  return { status: ok ? 200 : 207, refused: false, ok, results, deliveries, body: { ok, results, message: clampMessages.length > 0 ? clampMessages.join(" ") : undefined } };
 }
 
 // Which way one grant was delivered (the unified give route names it in its answer, fork issue #1734): "database" when the
@@ -158,9 +161,9 @@ export function deliveryOfResult(result) {
 
 // The set's answer with the delivery of each result and one for the whole set: database, live or mixed. A refusal has no
 // results, so it carries none.
-export function annotateDelivery(body) {
+export function annotateDelivery(body, deliveries = []) {
   if (!body || !Array.isArray(body.results) || body.results.length === 0) return body;
-  const results = body.results.map((result) => ({ ...result, delivery: deliveryOfResult(result) }));
+  const results = body.results.map((result) => ({ ...result, delivery: deliveries[result.index] ?? deliveryOfResult(result) }));
   const seen = new Set(results.map((result) => result.delivery).filter(Boolean));
   return { ...body, results, delivery: seen.size > 1 ? "mixed" : (seen.values().next().value ?? undefined) };
 }
@@ -194,5 +197,5 @@ export async function handleGiveItems(deps, req, res, path) {
     deps.recordAdminHistory({ command: "web-hydrate-all", target: "all", friendly, path: "players.give-items", result: outcome.ok ? "published" : "failed", message: `${friendly} for ${playerId}` });
   }
   // A clamped grant (per-item stack limit x free-slot budget, issue #430) reaches the operator through body.message.
-  return deps.json(res, outcome.status, deps.annotateDelivery ? annotateDelivery(outcome.body) : outcome.body);
+  return deps.json(res, outcome.status, deps.annotateDelivery ? annotateDelivery(outcome.body, outcome.deliveries) : outcome.body);
 }

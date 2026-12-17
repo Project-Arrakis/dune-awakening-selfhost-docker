@@ -102,7 +102,7 @@ test("a body that is not a request is refused with a message that names the fiel
   assert.match(refused({ target: base, items: [{}] }), /mode must be give, fill or add/);
   assert.match(refused({ mode: "delete", target: base, items: [{}] }), /mode must be give, fill or add/);
   assert.match(refused({ mode: "give", items: [{}] }), /target/);
-  assert.match(refused({ mode: "give", target: { type: "vehicle" }, items: [{}] }), /target\.type must be baseContainer or storage/);
+  assert.match(refused({ mode: "give", target: { type: "vehicle" }, items: [{}] }), /target\.type must be baseContainer, storage or player/);
   assert.match(refused({ mode: "give", target: base }), /items/);
   assert.match(refused({ mode: "give", target: base, items: [] }), /items/);
   assert.match(refused({ mode: "give", target: base, items: ["ScrapMetal"] }), /each item must be an object/);
