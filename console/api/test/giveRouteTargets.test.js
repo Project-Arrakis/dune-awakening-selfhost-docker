@@ -125,3 +125,18 @@ test("the history fields are checked: only the admin-tools scope, a short text, 
   refused({ mode: "give", target: { type: "storage", actorId: 5 }, items: [ITEM], historyScope: "admin-tools" }, /history.*player target/i);
   refused({ mode: "give", target: { type: "baseContainer", baseId: 1, containerId: 2 }, items: [ITEM], historyFriendly: "x" }, /history.*player target/i);
 });
+
+// A page that sends one item but reads the list route's answer (Give Multiple Items with a single entry) asks for it with asList
+// (fork issue #1738). Without it, one item is a single give, as before.
+test("asList runs one item through the list route, so the answer keeps the list shape", () => {
+  const parsed = ok({ mode: "give", target: PLAYER, items: [ITEM], asList: true });
+  assert.equal(parsed.playerRoute, "give-items");
+  assert.deepEqual(parsed.innerBody, { items: [ITEM] });
+  assert.equal(ok({ mode: "give", target: PLAYER, items: [ITEM], asList: false }).playerRoute, "give-item-id");
+});
+
+test("asList must be true or false and is for a player target only", () => {
+  refused({ mode: "give", target: PLAYER, items: [ITEM], asList: "yes" }, /asList must be true or false/);
+  refused({ mode: "give", target: { type: "storage", actorId: 5 }, items: [ITEM], asList: true }, /asList.*player target/i);
+  refused({ mode: "give", target: { type: "baseContainer", baseId: 1, containerId: 2 }, items: [ITEM], asList: true }, /asList.*player target/i);
+});
