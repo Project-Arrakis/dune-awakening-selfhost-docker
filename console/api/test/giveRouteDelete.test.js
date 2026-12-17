@@ -13,6 +13,7 @@ import {
   GIVE_ROUTE_ACTION,
   parseUnifiedGiveRequest
 } from "../src/giveRoute.js";
+import { isExplicitlyDenied } from "../src/policy.js";
 
 const BASE = { type: "baseContainer", baseId: 12, containerId: 345 };
 const VEHICLE = { type: "vehicle", vehicleId: 9500 };
@@ -155,4 +156,36 @@ test("the modes are give, fill, add and delete, and the message says so", () => 
 
 test("a confirmation key inside the selection is not a phrase", () => {
   refused({ mode: "delete", target: BASE, selection: { all: true, confirmation: "DELETE ALL ITEMS" } }, /selection takes only/);
+});
+
+// V2 finding L1 of the 1746 review: the parser must refuse an id the handler would refuse, before the route spends a rate-limit tick
+// or writes an audit row. A base container and a vehicle read item ids as bigint; the Storage route and the player route read them
+// as a safe integer, so an id above 2^53 is refused for those two here and still accepted for the others.
+test("delete: an item id above the safe integer range is refused for the Storage and player targets, which cannot read it, and kept for the base and vehicle ones", () => {
+  const big = ["9007199254740993", "9223372036854775807", "9007199254740992"];
+  for (const id of big) {
+    refused({ mode: "delete", target: STORAGE, selection: { itemId: id } }, /itemId must be a positive whole number/);
+    refused({ mode: "delete", target: STORAGE, selection: { itemIds: [1, id] } }, /every itemIds entry must be a positive whole number/);
+    refused({ mode: "delete", target: PLAYER, selection: { itemId: id } }, /itemId must be a positive whole number/);
+    assert.equal(ok({ mode: "delete", target: BASE, selection: { itemId: id } }).itemId, id);
+    assert.equal(ok({ mode: "delete", target: VEHICLE, selection: { itemId: id } }).itemId, id);
+    assert.deepEqual(ok({ mode: "delete", target: BASE, selection: { itemIds: [id] } }).innerBody.itemIds, [id]);
+    assert.deepEqual(ok({ mode: "delete", target: VEHICLE, selection: { itemIds: [id] } }).innerBody.itemIds, [id]);
+  }
+  assert.equal(ok({ mode: "delete", target: STORAGE, selection: { itemId: "9007199254740991" } }).innerBody.itemIds[0], "9007199254740991");
+  assert.equal(ok({ mode: "delete", target: PLAYER, selection: { itemId: Number.MAX_SAFE_INTEGER } }).itemId, String(Number.MAX_SAFE_INTEGER));
+});
+
+// V2 review question (a): a Deny written with a wildcard counts as a Deny of the delete route's own action, because the same
+// matcher decides it as decides every other action. Pinned so a change to the matcher cannot loosen it unnoticed.
+test("delete: an explicit Deny written as a wildcard denies bases:unified-delete and bases:unified-give, a Deny of another bases action does not", () => {
+  const session = { tier: "owner" };
+  const docs = (action) => ({ owner: { statements: [{ Effect: "Allow", Action: ["*"] }, { Effect: "Deny", Action: [action] }] } });
+  for (const pattern of ["bases:*", "*", "bases:unified-*", "bases:unified-delete"]) {
+    assert.equal(isExplicitlyDenied(session, DELETE_ROUTE_ACTION, docs(pattern)), true, `${pattern} denies the delete action`);
+  }
+  assert.equal(isExplicitlyDenied(session, GIVE_ROUTE_ACTION, docs("bases:*")), true);
+  assert.equal(isExplicitlyDenied(session, GIVE_ROUTE_ACTION, docs("bases:unified-delete")), false, "a Deny of the delete action leaves the give action alone");
+  assert.equal(isExplicitlyDenied(session, DELETE_ROUTE_ACTION, docs("bases:delete-item")), false, "a Deny of a specific delete action is not a Deny of the route's own action");
+  assert.equal(isExplicitlyDenied(session, DELETE_ROUTE_ACTION, docs("bases:delete-*")), false, "bases:delete-* shares no prefix with bases:unified-delete");
 });

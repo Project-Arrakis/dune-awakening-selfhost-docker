@@ -15,7 +15,7 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startTestConsole } from "../test-support/consoleHttp.js";
 import { pgConnectionConfig, withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
-import { SCHEMA, SEED, CHEST, GENERATOR, REFINERY, BUILDING_ACTOR, ENTITY_ID } from "../test-support/baseContainerFixture.js";
+import { SCHEMA, SEED, CHEST, GENERATOR, REFINERY, BUILDING_ACTOR, ENTITY_ID, CLAIM_ACTOR, OTHER_CHEST } from "../test-support/baseContainerFixture.js";
 import { OLD_GIVE_ROUTES } from "../src/giveRouteCalls.js";
 import { DEFAULT_POLICIES } from "../src/policy.js";
 
@@ -514,5 +514,79 @@ test("real HTTP: the read routes beside the old routes, and the unified route, c
     assert.equal(unified.status, 400);
     assert.equal(unified.headers.get("deprecation"), null);
     assert.equal(unified.body.deprecated, undefined);
+  });
+});
+
+// V2 finding M1 of the 1746 review: the Storage pair (and the old remove-items route) used to skip the pending-delete and
+// backed-up-base checks that the base container and vehicle deletes make, so a chest of a base with a delete queued could be
+// emptied with only storage:mutate. The check now sits in the storage remove route itself, so both paths are the same.
+const queueBaseDelete = (root, baseId) => writeFileSync(join(root, "runtime/generated/pending-base-deletes.json"),
+  JSON.stringify([{ baseId, map: "HaggaBasin", partitionId: 3, queuedAt: "2026-12-17T00:00:00Z" }]));
+const queueVehicleDelete = (root, vehicleId) => writeFileSync(join(root, "runtime/generated/pending-vehicle-deletes.json"),
+  JSON.stringify([{ vehicleId, map: "HaggaBasin", partitionId: 3, queuedAt: "2026-12-17T00:00:00Z" }]));
+
+test("real HTTP: a Storage delete of a chest at a base with a delete queued is refused with 409 on both routes and deletes nothing", async (t) => {
+  await withServer(t, async ({ pool, call, root, audits }) => {
+    const [item, item2] = await seedRows(pool, CHEST_INV, ["Stone", "Stone"]);
+    queueBaseDelete(root, BUILDING_ACTOR);
+    const unified = await call("POST", "/api/give", del(STORAGE_CHEST, { itemIds: [item] }, "REMOVE ITEMS FROM STORAGE"));
+    assert.equal(unified.status, 409, JSON.stringify(unified.body));
+    assert.match(unified.body.error, /pending delete queued/);
+    const single = await call("POST", "/api/give", del(STORAGE_CHEST, { itemId: item }, "REMOVE ITEMS FROM STORAGE"));
+    assert.equal(single.status, 409);
+    const old = await call("POST", `/api/storage/${CHEST}/remove-items`, { itemIds: [item2], confirmation: "REMOVE ITEMS FROM STORAGE" });
+    assert.equal(old.status, 409, JSON.stringify(old.body));
+    assert.match(old.body.error, /pending delete queued/);
+    const ids = await idsIn(pool, CHEST_INV);
+    assert.ok(ids.includes(item) && ids.includes(item2), "nothing was deleted");
+    assert.equal(audits("storage.remove-items").length, 0, "a refusal before the write leaves no audit entry for a removal");
+  });
+});
+
+test("real HTTP: a Storage delete of a vehicle's cargo hold with a delete queued is refused with 409 on both routes and deletes nothing", async (t) => {
+  await withServer(t, async ({ pool, call, root }) => {
+    const [cargoItem] = await seedRows(pool, CARGO_HOLD, ["Stone"]);
+    queueVehicleDelete(root, VEHICLE);
+    const target = { type: "storage", actorId: VEHICLE, expect: "vehicle" };
+    const unified = await call("POST", "/api/give", del(target, { itemIds: [cargoItem] }, "REMOVE ITEMS FROM STORAGE"));
+    assert.equal(unified.status, 409, JSON.stringify(unified.body));
+    assert.match(unified.body.error, /pending delete queued/);
+    const old = await call("POST", `/api/storage/${VEHICLE}/remove-items`, { itemIds: [cargoItem], confirmation: "REMOVE ITEMS FROM STORAGE" });
+    assert.equal(old.status, 409);
+    assert.deepEqual(await idsIn(pool, CARGO_HOLD), [cargoItem]);
+  });
+});
+
+test("real HTTP: a Storage delete of a chest at a base that was picked up into a backup is refused with 409 and deletes nothing", async (t) => {
+  await withServer(t, async ({ pool, call }) => {
+    const [item] = await seedRows(pool, CHEST_INV, ["Stone"]);
+    // The claim actor loses its permission row and is listed as a backup's actor: the shape baseIsBackedUp reads.
+    await pool.query("create table dune.base_backup_linked_actors (actor_id bigint not null)");
+    await pool.query("delete from dune.permission_actor where actor_id = $1", [CLAIM_ACTOR]);
+    await pool.query("insert into dune.base_backup_linked_actors (actor_id) values ($1)", [CLAIM_ACTOR]);
+    const unified = await call("POST", "/api/give", del(STORAGE_CHEST, { itemIds: [item] }, "REMOVE ITEMS FROM STORAGE"));
+    assert.equal(unified.status, 409, JSON.stringify(unified.body));
+    assert.match(unified.body.error, /picked up into a backup/);
+    const old = await call("POST", `/api/storage/${CHEST}/remove-items`, { itemIds: [item], confirmation: "REMOVE ITEMS FROM STORAGE" });
+    assert.equal(old.status, 409);
+    assert.ok((await idsIn(pool, CHEST_INV)).includes(item));
+  });
+});
+
+test("real HTTP: a delete queued for one base does not stop a Storage delete at another base, or at a base with nothing queued", async (t) => {
+  await withServer(t, async ({ pool, call, root }) => {
+    const [item] = await seedRows(pool, CHEST_INV, ["Stone"]);
+    const other = (await pool.query("select id::text as id from dune.items where inventory_id = $1", [OTHER_CHEST * 10])).rows[0].id;
+    // A delete queued for some other base number, and a vehicle delete for some other vehicle.
+    queueBaseDelete(root, 999999);
+    queueVehicleDelete(root, 999998);
+    const first = await call("POST", "/api/give", del(STORAGE_CHEST, { itemIds: [item] }, "REMOVE ITEMS FROM STORAGE"));
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.result.removed, 1);
+    // The other base's chest, with the first base's delete queued.
+    queueBaseDelete(root, BUILDING_ACTOR);
+    const second = await call("POST", "/api/give", del({ type: "storage", actorId: OTHER_CHEST }, { itemIds: [other] }, "REMOVE ITEMS FROM STORAGE"));
+    assert.equal(second.status, 200, JSON.stringify(second.body));
+    assert.deepEqual(await idsIn(pool, OTHER_CHEST * 10), []);
   });
 });
