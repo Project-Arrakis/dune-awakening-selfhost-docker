@@ -80,6 +80,9 @@ import { buildAutoInviteAuthorizeUrl, createAutoInvitePendingStateStore, autoInv
 import { fetchWithTimeoutAndRetry } from "./services/httpWithRetry.js";
 import { createHandoff } from "./integrations/discord/handoff.js";
 import { actionForRoute, ROUTE_ACTIONS, NAMESPACES } from "./actions.js";
+import { checkLiveGrantCapacity } from "./liveGrantCapacity.js";
+import { parseUnifiedGiveRequest } from "./giveRoute.js";
+import { GIVE_ROUTE_DEPRECATION_DATE, createGiveRouteCounter, deprecationHeaders, oldGiveRouteKey } from "./giveRouteCalls.js";
 import { resolvePlayerScope } from "./playerScope.js";
 import { evaluate, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
@@ -547,6 +550,9 @@ const webhookNotifier = createWebhookNotifier({
 });
 installAuditShutdownHooks();
 let db = createDb(config);
+// Counts of the old give, fill and add routes (fork issue #1702): numbers only, batched, kept in runtime/generated.
+const giveRouteCounter = createGiveRouteCounter({ file: resolve(config.repoRoot, "runtime/generated/give-route-calls.json") });
+process.once("exit", () => { giveRouteCounter.flushSync(); });
 const addonTesting = createAddonTesting(config, { mayPreview: (sessionId) => canTestAddons(auth.peekSessionById(sessionId)) });
 const addonDeliveryService = createAddonDeliveryService(config, {
   canRun: (addonId, permission) => {
@@ -1677,6 +1683,14 @@ async function handleApi(req, res, path) {
     apiKeys.recordUse(bearer.key.id, remoteIpOf(req));
   }
 
+  // The old give, fill and add routes still work. Each answers with the RFC 9745 Deprecation notice and is counted, so the
+  // operator can see when nothing calls them. Counting never fails the request.
+  const oldGiveKey = oldGiveRouteKey(req.method, path);
+  if (oldGiveKey) {
+    giveRouteCounter.record(oldGiveKey);
+    for (const [name, value] of Object.entries(deprecationHeaders())) res.setHeader(name, value);
+  }
+
   if (path === "/api/setup/state") return json(res, 200, await setupState(remoteIpOf(req)));
   if (path === "/api/setup/preflight" && req.method === "POST") return json(res, 200, await preflight(config));
   if (path === "/api/setup/write-config" && req.method === "POST") return writeConfig(req, res);
@@ -2158,6 +2172,8 @@ async function handleApi(req, res, path) {
   if (path.match(/^\/api\/bases\/[^/]+\/appearance$/) && req.method === "GET") return appearanceRoute(res, path, "base");
   if (path.match(/^\/api\/bases\/[^/]+\/containers\/[^/]+$/) && req.method === "GET") return baseContainerSlotsRoute(res, path);
   if (path.match(/^\/api\/bases\/[^/]+\/containers\/[^/]+\/items\/[^/]+$/) && req.method === "DELETE") return baseContainerItemDeleteRoute(req, res, path);
+  if (path === "/api/give" && req.method === "POST") return unifiedGiveRoute(req, res);
+  if (path === "/api/give/route-calls" && req.method === "GET") return json(res, 200, giveRouteCallsStatus());
   if (path.match(/^\/api\/bases\/[^/]+\/containers\/[^/]+\/items$/) && req.method === "POST") return baseContainerItemAddRoute(req, res, path);
   if (path.match(/^\/api\/bases\/[^/]+\/containers\/[^/]+\/items$/) && req.method === "DELETE") return baseContainerItemsDeleteRoute(req, res, path);
   if (path.match(/^\/api\/bases\/[^/]+\/containers\/[^/]+\/all-items$/) && req.method === "DELETE") return baseContainerAllItemsDeleteRoute(req, res, path);
@@ -8808,6 +8824,31 @@ async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
   }
 }
 
+// POST /api/give: the one route to give, fill or add items to a base container or a Storage-tab container (fork issue #1702,
+// part 2). It reads the body, asks for the action the mode and target need (the gate only asked for the route's own action,
+// so this can only narrow access), then runs the matching old route's handler with the body that route would have read, so
+// the write, the phrase check, the rate limit, the pending-delete and backup checks and the audit entry are the old route's
+// own and cannot drift. Player targets are not part of version 1.
+async function unifiedGiveRoute(req, res) {
+  const request = parseUnifiedGiveRequest(await readJson(req));
+  if (!request.ok) return json(res, 400, { supported: false, error: request.error, reason: request.error });
+  if (!requireAction(req, res, request.action)) return;
+  req.presetJsonBody = request.innerBody;
+  if (request.targetType === "storage") {
+    const path = `/api/storage/${request.storageId}/${request.mode === "give" ? "give-item" : "fill-item"}`;
+    return request.mode === "give" ? storageGiveItemRoute(req, res, path) : storageFillItemRoute(req, res, path);
+  }
+  const base = `/api/bases/${request.baseId}/containers/${request.placeableId}`;
+  if (request.mode === "give") return baseContainerGiveItemsRoute(req, res, `${base}/give-items`);
+  if (request.mode === "fill") return baseContainerFillItemRoute(req, res, `${base}/fill-item`);
+  return baseContainerItemAddRoute(req, res, `${base}/items`);
+}
+
+// What the old routes' counter holds, for the operator who decides when they can go. Counts only.
+function giveRouteCallsStatus() {
+  return { deprecatedSince: GIVE_ROUTE_DEPRECATION_DATE, successor: "/api/give", ...giveRouteCounter.snapshot() };
+}
+
 async function giveItemsRoute(req, res, path) {
   return handleGiveItems({
     readJson,
@@ -8853,9 +8894,6 @@ async function giveSingleItemRoute(req, res, path, operation) {
     : { itemName: body.itemName, quantity: body.quantity, quality: body.quality, grade: body.grade, durability: body.durability, augments: body.augments, augmentQuality: body.augmentQuality };
   try {
     const plan = planPlayerItemGrant(grantContext(), playerId, item, target);
-    if (!config.mockMode && !plan.usesDatabaseGrant) {
-      await duneDb.checkPlayerGrantCapacity(db, target.actorId, [{ templateId: plan.resolved.itemId || item.itemName, quantity: plan.payload.quantity }]);
-    }
     const result = await grantPlayerItem(playerId, item, target, plan);
     audit(config, req, operation === "adminGiveItemId" ? "players.give-item-id" : "players.give-item", { playerId, ok: result.ok, result });
     return json(res, result.ok ? 200 : 207, result);
@@ -9151,6 +9189,9 @@ async function grantPlayerItem(playerId, item, target, plan = planPlayerItemGran
         : undefined
     };
   }
+  // Fork issue #1693: a live grant takes the same capacity decision as a database grant (best effort, no lock: the game
+  // writes the row). Every caller of this function gets it, including the add-on and unlock deliveries.
+  await checkLiveGrantCapacity({ check: duneDb.checkPlayerGrantCapacity, db, mockMode: config.mockMode, target, templateId: resolved.itemId || payload.itemName, quantity: payload.quantity });
   const command = buildDuneArgs(operation, payload);
   if (config.mockMode) return { ok: true, operation, command, ...gradeNotice };
   const result = await runDune(config, command);
@@ -9889,6 +9930,8 @@ async function funcomTokenCheckRoute(req, res, url) {
 }
 
 async function readJson(req) {
+  // POST /api/give reads and checks the body once, then hands the old route the body that route would have read.
+  if (req.presetJsonBody !== undefined) return req.presetJsonBody;
   return readJsonBody(req, config.maxJsonBytes);
 }
 

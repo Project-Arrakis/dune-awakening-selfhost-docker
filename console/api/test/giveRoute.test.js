@@ -1,0 +1,162 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { actionForRoute } from "../src/actions.js";
+import { GIVE_ROUTE_ACTION, parseUnifiedGiveRequest } from "../src/giveRoute.js";
+
+// Fork issue #1702, part 2: POST /api/give. This file pins how a request body is read and which action the request needs.
+// The route itself is run against a real server and PostgreSQL in giveRoute.integration.test.js.
+
+const base = { type: "baseContainer", baseId: 12, containerId: 345 };
+const storage = { type: "storage", storageId: "678" };
+const ok = (body) => {
+  const parsed = parseUnifiedGiveRequest(body);
+  assert.equal(parsed.ok, true, parsed.error);
+  return parsed;
+};
+const refused = (body) => {
+  const parsed = parseUnifiedGiveRequest(body);
+  assert.equal(parsed.ok, false);
+  return parsed.error;
+};
+
+test("the gate action is its own action, so a narrow policy opts in to the new route on purpose", () => {
+  assert.equal(GIVE_ROUTE_ACTION, "bases:unified-give");
+  assert.equal(actionForRoute("/api/give", "POST"), GIVE_ROUTE_ACTION);
+  assert.equal(actionForRoute("/api/give", "GET"), null, "no other method resolves to an action");
+  // "bases:give-item*" and "bases:give-*" style wildcards must not reach the new action by accident (issue 351's lesson).
+  assert.equal(GIVE_ROUTE_ACTION.startsWith("bases:give"), false);
+  assert.equal(GIVE_ROUTE_ACTION.startsWith("bases:fill"), false);
+  assert.equal(GIVE_ROUTE_ACTION.startsWith("bases:add"), false);
+});
+
+test("each mode and target needs exactly the action its old route needs", () => {
+  const cases = [
+    [{ mode: "give", target: base, items: [{ itemId: "ScrapMetal", quantity: 5 }] }, "POST", "/api/bases/12/containers/345/give-items"],
+    [{ mode: "fill", target: base, items: [{ itemId: "ScrapMetal", quantity: 0 }] }, "POST", "/api/bases/12/containers/345/fill-item"],
+    [{ mode: "add", target: base, items: [{ itemId: "ScrapMetal", quantity: 5 }] }, "POST", "/api/bases/12/containers/345/items"],
+    [{ mode: "give", target: storage, items: [{ itemId: "ScrapMetal", quantity: 5 }] }, "POST", "/api/storage/678/give-item"],
+    [{ mode: "fill", target: storage, items: [{ itemId: "ScrapMetal", quantity: 0 }] }, "POST", "/api/storage/678/fill-item"]
+  ];
+  for (const [body, method, oldPath] of cases) {
+    assert.equal(ok(body).action, actionForRoute(oldPath, method), `${body.mode} ${body.target.type}`);
+  }
+});
+
+test("give to a base container carries the whole list as one batch, with the batch phrase and audit name", () => {
+  const items = [{ itemId: "ScrapMetal", quantity: 5 }, { itemName: "Copper Ingot", quantity: 2 }];
+  const parsed = ok({ mode: "give", target: base, items, confirmation: "GIVE ITEMS TO STORAGE" });
+  assert.equal(parsed.targetType, "baseContainer");
+  assert.equal(parsed.baseId, 12);
+  assert.equal(parsed.placeableId, 345);
+  assert.equal(parsed.phrase, "GIVE ITEMS TO STORAGE");
+  assert.equal(parsed.audit, "bases.container-give-items");
+  assert.deepEqual(parsed.innerBody, { items, confirmation: "GIVE ITEMS TO STORAGE" });
+});
+
+test("fill, add and a Storage give carry the one item at the top of the body, like their old routes", () => {
+  const item = { itemId: "ScrapMetal", quantity: 7, quality: 0 };
+  const fill = ok({ mode: "fill", target: base, items: [item], confirmation: "FILL ITEM TO STORAGE" });
+  assert.deepEqual(fill.innerBody, { ...item, confirmation: "FILL ITEM TO STORAGE" });
+  assert.equal(fill.audit, "bases.container-fill-item");
+  const add = ok({ mode: "add", target: base, items: [item], confirmation: "ADD ITEM TO CONTAINER" });
+  assert.equal(add.phrase, "ADD ITEM TO CONTAINER");
+  assert.equal(add.audit, "bases.container-item-add");
+  const give = ok({ mode: "give", target: storage, items: [item], confirmation: "GIVE ITEM TO STORAGE" });
+  assert.equal(give.storageId, "678");
+  assert.equal(give.phrase, "GIVE ITEM TO STORAGE");
+  assert.equal(give.audit, "storage.give-item");
+  assert.deepEqual(give.innerBody, { ...item, confirmation: "GIVE ITEM TO STORAGE" });
+  const storageFill = ok({ mode: "fill", target: storage, items: [item] });
+  assert.equal(storageFill.audit, "storage.fill-item");
+});
+
+test("ids may be digit strings but nothing else", () => {
+  assert.equal(ok({ mode: "fill", target: { type: "baseContainer", baseId: "12", containerId: "345" }, items: [{}] }).baseId, 12);
+  for (const bad of [0, -1, 1.5, "1e3", "abc", "", null, undefined, 2 ** 60]) {
+    assert.match(refused({ mode: "fill", target: { type: "baseContainer", baseId: bad, containerId: 1 }, items: [{}] }), /baseId/);
+    assert.match(refused({ mode: "fill", target: { type: "baseContainer", baseId: 1, containerId: bad }, items: [{}] }), /containerId/);
+    assert.match(refused({ mode: "fill", target: { type: "storage", storageId: bad }, items: [{}] }), /storageId/);
+  }
+});
+
+test("a digit string too long to hold exactly is refused, not rounded to a neighbouring id", () => {
+  assert.match(refused({ mode: "fill", target: { type: "storage", storageId: "9007199254740993" }, items: [{}] }), /storageId/);
+  assert.match(refused({ mode: "fill", target: { type: "baseContainer", baseId: "9007199254740993", containerId: 1 }, items: [{}] }), /baseId/);
+  assert.equal(ok({ mode: "fill", target: { type: "storage", storageId: "9007199254740991" }, items: [{}] }).storageId, "9007199254740991");
+});
+
+test("the phrase is the request's own: a confirmation inside an item never stands in for it", () => {
+  const item = { itemId: "ScrapMetal", quantity: 1, confirmation: "FILL ITEM TO STORAGE" };
+  const parsed = ok({ mode: "fill", target: base, items: [item] });
+  assert.equal(Object.hasOwn(parsed.innerBody, "confirmation"), false);
+  const withOwn = ok({ mode: "fill", target: base, items: [item], confirmation: "FILL ITEM TO STORAGE" });
+  assert.equal(withOwn.innerBody.confirmation, "FILL ITEM TO STORAGE");
+});
+
+test("a body that is not a request is refused with a message that names the field", () => {
+  assert.match(refused(null), /JSON object/);
+  assert.match(refused([]), /JSON object/);
+  assert.match(refused({ target: base, items: [{}] }), /mode must be give, fill or add/);
+  assert.match(refused({ mode: "delete", target: base, items: [{}] }), /mode must be give, fill or add/);
+  assert.match(refused({ mode: "give", items: [{}] }), /target/);
+  assert.match(refused({ mode: "give", target: { type: "vehicle" }, items: [{}] }), /target\.type must be baseContainer or storage/);
+  assert.match(refused({ mode: "give", target: base }), /items/);
+  assert.match(refused({ mode: "give", target: base, items: [] }), /items/);
+  assert.match(refused({ mode: "give", target: base, items: ["ScrapMetal"] }), /each item must be an object/);
+  assert.match(refused({ mode: "give", target: base, items: [[]] }), /each item must be an object/);
+});
+
+test("a player target is not part of version 1 and the message points at the player routes", () => {
+  assert.match(refused({ mode: "give", target: { type: "player", playerId: 5 }, items: [{}] }), /player give routes/);
+});
+
+test("fill and add take one item, and a Storage give takes one item in this version", () => {
+  const two = [{ itemId: "A" }, { itemId: "B" }];
+  assert.match(refused({ mode: "fill", target: base, items: two }), /fill takes exactly one item/);
+  assert.match(refused({ mode: "add", target: base, items: two }), /add takes exactly one item/);
+  assert.match(refused({ mode: "give", target: storage, items: two }), /Storage give takes one item per call/);
+  assert.match(refused({ mode: "add", target: storage, items: [{}] }), /add is for base containers/);
+});
+
+test("a give list is capped at 50 items before any item is looked up", () => {
+  const fifty = Array.from({ length: 50 }, () => ({ itemId: "ScrapMetal", quantity: 1 }));
+  assert.equal(ok({ mode: "give", target: base, items: fifty }).innerBody.items.length, 50);
+  assert.match(refused({ mode: "give", target: base, items: [...fifty, fifty[0]] }), /1-50 items/);
+});
+
+test("a confirmation the client sent is passed through untouched for the phrase check, and a missing one is left missing", () => {
+  const parsed = ok({ mode: "fill", target: base, items: [{ itemId: "ScrapMetal" }] });
+  assert.equal(Object.hasOwn(parsed.innerBody, "confirmation"), false);
+  assert.equal(ok({ mode: "fill", target: base, items: [{ itemId: "ScrapMetal" }], confirmation: "wrong" }).innerBody.confirmation, "wrong");
+});
+
+test("the status route of the old-route counter is a read", () => {
+  assert.equal(actionForRoute("/api/give/route-calls", "GET"), "server:read");
+  assert.equal(actionForRoute("/api/give/route-calls", "POST"), null);
+});
+
+// server.js is an entrypoint, so the order inside the handler is pinned on its source (the real order is run in
+// giveRoute.integration.test.js): the narrower action is required before the old handler gets the body.
+test("the route requires the mode's action before it hands anything to an old handler", () => {
+  const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../src/server.js"), "utf8");
+  const start = source.indexOf("async function unifiedGiveRoute(");
+  assert.notEqual(start, -1);
+  const body = source.slice(start, source.indexOf("\n}\n", start));
+  const parse = body.indexOf("parseUnifiedGiveRequest(");
+  const need = body.indexOf("requireAction(req, res, request.action)");
+  const preset = body.indexOf("req.presetJsonBody =");
+  const handler = body.indexOf("storageGiveItemRoute(");
+  assert.ok(parse !== -1 && need > parse && preset > need && handler > preset, "parse, then requireAction, then the preset body, then the old handler");
+  assert.match(source, /if \(req\.presetJsonBody !== undefined\) return req\.presetJsonBody;/);
+});
+
+test("the old routes are counted and marked after the key scope check and before any handler runs", () => {
+  const source = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../src/server.js"), "utf8");
+  const counted = source.indexOf("giveRouteCounter.record(oldGiveKey)");
+  const scope = source.indexOf("apiKeys.recordUse(bearer.key.id, remoteIpOf(req));");
+  const dispatch = source.indexOf('if (path === "/api/give" && req.method === "POST")');
+  assert.ok(scope !== -1 && counted > scope && dispatch > counted);
+});
