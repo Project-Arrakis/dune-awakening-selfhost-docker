@@ -185,6 +185,26 @@ for (const [mode, run] of MODES) {
   }
 }
 
+for (const [mode, run] of MODES) {
+  test(`real PostgreSQL: the Storage ${mode} keeps writing into a placeable's only inventory whatever its inventory_type`, async (t) => {
+    await withDatabase(t, async (pool) => {
+      await pool.query("update dune.inventories set inventory_type = 3 where actor_id = $1", [LOOSE_CHEST]);
+      const answer = await run(pgTransactionalDb(pool), LOOSE_CHEST);
+      assert.equal(answer.given, 5);
+      assert.equal(await rowsIn(pool, LOOSE_CHEST * 10 + 1), 1);
+    });
+  });
+
+  test(`real PostgreSQL: the Storage ${mode} refuses a placeable with two inventories and none of type 0, and writes nothing`, async (t) => {
+    await withDatabase(t, async (pool, baseline) => {
+      await pool.query("update dune.inventories set inventory_type = 3 where actor_id = $1", [LOOSE_CHEST]);
+      await pool.query("insert into dune.inventories (id, actor_id, inventory_type, max_item_count) values ($1, $2, 12, 10)", [LOOSE_CHEST * 10 + 2, LOOSE_CHEST]);
+      await assert.rejects(() => run(pgTransactionalDb(pool), LOOSE_CHEST), /no storage inventory|not found|storage module/i);
+      assert.equal(await allRows(pool), baseline);
+    });
+  });
+}
+
 test("real PostgreSQL: a failed Storage give leaves a vehicle's cargo hold exactly as it was", async (t) => {
   await withDatabase(t, async (pool) => {
     await pool.query("insert into dune.items (inventory_id, template_id, stack_size, position_index, stats) values ($1, 'Spice', 3, 0, '{}'::jsonb)", [CARGO_HOLD]);

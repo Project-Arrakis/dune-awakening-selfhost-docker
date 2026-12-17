@@ -13128,15 +13128,22 @@ function checkStorageExpectation(target, { expect, expectName } = {}) {
 // inventory_type 0 and its per-component holds are inventory_type NULL with no capacity, so "the lowest id of the actor" could
 // be a component hold (fork issue #1734; vehicleStorage reads say the same: the filter is load-bearing). On a database with
 // the column, only inventory_type 0 counts, and more than one such inventory is refused rather than guessed at, as the cargo
-// delete does. A database without the column keeps the old pick (its lowest inventory id).
-async function selectStorageInventory(tx, actorId, { missing }) {
+// delete does. A placeable with no inventory_type 0 inventory but exactly one inventory of any type keeps that one (nothing to
+// choose between, and what the old pick did); a vehicle never does. A database without the column keeps the old pick (its
+// lowest inventory id).
+async function selectStorageInventory(tx, actorId, { missing, kind = null }) {
   const typed = (await columnsFor(tx, "inventories")).has("inventory_type");
-  const found = await tx.query(`
+  const pick = (extraWhere, limit) => tx.query(`
     select id, actor_id, coalesce(max_item_count, 0)::int as max_item_count, coalesce(max_item_volume, 0)::real as max_item_volume
     from dune.inventories
-    where actor_id = $1${typed ? " and inventory_type = 0" : ""}
-    order by id${typed ? "" : "\n    limit 1"}
+    where actor_id = $1${extraWhere}
+    order by id${limit}
     for update`, [actorId]);
+  let found = await (typed ? pick(" and inventory_type = 0", "") : pick("", "\n    limit 1"));
+  if (typed && found.rows.length === 0 && kind === "placeable") {
+    const any = await pick("", "");
+    if (any.rows.length === 1) found = any;
+  }
   if (!found.rows[0]) throw new Error(missing);
   if (found.rows.length > 1) {
     throw new Error(`Storage target ${actorId} has ${found.rows.length} separate storage inventories, which this action does not support yet. Nothing was written.`);
@@ -13390,7 +13397,7 @@ export async function giveItemToStorage(db, storageId, { itemName = "", itemId =
     const resolvedTarget = targetKind ? await describeStorageTarget(tx, target, targetKind) : null;
     if (resolvedTarget) checkStorageExpectation(resolvedTarget, expectations);
     const itemColumns = await columnsFor(tx, "items");
-    const inventory = await selectStorageInventory(tx, target, { missing: "Storage inventory was not found for the selected storage actor -- if this is a vehicle, it may not have a storage module attached" });
+    const inventory = await selectStorageInventory(tx, target, { kind: targetKind, missing: "Storage inventory was not found for the selected storage actor -- if this is a vehicle, it may not have a storage module attached" });
     const containerType = await storageBuildingType(tx, inventory.actor_id);
     const notAccepted = notAcceptedEntry(containerType, resolvedTemplate);
     if (notAccepted) return { ok: true, storage: inventory, target: resolvedTarget ?? undefined, ...notAcceptedOutcome(notAccepted, requestedQuantity, "given") };
@@ -13565,7 +13572,7 @@ export async function fillItemToStorage(db, repoRoot, storageId, { itemName = ""
     // attached. dune.inventories.vehicle_module_id and
     // dune.vehicle_module_inventories exist in the schema but were
     // empty in that real case; do not join through them here.
-    const inventory = await selectStorageInventory(tx, target, { missing: "Storage inventory was not found for the selected storage actor -- if this is a vehicle, it may not have a storage module attached" });
+    const inventory = await selectStorageInventory(tx, target, { kind: targetKind, missing: "Storage inventory was not found for the selected storage actor -- if this is a vehicle, it may not have a storage module attached" });
     const containerType = await storageBuildingType(tx, inventory.actor_id);
     const notAccepted = notAcceptedEntry(containerType, resolvedTemplate);
     if (notAccepted) return { ok: true, storage: inventory, target: resolvedTarget ?? undefined, ...notAcceptedOutcome(notAccepted, toCapacity ? null : requestedQuantity, "filled") };

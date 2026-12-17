@@ -79,7 +79,7 @@ What is refused and what is only echoed:
 | A vehicle with no cargo hold (`inventory_type` 0), or with more than one | yes | |
 | An inventory id sent as if it were an actor id, when a Storage container happens to have that actor id | | yes: the write goes to that actor and the answer names it |
 
-**A vehicle's cargo hold.** A vehicle's actor owns several inventories: the cargo hold is `inventory_type` 0, and the per-component holds are `inventory_type` NULL with no capacity. The Storage give and fill used to take the lowest inventory id of the actor, which could be a component hold. On a database with the column they now take only `inventory_type` 0. A database without the column keeps the old pick. Nothing already in a component hold is moved.
+**A vehicle's cargo hold.** A vehicle's actor owns several inventories: the cargo hold is `inventory_type` 0, and the per-component holds are `inventory_type` NULL with no capacity. The Storage give and fill used to take the lowest inventory id of the actor, which could be a component hold. On a database with the column they now take only `inventory_type` 0 (a placeable that has no inventory of that type but exactly one inventory of any type keeps that one, as before; a vehicle never does). A database without the column keeps the old pick. Nothing already in a component hold is moved.
 
 ### A player target (fork issue #1734)
 
