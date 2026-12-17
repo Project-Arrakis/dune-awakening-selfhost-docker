@@ -34,6 +34,7 @@ Limits and validation:
 - Player IDs, item IDs, and request IDs use strict character allowlists.
 - `itemId` is a catalog item ID, not a display name. Item names the game renamed (`runtime/data/item-renames.json`) do not affect it; that list only explains Care Package items saved by name.
 - The console mutation and addon bridge rate limits apply.
+- The grant is refused (HTTP 400, nothing sent, no receipt) when the player's backpack has no room for it, with the same refusal text as the Console's other give routes. The same `requestId` may be retried once there is room. A player the Console cannot find, or a backpack it cannot read, does not block the grant.
 - Successful grants are audited with the addon ID and grant details.
 - Successful request receipts are stored under `runtime/addons/grant-receipts` for retry protection; the 10,000 most recent are kept per addon.
 - Addon Testing previews cannot call `admin.items.grant`.

@@ -99,3 +99,10 @@ test("the single-item route no longer repeats the check the grant now makes", ()
   const section = serverSource.slice(start, start + 400);
   assert.doesNotMatch(section, /checkPlayerGrantCapacity/);
 });
+
+test("a list of items is checked as one demand, in the order given", async () => {
+  const seen = [];
+  const check = async (_db, actorId, items) => { seen.push({ actorId, items }); };
+  await checkLiveGrantCapacity({ check, db: {}, mockMode: false, target: { actorId: "9001" }, items: [{ templateId: "A", quantity: 2 }, { templateId: "B", quantity: 3 }], templateId: "ignored", quantity: 99 });
+  assert.deepEqual(seen, [{ actorId: "9001", items: [{ templateId: "A", quantity: 2 }, { templateId: "B", quantity: 3 }] }]);
+});

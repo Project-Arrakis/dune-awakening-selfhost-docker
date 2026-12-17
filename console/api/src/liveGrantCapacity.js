@@ -12,14 +12,16 @@
 //
 // `check` is duneDb.checkPlayerGrantCapacity, passed in so a test can spy on it.
 
-export async function checkLiveGrantCapacity({ check, db, mockMode, target, templateId, quantity, warn = (line) => console.warn(line) }) {
+// `items` (optional): a list of { templateId, quantity } checked as one demand; without it the single templateId and quantity are used.
+export async function checkLiveGrantCapacity({ check, db, mockMode, target, templateId, quantity, items, warn = (line) => console.warn(line) }) {
   if (mockMode) return;
   const actorId = target?.actorId;
   // No backpack actor known (a player the database has not seen): nothing to read, so nothing to refuse.
   if (!actorId) return;
   const amount = Number(quantity);
   try {
-    await check(db, actorId, [{ templateId, quantity: Number.isFinite(amount) && amount > 0 ? amount : 1 }]);
+    const demand = Array.isArray(items) && items.length ? items : [{ templateId, quantity: Number.isFinite(amount) && amount > 0 ? amount : 1 }];
+    await check(db, actorId, demand);
   } catch (error) {
     if (error?.capacity === true) throw error;
     try { warn(`live grant capacity check skipped: ${error?.message || "unreadable backpack"}`); } catch { /* a broken logger must not break a grant */ }

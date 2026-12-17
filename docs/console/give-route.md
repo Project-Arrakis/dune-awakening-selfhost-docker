@@ -96,7 +96,7 @@ The old player routes ask for no confirmation phrase, so this target asks for no
 
 **All or nothing has a limit.** A list is all or nothing only when every item takes the `database` path: the rows are written in one transaction. When some or all items take the `live` path (the Console asks the game, one command per item), an item that fails after earlier ones were delivered does not undo them: the answer is `207`, `ok: false`, and each entry of `results` says which item was delivered and which failed. Read `delivery` and `results` before retrying a `207`; do not send the whole list again.
 
-**One item and several items follow different rules** (the same as the old routes). One plain item (no grade, no augments, nothing that needs a database grant) checks that it fits the backpack and is then queued as a game command: the answer is `202` with a task and `delivery: queued`, and the game applies its own rules when it runs the command, so a refusal there shows in the task, not in the answer. Any other single item, and every item of a list of two or more, is planned first (stack sizes, volume, backpack slots, the set as a whole) and then written or sent, and the answer carries the result of each. A list with one item is a single item here. The Care Package and the add-on item grant API grant items through their own code and are not part of this route (see "Known limits").
+**One item and several items follow different rules** (the same as the old routes). One plain item (no grade, no augments, nothing that needs a database grant) checks that it fits the backpack and is then queued as a game command: the answer is `202` with a task and `delivery: queued`, and the game applies its own rules when it runs the command, so a refusal there shows in the task, not in the answer. Any other single item, and every item of a list of two or more, is planned first (stack sizes, volume, backpack slots, the set as a whole) and then written or sent, and the answer carries the result of each. A list with one item is a single item here. The Care Package and the add-on item grant API are not part of this route (they have their own routes, confirmation, rate limit and audit entry), but since #1739 they ask the same backpack capacity check before a live item (see "The Care Package and the add-on item grant API").
 
 ### The Console's own pages use this route (fork issue #1738)
 
@@ -146,10 +146,29 @@ Each call to an old route adds one to a counter. The counter holds, per route, t
 - A folder that cannot be written is a warning in the log (once per run of failures) and the counts stay in memory. A counter that fails never fails a give.
 - `GET /api/give/route-calls` shows the counts, whether they are saved (`persisted`) and the last write error. It needs `server:read`.
 
+## The Care Package and the add-on item grant API (fork issue #1739)
+
+Both used to send a plain item to the game as a live command without asking whether the backpack had room, so they could send what every other give route refuses. They now ask the same capacity decision as the single give and the list give (slots, stack sizes, volume) before each live item, through the lenient check every live grant uses: only a real capacity refusal blocks. An error in READING the backpack (no backpack row, a database error, a missing column) or, for the add-on grant, a player the Console cannot resolve, is logged and the grant goes on exactly as it did before. Each keeps its own authorization, confirmation phrase, rate limit and audit entry.
+
+| | Care Package | Add-on item grant (`admin.items.grant`) |
+|---|---|---|
+| Asked before | each plain (live) item of the kit; an item that needs a database grant keeps its own check inside the saved-row write | the one live item |
+| Demand counted | the item together with the live items already delivered earlier in the same package (the game has not written them yet); an item whose command failed is not counted | the item |
+| A refusal shows as | that item's own entry in the grant's results: `{ ok: false, item, error }` with the shared refusal text; the history summary names the item (`<name> x<n> failed: ...`); status `partial_failed` or `failed` | the call fails with HTTP 400 `{ ok: false, error }` with the shared refusal text, and the audit entry records the error |
+| The rest | the other items of the package still run (partial results, not all or nothing); a failed package can be retried from history | nothing is sent and no receipt is written, so the add-on may retry the same `requestId` once there is room |
+| Not checked | a player the Console has no database actor id for; mock mode | mock mode |
+
+Behaviour that changes for an operator: a Care Package item or an add-on grant that used to overfill a backpack is now refused. Nothing else changes: an unknown player, an unreadable backpack or a player with no backpack row behaves as before.
+
 ## Known limits
 
 - A live player grant is checked best effort and without a lock (see "Live grants" above): two live grants that arrive at the same moment, or the game changing the backpack between the check and the delivery, can still overfill a backpack. The saved-row path is locked.
 - A backpack that stores 0 slots or 0 volume is not enforced. Whether to enforce the 40 slots and 225 volume the screen shows for such a row is a separate decision (fork follow-up issue, category api, priority 3).
 - Storage give takes one item per call in this version.
-- Two live give paths do not go through `grantPlayerItem` and so are not checked: the Care Package's live items and the add-on item grant API (`addonItemGrants.js`). They are listed in the fork follow-up issue for this work.
+- The Care Package's live items and the add-on item grant API check capacity like a live player grant: best effort, without a lock, against the database as it is when the check runs. See the previous section for what is not checked.
+- Care Package, conservative counting: a live item is checked together with the live items delivered earlier in the same package, so if the game writes a row quickly the same item can be counted twice (it can refuse an item that would have fit). A database item of a package is checked on its own, without the live items delivered earlier in the same package.
+- Care Package, history: a package with some refused or failed items is stored as `partial_failed` and counts as granted for the automatic rules, so an automatic grant is not retried; retrying the whole kit from history sends the items that were delivered a second time.
+- Care Package, welcome message: the whisper that goes with a package is still sent when every item was refused.
+- Care Package and add-on grant: a stackable item is counted as a new row (as in the other routes), so a backpack that could stack it into an existing row can be refused.
+- A refused Care Package or add-on grant still counts against the route's rate limit.
 - The call counter is written every 30 seconds and when the Console stops; a crash can lose up to 30 seconds of counts.
