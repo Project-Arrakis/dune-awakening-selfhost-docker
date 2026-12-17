@@ -912,7 +912,7 @@ export function BaseInventoryTab({ baseId, baseName, onError, confirmAction }: B
     setDeleteError("");
     try {
       if (pending.length === 1) {
-        const response = await basesApi.giveContainerItem(baseId, contentsFor, { itemId: pending[0].itemId, quantity: pending[0].quantity, confirmation: "GIVE ITEM TO STORAGE" });
+        const response = await basesApi.giveContainerItem(baseId, contentsFor, { itemId: pending[0].itemId, quantity: pending[0].quantity, confirmation: "GIVE ITEMS TO STORAGE" });
         if (!response.supported || !response.result?.ok) {
           throw new Error(response.error || response.reason || "The item could not be given.");
         }

@@ -100,9 +100,12 @@ export function StoragePanel({ onError, confirmAction, formatMutationResult, wai
           ? `Give ${quantity} x ${itemName} to storage ${containerId}?`
           : `Fill container ${containerId} with ${quantity} x ${itemName}? Only refined resources and components are allowed.`;
         if (!(await confirmAction(question))) return false;
-        const response = kind === "give"
-          ? await worldDataApi.storageGiveItem(containerId, { itemName, quantity, confirmation: "GIVE ITEM TO STORAGE" })
-          : await worldDataApi.storageFillItem(containerId, { itemName, quantity, confirmation: "FILL ITEM TO STORAGE" });
+        // What the row says the container is (a placeable chest or a vehicle) is sent as `expect`, so the server refuses, before
+        // anything is written, an id that has since become something else.
+        const expected = selected.type === "placeable" || selected.type === "vehicle" ? selected.type : undefined;
+        const body = { itemName, quantity, confirmation: kind === "give" ? "GIVE ITEM TO STORAGE" : "FILL ITEM TO STORAGE" };
+        const send = kind === "give" ? worldDataApi.storageGiveItem : worldDataApi.storageFillItem;
+        const response = await (expected ? send(containerId, body, expected) : send(containerId, body));
         setStorageResult(formatMutationResult(response));
         setStorageResultIsError(false);
         // A container that refuses the item type answers 200 with nothing written: the form keeps its values for another try.
