@@ -1773,6 +1773,24 @@ body.debug .technical-details { display: block; }
    what is inside it (the restore preview's replace list) opts out. */
 .technical-details.backup-result-details { display: block; }
 .update-log-details { margin-top: 6px; }
+.console-update-failure { container-type: inline-size; grid-template-columns: minmax(0, 1fr); }
+.console-update-failure .panel-title { gap: .375rem 1rem; }
+.console-update-failure .panel-title h4 { display: flex; align-items: center; gap: .5rem; margin: 0; color: var(--danger-text); }
+.console-update-failure .panel-title strong { font-size: .9rem; color: var(--muted-warm); overflow-wrap: anywhere; }
+.console-update-failure p { color: var(--text); max-inline-size: 78ch; }
+.console-update-failure .action-line { flex-wrap: nowrap; align-items: stretch; gap: .5rem; }
+.console-update-failure .action-line button { flex-shrink: 1; min-inline-size: 0; min-height: var(--ui-target); justify-content: center; }
+.console-update-failure details { border-block-start: 1px solid var(--ui-line); }
+.console-update-failure summary { width: fit-content; min-height: var(--ui-target); padding-block: .65rem; }
+.console-update-failure ul { margin: 0 0 .75rem; padding-inline-start: 1.25rem; color: var(--muted-warm); }
+.update-diagnostics { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .75rem; }
+.update-diagnostics > div { display: grid; gap: .25rem; min-width: 0; color: var(--text); }
+.update-diagnostics time { color: var(--muted); font-size: .875rem; }
+.update-diagnostics code { overflow-wrap: anywhere; font-size: .875rem; }
+@container (max-width: 29rem) {
+  .console-update-failure .action-line { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .console-update-failure .action-line button, .update-diagnostics button { width: 100%; }
+}
 .technical-details summary, .task-technical-details summary {
   cursor: pointer;
   color: var(--title);
@@ -1976,15 +1994,19 @@ body.debug .technical-details { display: block; }
 .playerAdmin_customizationHeader h4 { margin-bottom: 4px; }
 .playerAdmin_customizationHeader p { margin: 0; }
 .playerAdmin_customizationHeader > button { flex: 0 0 auto; }
+.playerAdmin_customizationHelp summary { width: fit-content; cursor: pointer; color: var(--title); padding-block: .625rem; }
+.playerAdmin_customizationHelp > span { display: block; color: var(--muted); margin-block: .25rem; font-size: .9rem; }
+.playerAdmin_customizationCounts { display: flex; flex-wrap: wrap; column-gap: .8em; row-gap: .125rem; }
 .playerAdmin_customizationCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 10px; margin: 12px 0 4px; }
 .playerAdmin_customizationCard > .playerAdmin_note { align-self: center; margin: 0; font-size: .875rem; white-space: nowrap; }
 .playerAdmin_customizationCard { display: flex; align-items: stretch; gap: 8px; min-width: 0; padding: 10px; border: 1px solid var(--surface-c, #3b342a); border-radius: 8px; background: var(--surface-b, #151719); }
 .playerAdmin_customizationCard.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px rgba(198, 139, 74, .2); }
-.playerAdmin_customizationCardSelect { flex: 1 1 auto; min-width: 0; min-height: 44px; display: grid; align-content: center; justify-items: start; gap: 3px; padding: 5px 7px; border: 0; background: transparent; box-shadow: none; text-align: left; }
+.playerAdmin_customizationCardSelect { flex: 1 1 auto; min-width: 0; min-height: 44px; display: grid; align-content: center; justify-items: start; gap: 3px; padding: 5px 7px; border: 0; background: transparent; box-shadow: none; text-align: start; }
 .playerAdmin_customizationCardSelect:hover:not(:disabled) { border: 0; background: var(--tint-bs, rgba(255, 208, 138, .06)); box-shadow: none; }
-.playerAdmin_customizationCardSelect strong { color: var(--title); font-size: 15px; }
+.playerAdmin_customizationCardSelect strong { max-inline-size: 100%; white-space: normal; color: var(--title); font-size: 15px; }
 .playerAdmin_customizationCardSelect span { max-width: 100%; color: var(--ink-k, #b9ad98); font-size: 12px; white-space: normal; }
-.playerAdmin_customizationCard > button:last-child { flex: 0 0 auto; align-self: center; min-height: 36px; padding: 7px 10px; }
+.playerAdmin_customizationCard > button:last-child { flex: 0 0 auto; align-self: center; min-height: 44px; padding: 7px 10px; max-width: 48%; white-space: normal; }
+.playerAdmin_customizations .playerAdmin_stateActionButton { inline-size: min(100%, 7.5rem); min-inline-size: 0; text-align: center; white-space: normal; }
 .playerAdmin_craftingTable th:nth-child(3), .playerAdmin_craftingTable td:nth-child(3) { width: 15%; }
 .playerAdmin_craftingTable th:nth-child(4), .playerAdmin_craftingTable td:nth-child(4) { width: 80px; }
 .playerAdmin_researchTable th:nth-child(3), .playerAdmin_researchTable td:nth-child(3) { width: 10%; }
@@ -5193,6 +5215,7 @@ label.exchange-category-select, label.exchange-owner-select { display: flex; fle
    Spacing between the hint and the toggle is now owned by
    .bases-inventory-mode-group's own `gap`, not a margin on either child. */
 .bases-inventory-add-row {
+  margin-top: 12px;
   display: grid;
   grid-template-columns: minmax(0, .8fr) repeat(2, minmax(0, 1fr));
   gap: 8px;
@@ -5232,7 +5255,8 @@ label.exchange-category-select, label.exchange-owner-select { display: flex; fle
   gap: 10px;
 }
 .bases-inventory-add-row .item-combobox-list .catalog-item-preview.small { margin: 0; }
-.bases-inventory-add-row .item-combobox-list li strong {
+.bases-inventory-add-row .item-combobox-list li strong,
+.bases-inventory-add-row .item-combobox-list li small {
   white-space: normal;
   overflow-wrap: anywhere;
 }

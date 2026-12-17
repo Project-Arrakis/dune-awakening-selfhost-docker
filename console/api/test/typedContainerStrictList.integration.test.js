@@ -77,6 +77,19 @@ test("real PostgreSQL: a container's own item is accepted by Give and Add (Schem
   });
 });
 
+test("ordinary Fill to Capacity requires a measurable limit on the destination", async (t) => {
+  await withDatabase(t, async (pool) => {
+    const db = pgTransactionalDb(pool);
+    await prepare(pool, "StorageContainer_Placeable");
+    await pool.query("update dune.inventories set max_item_count=0, max_item_volume=0 where id=$1", [CHEST_INVENTORY]);
+    const before = await itemsIn(pool, CHEST_INVENTORY);
+    await assert.rejects(fillItemToBaseContainer(db, process.cwd(), BUILDING_ACTOR, CHEST, {
+      templateId: "SteelBar", quantity: 0, itemVolume: 0.25
+    }), /no measurable capacity/);
+    assert.deepEqual(await itemsIn(pool, CHEST_INVENTORY), before);
+  });
+});
+
 test("fill to capacity needs a stack size or a volume, either one", () => {
   assert.throws(() => requireFillToCapacityBasis(UNKNOWN_ID, 0), /cannot be filled to capacity/);
   assert.doesNotThrow(() => requireFillToCapacityBasis(UNKNOWN_ID, 0.5), "a volume is a basis");

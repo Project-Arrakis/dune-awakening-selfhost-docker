@@ -2,7 +2,24 @@
 
 **Last checked December 16, 2026.** All 425 records in the bundled mapping matched `DT_ItemTableCustomizations` on Steam client build `27415414`. Recheck the mapping and the character library path after each game update.
 
-The December 2026 collection shows ten cosmetics for inspection only. Manta Scout Ornithopter, Manta Universal Swatch and Final Courtesy appear with the 1.6.05.0 mapping. Search by collection, platform, item ID or name. Grant All Customizations excludes this collection. The Console reports Unknown when the character library or mapping is unavailable. Not Unlocked means the character lacks at least one entry for the cosmetic. Neither status establishes store availability or account ownership.
+Open **Players**, select the character, then choose **Customizations** between **Building Sets** and **Skills**.
+Select the **December 2026** card or choose it from **All Sets**. Search by item ID, collection or name.
+Both Dervish Karpov entries share a name but have distinct unlocks. Confirm the item ID before granting one.
+
+On world build 2205802 and later, with all 38 December mappings installed, **Grant** delivers one token
+and **Grant Set** covers all 38 December entries. **Grant All Customizations** covers all 108 cosmetics across
+seven sets, even when a filter is active. Of those, 104 use tokens and four Halloween cosmetics unlock
+directly while the character is offline. An older or unidentified build, or an incomplete December
+mapping, keeps the December collection view-only and out of grant requests. The other 70 remain available.
+
+Check the confirmation counts and free backpack space before granting a set. Each token is delivered
+separately. If some deliveries fail, check the results and use **Reload** before retrying.
+While a live delivery awaits processing, reload to refresh the character's status before granting that set again.
+Delivery cannot grant or verify DLC, platform or store entitlements.
+
+Under **Building Sets**, **Show Experimental** includes two unfinished patents on server build
+2205802 and later. Movie Props and Painting Pack 1 retain their placeholder names and are view only.
+They have item records but no verified building-set unlocks.
 
 `GET /api/players/{playerId}/customizations` marks a cosmetic `Unlocked` when the character's customization library holds
 every customization id the cosmetic unlocks. The library is the JSON list
@@ -40,6 +57,9 @@ logged once as a warning (the kind of error only, never a piece of the file) and
 
 Provenance:
 
+- Compared all 425 mappings with the server's `DT_ItemTableCustomizations` on world build 2205802.
+  The 38 December tokens cover 81 distinct customization IDs. Of these tokens, 22 also appear in
+  the general inventory catalog. The other 16 are listed only in Customizations.
 - CatalogOffline (CUE4Parse) read `DT_ItemTableCustomizations` from Steam client build 27415414 on December 16, 2026. The mapping uses the `CustomizationItemStats.UnlockableCustomizations` field. All 422 previous records were unchanged.
 - One id, `Watershippers Global`, contains a space. That is how the game spells it; it is not a typo in the file.
 - The SHA-256 of the shipped file is `546ee62f8c5c14e11a4c38b512c9f6a4f1cf664e0ef3b6197e824706dd3de7dc`.

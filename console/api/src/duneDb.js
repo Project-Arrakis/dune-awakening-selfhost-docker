@@ -13752,6 +13752,10 @@ export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId,
     let volumeClamped = false;
     if (toCapacity) {
       requireFillToCapacityBasis(resolvedTemplate, itemVolumeNum);
+      // The transaction row limit is a safeguard, never a measure of capacity.
+      if (!(inventory.max_item_count > 0 || (inventory.max_item_volume > 0 && itemVolumeNum > 0))) {
+        throw new Error("Storage has no measurable capacity for this item. Enter a quantity instead.");
+      }
       let volumeRemaining = 1000000;
       if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
         const volume = await inventoryVolumeState(tx, inventory.id);

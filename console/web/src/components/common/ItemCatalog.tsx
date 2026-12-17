@@ -148,12 +148,8 @@ function UnfinishedNameFlag() {
 // exact template id or exact in-game name, and offered no way to discover
 // what's actually in the catalog.
 //
-// Search and the results list are both name-only -- the catalog id
-// (template id, e.g. "Oil") is a database/backend concept a player never
-// sees in-game and is never typed here, so it is neither searched nor
-// displayed. Give/Fill still submit `itemId` under the hood (the exact
-// catalog id of whichever item was chosen), just never as something the
-// player types or reads.
+// Matching an ID helps distinguish catalog variants with identical names.
+// Only an option from the filtered catalog can become a selection.
 //
 // `allowedIds`, when set, restricts results to the catalog items whose id is in
 // the set (lower-case ids) -- used for a type-restricted storage container, which
@@ -181,6 +177,7 @@ export function ItemCatalogCombobox({
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
+  const editingSelection = useRef(false);
   const listId = useMemo(() => `item-combobox-list-${Math.random().toString(36).slice(2)}`, []);
 
   useEffect(() => {
@@ -194,7 +191,8 @@ export function ItemCatalogCombobox({
   // user's own typing the rest of the time -- only reacts to value becoming
   // null/changing identity from outside, not to local query edits.
   useEffect(() => {
-    setQuery(value?.name || "");
+    if (!editingSelection.current) setQuery(value?.name || "");
+    editingSelection.current = false;
   }, [value]);
 
   useEffect(() => {
@@ -208,9 +206,14 @@ export function ItemCatalogCombobox({
   const pool = allowedIds ? items.filter((item) => allowedIds.has((item.itemId || item.id).toLowerCase())) : items;
   const term = query.trim().toLowerCase();
   const results = (term
-    ? pool.filter((item) => item.name.toLowerCase().includes(term))
+    ? pool.filter((item) => item.name.toLowerCase().includes(term) || (item.itemId || item.id).toLowerCase().includes(term))
     : pool
   ).slice(0, MAX_COMBOBOX_RESULTS);
+
+  function highlight(index: number) {
+    setHighlighted(index);
+    document.getElementById(listId + "-" + index)?.scrollIntoView?.({ block: "nearest" });
+  }
 
   function choose(item: CatalogItem) {
     onChange(item);
@@ -226,10 +229,10 @@ export function ItemCatalogCombobox({
     if (!open) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setHighlighted((current) => Math.min(current + 1, results.length - 1));
+      if (results.length) highlight(Math.min(highlighted + 1, results.length - 1));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setHighlighted((current) => Math.max(current - 1, 0));
+      highlight(Math.max(highlighted - 1, 0));
     } else if (event.key === "Enter") {
       if (results[highlighted]) {
         event.preventDefault();
@@ -246,6 +249,7 @@ export function ItemCatalogCombobox({
       role="combobox"
       aria-expanded={open}
       aria-controls={listId}
+      aria-activedescendant={open && results[highlighted] ? listId + "-" + highlighted : undefined}
       aria-autocomplete="list"
       aria-label={ariaLabel}
       className="item-combobox-input"
@@ -259,7 +263,10 @@ export function ItemCatalogCombobox({
         // Typing after a selection un-commits it -- the previously chosen
         // item's id must never be submitted alongside now-different text,
         // which would silently give/fill the wrong item.
-        if (value) onChange(null);
+        if (value) {
+          editingSelection.current = true;
+          onChange(null);
+        }
       }}
       onFocus={() => setOpen(true)}
       onKeyDown={handleKeyDown}
@@ -268,6 +275,7 @@ export function ItemCatalogCombobox({
       {results.map((item, index) => (
         <li
           key={item.id}
+          id={listId + "-" + index}
           role="option"
           aria-selected={index === highlighted}
           className={index === highlighted ? "highlighted" : ""}
@@ -277,7 +285,7 @@ export function ItemCatalogCombobox({
           <CatalogItemThumb item={item} small />
           <span>
             <strong>{item.name}</strong>
-            {item.category && <small>{titleCase(item.category)}</small>}
+            <small>{[item.category && titleCase(item.category), item.itemId || item.id].filter(part => part && part !== item.name).join(" · ")}</small>
           </span>
         </li>
       ))}
