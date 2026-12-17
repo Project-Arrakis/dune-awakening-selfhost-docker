@@ -109,8 +109,8 @@ test("a body that is not a request is refused with a message that names the fiel
   assert.match(refused({ mode: "give", target: base, items: [[]] }), /each item must be an object/);
 });
 
-test("a player target is not part of version 1 and the message points at the player routes", () => {
-  assert.match(refused({ mode: "give", target: { type: "player", playerId: 5 }, items: [{}] }), /player give routes/);
+test("a player target takes give only; the full set of player target rules is in giveRouteTargets.test.js", () => {
+  assert.match(refused({ mode: "fill", target: { type: "player", playerId: 5 }, items: [{}] }), /player target takes give/);
 });
 
 test("fill and add take one item, and a Storage give takes one item in this version", () => {
