@@ -63,6 +63,9 @@ const CAPABILITY_BY_TIER = Object.freeze({
 
 export function normalizeRoleMapping(value = {}) {
   return {
+    // The field is playerRoleIds, matching adapter.js's
+    // discordRoleMappingFromEnv() (the source mapping this function
+    // normalizes) and the "player" tier in DISCORD_ROLE_TIERS above.
     playerRoleIds: normalizeStringList(value.playerRoleIds),
     moderatorRoleIds: normalizeStringList(value.moderatorRoleIds),
     adminRoleIds: normalizeStringList(value.adminRoleIds),
