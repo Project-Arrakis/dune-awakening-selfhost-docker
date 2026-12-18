@@ -1,4 +1,5 @@
 import { api, post } from "./client";
+import { giveRequest } from "./give";
 import { accessQuery, type PlayerAccessFilter } from "../lib/playerAccess";
 
 export type VehicleModule = {
@@ -258,22 +259,16 @@ export const vehiclesApi = {
   // whole page of vehicles. Same reasoning as basesApi.containerSlots.
   storage: (vehicleId: string) =>
     api<VehicleStorage>(`/api/vehicles/${encodeURIComponent(vehicleId)}/storage`),
-  // Destroys one stack, or part of one. `count` is OMITTED entirely for a
+  // Destroys one stack, or part of one (POST /api/give, delete mode, fork issue #1744). `count` is OMITTED entirely for a
   // whole-slot delete rather than sent as null/undefined -- the server treats
   // an absent count as "the whole slot" and a present one as an exact request
   // it will refuse to widen.
   deleteStorageItem: (vehicleId: string, itemId: string, confirmation: string, count?: number) =>
-    api<VehicleStorageDeleteResult>(
-      `/api/vehicles/${encodeURIComponent(vehicleId)}/storage/items/${encodeURIComponent(itemId)}`,
-      { method: "DELETE", body: JSON.stringify(count === undefined ? { confirmation } : { confirmation, count }) }),
+    giveRequest<VehicleStorageDeleteResult>({ mode: "delete", target: { type: "vehicle", vehicleId }, selection: count === undefined ? { itemId } : { itemId, count }, confirmation }),
   deleteStorageItems: (vehicleId: string, itemIds: string[], confirmation: string) =>
-    api<VehicleStorageBulkDeleteResult>(
-      `/api/vehicles/${encodeURIComponent(vehicleId)}/storage/items`,
-      { method: "DELETE", body: JSON.stringify({ confirmation, itemIds }) }),
+    giveRequest<VehicleStorageBulkDeleteResult>({ mode: "delete", target: { type: "vehicle", vehicleId }, selection: { itemIds }, confirmation }),
   deleteAllStorageItems: (vehicleId: string, confirmation: string) =>
-    api<VehicleStorageBulkDeleteResult>(
-      `/api/vehicles/${encodeURIComponent(vehicleId)}/storage/all-items`,
-      { method: "DELETE", body: JSON.stringify({ confirmation }) }),
+    giveRequest<VehicleStorageBulkDeleteResult>({ mode: "delete", target: { type: "vehicle", vehicleId }, selection: { all: true }, confirmation }),
   // A whole roster, not a delta: the server diffs it against current state and
   // applies the difference through the game's own stored procedures in one
   // transaction. Changes reach a running map immediately -- no restart.
