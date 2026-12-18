@@ -1,6 +1,6 @@
 # The unified give route and the shared capacity decision
 
-Fork issue #1702 (part of the give refactor, #1615). Two separate changes ship together: one internal decision for "does this fit", and one new route, `POST /api/give`. Fork issue #1734 adds a player target, a typed Storage target and the vehicle cargo hold fix to the same route.
+Fork issue #1702 (part of the give refactor, #1615). Two separate changes ship together: one internal decision for "does this fit", and one new route, `POST /api/give`. Fork issue #1734 adds a player target, a typed Storage target and the vehicle cargo hold fix to the same route. Fork issue #1740 adds a delete mode.
 
 ## One capacity decision
 
@@ -31,7 +31,7 @@ Some backpack rows store 0 or -1 for slots and volume. The screen shows 40 slots
 One route, with the target in the body:
 
 - Targets: `baseContainer` (`baseId`, `containerId`), `storage` (`actorId`, a placeable chest or a vehicle; `storageId` is the old name for the same thing) and `player` (`playerId`, give only).
-- Modes: `give` takes a list of items, `fill` and `add` take exactly one. A Storage `give` takes one item per call in this version (the Storage tab has no batch write). `add` is for base containers. A player target takes `give` only (1 to 25 items); `fill` and `add` are refused with a 400.
+- Modes: `give` takes a list of items, `fill` and `add` take exactly one, `delete` takes a selection (see "Delete mode" below). A Storage `give` takes one item per call in this version (the Storage tab has no batch write). `add` is for base containers. A player target takes `give` only (1 to 25 items); `fill` and `add` are refused with a 400.
 - No dry run.
 
 ```json
@@ -123,25 +123,72 @@ Audit and rate limit: a single base give through the list route is recorded as `
 
 ### Authorization
 
-The action the mode and target need (the last column: `players:give-item` for a player target, `storage:mutate` for a Storage target, `bases:give-item`, `bases:fill-item` or `bases:add-item` for a base container) is always required. To get in at all, a principal holds either `bases:unified-give` or any one of those specific actions, so a saved policy that lists the specific actions one by one (a saved `iam-policies.json` replaces the defaults) works on the Console's pages with **no change** (fork issue #1738). The route can only narrow access: holding `bases:unified-give` alone, without the action the mode needs, is refused. An explicit `Deny` of `bases:unified-give` refuses the route even for a principal who holds a specific action (the old routes are not covered by that deny); the policy engine does support `Deny` statements. An API key needs the same: the scope for `bases:unified-give` or for one of the specific actions, and then the scope the mode needs. The name shares no prefix with `bases:give-item`, `bases:fill-item` or `bases:add-item`, so a `bases:give-item*` wildcard does not grant it by accident.
+The action the mode and target need (the last column: `players:give-item` for a player target, `storage:mutate` for a Storage target, `bases:give-item`, `bases:fill-item` or `bases:add-item` for a base container) is always required. To get in at all, a principal holds either `bases:unified-give` or any one of those specific actions, so a saved policy that lists the specific actions one by one (a saved `iam-policies.json` replaces the defaults) works on the Console's pages with **no change** (fork issue #1738). The route can only narrow access: holding `bases:unified-give` alone, without the action the mode needs, is refused. An explicit `Deny` of `bases:unified-give` refuses the route even for a principal who holds a specific action (the old routes are not covered by that deny); the policy engine does support `Deny` statements. The delete mode has its own pair of rules (fork issue #1740): to get in, any one of `bases:unified-give`, the give actions, `bases:unified-delete` or the delete actions (`bases:delete-item`, `bases:bulk-delete-items`, `vehicles:delete-item`, `vehicles:bulk-delete-items`, `players:delete-item`; `storage:mutate` is shared); the delete action the target and selection need is always required; and an explicit `Deny` of `bases:unified-delete` refuses a delete (a give is not affected, and a Deny of `bases:unified-give` still refuses the whole route). Holding `bases:unified-delete` alone grants nothing. Its name shares no prefix with the specific delete actions either. An API key needs the same: the scope for `bases:unified-give` or for one of the specific actions, and then the scope the mode needs. The name shares no prefix with `bases:give-item`, `bases:fill-item` or `bases:add-item`, so a `bases:give-item*` wildcard does not grant it by accident.
+
+## Delete mode (fork issue #1740)
+
+`mode: "delete"` deletes item rows. It takes `selection` instead of `items`, and exactly one of:
+
+- `{ "itemId": 123, "count": 5 }`: one stack, or `count` of it (`count` is optional; without it the stack goes).
+- `{ "itemIds": [123, 124] }`: several whole stacks (1 to 200).
+- `{ "all": true }`: every item.
+
+```json
+{
+  "mode": "delete",
+  "target": { "type": "vehicle", "vehicleId": 9500 },
+  "selection": { "itemIds": [4401, 4402] },
+  "confirmation": "DELETE ITEMS"
+}
+```
+
+Each pair of target and selection is one of the eight old delete routes, runs that route's own handler and gives its answer, so the phrase check, the rate limit, the pending-delete and backup checks, the audit entry and the errors are the old route's own. A pair no old route has is refused with a 400 before anything runs.
+
+| `target.type` and `selection` | Same as | Phrase | Audit entry | Action needed |
+|---|---|---|---|---|
+| `baseContainer`, `itemId` (with or without `count`) | `DELETE /api/bases/{b}/containers/{p}/items/{itemId}` | `DELETE ITEM` | `bases.container-item-delete` | `bases:delete-item` |
+| `baseContainer`, `itemIds` | `DELETE …/items` | `DELETE ITEMS` | `bases.container-items-delete` | `bases:bulk-delete-items` |
+| `baseContainer`, `all` | `DELETE …/all-items` | `DELETE ALL ITEMS` | `bases.container-all-items-delete` | `bases:bulk-delete-items` |
+| `vehicle` (`vehicleId`), `itemId` (with or without `count`) | `DELETE /api/vehicles/{v}/storage/items/{itemId}` | `DELETE ITEM` | `vehicles.storage-item-delete` | `vehicles:delete-item` |
+| `vehicle`, `itemIds` | `DELETE …/storage/items` | `DELETE ITEMS` | `vehicles.storage-items-delete` | `vehicles:bulk-delete-items` |
+| `vehicle`, `all` | `DELETE …/storage/all-items` | `DELETE ALL ITEMS` | `vehicles.storage-all-items-delete` | `vehicles:bulk-delete-items` |
+| `storage` (`actorId`, optional `expect` and `expectName`), `itemId` or `itemIds` | `POST /api/storage/{id}/remove-items` | `REMOVE ITEMS FROM STORAGE` | `storage.remove-items` | `storage:mutate` |
+| `player` (`playerId`), `itemId` | `DELETE /api/players/{id}/inventory/{itemId}` | `DELETE ITEM` | `players.inventory-delete` | `players:delete-item` |
+
+Refused before anything runs: `count` with `itemIds` or `all`; `count` for a Storage or player target; `all` for a Storage target; `itemIds` or `all` for a player target (one item at a time); `items` with delete; `selection` with give, fill or add; a `vehicle` target for give, fill or add; `asList` or the history fields with delete. A vehicle's delete touches its cargo hold only, as the old vehicle routes do.
+
+**Checks the Storage delete now makes.** Like the base container and vehicle deletes, a Storage delete refuses with a 409 when the chest's base has a delete queued, when its base was picked up into a backup, or when the vehicle has a delete queued, and deletes nothing (the check is in the remove route itself, so `POST /api/storage/{id}/remove-items` and the unified route agree). It used to skip these.
+
+**What the delete reports for ids it does not find.** A Storage delete of an id that is not in the target (an unknown id, or one in another container) answers 200 with `removed: 0` and deletes nothing, as the old route did; the base container, vehicle and player deletes answer an error for it. Check `removed` when a script needs to know.
+
+**Which checks name the target.** `expect` and `expectName` exist for a Storage target only. A base container, vehicle or player delete relies on the ownership checks inside its delete function (the item must be in that container, cargo hold or backpack), the same as the give mode: an id from another container is refused or found nothing, never deleted.
+
+**What changes on the old Storage route.** `POST /api/storage/{id}/remove-items` used to take the lowest inventory id of the actor, which on a vehicle is a component hold, not the cargo hold (fork issue #1736): an item of the cargo hold was found in no inventory and nothing was deleted, and an item of a component hold could be deleted instead. It now takes the same target as Storage give and fill: a chest at a base (one inventory) or a vehicle's cargo hold, and refuses any other actor (a generator, a refinery, a player) or a chest with two separate storage inventories, with nothing deleted. The Console's pages do not call this route, so no page changes; a script that deleted from a component hold through it now gets a 400. It also refuses a vehicle that is travelling or in recovery, a hologram, a chest that is not claimed at a base and a chest with two storage inventories; the old "it may not have a storage module attached" text is replaced by the Storage give and fill text for a missing inventory.
+
+Other places write item rows without being an item give, fill, add or delete, and are not part of this route and are unchanged: editing one item (`PATCH /api/players/{id}/inventory/{itemId}`), the repair tools, journey and contract completion, blueprint import and delete, server transfer, the add-on exchange jobs, the `dune admin grant-item` scripts and the base delete tool.
 
 ## The old routes
 
-The nine routes below keep working unchanged and are deprecated:
+The seventeen routes below keep working unchanged and are deprecated: the nine give, fill and add routes since #1702 and #1734, and the eight delete routes since #1740.
+
+Delete routes: `DELETE /api/bases/{baseId}/containers/{placeableId}/items/{itemId}`, `…/items`, `…/all-items`; `DELETE /api/vehicles/{vehicleId}/storage/items/{itemId}`, `…/storage/items`, `…/storage/all-items`; `POST /api/storage/{storageId}/remove-items`; `DELETE /api/players/{playerId}/inventory/{itemId}`.
+
+The nine give, fill and add routes:
 
 `POST …/containers/{placeableId}/give-item`, `give-items`, `fill-item`, `POST …/containers/{placeableId}/items`, `POST /api/storage/{storageId}/give-item`, `POST /api/storage/{storageId}/fill-item`, and (since #1734) `POST /api/players/{playerId}/give-item`, `give-item-id` and `give-items`.
 
 A player target needs `players:give-item` (and, to get in, either that or `bases:unified-give`); the old player routes need only `players:give-item`.
 
-Each answers (for a caller who is signed in and allowed to use it) with the RFC 9745 `Deprecation` header (a date, the day this shipped) and `Link: </api/give>; rel="successor-version"`. There is no `Sunset` header: that promise needs a date the operator has not set.
+Each answers (for a caller who is signed in and allowed to use it) with the RFC 9745 `Deprecation` header (a date, the day it was deprecated: 2026-12-15 for the give routes, 2026-12-17 for the delete routes) and `Link: </api/give>; rel="successor-version"`. A JSON answer that is an object also carries one added key, `deprecated`: `{ "message", "since", "successor" }`, for a caller that reads the body and not the headers; no other key of an answer changes (a script that compares a whole answer to a fixed object sees the new key). The log has one line per old route per run (the route and its successor, never a body, item, player or address). There is no `Sunset` header: that promise needs a date the operator has not set.
 
-They are removed only after two releases and 90 days with a call count of zero and the operator's word. The Console's own web pages call `/api/give` since #1738, so a call counted on an old route now comes from a script or an older browser tab, not from the pages. The counter still cannot tell those two apart.
+They are removed only after two releases and 90 days with a call count of zero and the operator's word. **After a downgrade to a release older than #1740 the delete counts restart at zero (that release keeps only the nine older keys): do not use them as removal evidence across a downgrade.** Count the days of zero from the last upgrade. The Console's own web pages call `/api/give` since #1738, so a call counted on an old route now comes from a script or an older browser tab, not from the pages. The counter still cannot tell those two apart.
 
 ### The call counter
 
 Each call to an old route adds one to a counter. The counter holds, per route, the number of calls and the time of the first and last call. It never holds a request body, an item, a player, a base, a user or an address. It is kept in `runtime/generated/give-route-calls.json`, written in batches (every 30 seconds while calls come in, and when the Console stops), through the same atomic writer as the other Console stores.
 
-- A counter file written by the release before #1734 has no entry for the three player routes; they start at zero and the other counts are kept.
+- A counter file written by the release before #1734 has no entry for the three player routes, and one written before #1740 has none for the eight delete routes; they start at zero and the other counts are kept. A release that does not know the delete routes reads the file and keeps its own nine entries (a downgrade loses only the delete counts, at its next write).
+- `GET /api/give/route-calls` also shows `deleteDeprecatedSince`.
 - A missing file starts at zero. A file that cannot be read is moved aside as `give-route-calls.json.corrupt-<time>`, a warning is logged, and counting starts again from zero.
 - A folder that cannot be written is a warning in the log (once per run of failures) and the counts stay in memory. A counter that fails never fails a give.
 - `GET /api/give/route-calls` shows the counts, whether they are saved (`persisted`) and the last write error. It needs `server:read`.

@@ -99,8 +99,10 @@ test("the phrase is the request's own: a confirmation inside an item never stand
 test("a body that is not a request is refused with a message that names the field", () => {
   assert.match(refused(null), /JSON object/);
   assert.match(refused([]), /JSON object/);
-  assert.match(refused({ target: base, items: [{}] }), /mode must be give, fill or add/);
-  assert.match(refused({ mode: "delete", target: base, items: [{}] }), /mode must be give, fill or add/);
+  assert.match(refused({ target: base, items: [{}] }), /mode must be give, fill, add or delete/);
+  assert.match(refused({ mode: "remove", target: base, items: [{}] }), /mode must be give, fill, add or delete/);
+  // delete is a mode since fork issue #1740: it takes a selection, not items.
+  assert.match(refused({ mode: "delete", target: base, items: [{}] }), /selection is required|delete takes selection, not items/);
   assert.match(refused({ mode: "give", items: [{}] }), /target/);
   assert.match(refused({ mode: "give", target: { type: "vehicle" }, items: [{}] }), /target\.type must be baseContainer, storage or player/);
   assert.match(refused({ mode: "give", target: base }), /items/);

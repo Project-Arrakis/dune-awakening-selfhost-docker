@@ -997,6 +997,9 @@ export const REGEX_ACTIONS_BY_METHOD_PATTERN = [
 // catalog and any policy-authoring tool, so an action missing from it is
 // invisible to every tool an operator has.
 //
+//   bases:unified-delete -- the delete mode of POST /api/give (fork issue #1740). The route resolves to bases:unified-give in the
+//     gate; a delete request is then held to the specific delete action its target and selection need, and an explicit Deny of
+//     this action refuses it. Holding it alone grants nothing (see giveRoute.js).
 //   database:execute -- the write half of POST /api/database/query, which
 //     resolves to the read-shaped database:query at the route level. Admin is
 //     granted database:query while denied database:mutate (the narrow
@@ -1006,6 +1009,7 @@ export const REGEX_ACTIONS_BY_METHOD_PATTERN = [
 //     by Postgres, not by this action.
 export const CONTENT_CONDITIONAL_ACTIONS = [
   "database:execute",
+  "bases:unified-delete",
 ];
 
 // ---- Removed actions, and what they became ----
