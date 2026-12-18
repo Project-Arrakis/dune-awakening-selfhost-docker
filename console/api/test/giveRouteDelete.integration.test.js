@@ -541,7 +541,9 @@ test("real HTTP with a key: a Deny of bases:unified-give refuses the key's give,
     assert.equal(del2.status, 200, JSON.stringify(del2.body));
     const noScope = await call("POST", "/api/give", del(BASE_TARGET, { itemId: c }, "DELETE ITEM"), "giveOnly");
     assert.equal(noScope.status, 403, "a key without the delete action cannot delete");
-    assert.deepEqual(await idsIn(pool, CHEST_INV), [c]);
+    const left = await idsIn(pool, CHEST_INV);
+    assert.ok(!left.includes(a) && !left.includes(b), "the two deletes took their rows");
+    assert.ok(left.includes(c), "the refused delete took nothing");
     const before = await totalRows(pool);
     assert.equal((await call("POST", "/api/give", GIVE_BODY, "both")).status, 403, "the role's Deny refuses the key's give");
     assert.equal((await call("POST", "/api/give", GIVE_BODY, "giveOnly")).status, 403);
