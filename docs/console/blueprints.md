@@ -276,14 +276,16 @@ Example:
 
 ### Slot Check (Backend)
 
-During import, the transaction queries:
-```sql
-select count(*)::int as cnt from dune.items where inventory_id = $1
-```
-and compares against `dune.inventories.max_item_count` (default: 40).
+During import (and a community install, which runs the same function), the transaction locks the
+player's backpack (`inventory_type = 0`, lowest id) and asks the shared backpack capacity decision that
+the give routes ask (fork issue #1742): one Solido Replicator item (`BuildingBlueprint_CopyDevice`, stack
+of 1, volume 0.2 in the item data) must fit by slots (`dune.inventories.max_item_count`) and by volume
+(`max_item_volume`). A stored limit of 0 or none is not enforced: there is no default of 40 any more.
 
-If `used >= max`, the import is rejected with:
-`"Inventory full (40/40 slots). Cannot import blueprint."`
+A backpack that is full is refused before any row is written, with the give routes' text, for example:
+`"Not enough free backpack slots for BuildingBlueprint_CopyDevice: it needs 1 slot and 0 are free (40 of 40 used)."`
+or `"Not enough backpack volume for BuildingBlueprint_CopyDevice: it needs 0.2 and 0.1 is free (224.9 of 225 used)."`
+The route still answers such a refusal as it answered the old text (the error text in the `error` field).
 
 ### Slot Check (Frontend)
 
@@ -295,10 +297,11 @@ if `importFiles.length > availableSlots`. This is all-or-nothing — no partial 
 
 ### Volume
 
-Volume checking is deferred. The `dune.items` table stores `volume_override` (usually NULL),
-and item template volumes are in game binaries, not accessible from the admin API.
-A solido item (`BuildingBlueprint_CopyDevice`) has negligible volume (~0.1-1.0),
-so volume is rarely a bottleneck vs. slot count (40 default).
+Volume is checked by the shared backpack decision (see "Slot Check (Backend)"): rows with a
+`volume_override` count that figure, other rows count their template's volume from the item data,
+and the Solido Replicator counts 0.2. The frontend slot check below counts slots only, so a backpack
+that is full by volume (or has no stored slot limit) can pass the page's check and be refused by the
+backend; the backend's answer wins and is shown.
 
 ## Frontend Component
 
