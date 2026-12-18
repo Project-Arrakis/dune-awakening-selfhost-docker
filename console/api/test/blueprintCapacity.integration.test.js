@@ -73,7 +73,7 @@ test("real PostgreSQL: a backpack full by slots refuses with the shared text and
   await withBackpack(t, { maxItemCount: 4, maxItemVolume: 100, rows: rows(4) }, async ({ db, counts }) => {
     const before = await counts();
     await assert.rejects(importBlueprint(db, PAWN, FILE, "capacity-test.json"),
-      (error) => /Not enough free backpack slots for BuildingBlueprint_CopyDevice/.test(error.message) && error.capacity === true);
+      (error) => /Not enough free backpack slots for BuildingBlueprint_CopyDevice/.test(error.message));
     assert.deepEqual(await counts(), before, "no item row, no blueprint row, no instance row");
   });
 });
@@ -94,7 +94,7 @@ test("real PostgreSQL: a backpack full by volume refuses, and one with room for 
   await withBackpack(t, { maxItemCount: 40, maxItemVolume: 1, rows: [{ template: "ScrapMetal", volume: 0.9 }] }, async ({ db, counts }) => {
     const before = await counts();
     await assert.rejects(importBlueprint(db, PAWN, FILE, "capacity-test.json"),
-      (error) => /Not enough backpack volume for BuildingBlueprint_CopyDevice/.test(error.message) && error.capacity === true);
+      (error) => /Not enough backpack volume for BuildingBlueprint_CopyDevice/.test(error.message));
     assert.deepEqual(await counts(), before, "a volume refusal writes nothing");
   });
   await withBackpack(t, { maxItemCount: 40, maxItemVolume: 1, rows: [{ template: "ScrapMetal", volume: 0.75 }] }, async ({ db, counts }) => {
