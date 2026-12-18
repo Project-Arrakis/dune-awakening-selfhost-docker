@@ -619,7 +619,7 @@ export const basesApi = {
   // this view loaded, and widening that into "delete it all" would remove more
   // than was asked for.
   deleteContainerItem: (baseId: string, placeableId: string, itemId: string, confirmation: string, count?: number) =>
-    api<{
+    giveRequest<{
       supported: boolean;
       result?: {
         ok: boolean;
@@ -641,8 +641,7 @@ export const basesApi = {
       };
       error?: string;
       reason?: string;
-    }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/items/${encodeURIComponent(itemId)}`,
-      { method: "DELETE", body: JSON.stringify(count === undefined ? { confirmation } : { confirmation, count }) }),
+    }>({ mode: "delete", target: baseContainerTarget(baseId, placeableId), selection: count === undefined ? { itemId } : { itemId, count }, confirmation }),
   // Creates a stored item. Always inserts a NEW row -- it never tops up a
   // matching stack. Fixed grids use the highest free slot. There is no
   // slot parameter by design: clicking an empty cell in the grid is a shortcut
@@ -676,25 +675,23 @@ export const basesApi = {
   // only -- the backend re-verifies ownership and group itself, this is not
   // a trust boundary the frontend enforces.
   deleteContainerItems: (baseId: string, placeableId: string, itemIds: string[], confirmation: string) =>
-    api<{
+    giveRequest<{
       supported: boolean;
       result?: BaseContainerBulkDeleteResult;
       error?: string;
       reason?: string;
-    }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/items`,
-      { method: "DELETE", body: JSON.stringify({ confirmation, itemIds }) }),
+    }>({ mode: "delete", target: baseContainerTarget(baseId, placeableId), selection: { itemIds }, confirmation }),
   // Clears every item currently in the container. The item list to delete
   // is resolved server-side, fresh inside the delete transaction -- not
   // whatever the tab last fetched -- so this always means "everything
   // actually there right now," even if the tab's own view is stale.
   deleteAllContainerItems: (baseId: string, placeableId: string, confirmation: string) =>
-    api<{
+    giveRequest<{
       supported: boolean;
       result?: BaseContainerBulkDeleteResult;
       error?: string;
       reason?: string;
-    }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/all-items`,
-      { method: "DELETE", body: JSON.stringify({ confirmation }) }),
+    }>({ mode: "delete", target: baseContainerTarget(baseId, placeableId), selection: { all: true }, confirmation }),
   // Gives one item to a Storage-group container. Volume-checked the same
   // way Fill already is; itemName/itemId is resolved against the admin
   // catalog server-side, same as the standalone Storage tab's Give action.

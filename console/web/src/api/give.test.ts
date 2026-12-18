@@ -77,6 +77,68 @@ describe("player wrappers", () => {
   });
 });
 
+describe("delete wrappers (fork issue #1744)", () => {
+  it("base container: one stack (count omitted, not null), part of a stack, several stacks, everything", async () => {
+    await basesApi.deleteContainerItem("1006", "40001", "9001", "DELETE ITEM");
+    await basesApi.deleteContainerItem("1006", "40001", "9001", "DELETE ITEM", 150);
+    await basesApi.deleteContainerItems("1006", "40001", ["9001", "9002"], "DELETE ITEMS");
+    await basesApi.deleteAllContainerItems("1006", "40001", "DELETE ALL ITEMS");
+    expect(sent()).toEqual([
+      { path: "/api/give", body: { mode: "delete", target: BASE_TARGET, selection: { itemId: "9001" }, confirmation: "DELETE ITEM" } },
+      { path: "/api/give", body: { mode: "delete", target: BASE_TARGET, selection: { itemId: "9001", count: 150 }, confirmation: "DELETE ITEM" } },
+      { path: "/api/give", body: { mode: "delete", target: BASE_TARGET, selection: { itemIds: ["9001", "9002"] }, confirmation: "DELETE ITEMS" } },
+      { path: "/api/give", body: { mode: "delete", target: BASE_TARGET, selection: { all: true }, confirmation: "DELETE ALL ITEMS" } }
+    ]);
+    expect(JSON.stringify(sent()[0].body)).not.toContain("count");
+  });
+
+  it("a player's inventory item: the player target with the item id, no count", async () => {
+    await playersApi.deleteInventoryItem("873", "61716223", "DELETE ITEM");
+    expect(sent()).toEqual([{ path: "/api/give", body: { mode: "delete", target: { type: "player", playerId: "873" }, selection: { itemId: "61716223" }, confirmation: "DELETE ITEM" } }]);
+  });
+
+  it("the answer of the old route is passed through unchanged, so the pages read the same fields", async () => {
+    const answer = { supported: true, result: { ok: true, partial: true, removed: { itemId: "9001", count: 150, remaining: 350 }, deleteSafety: { safe: true } } };
+    vi.mocked(post).mockResolvedValue(answer as never);
+    expect(await basesApi.deleteContainerItem("1006", "40001", "9001", "DELETE ITEM", 150)).toEqual(answer);
+  });
+
+  it("a refusal rejects the way the pages already handle it: the wrapper adds no catch of its own", async () => {
+    vi.mocked(post).mockRejectedValue(new Error("This base has a pending delete queued and cannot be modified. Cancel the delete first."));
+    await expect(basesApi.deleteAllContainerItems("1006", "40001", "DELETE ALL ITEMS")).rejects.toThrow(/pending delete queued/);
+    await expect(playersApi.deleteInventoryItem("873", "1", "DELETE ITEM")).rejects.toThrow(/pending delete queued/);
+  });
+});
+
+describe("no page calls an old delete route", () => {
+  const sources = import.meta.glob("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+  // The URL of each of the eight old delete routes, as a page would build it from a template literal.
+  const OLD_DELETE_ROUTES = [
+    /\/containers\/\$\{[^}]*\}\/all-items/,
+    /\/containers\/\$\{[^}]*\}\/items\/\$\{/,
+    /\/storage\/(all-)?items/,
+    /\/api\/storage\/\$\{[^}]*\}\/remove-items/
+  ];
+  it("finds the sources it scans", () => {
+    expect(Object.keys(sources).length).toBeGreaterThan(50);
+  });
+  it("has no source file that builds the URL of an old delete route (the items URL of a container is covered by the give scan above)", () => {
+    const offenders: string[] = [];
+    for (const [file, text] of Object.entries(sources)) {
+      if (/\.test\.tsx?$/.test(file)) continue;
+      for (const pattern of OLD_DELETE_ROUTES) {
+        for (const match of text.matchAll(new RegExp(pattern.source, "g"))) offenders.push(`${file}: ${match[0]}`);
+      }
+      // The same path with PATCH (edit one item) is not a delete; only a DELETE call on an inventory item counts.
+      for (const match of text.matchAll(/\/inventory\/\$\{/g)) {
+        const around = text.slice(match.index, match.index + 260);
+        if (/method: "DELETE"/.test(around)) offenders.push(`${file}: DELETE ${match[0]}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe("no page calls an old give route", () => {
   const sources = import.meta.glob("../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
   const OLD_ROUTES = [
@@ -92,11 +154,8 @@ describe("no page calls an old give route", () => {
     const offenders: string[] = [];
     for (const [file, text] of Object.entries(sources)) {
       if (/\.test\.tsx?$/.test(file)) continue;
-      // A DELETE on .../items is the old delete route (a later change); only a give, fill or add counts here.
       for (const pattern of OLD_ROUTES) {
         for (const match of text.matchAll(new RegExp(pattern.source, "g"))) {
-          const around = text.slice(Math.max(0, match.index - 40), match.index + match[0].length + 160);
-          if (pattern.source.includes("items`") && /method: "DELETE"/.test(around)) continue;
           offenders.push(`${file}: ${match[0]}`);
         }
       }
