@@ -112,6 +112,18 @@ Every page of the Console that gives, fills or adds items now calls `POST /api/g
 | Player pages: Give Ice, Give Water | `give`, target `player`, one item by id (queued, `202` with a task) |
 | Admin Tools: Hydrate All | the Give Items request with `historyScope: "admin-tools"` and `historyFriendly` |
 
+The delete pages follow (fork issue #1744), with the same phrase each page already asked for. A page's answer, error text and audit entry are the old route's, so nothing the operator reads changes:
+
+| Page action | Request |
+|---|---|
+| Base tab: delete one stack, or part of one | `delete`, target `baseContainer`, `selection: { itemId }` (`count` only for part of a stack, never `null`), phrase `DELETE ITEM` |
+| Base tab: delete selected stacks | `selection: { itemIds }`, phrase `DELETE ITEMS` |
+| Base tab: delete everything | `selection: { all: true }`, phrase `DELETE ALL ITEMS` |
+| Vehicle contents: the same three | target `vehicle` (`vehicleId`), the same three selections and phrases |
+| Player pages: delete an inventory item | target `player`, `selection: { itemId }`, phrase `DELETE ITEM` |
+
+A policy that lists the specific delete actions one by one keeps working on these pages with no change (see the next section). The Storage tab has no delete control, so the Storage target's delete is for scripts only.
+
 Two request fields exist for these pages, both for a `player` target only (any other target refuses them with `400`):
 
 - `asList: true` runs one item through the list route's rules and answers in the list's shape (`ok`, `results[]`, `delivery`). Without it, one plain item is queued as a single give, as before. The player pages' Give Multiple Items form always sends it, because it reads `results[]`.
