@@ -1,4 +1,5 @@
 import { intParam } from "./db.js";
+import { checkPlayerGrantCapacity } from "./duneDb.js";
 import { isFiefClaimPlaceable, partitionFiefClaimPlaceables } from "./blueprintSafety.js";
 
 const BLUEPRINT_IMPORT_BATCH_SIZE = 50;
@@ -218,6 +219,9 @@ async function insertBuildingPentashields(tx, blueprintId, pentashields, placeab
   }
 }
 
+// The item a blueprint import puts in the player's backpack (the Solido Replicator).
+const BLUEPRINT_ITEM_TEMPLATE = "BuildingBlueprint_CopyDevice";
+
 export async function importBlueprint(db, playerPawnId, blueprintFile, fallbackName = "") {
   const capable = await blueprintCapabilities(db);
   requireBlueprintCapability(capable);
@@ -291,15 +295,10 @@ export async function importBlueprint(db, playerPawnId, blueprintFile, fallbackN
     if (!invRow.rows[0]) throw new Error(`Inventory not found for player pawn ${playerPawnId}`);
 
     const invId = invRow.rows[0].id;
-    const maxSlots = Number(invRow.rows[0].max_item_count) || 40;
 
-    const usageRow = await tx.query(`
-      select count(*)::int as cnt from dune.items where inventory_id = $1`, [invId]);
-    const usedSlots = usageRow.rows[0]?.cnt ?? 0;
-
-    if (usedSlots >= maxSlots) {
-      throw new Error(`Inventory full (${usedSlots}/${maxSlots} slots). Cannot import blueprint.`);
-    }
+    // The same backpack decision the give routes ask (fork issue #1742): one Solido Replicator item must fit by slots and volume,
+    // a stored limit of 0 is not enforced, and a refusal throws before any row is written.
+    await checkPlayerGrantCapacity(tx, playerPawnId, [{ templateId: BLUEPRINT_ITEM_TEMPLATE, quantity: 1 }], true);
 
     const posRow = await tx.query(`
       select coalesce(max(position_index), -1) + 1 as next_pos
