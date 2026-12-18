@@ -590,3 +590,79 @@ test("real HTTP: a delete queued for one base does not stop a Storage delete at 
     assert.deepEqual(await idsIn(pool, OTHER_CHEST * 10), []);
   });
 });
+
+// Fork issue #1744: the Console's delete pages send the shapes below (ids as strings, count left out for a whole stack, the phrase of
+// the old route). Each is run through POST /api/give and its answer keys and audit entry are compared with the old route's own, so a
+// page that moves from the old URL to the unified one sees the same answer and writes the same audit action.
+test("real HTTP: the request shapes of the delete pages (string ids) answer with the old routes' keys and write the old routes' audit actions", async (t) => {
+  await withServer(t, async ({ pool, call, audits }) => {
+    const keysOf = (response) => Object.keys(response.body?.result ?? response.body ?? {}).sort();
+    const row = async (inventory) => (await seedRows(pool, inventory, ["Stone"]))[0];
+    const BASE = { type: "baseContainer", baseId: String(BUILDING_ACTOR), containerId: String(CHEST) };
+    const base = (path, method, body) => call(method, `/api/bases/${BUILDING_ACTOR}/containers/${CHEST}${path}`, body);
+
+    // One stack with count omitted: the old route and the unified route answer with the same keys.
+    let a = await row(CHEST_INV); let b = await row(CHEST_INV);
+    const oneOld = await base(`/items/${a}`, "DELETE", { confirmation: "DELETE ITEM" });
+    const oneNew = await call("POST", "/api/give", del(BASE, { itemId: b }, "DELETE ITEM"));
+    assert.equal(oneNew.status, 200, JSON.stringify(oneNew.body));
+    assert.deepEqual(keysOf(oneNew), keysOf(oneOld));
+    assert.equal(oneNew.body.deprecated, undefined, "the unified route carries no deprecation note");
+
+    // Part of a stack: count as a number.
+    a = await row(CHEST_INV); b = await row(CHEST_INV);
+    await pool.query("update dune.items set stack_size = 10 where id in ($1, $2)", [a, b]);
+    const partOld = await base(`/items/${a}`, "DELETE", { confirmation: "DELETE ITEM", count: 4 });
+    const partNew = await call("POST", "/api/give", del(BASE, { itemId: b, count: 4 }, "DELETE ITEM"));
+    assert.equal(partNew.status, 200, JSON.stringify(partNew.body));
+    assert.deepEqual(keysOf(partNew), keysOf(partOld));
+    assert.equal(partNew.body.result.partial, true);
+    assert.equal(partNew.body.result.removed.remaining, partOld.body.result.removed.remaining);
+
+    // Several stacks, then everything.
+    [a, b] = [await row(CHEST_INV), await row(CHEST_INV)];
+    const [c, d] = [await row(CHEST_INV), await row(CHEST_INV)];
+    const manyOld = await base("/items", "DELETE", { confirmation: "DELETE ITEMS", itemIds: [a, b] });
+    const manyNew = await call("POST", "/api/give", del(BASE, { itemIds: [c, d] }, "DELETE ITEMS"));
+    assert.equal(manyNew.status, 200, JSON.stringify(manyNew.body));
+    assert.deepEqual(keysOf(manyNew), keysOf(manyOld));
+    await row(CHEST_INV);
+    const allOld = await base("/all-items", "DELETE", { confirmation: "DELETE ALL ITEMS" });
+    await row(CHEST_INV);
+    const allNew = await call("POST", "/api/give", del(BASE, { all: true }, "DELETE ALL ITEMS"));
+    assert.equal(allNew.status, 200, JSON.stringify(allNew.body));
+    assert.deepEqual(keysOf(allNew), keysOf(allOld));
+
+    // Vehicle cargo hold: the three shapes.
+    const VEH = { type: "vehicle", vehicleId: String(VEHICLE) };
+    const veh = (path, method, body) => call(method, `/api/vehicles/${VEHICLE}/storage${path}`, body);
+    [a, b] = [await row(CARGO_HOLD), await row(CARGO_HOLD)];
+    const vOneOld = await veh(`/items/${a}`, "DELETE", { confirmation: "DELETE ITEM" });
+    const vOneNew = await call("POST", "/api/give", del(VEH, { itemId: b }, "DELETE ITEM"));
+    assert.equal(vOneNew.status, 200, JSON.stringify(vOneNew.body));
+    assert.deepEqual(keysOf(vOneNew), keysOf(vOneOld));
+    [a, b] = [await row(CARGO_HOLD), await row(CARGO_HOLD)];
+    const [e, f] = [await row(CARGO_HOLD), await row(CARGO_HOLD)];
+    const vManyOld = await veh("/items", "DELETE", { confirmation: "DELETE ITEMS", itemIds: [a, b] });
+    const vManyNew = await call("POST", "/api/give", del(VEH, { itemIds: [e, f] }, "DELETE ITEMS"));
+    assert.deepEqual(keysOf(vManyNew), keysOf(vManyOld));
+    await row(CARGO_HOLD);
+    const vAllOld = await veh("/all-items", "DELETE", { confirmation: "DELETE ALL ITEMS" });
+    await row(CARGO_HOLD);
+    const vAllNew = await call("POST", "/api/give", del(VEH, { all: true }, "DELETE ALL ITEMS"));
+    assert.deepEqual(keysOf(vAllNew), keysOf(vAllOld));
+
+    // A player's item (the player id as a string, as the player page sends it).
+    [a, b] = [await row(PLAYER_BACKPACK), await row(PLAYER_BACKPACK)];
+    const pOld = await call("DELETE", `/api/players/${PLAYER}/inventory/${a}`, { confirmation: "DELETE ITEM" });
+    const pNew = await call("POST", "/api/give", del({ type: "player", playerId: PLAYER }, { itemId: b }, "DELETE ITEM"));
+    assert.equal(pNew.status, 200, JSON.stringify(pNew.body));
+    assert.deepEqual(keysOf(pNew), keysOf(pOld));
+
+    // One audit entry per call and the same action name for the old route and the unified route.
+    for (const [action, count] of [["bases.container-item-delete", 4], ["bases.container-items-delete", 2], ["bases.container-all-items-delete", 2],
+      ["vehicles.storage-item-delete", 2], ["vehicles.storage-items-delete", 2], ["vehicles.storage-all-items-delete", 2], ["players.inventory-delete", 2]]) {
+      assert.equal(audits(action).length, count, `${action}: one audit entry for each old call and each unified call`);
+    }
+  });
+});

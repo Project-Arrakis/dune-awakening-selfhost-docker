@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "./client";
+import { api, post } from "./client";
 import { vehiclesApi } from "./vehicles";
 
-vi.mock("./client", () => ({ api: vi.fn() }));
+vi.mock("./client", () => ({ api: vi.fn(), post: vi.fn() }));
 
 describe("vehiclesApi.list", () => {
   beforeEach(() => {
@@ -45,47 +45,37 @@ describe("vehiclesApi.storage", () => {
     expect(api).toHaveBeenCalledWith("/api/vehicles/vehicle%2F1/storage");
   });
 
+  // A cargo hold delete goes through POST /api/give (fork issue #1744): the vehicle target, a selection, and the old route's phrase.
+  const VEHICLE_TARGET = { type: "vehicle", vehicleId: "2008" };
+
   it("omits count entirely for a whole-stack delete", () => {
     vehiclesApi.deleteStorageItem("2008", "501", "DELETE ITEM");
     // Not `count: undefined` and not `count: null` -- the server reads an
     // absent count as "the whole slot" and a present one as an exact request
     // it will refuse to widen, so the two must not be conflated on the wire.
-    expect(api).toHaveBeenCalledWith("/api/vehicles/2008/storage/items/501", {
-      method: "DELETE",
-      body: JSON.stringify({ confirmation: "DELETE ITEM" })
-    });
+    expect(post).toHaveBeenCalledWith("/api/give", { mode: "delete", target: VEHICLE_TARGET, selection: { itemId: "501" }, confirmation: "DELETE ITEM" });
+    expect(JSON.stringify(vi.mocked(post).mock.calls[0][1])).not.toContain("count");
+    expect(api).not.toHaveBeenCalled();
   });
 
   it("sends count for a partial removal", () => {
     vehiclesApi.deleteStorageItem("2008", "501", "DELETE ITEM", 100);
-    expect(api).toHaveBeenCalledWith("/api/vehicles/2008/storage/items/501", {
-      method: "DELETE",
-      body: JSON.stringify({ confirmation: "DELETE ITEM", count: 100 })
-    });
+    expect(post).toHaveBeenCalledWith("/api/give", { mode: "delete", target: VEHICLE_TARGET, selection: { itemId: "501", count: 100 }, confirmation: "DELETE ITEM" });
   });
 
-  it("encodes both ids on a single-item delete", () => {
+  it("sends both ids as they are (the request body is JSON, not a path, so nothing is URL-encoded)", () => {
     vehiclesApi.deleteStorageItem("vehicle/1", "item/2", "DELETE ITEM");
-    expect(api).toHaveBeenCalledWith("/api/vehicles/vehicle%2F1/storage/items/item%2F2", {
-      method: "DELETE",
-      body: JSON.stringify({ confirmation: "DELETE ITEM" })
-    });
+    expect(post).toHaveBeenCalledWith("/api/give", { mode: "delete", target: { type: "vehicle", vehicleId: "vehicle/1" }, selection: { itemId: "item/2" }, confirmation: "DELETE ITEM" });
   });
 
   it("sends the id list for a bulk delete", () => {
     vehiclesApi.deleteStorageItems("2008", ["501", "503"], "DELETE ITEMS");
-    expect(api).toHaveBeenCalledWith("/api/vehicles/2008/storage/items", {
-      method: "DELETE",
-      body: JSON.stringify({ confirmation: "DELETE ITEMS", itemIds: ["501", "503"] })
-    });
+    expect(post).toHaveBeenCalledWith("/api/give", { mode: "delete", target: VEHICLE_TARGET, selection: { itemIds: ["501", "503"] }, confirmation: "DELETE ITEMS" });
   });
 
-  it("sends only the confirmation for a delete-all", () => {
+  it("sends all: true for a delete-all", () => {
     vehiclesApi.deleteAllStorageItems("2008", "DELETE ALL ITEMS");
-    expect(api).toHaveBeenCalledWith("/api/vehicles/2008/storage/all-items", {
-      method: "DELETE",
-      body: JSON.stringify({ confirmation: "DELETE ALL ITEMS" })
-    });
+    expect(post).toHaveBeenCalledWith("/api/give", { mode: "delete", target: VEHICLE_TARGET, selection: { all: true }, confirmation: "DELETE ALL ITEMS" });
   });
 });
 
