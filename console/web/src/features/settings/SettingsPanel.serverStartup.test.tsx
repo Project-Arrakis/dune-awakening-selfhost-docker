@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { SettingsPanel } from "./SettingsPanel";
 
@@ -26,6 +26,38 @@ beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
   mockedApi.mockResolvedValue(settings(true));
+});
+
+test("groups Discord controls and keeps password two-factor protection in Account Security", async () => {
+  window.localStorage.setItem("arrakis.settingsTab", "security");
+  mockedApi.mockResolvedValue({ ...settings(true), config: { port: 8088, consoleTotpEnabled: true } });
+  render(<SettingsPanel onPasswordChanged={vi.fn()} onTotpEnrollmentStarted={vi.fn()} confirmAction={vi.fn()} />);
+  const discord = await screen.findByRole("region", { name: "Discord" });
+  expect(within(discord).getByRole("button", { name: "Expand Discord Sign In" })).toBeVisible();
+  // Hosted-bot management belongs to the stacked #215 implementation.
+  expect(within(discord).queryByRole("button", { name: "Expand Server Bot" })).toBeNull();
+  const security = screen.getByRole("region", { name: "Account Security" });
+  expect(await within(security).findByRole("button", { name: "Expand Two Factor Authentication" })).toBeVisible();
+  expect(within(security).getByText("Off")).toBeVisible();
+  expect(within(discord).queryByText("Two Factor Authentication")).toBeNull();
+});
+
+test("keeps the requested Settings section order within each tab", async () => {
+  const { container } = render(<SettingsPanel onPasswordChanged={vi.fn()} onTotpEnrollmentStarted={vi.fn()} confirmAction={vi.fn()} />);
+  await screen.findByRole("button", { name: "Collapse Server Startup" });
+  const titlesOnScreen = () => [...container.querySelector(".settings-section-stack")!.children]
+    .map(node => node.querySelector("h3, .playerAdmin_toggleHeader")?.textContent).filter(Boolean);
+  const general = titlesOnScreen();
+  expect(general.indexOf("Server Startup")).toBeGreaterThan(-1);
+  expect(general.indexOf("Server Startup")).toBeLessThan(general.indexOf("Experimental Features"));
+  fireEvent.click(screen.getByRole("tab", { name: "Security" }));
+  expect(titlesOnScreen()).toEqual(["Account Security", "Discord", "Web Console Port"]);
+  fireEvent.click(screen.getByRole("tab", { name: "API & Integrations" }));
+  expect(titlesOnScreen()).toEqual(["API Keys", "Encrypted API Access"]);
+  fireEvent.click(screen.getByRole("tab", { name: "System" }));
+  const stack = container.querySelector(".settings-section-stack")!;
+  expect([...stack.querySelectorAll("h4")].slice(0, 2).map(node => node.textContent)).toEqual(["Files Checklist", "Runtime Configuration"]);
+  expect(stack.firstElementChild).toContainElement(screen.getByRole("heading", { name: "Files Checklist" }));
 });
 
 test("shows the saved automatic Battlegroup startup choice", async () => {
