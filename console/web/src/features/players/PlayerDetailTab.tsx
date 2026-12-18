@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Circle, Info, X } from "lucide-react";
+import { Pencil, X } from "lucide-react";
 import { playersApi } from "../../api/players";
 import { adminApi } from "../../api/admin";
 import { DataTable, useSortableRows } from "../../components/common/DataTable";
-import { TechnicalDetails } from "../../components/common/DisplayPrimitives";
+import { InfoTooltip, TechnicalDetails } from "../../components/common/DisplayPrimitives";
 import { AugmentDropdown } from "../../components/common/AugmentDropdown";
 import { ItemGradeSelect } from "../../components/common/ItemCatalog";
 import { formatUiSentence, friendlyColumnName } from "../../lib/display";
@@ -217,7 +217,7 @@ export function PlayerDetailTab({
     const itemId = String(editRow.id || "");
     const templateId = String(editRow.template_id || "Unknown item");
 
-    const canEditDurability = editRow.current_durability != null && editRow.max_durability != null;
+    const canEditDurability = editRow.takes_durability !== false && editRow.current_durability != null && editRow.max_durability != null;
     const durabilityError = inventoryDurabilityError(editValues.current_durability, editRow.max_durability, canEditDurability);
     if (durabilityError) {
       setMessage(durabilityError);
@@ -317,14 +317,25 @@ export function PlayerDetailTab({
   function renderEditPanel(row: Record<string, unknown>) {
     const hasCurrentAtLoad = row.current_durability != null;
     const hasMaxAtLoad = row.max_durability != null;
-    const canEditDurability = hasCurrentAtLoad && hasMaxAtLoad;
+    const canEditDurability = row.takes_durability !== false && hasCurrentAtLoad && hasMaxAtLoad;
     return <div className="result-panel database-edit-panel">
       <div className="panel-title"><strong>Edit Inventory Item</strong></div>
       <div className="database-edit-grid inventory-edit-grid">
         {editableColumns.map((column) => {
+          // Same item rule as the give (#1646): the API says whether the item takes a grade and whether the game's table gives it durability.
           const isDisabled = column === "current_durability" ? !canEditDurability : column === "max_durability";
           const isDurability = column === "current_durability" || column === "max_durability";
           if (column === "quality_level") {
+            if (row.takes_grade === false) {
+              // An item that takes no grade can only sit at 0. A row stored before the rule may already hold a grade: it can keep it or be cleared.
+              const held = Number(row.quality_level) || 0;
+              return <label key={column}>Grade
+                <select className="package-item-durability-input" value={editValues[column] ?? String(held)} onChange={(event) => setEditValues({ ...editValues, [column]: event.target.value })}>
+                  <option value="0">0</option>
+                  {held !== 0 && <option value={String(held)}>{held}</option>}
+                </select>
+              </label>;
+            }
             return <label key={column}>Grade
               <ItemGradeSelect value={editValues[column] || "0"} minGrade={0} onChange={(value) => setEditValues({ ...editValues, [column]: value })} />
             </label>;
@@ -336,7 +347,7 @@ export function PlayerDetailTab({
           </label>;
         })}
       </div>
-      {hasMaxAtLoad && <p className="muted inventory-durability-note">Maximum durability is set by the game when the item is created. Current durability can be repaired up to that stored maximum.</p>}
+      {hasMaxAtLoad && row.takes_durability !== false && <p className="muted inventory-durability-note">Maximum durability is set by the game when the item is created. Current durability can be repaired up to that stored maximum.</p>}
       <div className="action-line">
         <button disabled={editSaving} onClick={() => void saveEditItem()}>{editSaving ? "Saving..." : "Save Item"}</button>
         <button onClick={closeEditItem}>Cancel</button>
@@ -357,7 +368,7 @@ export function PlayerDetailTab({
       if (column === "item_name") {
         const name = value == null || value === "" ? "—" : String(value);
         const templateId = String(row.template_id || "");
-        return <span className="inventory-item-name">{name}{templateId && <span className="inventory-name-info" title={`Template ID: ${templateId}`} aria-label={`Template ID: ${templateId}`}><Info size={13} /></span>}</span>;
+        return <span className="inventory-item-name">{name}{templateId && <InfoTooltip id={`inventory-template-${String(row.id)}`} label={`About ${value == null || value === "" ? templateId : name}`} portal>{`Template ID: ${templateId}`}</InfoTooltip>}</span>;
       }
       if (Array.isArray(value)) return value.join(", ");
       return value == null || value === "" ? "—" : String(value);
@@ -369,7 +380,7 @@ export function PlayerDetailTab({
 
   return <div className="player-inventory-detail">
     {data?.reason ? <p className="danger-note">{formatUiSentence(data.reason)}</p> : null}
-    {message && <div className={`result-panel transient-result ${messageTone === "success" ? "success-result" : ""}`}><strong>{messageTone === "success" ? "Applied Successfully" : "Mutation Result."}</strong><p>{formatUiSentence(message)}</p>{messageDetails && <TechnicalDetails text={messageDetails} />}</div>}
+    {message && <div className={`result-panel transient-result ${messageTone === "success" ? "success-result" : ""}`}><strong>{messageTone === "success" ? "Applied Successfully" : "Result"}</strong><p>{formatUiSentence(message)}</p>{messageDetails && <TechnicalDetails text={messageDetails} />}</div>}
     <DataTable
       rows={inventorySort.sortedRows}
       columns={inventoryColumns}
@@ -380,7 +391,7 @@ export function PlayerDetailTab({
       action={(row) => {
         const canUseAugments = !isSchematics && inventoryItemCanUseAugments(row);
         return <span className="icon-toggle-group">
-          <button className="icon-toggle-button success" title="Edit item" aria-label="Edit item" onClick={(event) => { event.stopPropagation(); startEditItem(row); }}><Circle size={16} /></button>
+          <button className="icon-toggle-button success" title="Edit item" aria-label="Edit item" onClick={(event) => { event.stopPropagation(); startEditItem(row); }}><Pencil size={16} /></button>
           {canUseAugments && <button className="icon-toggle-button accent" title={playerIsOnline ? "Player must be offline to apply augments" : "Apply Augments"} aria-label="Apply Augments" disabled={playerIsOnline} onClick={(event) => { event.stopPropagation(); startApplyAugments(row); }}>+A</button>}
           <button className="icon-toggle-button danger" title="Delete item" aria-label="Delete item" onClick={(event) => { event.stopPropagation(); void deleteItem(row); }}><X size={16} /></button>
         </span>;
@@ -404,7 +415,7 @@ export function PlayerDetailTab({
               category: String(row.category || ""),
               source: String(row.source || "")
             };
-            if (!itemCanUseAugments(itemMeta)) return <p>Only weapons and clothing can be augmented.</p>;
+            if (!itemCanUseAugments(itemMeta)) return <p>No matching augments for this item type.</p>;
             const limit = inventoryRowAugmentLimit(row);
             const filtered = formatAugmentOptions(filterAugmentsForItem(itemMeta, all), augmentGrade);
             return filtered.length === 0 ? <p>No matching augments for this item type.</p> : <>

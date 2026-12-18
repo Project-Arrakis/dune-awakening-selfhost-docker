@@ -67,10 +67,31 @@ export type MarketBotStatus = {
   plans?: { activePlanId: string; items: MarketSeedPlanInfo[] };
   buyback: MarketBuybackSchedule;
   seed: MarketSeedSchedule;
+  settings?: MarketBotSettings;
+  contentPacks?: MarketContentPack[];
+  /** Whether the game's Exchange exclusion list is in force: ok, degraded (last good list kept) or unavailable. */
+  exchangeExclusions?: { state: "ok" | "degraded" | "unavailable"; usingLastGood: boolean; problem: string; gameBuild: string; gameCount: number };
   commodityStackCatalog?: CommodityStackItem[];
   commodityStackGroups?: CommodityStackGroup[];
   reason?: string;
 };
+
+export type MarketBotSettings = {
+  safetyBackups: boolean;
+  contentPacks?: string[];
+  vendorOnlyBuyback?: boolean;
+};
+
+// Optional content in the bundled plan, left out until switched on.
+export type MarketContentPack = {
+  id: string;
+  label: string;
+  items: number;
+  enabled: boolean;
+};
+
+// Server-checked phrase required to turn safety backups off.
+export const MARKET_BOT_DISABLE_BACKUPS_PHRASE = "DISABLE MARKET BOT BACKUPS";
 
 export type MarketSeedPlanInfo = {
   id: string;
@@ -89,6 +110,8 @@ export type MarketSeedPlanImportResult = {
   rows: number;
   active: boolean;
   plans?: { activePlanId: string; items: MarketSeedPlanInfo[] };
+  /** Rows the Exchange never carries that the import left out. */
+  warnings?: string[];
 };
 
 export type MarketExchange = {
@@ -117,6 +140,8 @@ export type MarketProbeResult = MarketCategoryMultipliers & {
 export type MarketRunResult = {
   status: string;
   detail?: string;
+  // true when the run wrote without a safety backup (disabled in settings)
+  backupSkipped?: boolean;
   exchangeId?: string;
   // buyback run
   eligible?: number;
@@ -180,8 +205,10 @@ export const marketBotApi = {
   runSeed: () => post<MarketRunResult>("/api/exchange/market/seed/run", {}),
   // Remove the bot's NPC listings from one exchange without reseeding.
   unseed: (payload: { exchangeId?: string } = {}) => post<MarketRunResult>("/api/exchange/market/seed/clear", payload),
+  saveSettings: (payload: Partial<MarketBotSettings> & { confirmation?: string }) => post<MarketBotSettings>("/api/exchange/market/settings", payload),
   setActivePlan: (payload: { planId: string }) => post<{ activePlanId: string; items: MarketSeedPlanInfo[] }>("/api/exchange/market/plans/active", payload),
   renamePlan: (payload: { planId: string; name: string }) => post<{ activePlanId: string; items: MarketSeedPlanInfo[] }>("/api/exchange/market/plans/name", payload),
+  savePlanAs: (payload: { planId: string; name: string }) => post<MarketSeedPlanImportResult>("/api/exchange/market/plans/save-as", payload),
   downloadPlanCsv: (planId: string) => apiDownload(`/api/exchange/market/plans/csv?planId=${encodeURIComponent(planId)}`),
   uploadPlanCsv: (form: FormData) => api<MarketSeedPlanImportResult>("/api/exchange/market/plans/csv", { method: "POST", body: form })
 };

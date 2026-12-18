@@ -3,6 +3,16 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+# Journal source for map starts/stops (map-instance-history.sh); a caller
+# that already set one (the autoscaler) keeps it.
+export DUNE_MAP_EVENT_SOURCE="${DUNE_MAP_EVENT_SOURCE:-Deep Desert}"
+
+# POSTGRES_PORT and DUNE_PSQL_TRANSPORT from here configure the Postgres seam.
+[ -f .env ] && . runtime/scripts/read-settings.sh .env
+
+# shellcheck source=runtime/scripts/lib/postgres.sh
+source runtime/scripts/lib/postgres.sh
+
 OVERRIDE_FILE="${DUNE_DEEPDESERT_OVERRIDE_FILE:-runtime/generated/director-deepdesert-dual.ini}"
 
 usage() {
@@ -10,7 +20,7 @@ usage() {
 Usage:
   dune deepdesert layout status
   dune deepdesert layout configured
-  dune deepdesert layout set <1|2|3> [--third-role <pve|pvp>] [--yes] [--force]
+  dune deepdesert layout set <1|2|3> [--single-role <pve|pvp> | --third-role <pve|pvp>] [--from-count <1|2|3>] [--yes] [--force]
   dune deepdesert layout repair
   dune deepdesert dual status
   dune deepdesert dual configured
@@ -44,7 +54,9 @@ dual_configured() {
 }
 
 require_postgres() {
-  if ! docker ps --format '{{.Names}}' 2>/dev/null | grep -qx dune-postgres; then
+  # Read the whole listing. Exiting on the first match can interrupt Docker's
+  # output and make a successful match fail under pipefail.
+  if ! docker ps --format '{{.Names}}' 2>/dev/null | grep -Fx dune-postgres >/dev/null; then
     echo "dune-postgres is not running."
     exit 1
   fi
@@ -55,14 +67,6 @@ confirm() {
   [ "${ASSUME_YES:-0}" = "1" ] && return 0
   read -r -p "$prompt [y/N]: " answer
   case "$answer" in y|Y|yes|YES) return 0 ;; *) return 1 ;; esac
-}
-
-psql() {
-  docker exec dune-postgres psql -U postgres -d dune "$@"
-}
-
-psql_value() {
-  docker exec dune-postgres psql -U postgres -d dune -At -c "$1"
 }
 
 deepdesert_mode() {
@@ -90,13 +94,13 @@ clear_stale_deepdesert_assignments() {
     # A live process owns its assignment and must remain untouched. Remove an
     # exited container through the normal lifecycle path; if Docker no longer
     # has the container at all, clear only the orphaned database assignment.
-    if docker ps --format '{{.Names}}' | grep -qx "$container"; then
+    if docker ps --format '{{.Names}}' | grep -Fx "$container" >/dev/null; then
       continue
-    elif docker ps -a --format '{{.Names}}' | grep -qx "$container"; then
+    elif docker ps -a --format '{{.Names}}' | grep -Fx "$container" >/dev/null; then
       runtime/scripts/despawn-server.sh "$partition_id" --force >/dev/null
     else
       echo "Clearing stale Deep Desert assignment for dormant partition $partition_id."
-      psql -v ON_ERROR_STOP=1 -c "
+      dune_psql -v ON_ERROR_STOP=1 -c "
 begin;
 update dune.world_partition
 set server_id = null
@@ -114,7 +118,7 @@ commit;
 }
 
 restart_director_if_running() {
-  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx dune-director; then
+  if docker ps --format '{{.Names}}' 2>/dev/null | grep -Fx dune-director >/dev/null; then
     echo "Reloading dune-director so DeepDesert_1 config changes take effect..."
     # Deep Desert instances are recycled below and therefore register with the
     # replacement Director themselves. Do not use restart-director.sh here: its
@@ -128,7 +132,7 @@ restart_director_if_running() {
 }
 
 restart_overmap_if_running() {
-  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx dune-server-overmap; then
+  if docker ps --format '{{.Names}}' 2>/dev/null | grep -Fx dune-server-overmap >/dev/null; then
     echo "Restarting Overland so Kanly loads the updated Deep Desert PvP/PvE layout..."
     runtime/scripts/start-server-overmap.sh >/dev/null
     echo "Overland restarted. Hagga Basin was not restarted."
@@ -170,7 +174,7 @@ print(cfg.get("active_dimensions", ""))
 PY
 )"
   echo "=== DeepDesert_1 partitions ==="
-  psql -P pager=off -c "
+  dune_psql -P pager=off -c "
     select
       wp.dimension_index,
       wp.partition_id,
@@ -267,7 +271,7 @@ wait_for_deepdesert_partition_ready() {
     if [ "$ready" = "true" -o "$ready" = "t" ]; then
       return 0
     fi
-    if [ "$alive" != "true" -a "$alive" != "t" ] && ! docker ps --format '{{.Names}}' | grep -qx "dune-server-deepdesert-1-$partition_id"; then
+    if [ "$alive" != "true" -a "$alive" != "t" ] && ! docker ps --format '{{.Names}}' | grep -Fx "dune-server-deepdesert-1-$partition_id" >/dev/null; then
       return 1
     fi
     sleep 5
@@ -314,13 +318,13 @@ prime_changed_dynamic_deepdesert_roles() {
     # A stopped partition changing back to PvE will load the new role on its
     # next demand start and does not need to be started merely for this edit.
     if [ "$role_changed" = "1" ] && [ "$third_role" = "pve" ] \
-      && ! docker ps --format '{{.Names}}' | grep -qx "dune-server-deepdesert-1-$partition_id"; then
+      && ! docker ps --format '{{.Names}}' | grep -Fx "dune-server-deepdesert-1-$partition_id" >/dev/null; then
       continue
     fi
 
     container="dune-server-deepdesert-1-$partition_id"
     started_here=0
-    if docker ps --format '{{.Names}}' | grep -qx "$container"; then
+    if docker ps --format '{{.Names}}' | grep -Fx "$container" >/dev/null; then
       if [ "$role_changed" = "1" ]; then
         echo "Restarting changed Deep Desert partition $partition_id so its new role takes effect..."
         runtime/scripts/despawn-server.sh "$partition_id" --force >/dev/null
@@ -539,7 +543,7 @@ apply_partition_labels() {
   third="$(partition_id_for_dimension 2)"
   third_label="PvE 2"
   [ "$third_role" = "pvp" ] && third_label="PvP 2"
-  psql -v ON_ERROR_STOP=1 -c "
+  dune_psql -v ON_ERROR_STOP=1 -c "
 -- Labels are globally unique. Move every managed row through a partition-specific temporary label so
 -- reversing an existing PvP/PvE pair cannot hit a transient duplicate-key violation.
 update dune.world_partition
@@ -568,7 +572,7 @@ ensure_partitions() {
   fi
 
   echo "Ensuring DeepDesert_1 has $count managed dimension(s), using partition $primary as the template."
-  psql -v ON_ERROR_STOP=1 -c "
+  dune_psql -v ON_ERROR_STOP=1 -c "
 do \$\$
 declare
   next_id bigint;
@@ -854,17 +858,31 @@ remove_layout_dimensions() {
   for partition_id in "${removed_ids[@]}"; do
     python3 runtime/scripts/usersettings.py map-set Global global_pvp_enabled_partition_remove "$partition_id" >/dev/null 2>&1 || true
     python3 runtime/scripts/usersettings.py map-set Global global_pve_enabled_partition_remove "$partition_id" >/dev/null 2>&1 || true
-    psql -v ON_ERROR_STOP=1 -c "delete from dune.world_partition where partition_id = $partition_id and map = 'DeepDesert_1'; drop table if exists dune.event_log_p${partition_id};" >/dev/null
+    dune_psql -v ON_ERROR_STOP=1 -c "delete from dune.world_partition where partition_id = $partition_id and map = 'DeepDesert_1'; drop table if exists dune.event_log_p${partition_id};" >/dev/null
   done
   prune_sietch_dimension_config "$target" "${removed_ids[@]}"
 }
 
 set_layout() {
-  local target="$1" force="${2:-0}" third_role="${3:-pve}" current current_third_role
+  local target="$1" force="${2:-0}" third_role="${3:-pve}" single_role="${4:-}" from_count="${5:-}" current current_third_role primary
   [[ "$target" =~ ^[123]$ ]] || { echo "Deep Desert instance count must be 1, 2, or 3."; exit 2; }
   [[ "$third_role" =~ ^(pve|pvp)$ ]] || { echo "Third Deep Desert role must be pve or pvp."; exit 2; }
   require_postgres
   current="$(psql_value "select greatest(1, count(*)) from dune.world_partition where map = 'DeepDesert_1';" | tr -d '[:space:]')"
+  if [ -n "$from_count" ] && { [ "$from_count" != "$current" ] || [ "$from_count" != "$(configured_instance_count)" ]; }; then
+    echo "The Deep Desert layout changed or needs repair. Refresh the layout before saving." >&2
+    exit 1
+  fi
+  if [ -n "$single_role" ]; then
+    [[ "$target" = 1 && "$single_role" =~ ^(pve|pvp)$ ]] || { echo "Single role requires one instance and pve or pvp." >&2; exit 2; }
+    primary="$(primary_partition_id)"
+    [[ "$primary" =~ ^[1-9][0-9]*$ ]] || { echo "Primary Deep Desert partition unavailable." >&2; exit 1; }
+    if [ "$current" = 1 ]; then
+      ! dual_configured || { echo "Repair the managed multi-instance layout before changing roles." >&2; exit 1; }
+      python3 runtime/scripts/usersettings.py single-deepdesert-role "$primary" "$single_role"
+      return
+    fi
+  fi
   current_third_role="$(managed_third_role)"
   if [ "$target" = "$current" ] && { [ "$target" = "1" ] || { [ "$(configured_instance_count)" = "$target" ] && { [ "$target" != "3" ] || [ "$third_role" = "$current_third_role" ]; }; }; }; then
     echo "Deep Desert layout already has $target instance(s)."
@@ -895,6 +913,9 @@ set_layout() {
     fi
     remove_dual_usergame_selectors "$pvp" "$pve"
     restore_original_global_server_pve
+    if [ -n "$single_role" ]; then
+      python3 runtime/scripts/usersettings.py single-deepdesert-role "$primary" "$single_role"
+    fi
     [ -n "$primary" ] && runtime/scripts/sietches.sh set-display "$primary" "$original_display_name" >/dev/null
     write_single_director_override "$primary" "$original_display_name" "$original_global_server_pve"
     reset_single_sietch_dimension
@@ -1013,7 +1034,7 @@ disable_dual() {
   echo "Removing DeepDesert_1 extra dimensions/config..."
   while IFS='|' read -r partition_id dimension_index server_id connected_players; do
     [ -n "${partition_id:-}" ] || continue
-    psql -v ON_ERROR_STOP=1 -c "delete from dune.world_partition where partition_id = $partition_id and map = 'DeepDesert_1'; drop table if exists dune.event_log_p${partition_id};" >/dev/null
+    dune_psql -v ON_ERROR_STOP=1 -c "delete from dune.world_partition where partition_id = $partition_id and map = 'DeepDesert_1'; drop table if exists dune.event_log_p${partition_id};" >/dev/null
   done <<< "$rows"
   primary="$(primary_partition_id)"
   original_display_name="$(managed_primary_display_name)"
@@ -1042,8 +1063,8 @@ bootstrap_dual() {
   primary="$(primary_partition_id)"
   [ -n "$primary" ] || { echo "DeepDesert_1 dimension 0 not found."; exit 1; }
   container="dune-server-deepdesert-1-$primary"
-  if ! docker ps -a --format '{{.Names}}' | grep -qx "$container"; then
-    container="$(docker ps -a --format '{{.Names}}' | grep -E "^dune-server-deepdesert-1-${primary}$" | head -n1 || true)"
+  if ! docker ps -a --format '{{.Names}}' | grep -Fx "$container" >/dev/null; then
+    container="$(docker ps -a --format '{{.Names}}' | grep -Fx "$container" || true)"
   fi
   [ -n "$container" ] || { echo "No running dimension 0 DeepDesert_1 container found for partition $primary."; return 0; }
   echo "This removes only $container once. Survival_1 and Overmap are untouched."
@@ -1060,6 +1081,8 @@ case "$cmd" in
     ASSUME_YES=0
     FORCE=0
     THIRD_ROLE="pve"
+    SINGLE_ROLE=""
+    FROM_COUNT=""
     target=""
     if [ "$sub" = "set" ]; then
       target="${1:-}"
@@ -1069,6 +1092,12 @@ case "$cmd" in
       case "$1" in
         --yes|-y) ASSUME_YES=1; shift ;;
         --force) FORCE=1; shift ;;
+        --single-role)
+          [[ "${2:-}" =~ ^(pve|pvp)$ ]] || { echo "--single-role requires pve or pvp."; exit 2; }
+          SINGLE_ROLE="$2"; shift 2 ;;
+        --from-count)
+          [[ "${2:-}" =~ ^[123]$ ]] || { echo "--from-count requires 1, 2, or 3."; exit 2; }
+          FROM_COUNT="$2"; shift 2 ;;
         --third-role)
           [ "$#" -ge 2 ] || { echo "--third-role requires pve or pvp."; exit 2; }
           THIRD_ROLE="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')"
@@ -1087,7 +1116,12 @@ case "$cmd" in
           exit 1
         fi
         ;;
-      set) set_layout "$target" "$FORCE" "$THIRD_ROLE" ;;
+      set)
+        mkdir -p "$(dirname "$OVERRIDE_FILE")"
+        exec 9>"${OVERRIDE_FILE}.layout.lock"
+        flock -n 9 || { echo "Another Deep Desert layout change is running. Try again after it finishes." >&2; exit 1; }
+        (exec 9>&-; set_layout "$target" "$FORCE" "$THIRD_ROLE" "$SINGLE_ROLE" "$FROM_COUNT")
+        ;;
       repair)
         target="$(configured_instance_count)"
         if [ "$target" -le 1 ]; then

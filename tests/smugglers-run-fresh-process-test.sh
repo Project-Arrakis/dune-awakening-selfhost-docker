@@ -84,7 +84,7 @@ fi
 
 grep -q 'Fresh-process maps: immediate deallocation once empty' runtime/scripts/autoscaler.sh
 grep -q "printf '0\\\\n'" runtime/scripts/autoscaler.sh
-grep -q 'idle_seconds="$(idle_seconds_for_map "$map")"' runtime/scripts/autoscaler.sh
+grep -Fq 'idle_seconds="$(idle_seconds_for_map "$map" "$allow_override")"' runtime/scripts/autoscaler.sh
 grep -q 'if ! map_requires_fresh_process "$map"; then' runtime/scripts/autoscaler.sh
 grep -q 'runtime/scripts/despawn-server.sh "$partition_id"' runtime/scripts/autoscaler.sh
 grep -q 'const requiresFreshProcess = isFreshProcessMap(rowName);' \
@@ -101,7 +101,7 @@ grep -q "standard) map_filter=\"and fs.map not in ('CB_Overland_S_06', 'CB_Story
 grep -q 'forget_map_demand "$map"' runtime/scripts/autoscaler.sh
 grep -A14 '^reconcile_all()' runtime/scripts/map-modes.sh \
   | grep -q 'effective_mode_for_map'
-grep -q 'runtime/scripts/map-modes.sh is-always-on' \
+grep -q 'runtime/scripts/map-modes.sh always-on-maps' \
   runtime/scripts/publish-network-server-state-overrides.sh
 
 main_loop="$(sed -n '/^while true; do$/,/^done$/p' runtime/scripts/autoscaler.sh | tail -n 30)"

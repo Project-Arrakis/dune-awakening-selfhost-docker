@@ -12,7 +12,7 @@ REQUESTED_HOST_GID="${DUNE_HOST_GID:-}"
 CALLER_UID="$(id -u)"
 CALLER_GID="$(id -g)"
 
-[ -r .env ] && . ./.env
+[ -r .env ] && . runtime/scripts/read-settings.sh .env
 source "$SCRIPT_ROOT/runtime/scripts/host-paths.sh"
 
 OWNER_UID="$(stat -c '%u' .)"
@@ -66,6 +66,7 @@ CONTROL_PATHS=(
   runtime/logs
   runtime/backups
   runtime/secrets
+  runtime/system-backup
   runtime/addons
   runtime/container
   runtime/text-router

@@ -32,8 +32,11 @@ import sys
 import tempfile
 import unittest
 from base64 import b64encode
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -72,6 +75,55 @@ class GameFieldOverridePrecedenceTests(ProfilePathTestCase):
     """UserGame.ini's Global -> Map -> Partition chain."""
 
     FIELD_ID = "default_reconnect_grace_period_seconds"
+
+    def test_spice_addiction_modifier_warns_about_food_and_the_third_ability_slot(self):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.assertEqual(usersettings.metadata(), 0)
+        payload = json.loads(output.getvalue())
+
+        for scope in ("game", "partition"):
+            with self.subTest(scope=scope):
+                field = next(row for row in payload[scope] if row["id"] == "spice_addiction_enabled")
+                self.assertEqual((field["key"], field["type"], field["default"]), ("m_bIsSpiceAddictionEnabled", "boolean", "True"))
+                self.assertEqual(
+                    field["description"],
+                    "Turning this off prevents players from eating spiced food and disables the third ability slot.",
+                )
+
+    def test_concurrent_usergame_and_spice_saves_keep_both_changes(self):
+        usersettings.write_profile(usersettings.empty_profile())
+        read_profile = usersettings.read_profile
+        first_read = Event()
+        second_read = Event()
+
+        def read_with_overlap():
+            profile = read_profile()
+            if first_read.is_set():
+                second_read.set()
+            else:
+                first_read.set()
+                # Without a lock the second save reads the old profile here.
+                second_read.wait(timeout=0.25)
+            return profile
+
+        with patch.object(usersettings, "read_profile", read_with_overlap):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                game = pool.submit(
+                    usersettings.bulk_save, "global", MAP_NAME, "",
+                    _encode_bulk_save_payload({"global_harvest_amount_multiplier": "2.5"}),
+                )
+                self.assertTrue(first_read.wait(timeout=5))
+                spice = pool.submit(
+                    usersettings.bulk_save, "global", MAP_NAME, "",
+                    _encode_bulk_save_payload({"spice_prime_rate_seconds": "120"}),
+                )
+                self.assertEqual(game.result(timeout=5), 0)
+                self.assertEqual(spice.result(timeout=5), 0)
+
+        values = usersettings.profile_global_values(read_profile())
+        self.assertEqual(float(values["global_harvest_amount_multiplier"]), 2.5)
+        self.assertEqual(float(values["spice_prime_rate_seconds"]), 120)
 
     def _spec(self):
         return usersettings.MAP_FIELDS[self.FIELD_ID]
@@ -214,6 +266,7 @@ class GameFieldOverridePrecedenceTests(ProfilePathTestCase):
             "PlayerShieldDamageAbsorptionMultiplier": "1.000000",
             "NPCShieldDamageAbsorptionMultiplier": "1.000000",
             "HeatBuildupRate": "1.000000",
+            "ColdBuildupRate": "1.000000",
             "ThirstMultiplier": "1.000000",
             "DropEquipmentOnDeath": "Default",
             "bAllowDynamicBuildingDamage": "True",
@@ -227,6 +280,7 @@ class GameFieldOverridePrecedenceTests(ProfilePathTestCase):
             "LandsraadFactionStandingMultiplier": "1.000000",
             "bLandsraadDisableDecreeRerollLimit": "False",
             "FiefdomLimit": "3",
+            "bOverrideFiefdomMapLimits": "False",
             "BuildingPieceLimitMultiplier": "1.000000",
             "bBuildingInfiniteStability": "False",
             "BaseBackupToolTimeRestriction": "16.000000",
@@ -248,6 +302,7 @@ class GameFieldOverridePrecedenceTests(ProfilePathTestCase):
         self.assertEqual((fields["gathering_amount"]["minimum"], fields["gathering_amount"]["maximum"]), (0.1, 10.0))
         self.assertEqual((fields["crafting_time_multiplier"]["minimum"], fields["crafting_time_multiplier"]["maximum"]), (0.0, 5.0))
         self.assertEqual(fields["fiefdom_limit"]["type"], "integer")
+
         self.assertEqual((fields["fiefdom_limit"]["minimum"], fields["fiefdom_limit"]["maximum"]), (0, 10))
         self.assertEqual(
             (fields["building_piece_limit_multiplier"]["minimum"], fields["building_piece_limit_multiplier"]["maximum"]),
@@ -260,6 +315,30 @@ class GameFieldOverridePrecedenceTests(ProfilePathTestCase):
             ),
             (0.1, 10.0),
         )
+
+    def test_cold_buildup_help_says_zero_also_stops_frostbite(self):
+        text = usersettings.FIELD_DESCRIPTIONS["cold_buildup_rate"]
+        self.assertIn("Set to 0 to disable cold buildup", text)
+        self.assertIn("frostbite", text.lower())
+        self.assertIn("fatal", text.lower())
+
+    def test_blood_and_ice_fields_are_gated_and_preserve_configured_fief_limits(self):
+        profile = usersettings.empty_profile()
+        with patch.object(usersettings, "blood_and_ice_settings_supported", return_value=False):
+            self.assertNotIn("cold_buildup_rate", usersettings.enabled_server_custom_fields())
+            self.assertNotIn("override_fiefdom_map_limits", usersettings.enabled_server_custom_fields())
+        with patch.object(usersettings, "blood_and_ice_settings_supported", return_value=True):
+            self.assertIn("cold_buildup_rate", usersettings.enabled_server_custom_fields())
+            self.assertEqual(usersettings.SERVER_CUSTOM_NUMERIC_BOUNDS["cold_buildup_rate"], (0, 10))
+
+            def values():
+                return usersettings.server_custom_values(profile, MAP_NAME, include_materialized=False)
+
+            self.assertEqual(values()["override_fiefdom_map_limits"], "False")
+            usersettings.set_profile_field(profile, "server_custom_global", "", "", "fiefdom_limit", "8")
+            self.assertEqual(values()["override_fiefdom_map_limits"], "True")
+            usersettings.set_profile_field(profile, "server_custom_global", "", "", "override_fiefdom_map_limits", "False")
+            self.assertEqual(values()["override_fiefdom_map_limits"], "False")
 
     def test_server_custom_bulk_save_validates_and_canonicalizes_values(self):
         payload = {
@@ -354,7 +433,8 @@ class RetiredModifierAndCoriolisMetadataTests(ProfilePathTestCase):
         usersettings.migrate_legacy_base_backup_cooldown(profile)
         values = usersettings.server_custom_values(profile, MAP_NAME, include_materialized=False)
         self.assertEqual(values["base_backup_tool_time_restriction"], "2")
-        self.assertNotIn("m_BaseBackupToolTimeRestrictionInSeconds", usersettings.compiled_usergame_ini(profile, MAP_NAME))
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=7200", usersettings.compiled_usergame_ini(profile, MAP_NAME))
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=7200", usersettings.client_game_ini(profile, MAP_NAME))
 
         usersettings.write_profile(profile)
         saved = usersettings.PROFILE_PATH.read_text(encoding="utf-8")
@@ -382,6 +462,28 @@ class RetiredModifierAndCoriolisMetadataTests(ProfilePathTestCase):
         usersettings.migrate_legacy_base_backup_cooldown(profile)
         values = usersettings.server_custom_values(profile, MAP_NAME, include_materialized=False)
         self.assertEqual(values["base_backup_tool_time_restriction"], "3")
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=10800", usersettings.compiled_usergame_ini(profile, MAP_NAME))
+
+    def test_native_base_backup_cooldown_mirrors_only_explicit_scoped_values(self):
+        profile = usersettings.empty_profile()
+        self.assertNotIn("m_BaseBackupToolTimeRestrictionInSeconds", usersettings.compiled_usergame_ini(profile, MAP_NAME))
+        self.assertNotIn("m_BaseBackupToolTimeRestrictionInSeconds", usersettings.client_game_ini(profile, MAP_NAME))
+
+        section = usersettings.SERVER_CUSTOM_SETTINGS_SECTION
+        usersettings.profile_set_key(profile, "server_custom_global", section, "BaseBackupToolTimeRestriction", "0.2")
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=720", usersettings.compiled_usergame_ini(profile, MAP_NAME))
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=720", usersettings.client_game_ini(profile, MAP_NAME))
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=720", usersettings.client_game_ini(profile, ""))
+
+        usersettings.profile_set_key(profile, "server_custom_map", section, "BaseBackupToolTimeRestriction", "2", MAP_NAME)
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=7200", usersettings.compiled_usergame_ini(profile, MAP_NAME))
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=7200", usersettings.client_game_ini(profile, MAP_NAME))
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=720", usersettings.client_game_ini(profile, ""))
+
+        usersettings.profile_set_key(profile, "server_custom_partition", section, "BaseBackupToolTimeRestriction", "0.5", MAP_NAME, "3")
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=1800", usersettings.compiled_usergame_ini(profile, MAP_NAME, "3"))
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=1800", usersettings.client_game_ini(profile, MAP_NAME, "3"))
+        self.assertIn("m_BaseBackupToolTimeRestrictionInSeconds=7200", usersettings.client_game_ini(profile, MAP_NAME, "4"))
 
     def test_native_base_backup_cooldown_metadata_exposes_hours_and_minimum(self):
         output = io.StringIO()
@@ -394,6 +496,7 @@ class RetiredModifierAndCoriolisMetadataTests(ProfilePathTestCase):
         self.assertNotIn("base_backup_tool_time_restriction_seconds", game_ids)
         self.assertEqual(field["label"], "Base Reconstruction Cooldown (Hours)")
         self.assertEqual((field["minimum"], field["maximum"]), (0.2, None))
+        self.assertEqual(field["clientFile"], "Game.ini")
         self.assertIn("12 minutes", field["description"])
 
     def test_native_base_backup_cooldown_rejects_values_below_game_minimum(self):
@@ -405,6 +508,97 @@ class RetiredModifierAndCoriolisMetadataTests(ProfilePathTestCase):
                 _encode_bulk_save_payload({"base_backup_tool_time_restriction": "0"}),
             )
         self.assertFalse(usersettings.PROFILE_PATH.exists())
+
+    def test_coriolis_native_sections_and_defaults_for_multiplayer(self):
+        shared = "/Script/DuneSandbox.CoriolisStormConfig"
+        multiplayer = shared + "Multiplayer"
+        # DefaultGame.ini, dedicated server 2205802. Stage 3 onward omits "In".
+        expected = {
+            "m_bCoriolisAutoSpawnEnabled": (shared, "True"),
+            "m_bCoriolisTriggerShiftingSands": (shared, "False"),
+            "m_CoriolisSpawnWarningsDurationInHours": (multiplayer, "6"),
+            "m_CoriolisStage1DurationInSeconds": (multiplayer, "32400.000000"),
+            "m_CoriolisStage2DurationInSeconds": (multiplayer, "3540.000000"),
+            "m_CoriolisStage3DurationSeconds": (multiplayer, "60.000000"),
+            "m_CoriolisStage4DurationSeconds": (multiplayer, "60.000000"),
+            "m_CoriolisStage5DurationSeconds": (multiplayer, "1740.000000"),
+            "m_CoriolisSandstormSpawnPreventionSeconds": (multiplayer, "600.000000"),
+            "m_bCoriolisDoesDamage": (multiplayer, "False"),
+            "m_CoriolisLightDamage": (multiplayer, "5.000000"),
+            "m_CoriolisHeavyDamage": (multiplayer, "5000.000000"),
+        }
+        output = io.StringIO()
+        with redirect_stdout(output):
+            usersettings.metadata()
+        metadata = json.loads(output.getvalue())
+        for group in ("game", "partition"):
+            fields = [f for f in metadata[group] if f.get("key") in expected]
+            self.assertEqual({f["key"]: (f["section"], f["default"]) for f in fields}, expected)
+        overrides = {key: ("False" if default == "True" else "True" if default == "False" else "12")
+                     for key, (_, default) in expected.items()}
+        legacy = "[Global:/Script/DuneSandbox.SandStormConfig]\n"
+        legacy += "\n".join(f"{key}={value}" for key, value in overrides.items())
+        profile = usersettings.parse_profile_text(legacy)
+        path = usersettings.PROFILE_PATH.parent / "UserGame.ini"
+        usersettings.write_compiled_usergame(path, profile, "DeepDesert_1", "8")
+        for key, value in overrides.items():
+            self.assertEqual(usersettings.read_ini_value(path, expected[key][0], key), value)
+            self.assertIsNone(usersettings.read_ini_value(path, "/Script/DuneSandbox.SandStormConfig", key))
+        self.assertNotIn("CoriolisStormConfigSingleplayer", path.read_text())
+
+    def test_legacy_coriolis_migration_preserves_scope_and_unmanaged_settings(self):
+        old = "/Script/DuneSandbox.SandStormConfig"
+        new = "/Script/DuneSandbox.CoriolisStormConfig"
+        original = f"""[Global:{new}]
+m_bCoriolisTriggerShiftingSands=True
+[Global:{old}]
+; Keep this comment
+m_bCoriolisTriggerShiftingSands=False
+m_bAutoSpawnEnabled=False
+m_CustomWeatherSetting=75
+[Map:DeepDesert_1:{old}]
+m_bCoriolisTriggerShiftingSands=True
+m_bCoriolisTriggerShiftingSands=False
+m_bCoriolisDoesDamage=True
+[Map:DeepDesert_1:{new}Multiplayer]
+m_bCoriolisDoesDamage=False
+m_TotemShortCircuitTimeAfterCoriolis=250
+[Partition:DeepDesert_1:8:{old}]
+m_bCoriolisDoesDamage=True
+[Global:{new}Singleplayer]
+m_bCoriolisDoesDamage=False
+[Engine:{old}]
+m_bCoriolisAutoSpawnEnabled=False
+"""
+        usersettings.PROFILE_PATH.write_text(original)
+        profile = usersettings.read_profile()
+        self.assertEqual(usersettings.PROFILE_PATH.read_text(), original)
+        self.assertEqual(usersettings.profile_global_values(profile)["coriolis_trigger_shifting_sands"], "True")
+        values = usersettings.profile_map_values(profile, "DeepDesert_1")
+        self.assertEqual(values["coriolis_trigger_shifting_sands"], "False")
+        self.assertEqual(values["coriolis_does_damage"], "False")
+        self.assertEqual(usersettings.profile_partition_values(profile, "DeepDesert_1", "8")["coriolis_does_damage"], "True")
+        usersettings.write_profile(profile)
+        migrated = usersettings.PROFILE_PATH.read_text()
+        for line in ("; Keep this comment", "m_bAutoSpawnEnabled=False", "m_CustomWeatherSetting=75",
+                     "m_TotemShortCircuitTimeAfterCoriolis=250", f"[Global:{new}Singleplayer]",
+                     f"[Engine:{old}]", "m_bCoriolisAutoSpawnEnabled=False"):
+            self.assertIn(line, migrated)
+        usersettings.write_profile(usersettings.read_profile())
+        self.assertEqual(usersettings.PROFILE_PATH.read_text(), migrated)
+        usersettings.bulk_save("partition", "DeepDesert_1", "8", _encode_bulk_save_payload({"coriolis_does_damage": "False"}))
+        self.assertNotIn("m_bCoriolisDoesDamage=True", usersettings.PROFILE_PATH.read_text())
+
+    def test_coriolis_advanced_import_keeps_wipe_independent_of_shifting_and_damage(self):
+        content = ("[/Script/DuneSandbox.SandStormConfig]\nm_bCoriolisTriggerShiftingSands=True\n"
+                   "[/Script/DuneSandbox.CoriolisSubsystem]\nm_bIsDbWipeEnabled=False\n")
+        usersettings.profile_game_write_encoded(b64encode(content.encode()).decode())
+        profile = usersettings.read_profile()
+        ini = usersettings.compiled_usergame_ini(profile, "DeepDesert_1", "8")
+        self.assertIn("[/Script/DuneSandbox.CoriolisStormConfig]\nm_bCoriolisTriggerShiftingSands=True", ini)
+        self.assertEqual(ini.count("m_bIsDbWipeEnabled=False"), 2)
+        self.assertNotIn("m_bCoriolisDoesDamage=", ini)
+        self.assertNotIn("m_bCoriolisTriggerShiftingSands", usersettings.client_game_ini(profile, "DeepDesert_1", "8"))
 
     def test_coriolis_restart_metadata_names_its_map_process_scope(self):
         output = io.StringIO()
@@ -510,25 +704,6 @@ class RetiredModifierAndCoriolisMetadataTests(ProfilePathTestCase):
         rendered = usersettings.compiled_usergame_ini(profile, MAP_NAME)
         self.assertIn("m_CycleStartHour=22", rendered)
         self.assertIn("m_CycleStartMinute=30", rendered)
-
-    def test_landsraad_coriolis_offset_is_exposed_and_kept_on_one_data_line(self):
-        field = usersettings.LANDSRAAD_DATA_FIELDS["landsraad_voting_start_before_coriolis_seconds"]
-        self.assertEqual(field[:2], ("m_VotingPeriodStartBeforeCoriolisCycleInSec", "118800"))
-        self.assertIn("m_VotingPeriodStartBeforeCoriolisCycleInSec=118800", usersettings.LANDSRAAD_DATA_TEMPLATE)
-
-        profile = usersettings.empty_profile()
-        usersettings.set_profile_field(
-            profile,
-            "global",
-            "",
-            "",
-            "landsraad_voting_start_before_coriolis_seconds",
-            "122400",
-        )
-        rendered = usersettings.compiled_usergame_ini(profile, MAP_NAME)
-        data_lines = [line for line in rendered.splitlines() if line.startswith("Data=(")]
-        self.assertEqual(len(data_lines), 1)
-        self.assertIn("m_VotingPeriodStartBeforeCoriolisCycleInSec=122400", data_lines[0])
 
     def test_legacy_dunegamemode_cycle_and_wipe_fields_are_hidden_behind_coriolis(self):
         output = io.StringIO()
@@ -753,9 +928,153 @@ class ClientGameIniAllowlistTests(ProfilePathTestCase):
                 continue
             if field_id == "building_restriction_limits_enabled":
                 key = "m_bBuildingRestrictionLimitsEnabled"
+            elif field_id == "base_backup_tool_time_restriction":
+                key = "m_BaseBackupToolTimeRestrictionInSeconds"
             else:
                 _section, key, _default = usersettings.MAP_FIELDS[field_id]
             self.assertNotIn(f"{key}=", rendered)
+
+
+class LandsraadDedicatedSettingsTests(ProfilePathTestCase):
+    def native_data(self):
+        fixture = Path(__file__).resolve().parents[1] / "tests/fixtures/landsraad-2156652.ini"
+        return next(line.split("=", 1)[1] for line in fixture.read_text().splitlines() if line.startswith("DedicatedServerData="))
+
+    def test_independent_cycle_and_linked_schedule_survive_real_materialization(self):
+        root = Path(self._tmpdir.name)
+        marker = root / "restart"
+        with patch.object(usersettings, "LANDSRAAD_RESTART_MARKER_PATH", marker):
+            usersettings.bulk_save("global", "", "", _encode_bulk_save_payload({
+                "landsraad_cycle_duration_seconds": "864000",
+                "landsraad_voting_period_seconds": "117900",
+                "landsraad_suspended_period_seconds": "720",
+                "coriolis_cycle_duration_days": "9",
+            }))
+            self.assertTrue(marker.exists())
+            profile = usersettings.read_profile()
+            values = usersettings.profile_global_values(profile)
+            self.assertEqual(values["landsraad_cycle_duration_seconds"], "864000")
+            self.assertEqual(values["landsraad_follow_coriolis"], "False")
+            for name, partition in (("Overmap", "2"), ("DeepDesert_1", "8"), ("Survival_1", "1")):
+                saved = root / name / "Saved"
+                usersettings.materialize(name, str(saved), partition)
+                custom = (saved / "Config/LinuxServer/ServerCustomSettings.ini").read_text()
+                self.assertIn("m_LandsraadCycleDurationInHoursDedicatedServer=240", custom)
+                game = (saved / "UserSettings/UserGame.ini").read_text()
+                self.assertIn("m_CycleDurationInDays=9", game)
+                self.assertIn("bUseCoriolisReferenceDate=False", game)
+                self.assertIn("m_LandsraadVotingPeriodDurationInSec=117900", game)
+                self.assertIn("m_LandsraadSuspendedPeriodDurationInSeconds=720", game)
+                self.assertNotIn("m_LandsraadCycleDuration", game)
+                self.assertNotIn("m_VotingPeriodStartBeforeCoriolisCycleInSec", game)
+            usersettings.bulk_save("global", "", "", _encode_bulk_save_payload({"landsraad_follow_coriolis": "True"}))
+            linked = usersettings.read_profile()
+            self.assertIn("bUseCoriolisReferenceDate=True", usersettings.compiled_usergame_ini(linked, "Overmap"))
+            self.assertEqual(usersettings.landsraad_hours(linked), "240")
+
+    def test_legacy_schedule_converts_without_losing_native_members(self):
+        for key in ("DedicatedServerData", "Data"):
+            old = ('(m_LandsraadCycleDurationInSeconds=864000,m_VotingPeriodStartBeforeCoriolisCycleInSec=122400,'
+                   'bUseCoriolisReferenceDate=True,m_LandsraadVotingPeriodDurationInSec=118500,'
+                   'm_LandsraadSuspendedPeriodDurationInSeconds=300,Future=(A="a,b",B=2))')
+            profile = usersettings.parse_profile_text(f"[Global:{usersettings.LANDSRAAD_SETTINGS_SECTION}]\n{key}={old}\n")
+            for field in (None, "landsraad_task_goal_amount"):
+                if field:
+                    usersettings.set_profile_field(profile, "global", "", "", field, "120")
+                    profile = usersettings.parse_profile_text(usersettings.serialize_profile(profile))
+                data = usersettings.compiled_usergame_ini(profile, "Overmap")
+                self.assertIn('Future=(A="a,b",B=2)', data)
+                self.assertIn("m_LandsraadVotingPeriodDurationInSec=122100", data)
+                self.assertIn("bUseCoriolisReferenceDate=False", data)
+                self.assertNotIn("m_VotingPeriodStartBeforeCoriolis", data)
+                self.assertNotIn("m_LandsraadCycleDurationInSeconds", data)
+                self.assertEqual(usersettings.landsraad_schedule(profile)[1], "240")
+
+    def test_injected_defaults_and_old_offsets_do_not_override_native_timers(self):
+        data = "(m_LandsraadCycleDurationInSeconds=604800,m_VotingPeriodStartBeforeCoriolisCycleInSec=118800)"
+        profile = usersettings.parse_profile_text(f"[Global:{usersettings.LANDSRAAD_SETTINGS_SECTION}]\nData={data}\n")
+        self.assertEqual(usersettings.profile_global_values(profile)["landsraad_follow_coriolis"], "True")
+        self.assertIsNone(usersettings.landsraad_schedule(profile)[1])
+        saved = Path(self._tmpdir.name) / "Saved"
+        path = saved / "Config/LinuxServer/ServerCustomSettings.ini"
+        path.parent.mkdir(parents=True)
+        path.write_text("[/Script/DuneSandbox.UserServerCustomSettings]\nm_LandsraadCycleDurationInHoursDedicatedServer=264\nKeepMe=Yes\n")
+        usersettings.write_server_custom_settings(saved, profile, "Overmap")
+        self.assertIn("m_LandsraadCycleDurationInHoursDedicatedServer=264", path.read_text())
+        self.assertIn("KeepMe=Yes", path.read_text())
+        data = "(m_LandsraadCycleDurationInSeconds=864000,m_VotingPeriodStartBeforeCoriolisCycleInSec=122400,m_LandsraadVotingPeriodDurationInSec=900)"
+        clean, hours = usersettings.native_landsraad_data(data, "264")
+        self.assertEqual(hours, "264")
+        self.assertEqual(clean, "(m_LandsraadVotingPeriodDurationInSec=900)")
+
+    def test_invalid_schedule_is_rejected_before_saving(self):
+        for changes in ({"landsraad_cycle_duration_seconds": "604801"},
+                        {"landsraad_cycle_duration_seconds": "864000", "landsraad_follow_coriolis": "True"},
+                        {"landsraad_cycle_duration_seconds": "172800", "landsraad_voting_period_seconds": "172500"}):
+            with self.assertRaises(SystemExit):
+                usersettings.bulk_save("global", "", "", _encode_bulk_save_payload(changes))
+        self.assertFalse(usersettings.PROFILE_PATH.exists())
+
+    def test_abandon_cooldown_bulk_save_targets_native_struct_and_survives_reload(self):
+        marker = usersettings.LANDSRAAD_RESTART_MARKER_PATH
+        usersettings.LANDSRAAD_RESTART_MARKER_PATH = Path(self._tmpdir.name) / "restart-required"
+        try:
+            usersettings.bulk_save("global", "", "", _encode_bulk_save_payload({"landsraad_contract_abandon_cooldown_seconds": "1"}))
+            profile = usersettings.read_profile()
+            self.assertEqual(usersettings.profile_global_values(profile)["landsraad_contract_abandon_cooldown_seconds"], "1")
+            self.assertTrue(usersettings.LANDSRAAD_RESTART_MARKER_PATH.exists())
+            for map_name in ("Survival_1", "DeepDesert_1", "Arrakeen"):
+                lines = usersettings.compiled_usergame_ini(profile, map_name).splitlines()
+                dedicated = [line for line in lines if line.startswith("DedicatedServerData=")]
+                self.assertEqual(len(dedicated), 1)
+                self.assertIn("m_LandsraadContractsAbandonCooldownSeconds=1,", dedicated[0])
+                self.assertFalse(any(line.startswith("Data=") for line in lines))
+        finally:
+            usersettings.LANDSRAAD_RESTART_MARKER_PATH = marker
+
+    def test_native_advanced_struct_is_edited_without_replacing_other_members(self):
+        native = self.native_data()
+        profile = usersettings.parse_profile_text(f"[Global:{usersettings.LANDSRAAD_SETTINGS_SECTION}]\nDedicatedServerData={native}\nData=(m_LandsraadContractsAbandonCooldownSeconds=99)\n")
+        self.assertEqual(usersettings.profile_global_values(profile)["landsraad_contract_abandon_cooldown_seconds"], "3600")
+        usersettings.set_profile_field(profile, "global", "", "", "landsraad_contract_abandon_cooldown_seconds", "1")
+        result = usersettings.landsraad_data_override(profile, "global")
+        expected = usersettings.unreal_struct_values(native)
+        expected["m_LandsraadContractsAbandonCooldownSeconds"] = "1"
+        self.assertEqual(usersettings.unreal_struct_values(result), expected)
+        self.assertIsNone(usersettings.profile_get_key(profile, "global", usersettings.LANDSRAAD_SETTINGS_SECTION, "Data"))
+
+    def test_legacy_console_struct_keeps_custom_members_and_compiles_under_native_key(self):
+        legacy = '(m_LandsraadContractsAbandonCooldownSeconds=7,FutureMember=(Path="custom,a",Values=(1,2)),m_TaskGoalAmount=12345)'
+        profile = usersettings.parse_profile_text(f"[Global:{usersettings.LANDSRAAD_SETTINGS_SECTION}]\nData={legacy}\n[Global:Other.Settings]\nData=keep\n")
+        self.assertEqual(usersettings.profile_global_values(profile)["landsraad_contract_abandon_cooldown_seconds"], "7")
+        rendered = usersettings.compiled_usergame_ini(profile, MAP_NAME)
+        self.assertIn(f"DedicatedServerData={legacy}", rendered)
+        self.assertIn("[Other.Settings]\nData=keep", rendered)
+        usersettings.set_profile_field(profile, "global", "", "", "landsraad_contract_abandon_cooldown_seconds", "1")
+        actual = usersettings.unreal_struct_values(usersettings.landsraad_data_override(profile, "global"))
+        expected = usersettings.unreal_struct_values(legacy)
+        expected["m_LandsraadContractsAbandonCooldownSeconds"] = "1"
+        self.assertEqual(actual, expected)
+
+    def test_new_override_and_display_defaults_match_packaged_dedicated_settings(self):
+        expected = usersettings.unreal_struct_values(self.native_data())
+        values = usersettings.profile_global_values(usersettings.empty_profile())
+        for field_id, (member, _default, *_rest) in usersettings.LANDSRAAD_DATA_FIELDS.items():
+            if member in expected:
+                self.assertEqual(values[field_id], expected[member], field_id)
+        profile = usersettings.empty_profile()
+        usersettings.set_profile_field(profile, "global", "", "", "landsraad_contract_abandon_cooldown_seconds", "1")
+        actual = usersettings.unreal_struct_values(usersettings.landsraad_data_override(profile, "global"))
+        expected["m_LandsraadContractsAbandonCooldownSeconds"] = "1"
+        for member, value in expected.items():
+            self.assertEqual(actual[member], value, member)
+        self.assertNotIn("DedicatedServerData=", usersettings.compiled_usergame_ini(usersettings.empty_profile(), MAP_NAME))
+
+    def test_more_specific_native_override_wins_over_legacy_global_struct(self):
+        profile = usersettings.parse_profile_text(f"[Global:{usersettings.LANDSRAAD_SETTINGS_SECTION}]\nData=(m_LandsraadContractsAbandonCooldownSeconds=7)\n[Map:{MAP_NAME}:{usersettings.LANDSRAAD_SETTINGS_SECTION}]\nDedicatedServerData=(m_LandsraadContractsAbandonCooldownSeconds=3)\n")
+        rendered = usersettings.compiled_usergame_ini(profile, MAP_NAME)
+        self.assertEqual(rendered.count("DedicatedServerData="), 1)
+        self.assertIn("DedicatedServerData=(m_LandsraadContractsAbandonCooldownSeconds=3)", rendered)
 
 
 class StakingExtensionArrayTests(ProfilePathTestCase):
@@ -802,6 +1121,38 @@ class StakingExtensionArrayTests(ProfilePathTestCase):
         for value in ("0", "nan", "604801"):
             with self.subTest(value=value), self.assertRaises(SystemExit):
                 usersettings.normalize_staking_extension_seconds(value)
+
+    def test_reported_advanced_override_rebuilds_both_ten_level_arrays(self):
+        lines = [f"[Global:{usersettings.BUILDING_SETTINGS_SECTION}]"]
+        for key in usersettings.STAKING_EXTENSION_FIELDS.values():
+            lines.append(f"{key}=1")
+            lines.extend(f"-{key}={60 * 2 ** level:.6f}" for level in range(10))
+        profile = usersettings.parse_profile_text("\n".join(lines))
+        rendered = usersettings.compiled_usergame_ini(profile, MAP_NAME).splitlines()
+        for key in usersettings.STAKING_EXTENSION_FIELDS.values():
+            self.assertEqual(rendered.count(f"!{key}=ClearArray"), 1)
+            self.assertEqual(rendered.count(f".{key}=1.000000"), 10)
+            self.assertFalse(any(line.startswith((f"-{key}=", f"{key}=", f"+{key}=")) for line in rendered))
+
+    def test_clearing_override_restores_inherited_array_and_exposes_clear_controls(self):
+        profile = usersettings.empty_profile()
+        usersettings.set_profile_field(profile, "global", "", "", self.FIELD_ID, "1")
+        usersettings.set_profile_field(profile, "map", MAP_NAME, "", self.FIELD_ID, "3")
+        usersettings.set_profile_field(profile, "map", MAP_NAME, "", self.FIELD_ID, "")
+        self.assert_complete_array(usersettings.compiled_usergame_ini(profile, MAP_NAME), "1.000000")
+        usersettings.set_profile_field(profile, "global", "", "", self.FIELD_ID, "")
+        self.assertNotIn(self.KEY, usersettings.compiled_usergame_ini(profile, MAP_NAME))
+        output = io.StringIO()
+        with redirect_stdout(output):
+            usersettings.metadata()
+        schema = json.loads(output.getvalue())
+        for scope in ("game", "partition"):
+            fields = {row["id"]: row for row in schema[scope]}
+            for field_id in usersettings.STAKING_EXTENSION_FIELDS:
+                field = fields[field_id]
+                self.assertIn("Cooldown (Seconds)", field["label"])
+                self.assertTrue(field["allowEmpty"])
+                self.assertEqual((field["minimum"], field["maximum"]), (0.1, 604800))
 
 
 class EngineFieldOverridePrecedenceTests(ProfilePathTestCase):

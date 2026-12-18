@@ -3,10 +3,13 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
-[ -f .env ] && . ./.env
-[ -r runtime/generated/battlegroup.env ] && . runtime/generated/battlegroup.env
+[ -f .env ] && . runtime/scripts/read-settings.sh .env
+[ -r runtime/generated/battlegroup.env ] && . runtime/scripts/read-settings.sh runtime/generated/battlegroup.env
 
 source runtime/scripts/runtime-env.sh
+# shellcheck source=runtime/scripts/lib/container-lifecycle.sh
+# A missing helper (a partial copy of the scripts) must never stop a stop.
+source runtime/scripts/lib/container-lifecycle.sh 2>/dev/null || dune_container_removal_hook() { :; }
 
 CLIENT_PORT_BASE="$(resolve_client_port_base)"
 IGW_PORT_BASE="$(resolve_igw_port_base)"
@@ -19,6 +22,7 @@ PARTITION_ID="${DUNE_SURVIVAL_PARTITION_ID:-1}"
 # make the refill queue treat a still-running map as safe to write.
 containers="$(docker ps -a --format '{{.Names}}')"
 if printf '%s\n' "$containers" | grep -qx dune-server-survival-1; then
+  dune_container_removal_hook dune-server-survival-1 stop-server-survival-1
   docker rm -f dune-server-survival-1 >/dev/null
 fi
 containers="$(docker ps -a --format '{{.Names}}')"

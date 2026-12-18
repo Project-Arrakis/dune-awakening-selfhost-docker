@@ -39,10 +39,12 @@ def function(name, next_name):
     return source[start:end].rstrip() + "\n"
 
 selected = [
-    function("director_map_max_parties", "map_requires_isolated_party_dimension"),
+    function("director_logs", "director_logs_available"),
+    function("director_map_integer_setting", "map_requires_isolated_party_dimension"),
     function("map_requires_isolated_party_dimension", "map_exists"),
     function("max_dimensions_for_map", "ensure_dynamic_instance_partitions"),
     function("ensure_dynamic_instance_partitions", "active_dimensions_for_map"),
+    function("handle_polar_world_demand", "handle_demand"),
     function("handle_demand", "handle_idle_row"),
     function("scan_travel_demand", "follow_director_travel_demand"),
 ]
@@ -54,11 +56,17 @@ cat >"$test_root/runtime/scripts/spawn-server.sh" <<'SH'
 printf '%s\n' "$1" >>"$SPAWN_LOG"
 SH
 chmod +x "$test_root/runtime/scripts/spawn-server.sh"
+cat >"$test_root/runtime/scripts/host-memory-safety.sh" <<'SH'
+#!/usr/bin/env bash
+[ "$*" = 'check-map-throttled PolarCap_1 71' ] && [ "$POLAR_MEMORY_OK" = 1 ]
+SH
+chmod +x "$test_root/runtime/scripts/host-memory-safety.sh"
 
 SPAWN_LOG="$test_root/spawns" POOL_LOG="$test_root/pools" TEST_ROOT="$test_root" bash <<'SH'
 set -euo pipefail
 cd "$TEST_ROOT"
 source "$TEST_ROOT/functions.sh"
+unset DIRECTOR_LOG_CACHE_FILE
 
 mkdir -p runtime/generated
 printf '{"maps":{}}\n' >runtime/generated/sietch-config.json
@@ -88,6 +96,12 @@ occupied_dimensions_for_map() { echo "$OCCUPIED"; }
 max_dimensions_for_map() { echo "$MAX_DIMENSIONS"; }
 ensure_dynamic_instance_partitions() { printf '%s|%s\n' "$1" "$2" >>"$POOL_LOG"; }
 map_uses_dedicated_scaling() { echo "$DEDICATED"; }
+polar_world_count() { echo "$POLAR_MAX"; }
+psql_value() {
+  if [[ "$1" == *"fs.connected_players, 0) < 40"* && "$1" == *"limit $POLAR_MAX"* ]]; then
+    printf '%s' "$POLAR_CANDIDATE"
+  fi
+}
 
 map_requires_isolated_party_dimension CB_Overland_S_06
 map_requires_isolated_party_dimension CB_Overland_S_07
@@ -139,6 +153,55 @@ OCCUPIED=1
 handle_demand CB_Overland_S_04 1 unrelated-request request
 [ ! -s "$SPAWN_LOG" ]
 
+# Polar Sink shares the available world even when the Director reports
+# ClassicalInstancing and a pre-upgrade catalog still marks it dedicated.
+: >"$POOL_LOG"
+export POLAR_MEMORY_OK=1
+POLAR_MAX=1
+POLAR_CANDIDATE=
+printf '\n[Server]\nPlayerHardCap=40\n' >>runtime/director/config/director_config.ini
+handle_demand PolarCap_1 1 polar-second-player request ClassicalInstancing
+[ ! -s "$SPAWN_LOG" ]
+[ ! -s "$POOL_LOG" ]
+ASSIGNED=0
+RUNNING=0
+POLAR_CANDIDATE=70
+handle_demand PolarCap_1 1 polar-first-player request ClassicalInstancing
+[ "$(cat "$SPAWN_LOG")" = "70" ]
+[ ! -s "$POOL_LOG" ]
+: >"$SPAWN_LOG"
+POLAR_MAX=2
+ASSIGNED=1
+RUNNING=1
+POLAR_CANDIDATE=
+handle_demand PolarCap_1 1 polar-world-has-room queue ClassicalInstancing
+[ ! -s "$SPAWN_LOG" ]
+POLAR_CANDIDATE=71
+RUNNING=2
+handle_demand PolarCap_1 1 polar-world-warming queue ClassicalInstancing
+[ ! -s "$SPAWN_LOG" ]
+RUNNING=1
+POLAR_MEMORY_OK=0
+handle_demand PolarCap_1 1 polar-reserve queue ClassicalInstancing
+[ ! -s "$SPAWN_LOG" ]
+POLAR_MEMORY_OK=1
+handle_demand PolarCap_1 5 polar-overflow queue ClassicalInstancing
+[ "$(cat "$SPAWN_LOG")" = "71" ]
+[ ! -s "$POOL_LOG" ]
+: >"$SPAWN_LOG"
+
+# The supplemental event map has no server-catalog entry (dedicatedScaling=0).
+# A cold registered instance must still spawn through the ordinary demand path.
+ASSIGNED=0
+RUNNING=0
+DEDICATED=0
+handle_demand CB_Halloween_Event_Shipwreck_01 1 event-request request ClassicalInstancing
+[ "$(cat "$SPAWN_LOG")" = "CB_Halloween_Event_Shipwreck_01" ]
+: >"$SPAWN_LOG"
+ASSIGNED=1
+RUNNING=1
+DEDICATED=1
+
 # Director-classified party instances scale even when the local Director
 # configuration does not carry a map-specific MaxParties override. This
 # covers the difficulty-selectable Testing Stations, Old Quarry, and story
@@ -150,7 +213,15 @@ for map in \
   CB_Ecolab_Bronze_Green_152 \
   CB_Ecolab_Bronze_Green_195 \
   CB_Dungeon_ThePit \
-  CB_Story_BanditFortress01; do
+  CB_Story_BanditFortress01 \
+  CB_Story_Hephaestus \
+  CB_Story_Ecolab_Carthag \
+  CB_Story_WaterFatManor \
+  CB_Arrakis_Generic_Sietch_Room \
+  CB_Arrakis_Story_Paranoid_PrayerRoom \
+  CB_Arrakis_Story_Glutton_DiningRoom \
+  CB_Story_DestroyedZanovar \
+  CB_Story_OrbitalMonitor; do
   : >"$SPAWN_LOG"
   : >"$POOL_LOG"
   handle_demand "$map" 1 "classical-$map" request ClassicalInstancing
@@ -190,7 +261,7 @@ diff -u <(printf '%s\n' \
   'CB_Dungeon_ThePit|1|request|ClassicalInstancing' \
   'DeepDesert_1|1|request|Dimension') "$SPAWN_LOG"
 
-grep -q 'docker logs --timestamps --since "$SINCE" dune-director' "$TEST_ROOT/functions.sh"
+grep -q 'director_logs --timestamps --since "$SINCE"' "$TEST_ROOT/functions.sh"
 SH
 
 python3 - <<'PY'

@@ -1,4 +1,5 @@
 import { Component, Suspense, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 const CHUNK_RELOAD_KEY = "dune-console:lazy-chunk-reload-at";
 const CHUNK_RELOAD_COOLDOWN_MS = 60_000;
@@ -7,6 +8,8 @@ type ReloadStorage = Pick<Storage, "getItem" | "setItem">;
 type LazyTabBoundaryProps = {
   children: ReactNode;
   label?: string;
+  // When set, a failed load also offers Close, so an overlay opened from a button is never stuck on screen.
+  onDismiss?: () => void;
   // Injection points keep reload/cooldown behavior testable without replacing
   // jsdom's non-configurable Location object. App callers use the defaults.
   reload?: () => void;
@@ -81,18 +84,30 @@ class LazyTabErrorBoundary extends Component<LazyTabBoundaryProps, LazyTabErrorB
           ? "The console may have been updated since this page was loaded. Refresh to load the current version."
           : "This section encountered an unexpected error. Refresh and try again."}</p>
         <button onClick={this.props.reload || browserReload}>Refresh Now</button>
+        {this.props.onDismiss && <button type="button" onClick={this.props.onDismiss}>Close</button>}
       </section>;
     }
     return this.props.children;
   }
 }
 
-export function LazyTabBoundary({ children, label = "Loading Section", reload, storage, now }: LazyTabBoundaryProps) {
-  return <LazyTabErrorBoundary label={label} reload={reload} storage={storage} now={now}>
+export function LazyTabBoundary({ children, label = "Loading Section", onDismiss, reload, storage, now }: LazyTabBoundaryProps) {
+  return <LazyTabErrorBoundary label={label} onDismiss={onDismiss} reload={reload} storage={storage} now={now}>
     <Suspense fallback={<section className="panel loading-panel tab-loading-panel"><span className="spinner" aria-hidden="true" /><strong className="loading-dots">{label}</strong></section>}>
       {children}
     </Suspense>
   </LazyTabErrorBoundary>;
+}
+
+// A themed header can be a containing block for fixed elements. Keep the
+// pending and recovery UI at the viewport edge without moving page content.
+export function LazyDialogBoundary({ "data-no-translate": noTranslate, ...props }: LazyTabBoundaryProps & { "data-no-translate"?: boolean }) {
+  return createPortal(
+    <div className="theme-launcher-status" data-no-translate={noTranslate || undefined}>
+      <LazyTabBoundary {...props} />
+    </div>,
+    document.body
+  );
 }
 
 export const lazyTabBoundaryInternals = Object.freeze({ CHUNK_RELOAD_KEY, CHUNK_RELOAD_COOLDOWN_MS });

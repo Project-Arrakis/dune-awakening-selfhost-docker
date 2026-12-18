@@ -51,6 +51,32 @@ export type RestartQueueResponse = {
   playersOnlineSupported: boolean;
 };
 
+export type RestartHistoryRow = {
+  id: string;
+  startedAt: string;
+  finishedAt: string;
+  durationSeconds: number;
+  scope: "battlegroup" | "map" | "service";
+  target: string;
+  map: string;
+  partitionId: string;
+  source: string;
+  reason: string;
+  result: "Succeeded" | "Failed";
+};
+
+export type RestartHistoryResponse = {
+  rows: RestartHistoryRow[];
+  lastBattlegroupRestart: RestartHistoryRow | null;
+};
+
+export type RestartHistoryPage = RestartHistoryResponse & {
+  total: number;
+  page: number;
+  pageSize: number;
+  canClear: boolean;
+};
+
 export type RestartQueueTarget = { partitionId?: string | number; map?: string };
 
 export type ServerStatusResponse = {
@@ -117,10 +143,39 @@ function immediateQuery(immediate?: boolean) {
   return immediate ? "?restartQueue=immediate" : "";
 }
 
+// sampledAt is when the command actually ran, which is what Home dates its
+// freshness line from -- a cache hit must not claim to be current.
+export type StatusStamp = { sampledAt?: string; fromCache?: boolean };
+export type StatusRead = { stdout: string; stderr?: string; exitCode?: number } & StatusStamp;
+
+function freshQuery(fresh?: boolean) {
+  return fresh ? "?fresh=1" : "";
+}
+
+export type DockerCleanupSchedule = {
+  enabled: boolean;
+  running: boolean;
+  canConfigure: boolean;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  lastStatus: "succeeded" | "failed" | null;
+};
+
 export const serverApi = {
-  status: () => api<ServerStatusResponse>("/api/server/status"),
+  // `fresh` bypasses the API's status cache. Required whenever the answer
+  // drives the restart lifecycle: a cached pre-restart snapshot would let
+  // isHomeActionComplete call a restart finished before it had started.
+  status: (opts?: { fresh?: boolean }) => api<ServerStatusResponse & StatusStamp>(`/api/server/status${freshQuery(opts?.fresh)}`),
   performance: () => api<PerformanceSnapshot>("/api/server/performance"),
-  readiness: () => api<{ stdout: string; stderr?: string; exitCode?: number }>("/api/server/readiness"),
+  restartHistory: () => api<RestartHistoryResponse>("/api/server/restart-history"),
+  restartHistoryPage: (scope: string, page: number, pageSize: number, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ scope, page: String(page), pageSize: String(pageSize) });
+    return api<RestartHistoryPage>(`/api/server/restart-history?${params}`, { signal });
+  },
+  clearRestartHistory: () => api<{ ok: boolean }>("/api/server/restart-history", {
+    method: "DELETE", body: JSON.stringify({ confirmation: "CLEAR RESTART HISTORY" })
+  }),
+  readiness: (opts?: { fresh?: boolean }) => api<StatusRead>(`/api/server/readiness${freshQuery(opts?.fresh)}`),
   ports: () => api<{ stdout: string }>("/api/server/ports"),
   services: () => api<{ stdout: string }>("/api/server/services"),
   doctor: () => api<{ stdout: string; stderr?: string; exitCode?: number }>("/api/server/doctor"),
@@ -129,13 +184,19 @@ export const serverApi = {
   // is answered before the container goes away; the caller then waits for the
   // Console to answer again rather than for a task result.
   reloadConsole: () => post<{ task: Task }>("/api/console/reload"),
-  cleanupDockerImages: () => post<{ task: Task }>("/api/server/storage/cleanup-images", { confirmation: "CLEAN OBSOLETE DUNE IMAGES" }),
+  cleanupDockerImages: () => post<{ task: Task }>("/api/server/storage/cleanup-images", { confirmation: "CLEAN UNUSED DOCKER IMAGES" }),
   cleanupDockerBuildCache: () => post<{ task: Task }>("/api/server/storage/cleanup-build-cache", { confirmation: "CLEAN DOCKER BUILD CACHE" }),
+  dockerCleanupSchedule: () => api<DockerCleanupSchedule>("/api/server/storage/cleanup-schedule"),
+  saveDockerCleanupSchedule: (enabled: boolean) => post<DockerCleanupSchedule>("/api/server/storage/cleanup-schedule", {
+    enabled,
+    ...(enabled ? { confirmation: "ENABLE AUTOMATIC DOCKER CLEANUP" } : {})
+  }),
   start: () => post<{ task: Task }>("/api/server/start"),
   stop: () => post<{ task: Task }>("/api/server/stop"),
   restart: (opts?: { immediate?: boolean }) => post<RestartDispatchResponse>(`/api/server/restart${immediateQuery(opts?.immediate)}`),
   restartService: (service: string, opts?: { immediate?: boolean }) => post<RestartDispatchResponse>(`/api/server/restart-service${immediateQuery(opts?.immediate)}`, { service }),
-  saveConfig: (body: { title?: string; mode?: "public" | "local" }) => post<{ task: Task }>("/api/server/config", body),
+  localIps: () => api<{ selected: string; addresses: { address: string; interface: string }[] }>("/api/server/local-ips"),
+  saveConfig: (body: { title?: string; mode?: "public" | "local"; localIp?: string }) => post<{ task: Task }>("/api/server/config", body),
   saveFuncomToken: (token: string) => post<{ task: Task }>("/api/server/funcom-token", { token }),
   checkFuncomToken: (since: string) => api<{ ok: boolean; mismatch: boolean; checkedSince: string; details?: string }>(`/api/server/funcom-token/check?since=${encodeURIComponent(since)}`),
   restartSchedule: () => api<{ stdout: string; stderr?: string; exitCode?: number }>("/api/server/restart-schedule"),
