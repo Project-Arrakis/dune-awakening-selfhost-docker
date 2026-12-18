@@ -1256,11 +1256,12 @@ function dockerPsNames() {
 
 // The action that lets this principal (session policy and, for a key, the key's scopes) into POST /api/give, or null: the route's
 // own action first, then each specific action a mode narrows to, then the delete mode's own action and its specific actions (fork
-// issue #1740; the gate cannot read the body, so it cannot tell a give from a delete). An explicit Deny of the route's own action
-// refuses at once. Getting in grants nothing: the handler asks for the action the mode, target and selection need, and for a
-// delete an explicit Deny of bases:unified-delete refuses it there.
+// issue #1740; the gate cannot read the body, so it cannot tell a give from a delete). Getting in grants nothing, and no Deny is
+// decided here: the handler asks for the action the mode, target and selection need, and refuses a give when bases:unified-give is
+// explicitly denied and a delete when bases:unified-delete is (fork issue #1744: a role that denies one must still use the other).
+// An explicit Deny that matches every candidate (a wildcard such as bases:*) leaves nothing that evaluates, so it still refuses here.
 function unifiedGiveEntryAction(session, key) {
-  if (!session || isExplicitlyDenied(session, GIVE_ROUTE_ACTION)) return null;
+  if (!session) return null;
   for (const candidate of [GIVE_ROUTE_ACTION, ...GIVE_ROUTE_ALTERNATIVE_ACTIONS, DELETE_ROUTE_ACTION, ...DELETE_ROUTE_ALTERNATIVE_ACTIONS]) {
     if (evaluate(session, candidate) && (!key || apiKeys.allows(key, candidate))) return candidate;
   }
@@ -1681,7 +1682,7 @@ async function handleApi(req, res, path) {
   // The unified give route lets in a principal with its own action or with one of the specific actions its modes narrow to
   // (fork issue #1738: a policy saved before the route existed must keep working on the pages that call it). The gate below then
   // checks that action; the specific action the mode needs is still required inside the handler (requireAction), and an
-  // explicit Deny of the route's own action still refuses (unifiedGiveEntryAction returns null, the route's own action is checked).
+  // explicit Deny of the mode's route action (bases:unified-give or, for a delete, bases:unified-delete) refuses inside the handler.
   if (action === GIVE_ROUTE_ACTION) action = unifiedGiveEntryAction(session, bearer?.key) || action;
   if (!action || !evaluate(session, action)) {
     return json(res, 403, { error: "Your account does not have permission to access this resource." });
@@ -8869,8 +8870,9 @@ async function directDbMutation(req, res, action, phrase, fn, meta = {}) {
 async function unifiedGiveRoute(req, res) {
   const request = parseUnifiedGiveRequest(await readJson(req));
   if (!request.ok) return json(res, 400, { supported: false, error: request.error, reason: request.error });
-  // A delete is refused when the operator denied the delete route's own action on purpose; any other way in does not override it.
-  if (request.mode === "delete" && isExplicitlyDenied(req.authSession, DELETE_ROUTE_ACTION)) {
+  // A mode is refused when the operator denied its route action on purpose (bases:unified-give for a give, fill or add,
+  // bases:unified-delete for a delete); any other way in does not override it, and a Deny of the other one does not apply.
+  if (isExplicitlyDenied(req.authSession, request.mode === "delete" ? DELETE_ROUTE_ACTION : GIVE_ROUTE_ACTION)) {
     return json(res, 403, { error: "Your account does not have permission to access this resource." });
   }
   if (!requireAction(req, res, request.action)) return;
