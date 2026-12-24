@@ -10,8 +10,9 @@ import {
   currentTotpStep, nextTotpCode, enroll,
 } from "../test-support/consoleHarness.js";
 
-// TOTP as an owner-initiated, opt-in control (issue #665): review
-// feedback was that forcing enrollment on every password login with no opt-out is a real adoption blocker. Enrollment moved
+// TOTP as an owner-initiated, opt-in control (issue #665): live-testing
+// feedback was that forcing enrollment on every
+// password login with no opt-out is a real adoption blocker. Enrollment moved
 // from automatic-on-login to POST /api/auth/2fa/enable (Settings -> Two-Factor
 // Authentication), and this file covers that route plus its counterpart,
 // POST /api/auth/2fa/disable -- there is no point offering an opt-in with no
@@ -228,7 +229,11 @@ describe("TOTP opt-in: enable and disable", { concurrency: 4 }, () => {
 
       // The acting session survives (it just proved fresh credentials);
       // the sibling, which never re-proved anything, does not.
-      const actorStill = await api(port, "/api/auth/state", { method: "GET", cookie: actor.cookie });
+      // #1787: it carries on under a new session id; the old cookie is dead.
+      const movedCookie = cookieFrom(disableRes);
+      assert.ok(movedCookie && movedCookie !== actor.cookie, "the acting session is re-issued");
+      assert.equal((await (await api(port, "/api/auth/state", { method: "GET", cookie: actor.cookie })).json()).authenticated, false, "the old cookie is dead");
+      const actorStill = await api(port, "/api/auth/state", { method: "GET", cookie: movedCookie });
       assert.equal((await actorStill.json()).authenticated, true, "the acting session survives its own disable call");
       const siblingStill = await api(port, "/api/auth/state", { method: "GET", cookie: sibling.cookie });
       assert.equal((await siblingStill.json()).authenticated, false, "a sibling password/TOTP session is revoked when 2FA is disabled");

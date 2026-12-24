@@ -58,6 +58,9 @@ import {
   researchLockError
 } from "./duneDb/researchLock.js";
 
+// How a result reports a caught error. A route passes its own `errorText` to
+// choose what the signed-in session is sent.
+const errorMessageOf = (error) => error.message;
 const MAX_INTEL_POINTS = 2779;
 const VITALITY_HEALTH_TIERS = [
   { level: 6, bonus: 15 },
@@ -2012,7 +2015,7 @@ const INTERNAL_GM_PLAYER_PAWN_ID = FUNCOM_GM_PERSONA.playerPawnId;
 // "Server".
 const SYSTEM_PERSONA_PAWN_IDS = [FUNCOM_GM_PERSONA, CARE_PACKAGE_SERVER_PERSONA, MESSAGE_OF_THE_DAY_PERSONA].map((persona) => persona.playerPawnId);
 
-export async function listPlayers(db, { status = "all", q = "", page = 0, pageSize = 50, sortColumn = "character_name", sortDirection = "asc", includeTotals = true, inactiveWeeks = null, bannedFlsIds = [], actorIds, includeShortFlsIds = false } = {}) {
+export async function listPlayers(db, { status = "all", q = "", page = 0, pageSize = 50, sortColumn = "character_name", sortDirection = "asc", includeTotals = true, inactiveWeeks = null, bannedFlsIds = [], onlyPlayerControllerId = null, actorIds, includeShortFlsIds = false } = {}) {
   if (!(await tableExists(db, "actors")) || !(await tableExists(db, "player_state"))) {
     return { ...unsupported("players", ["dune.actors", "dune.player_state"]), totalCount: 0, totalPlayers: 0 };
   }
@@ -2161,6 +2164,22 @@ export async function listPlayers(db, { status = "all", q = "", page = 0, pageSi
     const exactIdParameter = values.length;
     where += ` and (ps.character_name ilike $${fuzzySearchParameter} or ${rosterFlsId} ilike $${fuzzySearchParameter} or a.id::text = $${exactIdParameter} or a.owner_account_id::text = $${exactIdParameter})`;
   }
+  // Own-record scoping for the console's `player` IAM tier: the caller may only
+  // ever see the single player character linked
+  // to their own Discord account via `dune.discord_player_links`. Callers that
+  // don't need scoping (owner/admin/moderator sessions) pass null, leaving
+  // this filter a no-op -- identical to every other tier's existing behavior.
+  // Explicit null/undefined check,
+  // not truthiness -- player_controller_id = 0 is a real, distinct-from-NULL
+  // sentinel elsewhere in this schema (see the coalesce(...,0)/nullif(...,0)
+  // handling for it in this same file), so a bare `if (onlyPlayerControllerId)`
+  // would silently skip this own-record filter entirely for a controller id
+  // of 0, returning the caller's own-record query unfiltered against the
+  // whole roster instead of the empty/own-record result it's supposed to.
+  if (onlyPlayerControllerId !== null && onlyPlayerControllerId !== undefined) {
+    values.push(String(onlyPlayerControllerId));
+    where += ` and ps.player_controller_id::text = $${values.length}`;
+  }
   if (actorIds) {
     values.push(actorIds);
     where += ` and a.id = any($${values.length}::bigint[])`;
@@ -2254,6 +2273,8 @@ export async function listPlayers(db, { status = "all", q = "", page = 0, pageSi
     if (where === baseWhere && result.rows[0] && result.rows[0].actor_id !== null && result.rows[0].actor_id !== undefined) {
       totalsResult = { rows: [{ total_players: Number(result.rows[0].total_count || 0) }] };
     } else {
+      // A caller scoped to one player counts only that player, not the server.
+      const ownOnly = onlyPlayerControllerId !== null && onlyPlayerControllerId !== undefined;
       totalsResult = await db.query(`
         with player_rows as (
           select coalesce(nullif(ps.player_controller_id, 0), nullif(a.owner_account_id, 0), a.id) as dedupe_key
@@ -2261,10 +2282,10 @@ export async function listPlayers(db, { status = "all", q = "", page = 0, pageSi
           left join dune.player_state ps on ps.account_id = a.owner_account_id
           left join dune.accounts ac on ac.id = a.owner_account_id
           ${encryptedAccountsJoin}
-          where ${baseWhere}
+          where ${baseWhere}${ownOnly ? " and ps.player_controller_id::text = $1" : ""}
         )
         select count(distinct dedupe_key)::int as total_players
-        from player_rows`);
+        from player_rows`, ownOnly ? [String(onlyPlayerControllerId)] : []);
     }
   }
 
@@ -2653,7 +2674,35 @@ const GUILD_SORT_COLUMNS = {
   guild_id: { order: ["guild_id"] }
 };
 
-export async function listGuilds(db, { q = "", page = 0, pageSize = 50, sortColumn = "guild_name", sortDirection = "asc" } = {}) {
+// Resolves which guild (if any) a given player CONTROLLER id currently
+// belongs to -- used by the console's `player` IAM tier to scope
+// GET /api/guilds and GET /api/guilds/:id/members to the caller's own guild
+// (guild_members.player_id is the player controller id, not the pawn/actor id;
+// see resolveOwnPlayerScope in server.js). A player belongs to at most one
+// guild, matching this game's own design, so `limit 1` is correct here, not a
+// shortcut.
+export async function getPlayerGuildId(db, playerControllerId) {
+  const id = Number(playerControllerId);
+  if (!Number.isFinite(id) || id <= 0) return null;
+  if (!(await tableExists(db, "guild_members"))) return null;
+  // Resolved dynamically, not hardcoded to "player_id",
+  // matching guildMembers()'s own column-resolution a
+  // few lines down -- an install whose guild_members table names this column
+  // differently (player_controller_id/actor_id/account_id/player_pawn_id)
+  // would otherwise 500 on every own-guild-scoped request instead of the
+  // graceful "unsupported" this function's own tableExists() guard is
+  // supposed to provide.
+  const memberColumns = await columnsFor(db, "guild_members");
+  const memberPlayerColumn = firstExistingColumn(memberColumns, ["player_id", "player_controller_id", "actor_id", "account_id", "player_pawn_id"]);
+  if (!memberPlayerColumn) return null;
+  const result = await db.query(
+    `select guild_id::text as guild_id from dune.guild_members where ${quoteIdentifier(memberPlayerColumn)} = $1::bigint limit 1`,
+    [id]
+  );
+  return result.rows[0]?.guild_id || null;
+}
+
+export async function listGuilds(db, { q = "", page = 0, pageSize = 50, sortColumn = "guild_name", sortDirection = "asc", onlyGuildId = null } = {}) {
   if (!(await tableExists(db, "guilds"))) {
     return { ...unsupported("guilds", ["dune.guilds"]), totalCount: 0, totalGuilds: 0 };
   }
@@ -2687,6 +2736,12 @@ export async function listGuilds(db, { q = "", page = 0, pageSize = 50, sortColu
   if (q) {
     values.push(`%${q}%`);
     where += ` and g.${quoteIdentifier(guildNameColumn)} ilike $${values.length}`;
+  }
+  // Own-guild scoping for the console's `player` IAM tier -- mirrors
+  // listPlayers()'s onlyPlayerControllerId above.
+  if (onlyGuildId) {
+    values.push(String(onlyGuildId));
+    where += ` and g.${quoteIdentifier(guildIdColumn)}::text = $${values.length}`;
   }
   values.push(safePageSize, offset);
   const limitParamIndex = values.length - 1;
@@ -2722,7 +2777,10 @@ export async function listGuilds(db, { q = "", page = 0, pageSize = 50, sortColu
     ) paged on true
     order by ${pagedOrder}`, values);
 
-  const totalsResult = await db.query("select count(*)::int as total_guilds from dune.guilds");
+  // A caller scoped to one guild counts only that guild, not the server.
+  const totalsResult = onlyGuildId
+    ? await db.query(`select count(*)::int as total_guilds from dune.guilds g where g.${quoteIdentifier(guildIdColumn)}::text = $1`, [String(onlyGuildId)])
+    : await db.query("select count(*)::int as total_guilds from dune.guilds");
 
   const rows = result.rows
     .filter((row) => row.guild_id !== null && row.guild_id !== undefined)
@@ -3942,7 +4000,7 @@ export async function resetAllSpecializationKeystones(db, id) {
   });
 }
 
-export async function playerPosition(db, id) {
+export async function playerPosition(db, id, { errorText = errorMessageOf } = {}) {
   const actorId = intParam(id, "player id", 1);
   try {
     const result = await db.query(`
@@ -3974,7 +4032,7 @@ export async function playerPosition(db, id) {
       where id = $1 and transform is not null`, [actorId]);
     return { capabilities: { position: true }, position: result.rows[0] || null };
   } catch (error) {
-    return { capabilities: { position: false }, reason: "dune.actors transform composite columns were not available", error: error.message };
+    return { capabilities: { position: false }, reason: "dune.actors transform composite columns were not available", error: errorText(error) };
   }
 }
 
@@ -4153,7 +4211,7 @@ export async function liveMapPartitionRuntimeState(db, partitionId) {
   return { known: true, exists: true, alive: Boolean(result.rows[0].alive), ready: Boolean(result.rows[0].ready) };
 }
 
-export async function liveMapPlayers(db, map = "") {
+export async function liveMapPlayers(db, map = "", { errorText = errorMessageOf } = {}) {
   if (!(await tableExists(db, "actors")) || !(await tableExists(db, "player_state"))) return unsupportedMap("players", ["dune.actors", "dune.player_state"]);
   const hasWorldPartition = await tableExists(db, "world_partition");
   const values = [];
@@ -4182,7 +4240,7 @@ export async function liveMapPlayers(db, map = "") {
       order by coalesce(ps.online_status::text, '') desc, lower(coalesce(ps.character_name, ''))`, values);
     return { capabilities: { players: true }, rows: result.rows.map(normalizeMarker) };
   } catch (error) {
-    return { capabilities: { players: false }, rows: [], reason: `Player marker transform query is unsupported by this schema: ${error.message}` };
+    return { capabilities: { players: false }, rows: [], reason: `Player marker transform query is unsupported by this schema: ${errorText(error)}` };
   }
 }
 
@@ -4505,7 +4563,7 @@ async function vehicleLifecycleStateSql(db) {
   return `'Default'::text`;
 }
 
-export async function liveMapVehicles(db, map = "") {
+export async function liveMapVehicles(db, map = "", { errorText = errorMessageOf } = {}) {
   if (!(await tableExists(db, "actors")) || !(await tableExists(db, "vehicles"))) return unsupportedMap("vehicles", ["dune.actors", "dune.vehicles"]);
   const hasWorldPartition = await tableExists(db, "world_partition");
   const values = [];
@@ -4547,11 +4605,11 @@ export async function liveMapVehicles(db, map = "") {
       order by a.map, a.partition_id, a.id`, values);
     return { capabilities: { vehicles: true }, rows: result.rows.map((row) => ({ ...normalizeMarker(row), subtype: vehicleSubtypeFromClass(row.class) })) };
   } catch (error) {
-    return { capabilities: { vehicles: false }, rows: [], reason: `Vehicle marker transform query is unsupported by this schema: ${error.message}` };
+    return { capabilities: { vehicles: false }, rows: [], reason: `Vehicle marker transform query is unsupported by this schema: ${errorText(error)}` };
   }
 }
 
-export async function liveMapStorage(db, map = "") {
+export async function liveMapStorage(db, map = "", { errorText = errorMessageOf } = {}) {
   if (!(await tableExists(db, "actors")) || !(await tableExists(db, "placeables"))) return unsupportedMap("storage", ["dune.actors", "dune.placeables"]);
   const hasWorldPartition = await tableExists(db, "world_partition");
   // Picking up a base leaves every placeable and transform at its old location.
@@ -4610,11 +4668,11 @@ export async function liveMapStorage(db, map = "") {
     const rows = result.rows.map((row) => normalizeMarker(row.name === row.class ? { ...row, name: storageTypeLabel(row.class) } : row));
     return { capabilities: { storage: true }, rows };
   } catch (error) {
-    return { capabilities: { storage: false }, rows: [], reason: `Storage marker transform query is unsupported by this schema: ${error.message}` };
+    return { capabilities: { storage: false }, rows: [], reason: `Storage marker transform query is unsupported by this schema: ${errorText(error)}` };
   }
 }
 
-export async function liveMapBases(db, map = "") {
+export async function liveMapBases(db, map = "", { errorText = errorMessageOf } = {}) {
   if (!(await tableExists(db, "actors")) || !(await tableExists(db, "buildings"))) return unsupportedMap("bases", ["dune.actors", "dune.buildings"]);
   const hasWorldPartition = await tableExists(db, "world_partition");
   const hasBaseBackups = await tableExists(db, "base_backup_linked_actors");
@@ -4658,7 +4716,7 @@ export async function liveMapBases(db, map = "") {
       order by a.map, a.partition_id, min(b.id)`, values);
     return { capabilities: { bases: true }, rows: result.rows.map(normalizeMarker) };
   } catch (error) {
-    return { capabilities: { bases: false }, rows: [], reason: `Base marker transform query is unsupported by this schema: ${error.message}` };
+    return { capabilities: { bases: false }, rows: [], reason: `Base marker transform query is unsupported by this schema: ${errorText(error)}` };
   }
 }
 
@@ -4923,12 +4981,12 @@ export async function liveMapPoiAllMarkers(db, map = "") {
   return { capabilities, byCategory };
 }
 
-export async function liveMapMarkers(db, map = "") {
+export async function liveMapMarkers(db, map = "", options = {}) {
   const [players, vehicles, bases, storage] = await Promise.all([
-    liveMapPlayers(db, map),
-    liveMapVehicles(db, map),
-    liveMapBases(db, map),
-    liveMapStorage(db, map)
+    liveMapPlayers(db, map, options),
+    liveMapVehicles(db, map, options),
+    liveMapBases(db, map, options),
+    liveMapStorage(db, map, options)
   ]);
   return {
     capabilities: await liveMapCapabilities(db),
@@ -6524,7 +6582,7 @@ export async function updateBaseLandClaim(db, baseId, { addSegments = [], vertic
   });
 }
 
-export async function listBases(db, { q = "", page = 0, pageSize = 50, sortColumn = "name", sortDirection = "asc", includeGenerators = true, playerId = "", access = "all" } = {}) {
+export async function listBases(db, { q = "", page = 0, pageSize = 50, sortColumn = "name", sortDirection = "asc", includeGenerators = true, playerId = "", access = "all", errorText = errorMessageOf } = {}) {
   const requiredTables = ["buildings", "building_instances", "actor_fgl_entities", "actors",
     ...(playerId ? ["permission_actor", "permission_actor_rank", "player_state"] : [])];
   // One round-trip each and none of them depends on another, so probe them
@@ -6810,7 +6868,7 @@ export async function listBases(db, { q = "", page = 0, pageSize = 50, sortColum
       }))
     };
   } catch (error) {
-    return { capabilities: { bases: false, generatorRefill: false }, rows: [], totalCount: 0, totalBases: 0, totalOwned: 0, totalShared: 0, totalPieces: 0, totalPlaceables: 0, reason: `Base list query is unsupported by this schema: ${error.message}` };
+    return { capabilities: { bases: false, generatorRefill: false }, rows: [], totalCount: 0, totalBases: 0, totalOwned: 0, totalShared: 0, totalPieces: 0, totalPlaceables: 0, reason: `Base list query is unsupported by this schema: ${errorText(error)}` };
   }
 }
 
@@ -7114,6 +7172,41 @@ export async function listStorage(db) {
     order by p.id`, [storageBuildingTypeKeys()]);
   const rows = result.rows.map((row) => (row.name ? row : { ...row, name: storageTypeLabel(row.class) }));
   return { capabilities: { storage: true, storageGiveItem: await supportsStorageGiveItem(db) }, rows };
+}
+
+// Storage containers the given player OWNS (permission rank 1), for the
+// console's `player` tier. Not a filter over listStorage: that query
+// joins every permission rank, so a shared container would carry another
+// player's name. Here the only rank row joined is the caller's own rank-1 row,
+// which is also the ownership test, and owner_name is therefore always the
+// caller. `controllerId` is the linked character's player controller id.
+export async function listOwnedStorage(db, controllerId) {
+  const requiredTables = ["placeables", "actors", "permission_actor", "permission_actor_rank", "inventories", "items", "actor_fgl_entities", "player_state"];
+  const present = await Promise.all(requiredTables.map((table) => tableExists(db, table)));
+  if (present.some((exists) => !exists)) return unsupported("storage", requiredTables.map((t) => `dune.${t}`));
+  const owner = intParam(controllerId, "player controller id", 1);
+  const result = await db.query(`
+    select p.id,
+           coalesce(max(case when pa.actor_name not like '##%' and pa.actor_name <> 'None' then pa.actor_name end), '') as name,
+           p.building_type as class,
+           coalesce(a.map, '') as map,
+           count(distinct i.id)::int as item_count,
+           coalesce(max(ps.character_name), '') as owner_name
+    from dune.placeables p
+    left join dune.actors a on a.id = p.id
+    left join dune.permission_actor pa on pa.actor_id = p.id
+    left join dune.inventories inv on inv.actor_id = p.id
+    left join dune.items i on i.inventory_id = inv.id
+    join dune.actor_fgl_entities afe on afe.entity_id = p.owner_entity_id
+    join dune.permission_actor_rank par on par.permission_actor_id = afe.actor_id
+      and par.player_id = $1 and par.rank = ${PERMISSION_OWNER_RANK}
+    left join dune.actors player_a on player_a.id = par.player_id
+    left join dune.player_state ps on ps.account_id = player_a.owner_account_id
+    where p.building_type in ('SpiceSilo_Placeable','GenericContainer_Placeable','StorageContainer_Placeable','MediumStorageContainer_Placeable','Developer_StorageContainer_Placeable')
+      and p.is_hologram = false and p.owner_entity_id is not null and p.owner_entity_id != 0
+    group by p.id, p.building_type, a.map
+    order by p.id`, [owner]);
+  return { capabilities: { storage: true, storageGiveItem: false }, rows: result.rows };
 }
 
 export async function storageItems(db, id) {
@@ -9877,7 +9970,9 @@ const VEHICLE_STATUS_FILTERS = {
 // and the listBases shared-with lateral (resolved only on the paged rows).
 // `status` defaults to "all" so the player-scoped list and existing API
 // callers are unchanged.
-export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortColumn = "name", sortDirection = "asc", playerId = "", status = "all", access = "all", canEditAugments = false } = {}) {
+// ownedOutright (the player tier): with a playerId, only vehicles that player
+// holds at rank 1, and neither search nor sort looks at owner names.
+export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortColumn = "name", sortDirection = "asc", playerId = "", status = "all", access = "all", ownedOutright = false, canEditAugments = false, errorText = errorMessageOf } = {}) {
   const requiredTables = [
     "vehicles", "vehicle_modules", "actors", "permission_actor",
     "permission_actor_rank", "player_state", "actor_fgl_entities", "fgl_entities"
@@ -9923,7 +10018,7 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
   const safePageSize = intParam(pageSize, "pageSize", 1, 200);
   const safePage = intParam(page, "page", 0);
   const offset = safePage * safePageSize;
-  const safeSortColumn = Object.hasOwn(VEHICLE_SORT_COLUMNS, sortColumn) ? sortColumn : "name";
+  const safeSortColumn = Object.hasOwn(VEHICLE_SORT_COLUMNS, sortColumn) && !(ownedOutright && sortColumn === "owner") ? sortColumn : "name";
   const safeSortDirection = String(sortDirection).toLowerCase() === "desc" ? "desc" : "asc";
   const sortOrder = VEHICLE_SORT_COLUMNS[safeSortColumn].order;
   const pagedOrder = [...sortOrder, ...(sortOrder.includes("id") ? [] : ["id"])]
@@ -9957,11 +10052,13 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
         .join(" or ");
     }
     const storedOr = storedMatch ? ` or ${storedMatch}` : "";
-    filters.push(access === "owner"
-      ? `(vc.owner_account_id=$${accountParam} or viewer.rank=1${storedOr})`
-      : access === "coowner"
-        ? `(vc.owner_account_id is distinct from $${accountParam} and viewer.rank=2)`
-        : `(vc.owner_account_id=$${accountParam} or viewer.rank is not null${storedOr})`);
+    filters.push(ownedOutright
+      ? "viewer.rank=1"
+      : access === "owner"
+        ? `(vc.owner_account_id=$${accountParam} or viewer.rank=1${storedOr})`
+        : access === "coowner"
+          ? `(vc.owner_account_id is distinct from $${accountParam} and viewer.rank=2)`
+          : `(vc.owner_account_id=$${accountParam} or viewer.rank is not null${storedOr})`);
     relationshipSql = `case
             when vc.owner_account_id=$${accountParam} or viewer.rank=1${storedOr} then 'Owner'
             when viewer.rank=2 then 'Co-Owner'
@@ -9977,7 +10074,7 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
     const exactParam = values.length;
     filters.push(`(coalesce(vc.clean_name, vc.type) ilike $${likeParam}`
       + ` or vc.type ilike $${likeParam}`
-      + ` or coalesce(own.owner, '') ilike $${likeParam}`
+      + (ownedOutright ? "" : ` or coalesce(own.owner, '') ilike $${likeParam}`)
       + ` or vc.map ilike $${likeParam}`
       + ` or vc.id::text = $${exactParam})`);
   }
@@ -10134,7 +10231,7 @@ export async function listVehicles(db, { q = "", page = 0, pageSize = 50, sortCo
     };
   } catch (error) {
     const result = unsupported("vehicles", requiredTables.map((t) => `dune.${t}`));
-    return { ...result, capabilities: { ...result.capabilities, vehiclePermissions: false, vehicleDelete: false, vehicleDeleteQueue: false, vehicleStorage: false, vehicleStoredDelete: false }, totalCount: 0, totalVehicles: 0, reason: `Vehicles query failed: ${error.message}` };
+    return { ...result, capabilities: { ...result.capabilities, vehiclePermissions: false, vehicleDelete: false, vehicleDeleteQueue: false, vehicleStorage: false, vehicleStoredDelete: false }, totalCount: 0, totalVehicles: 0, reason: `Vehicles query failed: ${errorText(error)}` };
   }
 }
 
@@ -12192,7 +12289,11 @@ function notAcceptedEntry(buildingType, templateId, typeName = "") {
 
 // Only built Storage containers whose claim resolves to a base, or vehicles,
 // are valid targets for the actor-based Storage give and fill routes.
-async function requireStorageTabTarget(tx, actorId) {
+class StorageTargetRefusal extends Error {}
+
+// lock: false is for the lookup made before the write's transaction opens (trackStorageWrite); inside the transaction the
+// rows are locked (for share) as before.
+async function requireStorageTabTarget(tx, actorId, { lock = true } = {}) {
   if (await tableExists(tx, "placeables")) {
     const placeable = await tx.query(`
       select b.id as base_id from dune.placeables p
@@ -12202,16 +12303,16 @@ async function requireStorageTabTarget(tx, actorId) {
       join dune.buildings b on b.id = bi.building_id
       where p.id = $1 and lower(p.building_type) = any($2::text[])
         and p.is_hologram = false and p.owner_entity_id is not null and p.owner_entity_id <> 0
-      for share of p`, [actorId, storageBuildingTypeKeys()]);
+      ${lock ? "for share of p" : ""}`, [actorId, storageBuildingTypeKeys()]);
     const baseIds = [...new Set(placeable.rows.map((row) => String(row.base_id)))];
-    if (baseIds.length > 1) throw new Error("This storage container belongs to more than one base. Nothing was written.");
+    if (baseIds.length > 1) throw new StorageTargetRefusal("This storage container belongs to more than one base. Nothing was written.");
     if (baseIds.length === 1) return { kind: "placeable", baseId: baseIds[0] };
   }
   if (await tableExists(tx, "vehicles")) {
-    const vehicle = await tx.query("select 1 from dune.vehicles where id = $1 limit 1 for share", [actorId]);
+    const vehicle = await tx.query(`select 1 from dune.vehicles where id = $1 limit 1 ${lock ? "for share" : ""}`, [actorId]);
     if (vehicle.rows.length > 0) return { kind: "vehicle" };
   }
-  throw new Error("Select a Storage container at a base or a vehicle. Nothing was written.");
+  throw new StorageTargetRefusal("Select a Storage container at a base or a vehicle. Nothing was written.");
 }
 
 function requireStorageTargetNotQueued(repoRoot, actorId, target) {
@@ -12223,6 +12324,99 @@ function requireStorageTargetNotQueued(repoRoot, actorId, target) {
   } else if (listQueuedBaseDeletes(repoRoot).some((entry) => entry.baseId === Number(target.baseId))) {
     throw new Error("This base has a pending delete queued and cannot be modified. Cancel the delete first.");
   }
+}
+
+// The base routes answer a delete that was queued for the base with 409 before they open the write. The same refusal
+// from inside the write (a delete queued in between) is the same conflict, so it carries the same flag.
+function requireBaseNotQueued(repoRoot, baseId) {
+  try {
+    requireStorageTargetNotQueued(repoRoot, baseId, { kind: "placeable", baseId });
+  } catch (error) {
+    error.conflict = true;
+    throw error;
+  }
+}
+
+// The queue check inside a write cannot be the last word: a delete queued after the final check and before COMMIT would
+// still find the write committing. So a write to a base container is tracked from before its transaction opens until it has
+// committed or rolled back, and the base delete route waits for the writes tracked at that moment before it queues. A write
+// that starts after the delete is queued is refused by the checks above. One Console process owns the queue, so this
+// registry is in memory; it covers the base container Give, Give several, Fill and Add, and the Storage tab's Give and Fill
+// into a container at a base (trackStorageWrite), and nothing else.
+const baseWritesInFlight = new Map();
+const BASE_WRITE_WAIT_MS = 30_000;
+// The same whole number the delete queue keeps (Math.floor), so a fractional id waits on the base it would queue.
+const baseWriteKey = (baseId) => String(Math.floor(Number(baseId)));
+
+export function trackBaseWrite(baseId, run) {
+  const key = baseWriteKey(baseId);
+  let writes = baseWritesInFlight.get(key);
+  if (!writes) baseWritesInFlight.set(key, writes = new Set());
+  let write;
+  try {
+    write = Promise.resolve(run());
+  } catch (error) {
+    write = Promise.reject(error);
+  }
+  const release = write.then(() => {}, () => {}).then(() => {
+    writes.delete(release);
+    if (!writes.size && baseWritesInFlight.get(key) === writes) baseWritesInFlight.delete(key);
+  });
+  writes.add(release);
+  return write;
+}
+
+// Resolves when no write to the base is in flight. A write that starts while this waits is waited for too, so the caller
+// queues in a moment when none is running. After timeoutMs it refuses with a conflict instead of holding the request open.
+export async function waitForBaseWrites(baseId, { timeoutMs = BASE_WRITE_WAIT_MS } = {}) {
+  const key = baseWriteKey(baseId);
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const writes = baseWritesInFlight.get(key);
+    if (!writes?.size) return;
+    let timer;
+    const outcome = await Promise.race([
+      Promise.all([...writes]).then(() => "done"),
+      new Promise((resolve) => { timer = setTimeout(() => resolve("late"), Math.max(0, deadline - Date.now())); })
+    ]);
+    clearTimeout(timer);
+    if (outcome === "late") {
+      const error = new Error("A write to this base is still in progress. Try again in a moment.");
+      error.conflict = true;
+      throw error;
+    }
+  }
+}
+
+// The base delete route's sequence, with one deadline for all its waits (timeoutMs in total, not per wait; a re-check that is
+// running when it passes is one database query and is not cut off): wait for the writes in flight,
+// re-check the base (recheck throws to refuse), and repeat if a write started during the re-check. It ends only after a
+// re-check that no write was in flight for, so nothing awaits between the last re-check and the caller's queue write.
+export async function waitForBaseWritesAndRecheck(baseId, recheck, { timeoutMs = BASE_WRITE_WAIT_MS } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    await waitForBaseWrites(baseId, { timeoutMs: Math.max(0, deadline - Date.now()) });
+    await recheck();
+    if (!baseWritesInFlight.get(baseWriteKey(baseId))?.size) return;
+  }
+}
+
+// The Storage tab's Give and Fill take an actor id; for a container at a base the base is only known from the database.
+// Look it up before the transaction opens, track the write under that base, and have the transaction refuse (nothing
+// written) if it resolves the container to a different base than the one tracked. A vehicle, or an id that is not a Storage
+// container, is not tracked and the transaction gives its own answer; any other failure of the lookup (a database error)
+// is the answer.
+async function trackStorageWrite(db, actorId, run) {
+  let baseId = null;
+  try {
+    const target = await requireStorageTabTarget(db, actorId, { lock: false });
+    if (target.kind === "placeable") baseId = String(target.baseId);
+  } catch (error) {
+    if (!(error instanceof StorageTargetRefusal)) throw error;
+    // The transaction repeats this lookup and refuses with the real reason.
+  }
+  if (baseId === null) return run(null);
+  return trackBaseWrite(baseId, () => run(baseId));
 }
 
 async function selectStorageInventory(tx, actorId, target) {
@@ -12425,497 +12619,273 @@ function volumeOverrideForInsert(itemVolumeNum) {
   return itemVolumeNum > 0 ? itemVolumeNum : null;
 }
 
-export async function giveItemToStorage(db, storageId, { itemName = "", itemId = "", templateId = "", quantity = 1, quality = 0, itemVolume = 0, augments = [], augmentQuality = 1 }, repoRoot = "") {
+// ---- Give, Fill and Add: one implementation -------------------------------------------------------------------------
+//
+// Give, Fill and Add put new rows into a container: a Storage-tab container (a placeable chest or a vehicle's cargo hold,
+// picked by actor id) or a base container (picked by base id and placeable id, ownership proved). Before this, each
+// combination had its own copy of the same steps. They now share them:
+//
+//   prepareGrantItem        what the request says (item, quantity, grade, augments, volume), checked the same way for every
+//                           caller, a player Give included
+//   storageDestination      where a Storage-tab write goes, and the rules that are the Storage tab's own
+//   baseDestination         where a base-container write goes, and the rules that are the base routes' own
+//   writeContainerGrant     Give and Fill: refuse or clamp against slots and volume, split into stacks, write the rows
+//   (Add)                   addBaseContainerItem keeps its own single-row placement and shares the same checks, volume
+//                           fit and stats
+//
+// The two destinations differ in a few rules that this change keeps exactly as they were (each is pinned by
+// giveFillAddCharacterization.integration.test.js): the order in which the item is checked against the slot count, how a
+// missing stack size is read, whether a fill to capacity needs a measurable capacity, and the wording of the answer.
+// They are options of the destination, not branches in the shared steps.
+
+function prepareGrantItem({ itemName = "", itemId = "", templateId = "", quantity = 1, quality = 0, itemVolume = 0, augments = [], augmentQuality = 1 } = {},
+  { resolveTemplate = containerTemplateId, minQuantity = 1 } = {}) {
+  const resolvedTemplate = resolveTemplate(templateId || itemId || itemName);
+  const requestedQuantity = intParam(quantity, "quantity", minQuantity, 1000000);
+  const { qualityLevel, gradeNotice } = grantGrade(resolvedTemplate, quality);
+  const augmentIds = validateAugmentIds(augments);
+  const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
+  validateAugmentsForTemplate(resolvedTemplate, augmentIds);
+  return {
+    resolvedTemplate,
+    requestedQuantity,
+    qualityLevel,
+    gradeNotice,
+    augmentIds,
+    augmentQualityLevel,
+    itemVolumeNum: Number(itemVolume) || 0
+  };
+}
+
+// The rolls an item's augments need, read in the caller's transaction. A standalone augment item carries its own roll at
+// its own quality.
+function loadGrantRollPayloads(tx, grant) {
+  const standaloneAugment = isStandaloneAugmentTemplate(grant.resolvedTemplate);
+  return loadAugmentRollPayloads(
+    tx,
+    standaloneAugment ? [grant.resolvedTemplate] : grant.augmentIds,
+    standaloneAugment ? grant.qualityLevel : grant.augmentQualityLevel,
+    { sourceTemplateId: grant.resolvedTemplate }
+  );
+}
+
+async function buildGrantStats(tx, grant) {
+  const rollPayloads = await loadGrantRollPayloads(tx, grant);
+  return buildItemStats({ templateId: grant.resolvedTemplate, augments: grant.augmentIds, rollPayloads });
+}
+
+async function inventoryRowCount(tx, inventoryId) {
+  const count = await tx.query("select count(*)::int as count from dune.items where inventory_id = $1", [inventoryId]);
+  return Number(count.rows[0]?.count || 0);
+}
+
+// A container's slot count is the one capacity axis a single Give or Fill cannot be partly satisfied against: one write
+// always needs at least one free slot, so "no slots left" means nothing at all can be written.
+function requireFreeSlot(inventory, currentCount) {
+  if (inventory.max_item_count > 0 && currentCount >= inventory.max_item_count) throw new Error("Storage is full by item slot count");
+}
+
+// How many units of an item fit in what is left of a container's volume. volume_override is a PER-UNIT value, so the
+// running total is volume_override * stack_size summed across rows (see volumeOverrideForInsert for why). A resident row of
+// unknown volume refuses the write rather than being guessed at.
+async function remainingVolumeFit(tx, inventory, unitVolume) {
+  const volume = await inventoryVolumeState(tx, inventory.id);
+  requireCompleteInventoryVolume(volume);
+  return { currentVolume: volume.currentVolume, maxFit: quantityThatFitsByVolume(inventory.max_item_volume, volume.currentVolume, unitVolume) };
+}
+
+// A requested quantity that would exceed the remaining VOLUME is cut to what fits, not refused: giving 375 of a requested
+// 500 beats giving 0 of 500 and making the operator guess a smaller number. No room for even one unit is a refusal.
+async function clampToRemainingVolume(tx, inventory, unitVolume, quantity, templateId) {
+  const { currentVolume, maxFit } = await remainingVolumeFit(tx, inventory, unitVolume);
+  if (quantity <= maxFit) return { quantity, clamped: false };
+  if (maxFit < 1) {
+    throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${templateId})`);
+  }
+  return { quantity: maxFit, clamped: true };
+}
+
+// Where a Storage-tab Give or Fill goes: one actor id, which must be a built Storage container at a base or a vehicle.
+// What is the Storage tab's own: an item is checked against the allowed-item rules BEFORE the slot count; a missing stack
+// size keeps the single-row behaviour; a fill to capacity is not refused for lack of a measurable capacity; and the write
+// is refused, and rolled back, if a delete of the base or vehicle was queued meanwhile.
+async function storageDestination(tx, repoRoot, actorId, trackedBaseId = null) {
+  const storageTarget = await requireStorageTabTarget(tx, actorId);
+  const resolvedBaseId = storageTarget.kind === "placeable" ? String(storageTarget.baseId) : null;
+  if (resolvedBaseId !== trackedBaseId) {
+    throw new Error("This storage container changed while the write started. Nothing was written. Try again.");
+  }
+  requireStorageTargetNotQueued(repoRoot, actorId, storageTarget);
+  const inventory = await selectStorageInventory(tx, actorId, storageTarget);
+  const buildingType = await storageBuildingType(tx, inventory.actor_id);
+  return {
+    inventory,
+    buildingType,
+    typeName: "",
+    identity: {},
+    noun: "the storage container",
+    checkItemBeforeSlots: true,
+    stackSizeFor: maxStackSizeForTemplate,
+    checkItem: (grant) => requireSafeListedQuantity(buildingType, grant.resolvedTemplate, grant.requestedQuantity, inventory.max_item_volume),
+    requireMeasurableFill: false,
+    // Recheck the queue after awaited writes so a delete request that arrived meanwhile rolls the transaction back before
+    // the new rows are committed.
+    afterWrite: () => requireStorageTargetNotQueued(repoRoot, actorId, storageTarget)
+  };
+}
+
+// Where a base-container Give or Fill goes: a base id and a placeable id. Ownership is resolved, the row locked and the
+// write made in one transaction (resolveOwnedStorageContainer), so a container that changes hands or group in between
+// cannot be written to. What is the base routes' own: the item is checked AFTER the slot count and a volume-capped
+// container needs the item's volume known; a missing stack size means one unit per stack; a fill to capacity needs a
+// measurable capacity. A base with a delete queued is frozen: the route checks that before it opens the write, and the
+// write checks again after its inserts so a delete queued meanwhile rolls it back.
+async function baseDestination(tx, repoRoot, baseId, placeableId, actionLabel) {
+  const baseIdNumber = intParam(baseId, "base id", 1);
+  const resolved = await resolveOwnedStorageContainer(tx, baseIdNumber, intParam(placeableId, "container id", 1), actionLabel);
+  requireBaseNotQueued(repoRoot, baseIdNumber);
+  const inventory = {
+    id: resolved.inventory_id,
+    max_item_count: Number(resolved.max_item_count) || 0,
+    max_item_volume: Number(resolved.max_item_volume) || 0
+  };
+  return {
+    inventory,
+    buildingType: resolved.building_type,
+    typeName: resolved.type_name,
+    identity: { placeableId: resolved.placeable_id, inventoryId: String(inventory.id) },
+    noun: "the container",
+    checkItemBeforeSlots: false,
+    stackSizeFor: containerStackSize,
+    checkItem: (grant) => {
+      requireBaseGrant(resolved.building_type, grant.resolvedTemplate, grant.requestedQuantity);
+      requireKnownVolumeForCappedContainer(grant.resolvedTemplate, inventory.max_item_volume);
+    },
+    requireMeasurableFill: true,
+    afterWrite: () => requireBaseNotQueued(repoRoot, baseIdNumber)
+  };
+}
+
+// Give (a quantity, split into stacks, written at the highest free slots) and Fill (a quantity, or 0 for "to capacity",
+// written at the lowest free slots) into one container. The destination decides where and under which of the two sets of
+// rules above; everything else is the same.
+async function writeContainerGrant(tx, mode, grant, destination) {
+  const { inventory } = destination;
+  const filling = mode === "fill";
+  const toCapacity = filling && grant.requestedQuantity === 0;
+  const reportedQuantity = toCapacity ? null : grant.requestedQuantity;
+  const verb = filling ? "filled" : "given";
+  const { resolvedTemplate, itemVolumeNum } = grant;
+
+  const notAccepted = notAcceptedEntry(destination.buildingType, resolvedTemplate, destination.typeName);
+  if (notAccepted) return { ok: true, storage: inventory, ...destination.identity, ...notAcceptedOutcome(notAccepted, reportedQuantity, verb) };
+  if (destination.checkItemBeforeSlots) destination.checkItem(grant);
+
+  const currentCount = await inventoryRowCount(tx, inventory.id);
+  requireFreeSlot(inventory, currentCount);
+  if (!destination.checkItemBeforeSlots) destination.checkItem(grant);
+
+  let stackSize = grant.requestedQuantity;
+  let clamped = false;
+  if (toCapacity) {
+    requireFillToCapacityBasis(resolvedTemplate, itemVolumeNum);
+    // The transaction row limit is a safeguard, never a measure of capacity.
+    if (destination.requireMeasurableFill && !(inventory.max_item_count > 0 || (inventory.max_item_volume > 0 && itemVolumeNum > 0))) {
+      throw new Error("Storage has no measurable capacity for this item. Enter a quantity instead.");
+    }
+    let volumeRemaining = 1000000;
+    if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
+      volumeRemaining = (await remainingVolumeFit(tx, inventory, itemVolumeNum)).maxFit;
+    }
+    stackSize = Math.min(volumeRemaining, 1000000);
+    if (stackSize < 1) throw new Error("Container is full (no volume remaining)");
+  } else if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
+    ({ quantity: stackSize, clamped } = await clampToRemainingVolume(tx, inventory, itemVolumeNum, stackSize, resolvedTemplate));
+  }
+
+  // Per-item stack-limit split (issue #430), bounded by the container's remaining slots and the per-operation row cap.
+  // A fill bounded by the container's real capacity (volume or slots) is "as much as fit" and is not a clamp; a fill cut
+  // short only by the per-operation row cap must say so, because the container still has room.
+  const slotsAvailable = inventory.max_item_count > 0 ? inventory.max_item_count - currentCount : Infinity;
+  const plan = planStackRows(stackSize, destination.stackSizeFor(resolvedTemplate), slotsAvailable);
+  let clampReason = clamped ? "volume" : null;
+  if (plan.clamped && (!toCapacity || plan.clampReason === "stack-rows")) {
+    clamped = true;
+    clampReason = plan.clampReason;
+  }
+
+  const stats = await buildGrantStats(tx, grant);
+  // Give claims the highest free slots, Fill the lowest: see createStackPositionClaimer. volume_override is written
+  // PER UNIT (NULL when the volume is unknown); see volumeOverrideForInsert.
+  const insertedRows = await insertPlannedStackRows(tx, await columnsFor(tx, "items"), {
+    inventoryId: inventory.id,
+    templateId: resolvedTemplate,
+    qualityLevel: grant.qualityLevel,
+    stats,
+    itemVolumeNum,
+    stacks: plan.stacks,
+    claimPosition: await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, filling ? "low" : "high")
+  });
+  destination.afterWrite();
+  return {
+    ok: true,
+    storage: inventory,
+    ...destination.identity,
+    inserted: insertedRows[0],
+    insertedStacks: insertedRows,
+    stacks: insertedRows.length,
+    augments: grant.augmentIds.length > 0 ? grant.augmentIds : undefined,
+    requested: reportedQuantity,
+    given: plan.total,
+    clamped,
+    clampReason,
+    ...grant.gradeNotice,
+    message: stackOutcomeMessage(`${verb} ${filling ? "into" : "to"} ${destination.noun}`, resolvedTemplate, plan, reportedQuantity, clamped, clampReason)
+  };
+}
+
+export async function giveItemToStorage(db, storageId, request, repoRoot = "") {
   await requireCapability(await supportsStorageGiveItem(db), "Storage give-item requires compatible dune.inventories and dune.items insert columns including volume_override.");
   const target = intParam(storageId, "storage id", 1);
-  const resolvedTemplate = containerTemplateId(templateId || itemId || itemName);
-  const requestedQuantity = intParam(quantity, "quantity", 1, 1000000);
-  const { qualityLevel, gradeNotice } = grantGrade(resolvedTemplate, quality);
-  const augmentIds = validateAugmentIds(augments);
-  const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
-  validateAugmentsForTemplate(resolvedTemplate, augmentIds);
-  // itemVolume mirrors fillItemToStorage's own volume accounting -- both
-  // paths insert into the same dune.items/dune.inventories shape and must
-  // agree on what "full" means. Before this, give-item only checked slot
-  // count and never checked or recorded volume_override at all, so an
-  // operator could give an item whose declared volume exceeded a
-  // container's remaining volume, and every subsequent fill-item volume
-  // check would silently undercount real usage because give-item's rows
-  // never contributed to the sum(volume_override) total in the first
-  // place. Found during the 2026-08-18 raw-resource design review, not a
-  // live incident -- fixed proactively before it could become one.
-  const itemVolumeNum = Number(itemVolume) || 0;
-  return db.transaction(async (tx) => {
-    const storageTarget = await requireStorageTabTarget(tx, target);
-    requireStorageTargetNotQueued(repoRoot, target, storageTarget);
-    const itemColumns = await columnsFor(tx, "items");
-    const inventory = await selectStorageInventory(tx, target, storageTarget);
-    const buildingType = await storageBuildingType(tx, inventory.actor_id);
-    const notAccepted = notAcceptedEntry(buildingType, resolvedTemplate);
-    if (notAccepted) return { ok: true, storage: inventory, ...notAcceptedOutcome(notAccepted, requestedQuantity, "given") };
-    requireSafeListedQuantity(buildingType, resolvedTemplate, requestedQuantity, inventory.max_item_volume);
-    const count = await tx.query("select count(*)::int as count from dune.items where inventory_id = $1", [inventory.id]);
-    const currentCount = Number(count.rows[0]?.count || 0);
-    // A container's slot count is the one capacity axis a single give
-    // cannot be partially satisfied against -- one give always consumes
-    // exactly one slot regardless of quantity, so "no slots left" really
-    // does mean nothing at all can be given. This stays a hard rejection.
-    if (inventory.max_item_count > 0 && currentCount >= inventory.max_item_count) throw new Error("Storage is full by item slot count");
-    // A requested quantity that would exceed the container's remaining
-    // VOLUME is clamped down to whatever actually fits, not rejected
-    // outright -- giving 375 of a requested 500 is a strictly better
-    // outcome than giving 0 of 500 and forcing the operator to guess a
-    // smaller number and retry. Each item has a known per-unit volume, so
-    // the maximum quantity that fits is always computable directly.
-    // Genuinely zero room (not even 1 unit fits) is still a real
-    // rejection -- there is nothing to report as given in that case.
-    let stackSize = requestedQuantity;
-    let clamped = false;
-    if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
-      // volume_override is a PER-UNIT value (see the 2026-08-19 correction
-      // below) -- the running total for the inventory is volume_override *
-      // stack_size, summed across rows, never volume_override alone.
-      const volume = await inventoryVolumeState(tx, inventory.id);
-      requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
-    }
-    // Per-item stack-limit split (issue #430) -- see planStackRows' comment.
-    // Each stack row consumes its own slot, so the plan is bounded by the
-    // container's remaining slot count as well as the per-operation row cap.
-    const slotsAvailable = inventory.max_item_count > 0 ? inventory.max_item_count - currentCount : Infinity;
-    const plan = planStackRows(stackSize, maxStackSizeForTemplate(resolvedTemplate), slotsAvailable);
-    let clampReason = clamped ? "volume" : null;
-    if (plan.clamped) {
-      clamped = true;
-      clampReason = plan.clampReason;
-    }
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
-    // CORRECTED 2026-08-19 (real live in-game bug, see
-    // docs/incidents/INC-2026-08-19-VOLUME-OVERRIDE-DOUBLE-MULTIPLIED.md):
-    // volume_override must be the item's PER-UNIT volume, not
-    // itemVolumeNum * stackSize. Confirmed directly against the live game
-    // engine's own audit log: every genuinely in-game-created item
-    // (never touched by the console) always has volume_override = NULL,
-    // meaning "use the engine's own per-unit catalog volume" -- when the
-    // engine sees a non-null volume_override, it multiplies that value by
-    // stack_size itself to compute the displayed/effective total. Storing
-    // the pre-multiplied total here (the previous, wrong behavior) made
-    // the engine multiply by stack_size a second time, inflating displayed
-    // volume by a factor of stack_size (e.g. a real 9540-unit Mouse Corpse
-    // stack with volume_override wrongly stored as 47700 [the total]
-    // displayed in-game as 47700 * 9540 ~= 455 million). The console's own
-    // read-side sums (baseInventory, baseContainerListStorage,
-    // baseContainerSlots) multiply volume_override * stack_size to compute
-    // a total, matching this corrected per-unit convention.
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
-      inventoryId: inventory.id,
-      templateId: resolvedTemplate,
-      qualityLevel,
-      stats,
-      itemVolumeNum,
-      stacks: plan.stacks,
-      claimPosition: await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high")
-    });
-    // Recheck the queue after awaited writes so an intervening delete request
-    // rolls the transaction back before the newly inserted rows are committed.
-    requireStorageTargetNotQueued(repoRoot, target, storageTarget);
-    return {
-      ok: true,
-      storage: inventory,
-      inserted: insertedRows[0],
-      insertedStacks: insertedRows,
-      stacks: insertedRows.length,
-      augments: augmentIds.length > 0 ? augmentIds : undefined,
-      requested: requestedQuantity,
-      given: plan.total,
-      clamped,
-      clampReason,
-      ...gradeNotice,
-      message: stackOutcomeMessage("given to the storage container", resolvedTemplate, plan, requestedQuantity, clamped, clampReason)
-    };
-  });
+  const grant = prepareGrantItem(request);
+  return trackStorageWrite(db, target, (baseId) => db.transaction(async (tx) => writeContainerGrant(tx, "give", grant, await storageDestination(tx, repoRoot, target, baseId))));
 }
 
-// Base-container variant of giveItemToStorage, used only by the Bases ->
-// Inventory Give action (baseContainerGiveItemRoute). Found during code
-// review (2026-08-19): that route previously verified ownership via a
-// separate, unlocked call to baseContainerSlots() *before* opening this
-// function's own write transaction (baseContainerOwnedStorageId, in
-// server.js), then handed the bare placeableId into giveItemToStorage's
-// own actor_id lookup (`order by id limit 1`, no group filter, no
-// multi-inventory guard). That was a real TOCTOU gap (ownership/group
-// verified in one query, the row resolved and written in a later,
-// completely separate transaction, with nothing preventing the base's
-// ownership or the container's group from changing in between) and a real
-// multi-inventory ambiguity gap (that actor_id lookup silently picks
-// whichever inventory row sorts first if a storage-group placeable is ever
-// found to back more than one qualifying inventory, instead of throwing
-// the way resolveOwnedStorageContainer already does for Delete). This
-// function closes both gaps by resolving ownership, locking the row, and
-// inserting in one atomic transaction via resolveOwnedStorageContainer --
-// exactly like deleteMultipleBaseContainerItems/deleteAllBaseContainerItems
-// already do. The standalone Storage tab's giveItemToStorage above is left
-// unchanged: it operates on an operator-supplied storage id directly, with
-// no base+placeable ownership chain to verify in the first place.
-export async function giveItemToBaseContainer(db, baseId, placeableId, { itemName = "", itemId = "", templateId = "", quantity = 1, quality = 0, itemVolume = 0, augments = [], augmentQuality = 1 } = {}) {
+// The Bases -> Inventory Give. Ownership is resolved, the row locked and the rows written in one transaction through
+// resolveOwnedStorageContainer, which closes the gap an unlocked ownership check before the write would leave open.
+export async function giveItemToBaseContainer(db, baseId, placeableId, request = {}, repoRoot = "") {
   await requireCapability(await supportsStorageGiveItem(db), "Storage give-item requires compatible dune.inventories and dune.items insert columns including volume_override.");
-  const resolvedTemplate = containerTemplateId(templateId || itemId || itemName);
-  const requestedQuantity = intParam(quantity, "quantity", 1, 1000000);
-  const { qualityLevel, gradeNotice } = grantGrade(resolvedTemplate, quality);
-  const augmentIds = validateAugmentIds(augments);
-  const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
-  validateAugmentsForTemplate(resolvedTemplate, augmentIds);
-  const itemVolumeNum = Number(itemVolume) || 0;
-  return db.transaction(async (tx) => {
-    const itemColumns = await columnsFor(tx, "items");
-    const resolved = await resolveOwnedStorageContainer(tx, intParam(baseId, "base id", 1), intParam(placeableId, "container id", 1), "given to");
-    const inventory = {
-      id: resolved.inventory_id,
-      max_item_count: Number(resolved.max_item_count) || 0,
-      max_item_volume: Number(resolved.max_item_volume) || 0
-    };
-    const notAccepted = notAcceptedEntry(resolved.building_type, resolvedTemplate, resolved.type_name);
-    if (notAccepted) {
-      return { ok: true, storage: inventory, placeableId: resolved.placeable_id, inventoryId: String(inventory.id), ...notAcceptedOutcome(notAccepted, requestedQuantity, "given") };
-    }
-    const count = await tx.query("select count(*)::int as count from dune.items where inventory_id = $1", [inventory.id]);
-    const currentCount = Number(count.rows[0]?.count || 0);
-    if (inventory.max_item_count > 0 && currentCount >= inventory.max_item_count) throw new Error("Storage is full by item slot count");
-    let stackSize = requestedQuantity;
-    let clamped = false;
-    requireBaseGrant(resolved.building_type, resolvedTemplate, requestedQuantity);
-    requireKnownVolumeForCappedContainer(resolvedTemplate, inventory.max_item_volume);
-    if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
-      const volume = await inventoryVolumeState(tx, inventory.id);
-      requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
-    }
-    // Per-item stack-limit split (issue #430) -- see planStackRows' comment.
-    const slotsAvailable = inventory.max_item_count > 0 ? inventory.max_item_count - currentCount : Infinity;
-    const plan = planStackRows(stackSize, containerStackSize(resolvedTemplate), slotsAvailable);
-    let clampReason = clamped ? "volume" : null;
-    if (plan.clamped) {
-      clamped = true;
-      clampReason = plan.clampReason;
-    }
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
-      inventoryId: inventory.id,
-      templateId: resolvedTemplate,
-      qualityLevel,
-      stats,
-      itemVolumeNum,
-      stacks: plan.stacks,
-      claimPosition: await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high")
-    });
-    return {
-      ok: true,
-      storage: inventory,
-      placeableId: resolved.placeable_id,
-      inventoryId: String(inventory.id),
-      inserted: insertedRows[0],
-      insertedStacks: insertedRows,
-      stacks: insertedRows.length,
-      augments: augmentIds.length > 0 ? augmentIds : undefined,
-      requested: requestedQuantity,
-      given: plan.total,
-      clamped,
-      clampReason,
-      ...gradeNotice,
-      message: stackOutcomeMessage("given to the container", resolvedTemplate, plan, requestedQuantity, clamped, clampReason)
-    };
-  });
+  const grant = prepareGrantItem(request);
+  return trackBaseWrite(baseId, () => db.transaction(async (tx) => writeContainerGrant(tx, "give", grant, await baseDestination(tx, repoRoot, baseId, placeableId, "given to"))));
 }
 
-export async function fillItemToStorage(db, repoRoot, storageId, { itemName = "", itemId = "", templateId = "", quantity = 1, quality = 0, itemVolume = 0, augments = [], augmentQuality = 1 }) {
+// quantity 0 is the "fill to capacity" request: no specific amount, distinct from a positive quantity that may need
+// clamping to what fits. The answer's `requested` is null for it.
+export async function fillItemToStorage(db, repoRoot, storageId, request) {
   await requireCapability(await supportsStorageFillItem(db), "Storage fill-item requires compatible dune.inventories and dune.items insert columns including volume_override.");
   const target = intParam(storageId, "storage id", 1);
-  const resolvedTemplate = containerTemplateId(templateId || itemId || itemName);
-  // quantity: 0 is the pre-existing "fill to capacity" sentinel -- an
-  // explicit request with no specific target amount, distinct from a
-  // positive quantity that might need CLAMPING to what fits (handled
-  // below). requestedQuantity stays null in the response for the sentinel
-  // case, since there was never a specific number to compare against.
-  let stackSize = intParam(quantity, "quantity", 0, 1000000);
-  const requestedQuantity = stackSize;
-  const toCapacity = stackSize === 0;
-  const { qualityLevel, gradeNotice } = grantGrade(resolvedTemplate, quality);
-  const augmentIds = validateAugmentIds(augments);
-  const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
-  validateAugmentsForTemplate(resolvedTemplate, augmentIds);
-  const itemVolumeNum = Number(itemVolume) || 0;
-  return db.transaction(async (tx) => {
-    const storageTarget = await requireStorageTabTarget(tx, target);
-    requireStorageTargetNotQueued(repoRoot, target, storageTarget);
-    const itemColumns = await columnsFor(tx, "items");
-    const inventory = await selectStorageInventory(tx, target, storageTarget);
-    const buildingType = await storageBuildingType(tx, inventory.actor_id);
-    const notAccepted = notAcceptedEntry(buildingType, resolvedTemplate);
-    if (notAccepted) return { ok: true, storage: inventory, ...notAcceptedOutcome(notAccepted, toCapacity ? null : requestedQuantity, "filled") };
-    requireSafeListedQuantity(buildingType, resolvedTemplate, requestedQuantity, inventory.max_item_volume);
-    const count = await tx.query("select count(*)::int as count from dune.items where inventory_id = $1", [inventory.id]);
-    const currentCount = Number(count.rows[0]?.count || 0);
-    // One fill-item call always inserts exactly one dune.items row (one
-    // stack, with quantity folded into that row's stack_size) -- it
-    // consumes exactly one inventory slot regardless of quantity, the
-    // same as giveItemToStorage/giveItemToPlayer below. Checking
-    // currentCount + stackSize here (as an earlier version of this
-    // function did) wrongly treated "quantity of items" as "number of
-    // slots consumed" and rejected fills that had plenty of real slots
-    // free -- found via a live discrepancy where a fill was rejected as
-    // "full by item slot count" at 9/10 real slots used. Slot count is
-    // the one capacity axis that genuinely cannot be partially satisfied
-    // (one fill always consumes exactly one slot), so it stays a hard
-    // rejection rather than being clamped.
-    if (inventory.max_item_count > 0 && currentCount >= inventory.max_item_count) throw new Error("Storage is full by item slot count");
-    let clamped = false;
-    // volume_override is a PER-UNIT value -- the running total for the
-    // inventory is volume_override * stack_size, summed across rows. See
-    // the correction comment on the insert below for why.
-    if (toCapacity) {
-      requireFillToCapacityBasis(resolvedTemplate, itemVolumeNum);
-      let volumeRemaining = 1000000;
-      if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
-        const volume = await inventoryVolumeState(tx, inventory.id);
-        requireCompleteInventoryVolume(volume);
-        volumeRemaining = quantityThatFitsByVolume(inventory.max_item_volume, volume.currentVolume, itemVolumeNum);
-      }
-      stackSize = Math.min(volumeRemaining, 1000000);
-      if (stackSize < 1) throw new Error("Container is full (no volume remaining)");
-    } else if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
-      // An explicit quantity that would exceed the container's remaining
-      // volume is clamped to whatever actually fits, not rejected outright
-      // -- filling 375 of a requested 500 is strictly better than filling
-      // 0 of 500 and forcing the operator to guess a smaller number and
-      // retry. Genuinely zero room is still a real rejection.
-      const volume = await inventoryVolumeState(tx, inventory.id);
-      requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
-    }
-    // Per-item stack-limit split (issue #430) -- see planStackRows' comment.
-    // Clamp semantics for fill-to-capacity (L2 audit, UI hat H-1): a fill
-    // bounded by the container's REAL capacity (volume or slots) genuinely
-    // is "as much as fit" and is not a clamp -- but a fill cut short only by
-    // the per-operation stack-row cap must say so, because the container
-    // still has room and "as much as fit" would be a lie.
-    const slotsAvailable = inventory.max_item_count > 0 ? inventory.max_item_count - currentCount : Infinity;
-    const plan = planStackRows(stackSize, maxStackSizeForTemplate(resolvedTemplate), slotsAvailable);
-    let clampReason = clamped ? "volume" : null;
-    if (plan.clamped && (!toCapacity || plan.clampReason === "stack-rows")) {
-      clamped = true;
-      clampReason = plan.clampReason;
-    }
-    const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "low");
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
-    // CORRECTED 2026-08-19 (real live in-game bug, see
-    // docs/incidents/INC-2026-08-19-VOLUME-OVERRIDE-DOUBLE-MULTIPLIED.md):
-    // volume_override must be the item's PER-UNIT volume, not
-    // itemVolumeNum * stackSize -- see giveItemToStorage's matching
-    // comment for the full explanation of why the previous "store the
-    // total" convention was wrong (it caused the live game engine to
-    // double-multiply by stack_size when displaying volume, e.g. a real
-    // 9540-unit stack showing ~455 million instead of ~47700). The
-    // volume checks above in this function already sum
-    // volume_override * stack_size to get a correct running total, so
-    // storing the per-unit value here keeps every subsequent fill/give
-    // against this container correct too.
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
-      inventoryId: inventory.id,
-      templateId: resolvedTemplate,
-      qualityLevel,
-      stats,
-      itemVolumeNum,
-      stacks: plan.stacks,
-      claimPosition
-    });
-    // Recheck the queue after awaited writes so an intervening delete request
-    // rolls the transaction back before the newly inserted rows are committed.
-    requireStorageTargetNotQueued(repoRoot, target, storageTarget);
-    return {
-      ok: true,
-      storage: inventory,
-      inserted: insertedRows[0],
-      insertedStacks: insertedRows,
-      stacks: insertedRows.length,
-      augments: augmentIds.length > 0 ? augmentIds : undefined,
-      requested: toCapacity ? null : requestedQuantity,
-      given: plan.total,
-      clamped,
-      clampReason,
-      ...gradeNotice,
-      message: stackOutcomeMessage("filled into the storage container", resolvedTemplate, plan, toCapacity ? null : requestedQuantity, clamped, clampReason)
-    };
-  });
+  const grant = prepareGrantItem(request, { minQuantity: 0 });
+  return trackStorageWrite(db, target, (baseId) => db.transaction(async (tx) => writeContainerGrant(tx, "fill", grant, await storageDestination(tx, repoRoot, target, baseId))));
 }
 
-// Base-container variant of fillItemToStorage, used only by the Bases ->
-// Inventory Fill action (baseContainerFillItemRoute). Same rationale as
-// giveItemToBaseContainer above -- resolves ownership, locks the row, and
-// inserts in one atomic transaction via resolveOwnedStorageContainer,
-// closing the same TOCTOU and multi-inventory-ambiguity gap this route
-// previously had via baseContainerOwnedStorageId + fillItemToStorage's own
-// actor_id-only lookup. The standalone Storage tab's fillItemToStorage
-// above is left unchanged.
-export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId, { itemName = "", itemId = "", templateId = "", quantity = 1, quality = 0, itemVolume = 0, augments = [], augmentQuality = 1 } = {}) {
+export async function fillItemToBaseContainer(db, repoRoot, baseId, placeableId, request = {}) {
   await requireCapability(await supportsStorageFillItem(db), "Storage fill-item requires compatible dune.inventories and dune.items insert columns including volume_override.");
-  const resolvedTemplate = containerTemplateId(templateId || itemId || itemName);
-  let stackSize = intParam(quantity, "quantity", 0, 1000000);
-  const requestedQuantity = stackSize;
-  const toCapacity = stackSize === 0;
-  const { qualityLevel, gradeNotice } = grantGrade(resolvedTemplate, quality);
-  const augmentIds = validateAugmentIds(augments);
-  const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
-  validateAugmentsForTemplate(resolvedTemplate, augmentIds);
-  const itemVolumeNum = Number(itemVolume) || 0;
-  return db.transaction(async (tx) => {
-    const itemColumns = await columnsFor(tx, "items");
-    const resolved = await resolveOwnedStorageContainer(tx, intParam(baseId, "base id", 1), intParam(placeableId, "container id", 1), "filled into");
-    const inventory = {
-      id: resolved.inventory_id,
-      max_item_count: Number(resolved.max_item_count) || 0,
-      max_item_volume: Number(resolved.max_item_volume) || 0
-    };
-    const notAccepted = notAcceptedEntry(resolved.building_type, resolvedTemplate, resolved.type_name);
-    if (notAccepted) {
-      return { ok: true, storage: inventory, placeableId: resolved.placeable_id, inventoryId: String(inventory.id), ...notAcceptedOutcome(notAccepted, toCapacity ? null : requestedQuantity, "filled") };
-    }
-    const count = await tx.query("select count(*)::int as count from dune.items where inventory_id = $1", [inventory.id]);
-    const currentCount = Number(count.rows[0]?.count || 0);
-    if (inventory.max_item_count > 0 && currentCount >= inventory.max_item_count) throw new Error("Storage is full by item slot count");
-    let clamped = false;
-    requireBaseGrant(resolved.building_type, resolvedTemplate, requestedQuantity);
-    requireKnownVolumeForCappedContainer(resolvedTemplate, inventory.max_item_volume);
-    if (toCapacity) {
-      requireFillToCapacityBasis(resolvedTemplate, itemVolumeNum);
-      // The transaction row limit is a safeguard, never a measure of capacity.
-      if (!(inventory.max_item_count > 0 || (inventory.max_item_volume > 0 && itemVolumeNum > 0))) {
-        throw new Error("Storage has no measurable capacity for this item. Enter a quantity instead.");
-      }
-      let volumeRemaining = 1000000;
-      if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
-        const volume = await inventoryVolumeState(tx, inventory.id);
-        requireCompleteInventoryVolume(volume);
-        volumeRemaining = quantityThatFitsByVolume(inventory.max_item_volume, volume.currentVolume, itemVolumeNum);
-      }
-      stackSize = Math.min(volumeRemaining, 1000000);
-      if (stackSize < 1) throw new Error("Container is full (no volume remaining)");
-    } else if (inventory.max_item_volume > 0 && itemVolumeNum > 0) {
-      const volume = await inventoryVolumeState(tx, inventory.id);
-      requireCompleteInventoryVolume(volume);
-      const currentVolume = volume.currentVolume;
-      const maxFit = quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, itemVolumeNum);
-      if (stackSize > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${currentVolume.toFixed(1)}/${inventory.max_item_volume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        stackSize = maxFit;
-        clamped = true;
-      }
-    }
-    // Per-item stack-limit split (issue #430) -- see planStackRows' comment
-    // and fillItemToStorage's matching clamp/position notes.
-    const slotsAvailable = inventory.max_item_count > 0 ? inventory.max_item_count - currentCount : Infinity;
-    const plan = planStackRows(stackSize, containerStackSize(resolvedTemplate), slotsAvailable);
-    let clampReason = clamped ? "volume" : null;
-    if (plan.clamped && (!toCapacity || plan.clampReason === "stack-rows")) {
-      clamped = true;
-      clampReason = plan.clampReason;
-    }
-    const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "low");
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
-    const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
-      inventoryId: inventory.id,
-      templateId: resolvedTemplate,
-      qualityLevel,
-      stats,
-      itemVolumeNum,
-      stacks: plan.stacks,
-      claimPosition
-    });
-    return {
-      ok: true,
-      storage: inventory,
-      placeableId: resolved.placeable_id,
-      inventoryId: String(inventory.id),
-      inserted: insertedRows[0],
-      insertedStacks: insertedRows,
-      stacks: insertedRows.length,
-      augments: augmentIds.length > 0 ? augmentIds : undefined,
-      requested: toCapacity ? null : requestedQuantity,
-      given: plan.total,
-      clamped,
-      clampReason,
-      ...gradeNotice,
-      message: stackOutcomeMessage("filled into the container", resolvedTemplate, plan, toCapacity ? null : requestedQuantity, clamped, clampReason)
-    };
-  });
+  const grant = prepareGrantItem(request, { minQuantity: 0 });
+  return trackBaseWrite(baseId, () => db.transaction(async (tx) => writeContainerGrant(tx, "fill", grant, await baseDestination(tx, repoRoot, baseId, placeableId, "filled into"))));
 }
 
 // The caller holds the inventory row lock. Plan every stack against the same
 // snapshot before loading augment rolls or issuing the first insert.
-function planContainerBatch(entries, container, inventory, occupiedCount, currentVolume) {
+function planContainerBatch(entries, destination, inventory, occupiedCount, currentVolume) {
   let slots = inventory.max_item_count > 0 ? inventory.max_item_count - occupiedCount : Infinity;
   let rowBudget = MAX_STACK_ROWS_PER_OPERATION;
   return entries.map((entry, index) => {
     const { resolvedTemplate: id, requestedQuantity: quantity, itemVolumeNum: volume } = entry;
-    const refused = notAcceptedEntry(container.building_type, id, container.type_name);
+    const refused = notAcceptedEntry(destination.buildingType, id, destination.typeName);
     const prefix = `Nothing was given. Item ${index + 1}`;
     if (refused) throw new Error(`${prefix} is not allowed. ${refused.reason}`);
     try {
-      requireBaseGrant(container.building_type, id, quantity);
-      requireKnownVolumeForCappedContainer(id, inventory.max_item_volume);
+      destination.checkItem(entry);
     } catch (error) {
       throw new Error(`${prefix}: ${error.message}`);
     }
@@ -12923,7 +12893,7 @@ function planContainerBatch(entries, container, inventory, occupiedCount, curren
     const volumeFit = inventory.max_item_volume > 0 && volume > 0
       ? quantityThatFitsByVolume(inventory.max_item_volume, currentVolume, volume)
       : quantity;
-    const maxStack = containerStackSize(id);
+    const maxStack = destination.stackSizeFor(id);
     const plan = planStackRows(Math.min(quantity, volumeFit), maxStack, slots, rowBudget);
     if (plan.total < quantity) {
       const name = adminItemMetadata().get(id)?.name || id;
@@ -12939,40 +12909,26 @@ function planContainerBatch(entries, container, inventory, occupiedCount, curren
   });
 }
 
-export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, { items = [] } = {}) {
+export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, { items = [] } = {}, repoRoot = "") {
   await requireCapability(await supportsStorageGiveItem(db), "Storage give-item requires compatible dune.inventories and dune.items insert columns including volume_override.");
   if (!Array.isArray(items) || items.length === 0) throw new Error("At least one item is required");
   if (items.length > 50) throw new Error("Cannot give more than 50 distinct items in a single batch");
 
-  const prepared = items.map((item) => {
-    const resolvedTemplate = containerTemplateId(item.templateId || item.itemId || item.itemName || "");
-    const requestedQuantity = intParam(item.quantity ?? 1, "quantity", 1, 1000000);
-    const { qualityLevel, gradeNotice } = grantGrade(resolvedTemplate, item.quality ?? 0);
-    const augmentIds = validateAugmentIds(item.augments || []);
-    const augmentQualityLevel = normalizeAugmentQuality(item.augmentQuality ?? 1);
-    validateAugmentsForTemplate(resolvedTemplate, augmentIds);
-    return {
-      resolvedTemplate,
-      requestedQuantity,
-      qualityLevel,
-      gradeNotice,
-      augmentIds,
-      augmentQualityLevel,
-      itemVolumeNum: Number(item.itemVolume) || 0
-    };
-  });
+  const prepared = items.map((item) => prepareGrantItem({
+    templateId: item.templateId || item.itemId || item.itemName || "",
+    quantity: item.quantity ?? 1,
+    quality: item.quality ?? 0,
+    augments: item.augments || [],
+    augmentQuality: item.augmentQuality ?? 1,
+    itemVolume: item.itemVolume
+  }));
 
-  return db.transaction(async (tx) => {
+  return trackBaseWrite(baseId, () => db.transaction(async (tx) => {
     const itemColumns = await columnsFor(tx, "items");
-    const resolved = await resolveOwnedStorageContainer(tx, intParam(baseId, "base id", 1), intParam(placeableId, "container id", 1), "given to");
-    const inventory = {
-      id: resolved.inventory_id,
-      max_item_count: Number(resolved.max_item_count) || 0,
-      max_item_volume: Number(resolved.max_item_volume) || 0
-    };
+    const destination = await baseDestination(tx, repoRoot, baseId, placeableId, "given to");
+    const { inventory } = destination;
 
-    const countRow = await tx.query("select count(*)::int as count from dune.items where inventory_id = $1", [inventory.id]);
-    const currentCount = Number(countRow.rows[0]?.count || 0);
+    const currentCount = await inventoryRowCount(tx, inventory.id);
 
     let currentVolume = 0;
     if (inventory.max_item_volume > 0) {
@@ -12981,24 +12937,12 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
       currentVolume = volume.currentVolume;
     }
 
-    const planned = planContainerBatch(prepared, resolved, inventory, currentCount, currentVolume);
+    const planned = planContainerBatch(prepared, destination, inventory, currentCount, currentVolume);
+    // High-end position mitigation, as for a single Give: see createStackPositionClaimer.
     const claimPosition = await createStackPositionClaimer(tx, inventory.id, inventory.max_item_count, "high");
     const results = [];
     for (const { entry, stacks } of planned) {
-      const standaloneAugment = isStandaloneAugmentTemplate(entry.resolvedTemplate);
-      const rollPayloads = await loadAugmentRollPayloads(
-        tx,
-        standaloneAugment ? [entry.resolvedTemplate] : entry.augmentIds,
-        standaloneAugment ? entry.qualityLevel : entry.augmentQualityLevel,
-        { sourceTemplateId: entry.resolvedTemplate }
-      );
-      const stats = buildItemStats({ templateId: entry.resolvedTemplate, augments: entry.augmentIds, rollPayloads });
-      // CORRECTED 2026-08-19: volume_override must be the item's PER-UNIT
-      // volume, not entry.itemVolumeNum * stackSize -- see
-      // giveItemToBaseContainer's matching comment for the full explanation.
-      // High-end position mitigation -- see createStackPositionClaimer's own
-      // comment (also used by giveItemToBaseContainer) for why Give, unlike
-      // Fill, picks the highest unused slot instead of the lowest.
+      const stats = await buildGrantStats(tx, entry);
       const insertedRows = await insertPlannedStackRows(tx, itemColumns, {
         inventoryId: inventory.id,
         templateId: entry.resolvedTemplate,
@@ -13022,14 +12966,14 @@ export async function giveMultipleItemsToBaseContainer(db, baseId, placeableId, 
         attempted: true
       });
     }
+    destination.afterWrite();
     return {
       ok: true,
       storage: inventory,
-      placeableId: resolved.placeable_id,
-      inventoryId: String(inventory.id),
+      ...destination.identity,
       results
     };
-  });
+  }));
 }
 
 // Every power device at a base, with the inventory its fuel lives in. Claim
@@ -15447,15 +15391,15 @@ export async function deleteBaseContainerItem(db, baseId, placeableId, itemId, {
 export async function addBaseContainerItem(db, baseId, placeableId, {
   itemName = "", itemId = "", templateId = "",
   quantity = 1, quality = 0, augments = [], augmentQuality = 1
-} = {}) {
+} = {}, repoRoot = "") {
   await requireCapability(
     await supportsBaseContainerItemAdd(db),
     "Container item add requires dune.buildings, dune.building_instances, dune.actor_fgl_entities, dune.placeables, dune.inventories and dune.items with insertable item columns."
   );
   const target = intParam(baseId, "base id", 1);
   const container = intParam(placeableId, "container id", 1);
-  const resolvedTemplate = containerTemplateId(templateId || itemId || itemName);
-  const requestedQuantity = intParam(quantity, "quantity", 1, 1000000);
+  const grant = prepareGrantItem({ itemName, itemId, templateId, quantity, quality, augments, augmentQuality });
+  const { resolvedTemplate, requestedQuantity, qualityLevel, gradeNotice, augmentIds } = grant;
   // Per-item stack-limit adherence (issue #430): unlike Give/Fill, this
   // slot-grid path deliberately places exactly one row in one slot, so an
   // oversized quantity is CLAMPED to the game's per-item stack limit rather
@@ -15465,16 +15409,10 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
   const stackSize = maxStack > 0 ? Math.min(requestedQuantity, maxStack) : requestedQuantity;
   const stackClamped = stackSize < requestedQuantity;
   const itemVolume = resolvedItemUnitVolume(resolvedTemplate, null);
-  // 0-5, not giveItemToStorage's 0-1000000. That range is an outlier -- every
-  // other path and the entire UI treat grade as 0-5 -- and widening it here
-  // would let the console write a grade the game has no meaning for.
-  const { qualityLevel, gradeNotice } = grantGrade(resolvedTemplate, quality);
-  const augmentIds = validateAugmentIds(augments);
-  const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
-  validateAugmentsForTemplate(resolvedTemplate, augmentIds);
+  // The grade is 0-5 (grantGrade), as on every other path and in the whole UI.
   const [groups, buildingTypes, typeNames] = baseInventoryTypeParams();
 
-  return db.transaction(async (tx) => {
+  return trackBaseWrite(target, () => db.transaction(async (tx) => {
     // Older schemas have no max_item_volume; there is then no volume limit to
     // enforce, the same as a container whose limit is 0.
     const maxVolumeSelect = (await columnsFor(tx, "inventories")).has("max_item_volume")
@@ -15522,7 +15460,6 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
       from containers c
       join dune.inventories inv on inv.id = c.inventory_id
       order by c.inventory_id
-      limit 1
       for update of inv`, [target, groups, buildingTypes, typeNames, container]);
 
     const containerRow = found.rows[0];
@@ -15530,6 +15467,13 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
     if (containerRow.group_key !== "storage") {
       throw new Error("Items can only be added to Storage containers. Crafting and Refining contents are read-only to protect active jobs.");
     }
+    // One destination, as for Give and Fill: a Storage container that backs two inventories is refused, not written to
+    // at the lower inventory id.
+    if (found.rows.length > 1) {
+      throw new Error(`This container backs ${found.rows.length} separate inventories, which this action does not support yet. Please report this so it can be fixed.`);
+    }
+    // A base with a delete queued is frozen; the route checked before this transaction, so check again here.
+    requireBaseNotQueued(repoRoot, target);
 
     // A restricted 1.6.0 container refuses the item by hand, so nothing is
     // written; the caller names it in skippedNotAccepted.
@@ -15551,12 +15495,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
 
     requireSafeListedQuantity(containerRow.building_type, resolvedTemplate, requestedQuantity, containerRow.max_item_volume);
 
-    // One inventory, resolved deterministically rather than chosen by the
-    // caller. A placeable can back more than one surviving inventory, but the
-    // only shipped type that does is a refinery, which is off the storage
-    // allowlist above -- so `limit 1` cannot silently pick the wrong one here.
-    // An optional inventoryId parameter is the extension point if that ever
-    // changes; it would need its own membership check against `containers`.
+    // One inventory, resolved deterministically rather than chosen by the caller (two inventories were refused above).
     const inventoryId = containerRow.inventory_id;
     const maxItemCount = Number(containerRow.max_item_count) || 0;
 
@@ -15565,8 +15504,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
     // A max_item_count of 0 means uncapped, matching giveItemToStorage and
     // giveItemToPlayer; inventing a third convention for it would be worse
     // than the unreachable edge it leaves open.
-    const count = await tx.query("select count(*)::int as count from dune.items where inventory_id = $1", [inventoryId]);
-    const currentCount = Number(count.rows[0]?.count || 0);
+    const currentCount = await inventoryRowCount(tx, inventoryId);
     if (maxItemCount > 0 && currentCount >= maxItemCount) {
       throw new Error(`This container is full: ${currentCount} of ${maxItemCount} slots are used. Delete an item to make room.`);
     }
@@ -15584,16 +15522,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
       if (itemVolume === null) {
         throw new Error(`Item ${resolvedTemplate} is missing catalogued volume data and cannot be added to a volume-tracked container.`);
       }
-      const volume = await inventoryVolumeState(tx, inventoryId);
-      requireCompleteInventoryVolume(volume);
-      const maxFit = quantityThatFitsByVolume(maxVolume, volume.currentVolume, itemVolume);
-      if (placedQuantity > maxFit) {
-        if (maxFit < 1) {
-          throw new Error(`Storage is full by volume (${volume.currentVolume.toFixed(1)}/${maxVolume.toFixed(1)} used, no room for even 1 unit of ${resolvedTemplate})`);
-        }
-        placedQuantity = maxFit;
-        volumeClamped = true;
-      }
+      ({ quantity: placedQuantity, clamped: volumeClamped } = await clampToRemainingVolume(tx, { id: inventoryId, max_item_volume: maxVolume }, itemVolume, placedQuantity, resolvedTemplate));
     }
 
     // Safe against a concurrent add despite there being no unique constraint
@@ -15614,14 +15543,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
     const claimPosition = await createStackPositionClaimer(tx, inventoryId, maxItemCount, "high");
     const positionIndex = claimPosition();
 
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
-    const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
+    const stats = await buildGrantStats(tx, grant);
     const itemColumns = await columnsFor(tx, "items");
     const insert = itemInsertShape(
       ["inventory_id", "template_id", "stack_size", "quality_level", "position_index", "stats"],
@@ -15634,6 +15556,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
       returning id, template_id, stack_size, quality_level, position_index, inventory_id`, insert.values);
     const row = inserted.rows[0];
     if (!row) throw new Error("Stored item add did not insert the item into the database.");
+    requireBaseNotQueued(repoRoot, target);
 
     const label = resolvedTemplate || "Item";
     return {
@@ -15661,7 +15584,7 @@ export async function addBaseContainerItem(db, baseId, placeableId, {
       clampReason: volumeClamped ? "volume" : stackClamped ? "stack-limit" : null,
       message: `${label} x${placedQuantity} was added to ${containerRow.type_name} in slot #${positionIndex}.${volumeClamped ? ` The requested ${requestedQuantity} did not fit the container's remaining volume, so ${placedQuantity} was placed.` : stackClamped ? ` The requested ${requestedQuantity} exceeded this item's ${maxStack}-per-stack limit, so one full stack was placed.` : ""}`
     };
-  });
+  }));
 }
 
 // Resolves and locks the storage-group inventory for one base container,
@@ -16186,12 +16109,8 @@ export async function giveItemToPlayer(db, playerId, { itemName = "", itemId = "
   if (isDirectCustomizationUnlock({ itemId: templateId || itemId || itemName })) throw new Error("Event cosmetics must be unlocked from Customizations.");
   await requireCapability(await supportsPlayerGiveItem(transaction || db), "Player give-item requires compatible dune.inventories and dune.items insert columns.");
   const target = intParam(playerId, "player id", 1);
-  const resolvedTemplate = validateTemplateId(templateId || itemId || itemName);
-  const stackSize = intParam(quantity, "quantity", 1, 1000000);
-  const { qualityLevel, gradeNotice } = grantGrade(resolvedTemplate, quality);
-  const augmentIds = validateAugmentIds(augments);
-  const augmentQualityLevel = normalizeAugmentQuality(augmentQuality);
-  validateAugmentsForTemplate(resolvedTemplate, augmentIds);
+  const grant = prepareGrantItem({ itemName, itemId, templateId, quantity, quality, augments, augmentQuality }, { resolveTemplate: validateTemplateId });
+  const { resolvedTemplate, requestedQuantity: stackSize, qualityLevel, gradeNotice, augmentIds, augmentQualityLevel } = grant;
   const write = async (tx) => {
     const itemColumns = await columnsFor(tx, "items");
     const player = await resolvePlayerMutationTarget(tx, target);
@@ -16200,13 +16119,7 @@ export async function giveItemToPlayer(db, playerId, { itemName = "", itemId = "
     const inv = await playerBackpack(tx, player.actorId, true);
     const [plan] = await checkBackpackCapacity(tx, inv, [{ templateId: resolvedTemplate, quantity: stackSize }], itemColumns);
     const claimPosition = await createStackPositionClaimer(tx, inv.id, inv.max_item_count, "low");
-    const standaloneAugment = isStandaloneAugmentTemplate(resolvedTemplate);
-    const rollPayloads = await loadAugmentRollPayloads(
-      tx,
-      standaloneAugment ? [resolvedTemplate] : augmentIds,
-      standaloneAugment ? qualityLevel : augmentQualityLevel,
-      { sourceTemplateId: resolvedTemplate }
-    );
+    const rollPayloads = await loadGrantRollPayloads(tx, grant);
     const slotUnlocks = await ensureAugmentSlotKeystones(tx, player, resolvedTemplate, augmentIds);
     const stats = buildItemStats({ templateId: resolvedTemplate, augments: augmentIds, rollPayloads });
     const insertedRows = [];
@@ -18018,16 +17931,13 @@ export async function migrateDiscordAdapterSchema(db) {
       where older.discord_user_id = newer.discord_user_id
         and (older.created_at, older.code) < (newer.created_at, newer.code)`);
     await tx.query(`
-      delete from dune.discord_pending_links older
-      using dune.discord_pending_links newer
-      where older.player_controller_id = newer.player_controller_id
-        and (older.created_at, older.code) < (newer.created_at, newer.code)`);
-    await tx.query(`
       create unique index if not exists discord_pending_links_discord_user_id_uidx
       on dune.discord_pending_links (discord_user_id)`);
-    await tx.query(`
-      create unique index if not exists discord_pending_links_player_controller_id_uidx
-      on dune.discord_pending_links (player_controller_id)`);
+    // One pending request per Discord user, but several users may hold one for
+    // the same character: a pending request must not stop the character's own
+    // user (or anyone else) from linking. Earlier builds kept a unique index on
+    // the character here, which let one user's pending request block another's.
+    await tx.query("drop index if exists dune.discord_pending_links_player_controller_id_uidx");
   };
   if (typeof db.transaction === "function") return db.transaction(migrate);
   return migrate(db);
@@ -18257,6 +18167,22 @@ export async function resolvePlayerByName(db, characterName) {
     order by ps.player_controller_id,
              case when coalesce(ps.online_status::text, '') = 'Online' then 0 else 1 end,
              ps.player_pawn_id desc`, [String(characterName).trim()]);
+  return result.rows;
+}
+
+// One player by controller id, in the same shape resolvePlayerByName returns.
+export async function resolvePlayerByControllerId(db, playerControllerId) {
+  const result = await db.query(`
+    select distinct on (ps.player_controller_id)
+           ps.player_controller_id::text as player_controller_id,
+           ps.character_name,
+           ps.player_pawn_id::text as player_pawn_id,
+           coalesce(ps.online_status::text, 'Offline') as online_status
+    from dune.player_state ps
+    where ps.player_controller_id::text = $1
+    order by ps.player_controller_id,
+             case when coalesce(ps.online_status::text, '') = 'Online' then 0 else 1 end,
+             ps.player_pawn_id desc`, [String(playerControllerId).trim()]);
   return result.rows;
 }
 

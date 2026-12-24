@@ -91,8 +91,7 @@ function codeFor(secretBase32, offsetSteps = 0) {
 
 const secondFactorPath = (tempDir) => join(tempDir, "runtime", "generated", "console-second-factor.json");
 
-// TOTP is opt-in (issue #665, RFC §4 revised): review feedback was that
-// forcing enrollment with no opt-out is a real
+// TOTP is opt-in (issue #665, RFC §4 revised): live-testing feedback was that forcing enrollment with no opt-out is a real
 // adoption blocker for a self-hosted admin tool. Flipping CONSOLE_TOTP_ENABLED
 // on an EXISTING single-factor install must not, by itself, change how that
 // operator logs in -- the flag only makes the feature available in Settings.
@@ -127,12 +126,12 @@ test("in-place upgrade: an existing single-factor install keeps logging in with 
     running = startConsole(portAfter, tempDir, { CONSOLE_TOTP_ENABLED: "1" });
     await waitForHealth(portAfter);
 
-    // Ordinary sessions are persisted across restarts (sessions.json), so the
-    // pre-upgrade session is still valid after the restart. Turning the flag on
-    // with no factor configured changes nothing for it -- the flag only makes
-    // the Settings control available.
+    // A start ends every session (security generation, #1787), and the flag change is
+    // a security change too, so the pre-upgrade session is signed out by the restart.
+    // Turning the flag on with no factor configured changes nothing else: the flag only
+    // makes the Settings control available.
     const carriedOver = await api(portAfter, "/api/auth/me", { method: "GET", cookie: legacyCookie });
-    assert.equal(carriedOver.status, 200, "the pre-upgrade single-factor session survives a restart");
+    assert.equal(carriedOver.status, 401, "the pre-upgrade session does not survive a restart");
 
     // The upgrade itself is invisible at the login surface: turning the flag on
     // with no factor configured logs the operator straight in, exactly as

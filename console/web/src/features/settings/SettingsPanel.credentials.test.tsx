@@ -1,15 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { api, post } from "../../api/client";
+import { api, post, postForResult } from "../../api/client";
 import { SettingsPanel } from "./SettingsPanel";
 
 vi.mock("../../api/client", () => ({
   api: vi.fn(),
   post: vi.fn(),
+  postForResult: vi.fn(),
 }));
 
 const mockApi = vi.mocked(api);
 const mockPost = vi.mocked(post);
+const mockPostForResult = vi.mocked(postForResult);
 const onPasswordChanged = vi.fn();
 
 const STRONG_PASSWORD = "New-Correct-Horse-9!Battery";
@@ -125,14 +127,14 @@ describe("SettingsPanel credential controls", () => {
       render(<SettingsPanel onPasswordChanged={onPasswordChanged} confirmAction={vi.fn()} onTotpEnrollmentStarted={vi.fn()} />);
       await screen.findByLabelText("Collapse Login Password");
 
-      expect(screen.queryByLabelText("Expand Two-Factor Authentication")).toBeNull();
+      expect(screen.queryByLabelText("Expand Two Factor Authentication")).toBeNull();
     });
 
     it("posts password + code, then shows the new codes behind an acknowledgment gate", async () => {
       mockBackend({ enrolled: true });
       mockPost.mockResolvedValue({ ok: true, recoveryCodes: ["aaaa-bbbb", "cccc-dddd"] } as never);
       render(<SettingsPanel onPasswordChanged={onPasswordChanged} confirmAction={vi.fn()} onTotpEnrollmentStarted={vi.fn()} />);
-      fireEvent.click(await screen.findByLabelText("Expand Two-Factor Authentication"));
+      fireEvent.click(await screen.findByLabelText("Expand Two Factor Authentication"));
 
       fireEvent.change(screen.getByPlaceholderText("Your login password"), { target: { value: "old-password" } });
       fireEvent.change(screen.getByPlaceholderText("Current 6-digit code"), { target: { value: "654321" } });
@@ -159,7 +161,7 @@ describe("SettingsPanel credential controls", () => {
       Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
       try {
         render(<SettingsPanel onPasswordChanged={onPasswordChanged} confirmAction={vi.fn()} onTotpEnrollmentStarted={vi.fn()} />);
-        fireEvent.click(await screen.findByLabelText("Expand Two-Factor Authentication"));
+        fireEvent.click(await screen.findByLabelText("Expand Two Factor Authentication"));
         fireEvent.change(screen.getByPlaceholderText("Your login password"), { target: { value: "old-password" } });
         fireEvent.change(screen.getByPlaceholderText("Current 6-digit code"), { target: { value: "654321" } });
         expect(scrollIntoView).not.toHaveBeenCalled();
@@ -174,15 +176,15 @@ describe("SettingsPanel credential controls", () => {
 
     it("asks for the password and code once, and uses them for Disable too", async () => {
       mockBackend({ enrolled: true });
-      mockPost.mockResolvedValue({ ok: true } as never);
+      mockPostForResult.mockResolvedValue({ status: 200, body: {} } as never);
       const confirmAction = vi.fn().mockResolvedValue(true);
       render(<SettingsPanel onPasswordChanged={onPasswordChanged} confirmAction={confirmAction} onTotpEnrollmentStarted={vi.fn()} />);
-      fireEvent.click(await screen.findByLabelText("Expand Two-Factor Authentication"));
+      fireEvent.click(await screen.findByLabelText("Expand Two Factor Authentication"));
 
       expect(document.querySelectorAll("#settings-regen-password, #settings-regen-totp")).toHaveLength(2);
       expect(document.getElementById("settings-totp-disable-password")).toBeNull();
       expect(document.getElementById("settings-totp-disable-code")).toBeNull();
-      const disable = screen.getByRole("button", { name: "Disable Two-Factor Authentication" }) as HTMLButtonElement;
+      const disable = screen.getByRole("button", { name: "Disable Two Factor Authentication" }) as HTMLButtonElement;
       expect(disable.disabled).toBe(true);
 
       fireEvent.change(screen.getByPlaceholderText("Your login password"), { target: { value: "old-password" } });
@@ -190,7 +192,7 @@ describe("SettingsPanel credential controls", () => {
       expect(disable.disabled).toBe(false);
       fireEvent.click(disable);
 
-      await waitFor(() => expect(mockPost).toHaveBeenCalledWith(
+      await waitFor(() => expect(mockPostForResult).toHaveBeenCalledWith(
         "/api/auth/2fa/disable",
         { currentPassword: "old-password", totpCode: "654321" }
       ));
@@ -200,7 +202,7 @@ describe("SettingsPanel credential controls", () => {
       mockBackend({ enrolled: true });
       mockPost.mockRejectedValue(new Error("Current password is incorrect."));
       render(<SettingsPanel onPasswordChanged={onPasswordChanged} confirmAction={vi.fn()} onTotpEnrollmentStarted={vi.fn()} />);
-      fireEvent.click(await screen.findByLabelText("Expand Two-Factor Authentication"));
+      fireEvent.click(await screen.findByLabelText("Expand Two Factor Authentication"));
 
       fireEvent.change(screen.getByPlaceholderText("Your login password"), { target: { value: "wrong" } });
       fireEvent.change(screen.getByPlaceholderText("Current 6-digit code"), { target: { value: "654321" } });
@@ -296,7 +298,7 @@ describe("credential-state robustness (, , )", () => {
     mockBackend({ enrolled: true });
     mockPost.mockResolvedValue({ ok: true, recoveryCodes: ["aaaa-bbbb", "cccc-dddd"] } as never);
     render(<SettingsPanel onPasswordChanged={onPasswordChanged} confirmAction={vi.fn()} onTotpEnrollmentStarted={vi.fn()} />);
-    fireEvent.click(await screen.findByLabelText("Expand Two-Factor Authentication"));
+    fireEvent.click(await screen.findByLabelText("Expand Two Factor Authentication"));
 
     fireEvent.change(screen.getByPlaceholderText("Your login password"), { target: { value: "old-password" } });
     fireEvent.change(screen.getByPlaceholderText("Current 6-digit code"), { target: { value: "654321" } });
@@ -329,7 +331,7 @@ describe("the two credential forms are distinguishable", () => {
     mockBackend({ enrolled: true });
     render(<SettingsPanel onPasswordChanged={onPasswordChanged} confirmAction={vi.fn()} onTotpEnrollmentStarted={vi.fn()} />);
     await openLoginPasswordSection();
-    fireEvent.click(await screen.findByLabelText("Expand Two-Factor Authentication"));
+    fireEvent.click(await screen.findByLabelText("Expand Two Factor Authentication"));
 
     // Would throw "Found multiple elements" if the two sections still shared
     // placeholder text -- which is precisely the regression being pinned.
@@ -351,7 +353,7 @@ describe("the two credential forms are distinguishable", () => {
     mockBackend({ enrolled: true });
     render(<SettingsPanel onPasswordChanged={onPasswordChanged} confirmAction={vi.fn()} onTotpEnrollmentStarted={vi.fn()} />);
     await openLoginPasswordSection();
-    fireEvent.click(await screen.findByLabelText("Expand Two-Factor Authentication"));
+    fireEvent.click(await screen.findByLabelText("Expand Two Factor Authentication"));
 
     fireEvent.change(screen.getByPlaceholderText("Current 6-digit code"), { target: { value: "111111" } });
     expect((screen.getByPlaceholderText("Current 6-digit code") as HTMLInputElement).value).toBe("111111");
@@ -371,7 +373,7 @@ describe("recovery-codes heading level", () => {
     mockBackend({ enrolled: true });
     mockPost.mockResolvedValue({ ok: true, recoveryCodes: ["aaaa-bbbb"] } as never);
     render(<SettingsPanel onPasswordChanged={onPasswordChanged} confirmAction={vi.fn()} onTotpEnrollmentStarted={vi.fn()} />);
-    fireEvent.click(await screen.findByLabelText("Expand Two-Factor Authentication"));
+    fireEvent.click(await screen.findByLabelText("Expand Two Factor Authentication"));
 
     fireEvent.change(screen.getByPlaceholderText("Your login password"), { target: { value: "pw" } });
     fireEvent.change(screen.getByPlaceholderText("Current 6-digit code"), { target: { value: "654321" } });
@@ -400,7 +402,7 @@ describe("stale credential state after a transient /me failure", () => {
     mockBackend({ enrolled: true });
     render(<SettingsPanel onPasswordChanged={onPasswordChanged} confirmAction={vi.fn()} onTotpEnrollmentStarted={vi.fn()} />);
     // Prime it: the Two-Factor section is present because /me said enrolled.
-    expect(await screen.findByLabelText("Expand Two-Factor Authentication")).toBeTruthy();
+    expect(await screen.findByLabelText("Expand Two Factor Authentication")).toBeTruthy();
 
     // /me now fails transiently (rate limit, network blip) on a Refresh.
     mockApi.mockImplementation((path: string) => {
@@ -411,6 +413,6 @@ describe("stale credential state after a transient /me failure", () => {
 
     await waitFor(() => expect(screen.queryByText(/could not check your two-factor status/i)).toBeTruthy());
     // The contradiction: the section must NOT still be offering itself.
-    expect(screen.queryByLabelText("Expand Two-Factor Authentication")).toBeNull();
+    expect(screen.queryByLabelText("Expand Two Factor Authentication")).toBeNull();
   });
 });
