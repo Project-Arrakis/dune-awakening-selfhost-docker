@@ -240,6 +240,25 @@ export const ROUTE_ACTIONS = {
   "POST /api/settings/webhooks/test":          "settings:write",
   "GET /api/settings/experimental-tanks":      "settings:read",
   "POST /api/settings/experimental-tanks":     "settings:write",
+  // --- Discord Bot Adapter Settings ---
+  // The state this route returns includes the role IDs mapped to each tier, the
+  // token status and the access settings, so it is read by the
+  // owner only: its own action under settings:*, which every tier below owner
+  // is denied and no API key can reach. The routes below that change this
+  // feature's state are owner-only for the same reason.
+  "GET /api/settings/discord-bot":              "settings:discord-bot-read",
+  "POST /api/settings/discord-bot/enable":      "updates:apply",
+  "POST /api/settings/discord-bot/role-ids":    "updates:apply",
+  "POST /api/settings/discord-bot/regenerate-token": "settings:discord-bot-regenerate-token",
+  // The explicit apply step split out of /enable and /role-ids: the same
+  // action as both, since it applies the settings change they save.
+  "POST /api/settings/discord-bot/restart":     "updates:apply",
+  // Destructive and hard to reverse (invalidates the live token, wipes role-ID
+  // mappings including admin-tier ones): owner-only, like
+  // settings:discord-bot-regenerate-token above, through its own action name
+  // (it falls under the settings:* Deny for admin in policy.js, so no new
+  // policy entry is needed).
+  "POST /api/settings/discord-bot/disable":     "settings:discord-bot-disable",
   "POST /api/i18n/translate":                  "settings:write",
   "POST /api/i18n/key":                        "settings:write",
   "DELETE /api/i18n/key":                      "settings:write",

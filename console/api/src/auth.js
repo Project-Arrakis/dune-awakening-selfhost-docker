@@ -5,6 +5,7 @@ import { writeJsonAtomic } from "./jsonStore.js";
 import { verifyLiteralPassword, verifyPassword } from "./passwordHash.js";
 import { preferredContentEncoding } from "./http/contentEncoding.js";
 import { bodyForViewer } from "./errorDisclosure.js";
+import { bodyForHostView } from "./hostDataView.js";
 
 const MIN_JSON_COMPRESSION_BYTES = 1024;
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -540,11 +541,26 @@ export function clearSessionCookie(res, config = {}) {
   res.setHeader("Set-Cookie", `asc_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secure}`);
 }
 
+// Responses under these prefixes carry sign-in, identity and setup state, so a
+// shared or browser cache must never keep them. A handler that sets its own
+// Cache-Control keeps it.
+const NO_STORE_PATH_PREFIXES = ["/api/auth/", "/api/setup/"];
+
+function defaultNoStoreHeaders(res, headers) {
+  if (Object.keys(headers).some((name) => name.toLowerCase() === "cache-control")) return headers;
+  const rawUrl = String(res?.req?.url || "");
+  const pathname = rawUrl.split("?")[0];
+  if (!NO_STORE_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix))) return headers;
+  return { "cache-control": "no-store", ...headers };
+}
+
 export function json(res, status, body, headers = {}) {
   if (status >= 500 && res?.req?.authApiKey) {
     body = { error: "The Console could not complete this request." };
   }
-  const payload = serializeJsonResponse(bodyForViewer(res?.req?.authSession, status, body));
+  headers = defaultNoStoreHeaders(res, headers);
+  const session = res?.req?.authSession;
+  const payload = serializeJsonResponse(bodyForHostView(session, bodyForViewer(session, status, body)));
   const acceptEncoding = String(res?.req?.headers?.["accept-encoding"] || "").toLowerCase();
   const rawBuffer = acceptEncoding ? Buffer.from(payload, "utf8") : null;
   const encoding = preferredContentEncoding(acceptEncoding);
@@ -560,6 +576,7 @@ export function json(res, status, body, headers = {}) {
         vary: "Accept-Encoding",
         ...headers
       }));
+      // host-view: choke (this is json(): bodyForHostView above)
       res.end(compressed);
       return;
     }
@@ -570,11 +587,13 @@ export function json(res, status, body, headers = {}) {
         "content-encoding": "gzip",
         vary: "Accept-Encoding",
         ...headers
+      // host-view: choke (json(): bodyForHostView above)
       }));
       res.end(compressed);
       return;
     }
   }
+  // host-view: choke (json(): bodyForHostView above)
   res.writeHead(status, withSecurityHeaders({ "content-type": "application/json; charset=utf-8", ...headers }));
   res.end(payload);
 }

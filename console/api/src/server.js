@@ -45,7 +45,7 @@ import { secondFactorFailureMessage, secondFactorFailureReason, secondFactorOper
 import { createFaultThrottle, newReferenceCode, oauthErrorReason, safeLogText, SIGNED_OUT_PAGES, renderSignInErrorPage, rememberReference, recentReferences } from "./auth/signedOutNotice.js";
 import { generateTotpSecret, provisioningUri, provisioningQrDataUri, verifyTotpMatch } from "./auth/totp.js";
 import { createSessionRevalidator } from "./integrations/discord/sessionRevalidator.js";
-import { createPendingStateStore, exchangeDiscordAuthCode, fetchDiscordIdentity, createOAuthTierResolver, buildAuthorizeUrl, oauthStateCookie, clearOAuthStateCookie, OAUTH_STATE_COOKIE, oauthInteractiveCookie, clearOAuthInteractiveCookie, startPromptFor, constantTimeStringEqual, oauthCallbackFailure } from "./integrations/discord/oauth.js";
+import { createPendingStateStore, exchangeDiscordAuthCode, fetchDiscordIdentity, createOAuthTierResolver, buildAuthorizeUrl, oauthStateCookie, clearOAuthStateCookie, OAUTH_STATE_COOKIE, oauthInteractiveCookie, clearOAuthInteractiveCookie, startPromptFor, oauthCallbackFailure, setupIdentityExpired } from "./integrations/discord/oauth.js";
 import { createHandoff } from "./integrations/discord/handoff.js";
 import { roleTiersConfigured, roleTierConflicts, describeRoleTierConflicts, parseRoleIdList } from "./integrations/discord/roleTiers.js";
 import { redact, readOutputLines, maskSettingsSecrets } from "./redact.js";
@@ -95,6 +95,7 @@ import { initializeDiscordAdapterSchema } from "./integrations/discord/schema.js
 import { actionForRoute, earlierActionForRoute, ROUTE_ACTIONS, NAMESPACES } from "./actions.js";
 import { playerMayCall, guildRosterForSession, playerOwnedAssetsBody, effectiveAccess, ownedViewForSession, statusBodyForSession, isOwnCharacterId, playerVehicleLimits } from "./playerScope.js";
 import { BACKEND_ERROR, PUBLIC_ERROR, errorTextForViewer, isBackendError, publicMark } from "./errorDisclosure.js";
+import { backupListForSession, bodyForHostView, jsonTextForViewer, setHostRoots, sseFrameForViewer, textForViewer } from "./hostDataView.js";
 import { AppearanceError, appearanceCacheMs, createAppearanceGate, createBaseAppearanceReader, isDatabaseUnavailable, isStatementTimeout, parseEntityId, playerAppearance, vehicleAppearance } from "./appearance.js";
 import { evaluate, OWNER_BACKUP_ACTIONS, loadPolicies, getAllPolicies, setPolicies, allKnownActions, resolveAllowedActions, resolveSessionTier, POLICY_STORE_UNREADABLE } from "./policy.js";
 import { assertBridgeCaller } from "./addonBridgeAccess.js";
@@ -154,8 +155,10 @@ import { SETUP_CONFIG_KEYS, validHostDatacenterId } from "./services/setupConfig
 import { clearRestartHistory, readRestartHistory } from "./services/restartHistory.js";
 import { playerListSettingsView, resolvePlayerInactiveWeeks, savePlayerListSettings } from "./services/playerListSettings.js";
 import { resolveAutoStartBattlegroup, saveServerStartupSettings, serverStartupSettingsView } from "./services/serverStartupSettings.js";
+import { validateDiscordRoleIds, readDiscordBotSettingsState, applyDiscordBotEnableRequest, discordAdminRoleIdsChanged, updateDiscordBotRoleIds, regenerateDiscordBotToken, disableDiscordBotAdapter, reloadDiscordBotSettings } from "./integrations/discord/adapterSettings.js";
 
 const config = loadConfig();
+setHostRoots([config.repoRoot, config.generatedDir, config.secretsDir, config.staticDir, config.duneScript, config.spiceLocationsFile]);
 const consoleInstanceId = randomUUID();
 const privateNetwork = createPrivateNetwork(config, serverLocalIps);
 const consoleAccess = createConsoleAccess({
@@ -788,6 +791,7 @@ const server = createServer(async (req, res) => {
   req.trustedClientAddress = tlsClientAddress(req, config.repoRoot);
   if (req.trustedClientAddress === null) {
     res.writeHead(403, { "content-type": "application/json" });
+    // host-view: fixed (constant text)
     res.end(JSON.stringify({ error: "Invalid encrypted API forwarding identity." }));
     return;
   }
@@ -798,6 +802,7 @@ const server = createServer(async (req, res) => {
     const remoteIp = clientIpOf(req);
     if (!config.allowedIps.includes(remoteIp)) {
       res.writeHead(403, { "content-type": "application/json" });
+      // host-view: fixed (constant text)
       res.end(JSON.stringify({ error: "Access denied: IP not in ADMIN_ALLOWED_IPS" }));
       return;
     }
@@ -1205,6 +1210,9 @@ async function handleApi(req, res) {
   }
   if (path === "/api/auth/state") {
     const session = auth.readSession(req);
+    // The session is the one this request's cookie just validated. The response goes through json(), which
+    // reads the viewer from req.authSession: without this the Owner's own state is scrubbed like a stranger's.
+    if (session) req.authSession = session;
     // Live, not baked into publicConfig: true when setup wrote a config the
     // running process has not loaded yet (it reads .env only at boot). Lets the
     // sign-in page show "configured -- restart pending" rather than re-offer
@@ -1294,6 +1302,8 @@ async function handleApi(req, res) {
       setSessionCookie(res, session, config);
       appendSetCookie(res, deviceCookies.issue(knownBrowserId, { secure: config.secureCookies })); // this browser is now a known one
       audit(config, sanitizedUrl(req, "/api/auth/login", session), "auth.login", { ok: true });
+      // Created just now, after the password matched: the Owner's own login reply is not scrubbed as a stranger's.
+      req.authSession = session;
       return json(res, 200, { authenticated: true, csrfToken: session.csrf, serverActivity: serverActivityAccess(session), config: publicConfigForSession(config, session) });
     };
     // Password OK. Tier 3 (RFC §2.3/§4) offers an OPTIONAL TOTP second factor --
@@ -1695,6 +1705,12 @@ async function handleApi(req, res) {
       if ((ownerSession.tier || "owner") !== "owner" || SETUP_SCOPES.has(ownerSession.scope)) {
         return json(res, 403, { error: "Only the console owner can set up Discord sign-in." });
       }
+      // This GET is exempt from the
+      // CSRF token, so a navigation started by another site is refused.
+      if (isCrossSiteNavigation(req)) {
+        audit(config, sanitizedUrl(req, "/api/auth/discord/start"), "auth.oauth.start", { ok: false, purpose: "setup", reason: "cross_site_navigation" });
+        return signedOutPage(req, res, 403, "crossSite", "cross_site_navigation", "Start this connection from the console's Settings page.");
+      }
       // This setup-mode branch is a third gate point (alongside the plain
       // start and callback routes below) and must check the in-process
       // disable flags too -- without it, the embedded wizard's own
@@ -1957,6 +1973,12 @@ async function handleApi(req, res) {
     // session's own setup round-trip; never anyone else's, never persisted.
     const captured = session.pendingDiscordSetup;
     if (!captured) return json(res, 404, { error: "No Discord identity has been captured for this session yet. Continue with Discord first." });
+    // Same 10-minute limit as discordSetupFinalize(): an old capture left in a
+    // long-lived owner session is neither shown nor kept.
+    if (setupIdentityExpired(captured)) {
+      delete session.pendingDiscordSetup;
+      return json(res, 400, { error: "Your Discord sign-in is too old to use. Connect with Discord again, then save within 10 minutes.", requiresAuthorization: true });
+    }
     return json(res, 200, { user: { id: captured.userId, username: captured.username, mfaEnabled: captured.mfaEnabled }, guilds: captured.guilds });
   }
   if (path === "/api/setup/write-oauth-config" && req.method === "POST") return writeOAuthConfig(req, res);
@@ -2951,6 +2973,128 @@ async function handleApi(req, res) {
   if (path === "/api/settings/experimental-tanks" && req.method === "POST") {
     return task(req, res, "settings", "experimentalTanksApply", await readJson(req));
   }
+  if (path === "/api/settings/discord-bot" && req.method === "GET") {
+    return json(res, 200, readDiscordBotSettingsState(config));
+  }
+  // Both /enable and /role-ids below need the same "non-object body -> {}"
+  // guard and the same "field omitted from body -> keep the tier's current
+  // value" fallback, 3 times each (player/moderator/admin), so the two
+  // helpers are shared.
+  function normalizeSettingsBody(parsedBody) {
+    return parsedBody && typeof parsedBody === "object" && !Array.isArray(parsedBody) ? parsedBody : {};
+  }
+  // The current, already-persisted value is trusted as-is when the field is
+  // absent; only a field present in the body goes through the strict
+  // validator. Re-validating an omitted field would reject a request that
+  // never touched that tier whenever a legacy or hand-edited .env entry does
+  // not match SNOWFLAKE_PATTERN (discordRoleMappingFromEnv() never validated
+  // .env-sourced role IDs against it).
+  function resolveRoleIdsTier(body, fieldName, currentTierIds) {
+    if (!(fieldName in body)) return { ok: true, roleIds: currentTierIds };
+    return validateDiscordRoleIds(body[fieldName]);
+  }
+  if (path === "/api/settings/discord-bot/enable" && req.method === "POST") {
+    const body = normalizeSettingsBody(await readJson(req));
+    // API-REFERENCE.md documents these 3 fields as optional, so a caller can
+    // update one tier at a time. validateDiscordRoleIds() treats an omitted
+    // field like an explicitly empty one, and the write below persists all 3
+    // tiers, so currentState is read BEFORE validation and the tier's current
+    // value is substituted whenever the field is absent from the body (an `in`
+    // check, not a falsy check: an explicit `""` still means "clear this
+    // tier"). DiscordBotSection.tsx always sends all three fields together.
+    const currentState = readDiscordBotSettingsState(config);
+    const player = resolveRoleIdsTier(body, "playerRoleIds", currentState.roleIds.player);
+    if (!player.ok) return json(res, 400, { error: player.error });
+    const moderator = resolveRoleIdsTier(body, "moderatorRoleIds", currentState.roleIds.moderator);
+    if (!moderator.ok) return json(res, 400, { error: moderator.error });
+    const admin = resolveRoleIdsTier(body, "adminRoleIds", currentState.roleIds.admin);
+    if (!admin.ok) return json(res, 400, { error: admin.error });
+
+    // Per policy.js, Discord's "admin" bot-command tier grants nearly every
+    // non-self-scoped capability, so a request that changes which roles map to
+    // it requires owner. The route's own action, updates:apply, is a
+    // crown-jewel action that only the owner tier can be granted, so this
+    // explicit tier check is a second gate that does not depend on policy
+    // resolution. Player/moderator role-ID changes are unaffected.
+    if (discordAdminRoleIdsChanged(currentState.roleIds.admin, admin.roleIds) && session.tier !== "owner") {
+      audit(config, req, "settings.discord-bot.enable", { ok: false, reason: "admin_role_change_requires_owner" });
+      return json(res, 403, { error: "Changing admin-tier Discord role mappings requires owner access." });
+    }
+
+    // applyDiscordBotEnableRequest() only mints a fresh token on a first
+    // enable. Once the adapter is enabled, a repeat POST here behaves like
+    // /role-ids (token-safe, idempotent), so a caller holding updates:apply
+    // cannot re-mint the live token, which the owner-only
+    // settings:discord-bot-regenerate-token action reserves.
+    const result = await applyDiscordBotEnableRequest(config, { player: player.roleIds, moderator: moderator.roleIds, admin: admin.roleIds });
+    audit(config, req, "settings.discord-bot.enable", { playerCount: player.roleIds.length, moderatorCount: moderator.roleIds.length, adminCount: admin.roleIds.length, tokenMinted: result.tokenMinted });
+    // Persisting (.env + token file, above) and applying are two separate
+    // calls -- see POST .../restart below -- so the frontend can reveal the
+    // one-time token before anything else happens.
+    const responseBody = {};
+    if (result.tokenMinted) responseBody.token = result.token;
+    // The body may carry a one-time token: never let a cache keep it.
+    return json(res, 200, responseBody, { "cache-control": "no-store" });
+  }
+  // /enable and /role-ids already mirror every setting they touch straight into
+  // the running process's own process.env/config (see updateDiscordBotRoleIds's
+  // comment), so by the time this
+  // route is called the change is already live. No container is recreated: a
+  // Docker Compose `--force-recreate` is not an atomic swap, and a failed one
+  // can leave the console down. This route re-reads the saved values from
+  // .env, as the console does when it starts (see
+  // integrations/discord/managedEnv.js).
+  if (path === "/api/settings/discord-bot/restart" && req.method === "POST") {
+    try {
+      await reloadDiscordBotSettings(config);
+    } catch {
+      audit(config, req, "settings.discord-bot.restart", { ok: false });
+      return json(res, 500, { error: "Failed to reload the Discord Bot settings. Check the console's filesystem permissions and try again." });
+    }
+    audit(config, req, "settings.discord-bot.restart", {});
+    return json(res, 200, { ok: true, applied: true });
+  }
+  if (path === "/api/settings/discord-bot/role-ids" && req.method === "POST") {
+    const body = normalizeSettingsBody(await readJson(req));
+    // Same as /enable above: an omitted field preserves its tier's current
+    // mapping instead of wiping it, matching the "optional" fields in
+    // API-REFERENCE.md.
+    const currentState = readDiscordBotSettingsState(config);
+    const player = resolveRoleIdsTier(body, "playerRoleIds", currentState.roleIds.player);
+    if (!player.ok) return json(res, 400, { error: player.error });
+    const moderator = resolveRoleIdsTier(body, "moderatorRoleIds", currentState.roleIds.moderator);
+    if (!moderator.ok) return json(res, 400, { error: moderator.error });
+    const admin = resolveRoleIdsTier(body, "adminRoleIds", currentState.roleIds.admin);
+    if (!admin.ok) return json(res, 400, { error: admin.error });
+
+    // Same owner-only gate as /enable above.
+    if (discordAdminRoleIdsChanged(currentState.roleIds.admin, admin.roleIds) && session.tier !== "owner") {
+      audit(config, req, "settings.discord-bot.role-ids-updated", { ok: false, reason: "admin_role_change_requires_owner" });
+      return json(res, 403, { error: "Changing admin-tier Discord role mappings requires owner access." });
+    }
+
+    await updateDiscordBotRoleIds(config, { player: player.roleIds, moderator: moderator.roleIds, admin: admin.roleIds });
+    audit(config, req, "settings.discord-bot.role-ids-updated", { playerCount: player.roleIds.length, moderatorCount: moderator.roleIds.length, adminCount: admin.roleIds.length });
+    // updateDiscordBotRoleIds() already mirrors these role IDs into the
+    // running process's own process.env (see its own comment), so nothing
+    // needs to be queued for them to take effect.
+    return json(res, 200, { ok: true });
+  }
+  if (path === "/api/settings/discord-bot/regenerate-token" && req.method === "POST") {
+    const { token } = await regenerateDiscordBotToken(config);
+    audit(config, req, "settings.discord-bot.token-regenerated", {});
+    return json(res, 200, { ok: true, token }, { "cache-control": "no-store" });
+  }
+  // Returns the feature to "never configured". Persists the reset (see
+  // disableDiscordBotAdapter()'s own comment for exactly what it wipes);
+  // like /enable, it does not apply itself -- the frontend calls the shared
+  // POST .../restart route separately once the operator has acknowledged the
+  // change in the confirm dialog.
+  if (path === "/api/settings/discord-bot/disable" && req.method === "POST") {
+    await disableDiscordBotAdapter(config);
+    audit(config, req, "settings.discord-bot.disabled", {});
+    return json(res, 200, { ok: true });
+  }
   if (path === "/api/settings" && req.method === "POST") return writeConfig(req, res);
   if (path === "/api/settings") return json(res, 200, { ...(await setupState(remoteIpOf(req), { session: req.authSession })), ...(session?.tier === "owner" && !req.authApiKey ? { signInFaults: await signInFaultNotices() } : {}) });
   if (path === "/api/i18n/translate" && req.method === "POST") return handleI18nRoute({ req, res, path, url, config, auth, apiKeys, readJson, json });
@@ -3417,6 +3561,7 @@ function addonContentRoute(req, res, path) {
     "x-frame-options": "SAMEORIGIN",
     "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; sandbox allow-scripts"
   }));
+  // host-view: static (installed addon files, no host output)
   createReadStream(target).pipe(res);
 }
 
@@ -3585,10 +3730,11 @@ async function safeCommandJson(res, operation, payload = {}) {
 }
 
 async function backupsListRoute(res) {
+  const session = res.req?.authSession;
   const currentBattlegroupId = readCurrentBattlegroupId(config) || "Unknown";
-  if (config.mockMode) return json(res, 200, { ...mockCommand("backupList"), currentBattlegroupId, rows: [] });
+  if (config.mockMode) return json(res, 200, backupListForSession(session, { ...mockCommand("backupList"), currentBattlegroupId, rows: [] }));
   const result = await runDune(config, buildDuneArgs("backupList"));
-  return json(res, 200, { operation: "backupList", stdout: result.stdout, stderr: result.stderr, exitCode: result.code, currentBattlegroupId, rows: enrichBackupRows(config, parseBackupListRows(result.stdout)) });
+  return json(res, 200, backupListForSession(session, { operation: "backupList", stdout: result.stdout, stderr: result.stderr, exitCode: result.code, currentBattlegroupId, rows: enrichBackupRows(config, parseBackupListRows(result.stdout)) }));
 }
 
 async function externalBackupImportRoute(req, res) {
@@ -3910,6 +4056,7 @@ async function sendSystemBackupArchive(req, res, name) {
       "content-length": statSync(archivePath).size,
       "content-disposition": `attachment; filename="${name.replace(/"/g, "")}"`
     }));
+    // host-view: binary (backup archive, exact grant required)
     createReadStream(archivePath).pipe(res);
     return;
   }
@@ -3924,6 +4071,7 @@ async function sendSystemBackupArchive(req, res, name) {
     "content-disposition": `attachment; filename="${name.replace(/"/g, "")}.tar"`
   }));
   for (const member of members) {
+    // host-view: binary (backup archive, exact grant required)
     res.write(createTarHeader(member.name, member.size));
     // The declared Content-Length was computed from stat(); if the file is not
     // the size it claimed, stop rather than finish a tar that does not match its
@@ -3931,11 +4079,14 @@ async function sendSystemBackupArchive(req, res, name) {
     let written = 0;
     const source = createReadStream(member.path);
     source.on("data", (chunk) => { written += chunk.length; });
+    // host-view: binary (backup archive, exact grant required)
     await pipeline(source, res, { end: false });
     if (written !== member.size) return res.destroy();
     const padding = tarPadding(member.size);
+    // host-view: binary (backup archive, exact grant required)
     if (padding) res.write(Buffer.alloc(padding, 0));
   }
+  // host-view: binary (backup archive, exact grant required)
   res.end(Buffer.alloc(TAR_TRAILER_BYTES, 0));
 }
 
@@ -3962,6 +4113,7 @@ async function backupDownloadRoute(req, res, backupName) {
   gzip.on("error", () => {});
   let currentSource = null;
   let outError = null;
+  // host-view: binary (backup archive, exact grant required)
   const outPromise = pipeline(gzip, res).catch((error) => {
     outError = error;
     if (currentSource && !currentSource.destroyed) currentSource.destroy(error);
@@ -4351,7 +4503,8 @@ function marketSeedPlanCsvDownloadRoute(req, res, url) {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename="${filename}"`
     }));
-    res.end(result.csv);
+    // host-view: scrubbed
+    res.end(textForViewer(req.authSession, result.csv));
   } catch (error) {
     const payload = apiErrorPayload(error, 400);
     return json(res, payload.status, payload.body);
@@ -4610,7 +4763,8 @@ async function databaseExport(req, res) {
     "content-type": "application/json; charset=utf-8",
     "content-disposition": "attachment; filename=\"query-export.json\""
   });
-  res.end(content);
+  // host-view: scrubbed
+  res.end(jsonTextForViewer(req.authSession, content));
 }
 
 async function databaseRowUpdate(req, res, path) {
@@ -5648,7 +5802,8 @@ async function exportJson(res, filename, fn) {
       "content-type": "application/json; charset=utf-8",
       "content-disposition": `attachment; filename="${filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`
     });
-    res.end(JSON.stringify(data, null, 2));
+    // host-view: scrubbed
+    res.end(JSON.stringify(bodyForHostView(res.req?.authSession, data), null, 2));
   } catch (error) {
     const status = error.unsupported ? 501 : 500;
     json(res, status, { supported: false, error: redact(error?.message || "Unexpected error."), reason: redact(error?.message || "Unexpected error."), ...publicMark(error) });
@@ -7189,7 +7344,8 @@ function writeJsonAttachment(res, data, filename) {
     "content-type": "application/json; charset=utf-8",
     "content-disposition": `attachment; filename="${filename}"`
   });
-  res.end(JSON.stringify(data));
+  // host-view: scrubbed
+  res.end(JSON.stringify(bodyForHostView(res.req?.authSession, data)));
 }
 
 async function blueprintExportRoute(req, res, path) {
@@ -8530,7 +8686,7 @@ async function blueprintBulkExportRoute(req, res) {
       let suffix = 2;
       while (usedNames.has(filename.toLowerCase())) filename = `${baseName}_${suffix++}.json`;
       usedNames.add(filename.toLowerCase());
-      entries.push({ name: filename, content: Buffer.from(`${JSON.stringify(data, null, 2)}\n`, "utf8") });
+      entries.push({ name: filename, content: Buffer.from(`${JSON.stringify(bodyForHostView(req.authSession, data), null, 2)}\n`, "utf8") });
     }
 
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/T/, "-").slice(0, 15);
@@ -8540,6 +8696,7 @@ async function blueprintBulkExportRoute(req, res) {
       "content-length": String(archive.length),
       "content-disposition": `attachment; filename="blueprints-${stamp}.zip"`
     }));
+    // host-view: scrubbed (entries built with bodyForHostView above)
     res.end(archive);
   } catch (error) {
     const status = error.unsupported ? 501 : 500;
@@ -8614,6 +8771,7 @@ async function sendBaseBackupFile(req, res, exporter, suffix, auditDetail) {
       "content-type": "application/json; charset=utf-8",
       "content-disposition": `attachment; filename="${stem}_base-backup_${suffix}.json"`
     });
+    // host-view: verbatim (base backup file; must restore as exported; exact grant required)
     return res.end(text);
   } catch (error) {
     audit(config, req, "base-backups.export", { ...auditDetail, result: "failed", code: error?.code || "error" });
@@ -8851,6 +9009,7 @@ async function communityBlueprintPreviewRoute(res, path) {
       "content-type": preview.contentType,
       "x-content-type-options": "nosniff"
     }));
+    // host-view: public (preview image bytes)
     return res.end(preview.bytes);
   } catch (error) {
     return json(res, Number(error?.statusCode) || 502, { error: redact(error?.message || "The Blueprint preview could not be loaded."), ...publicMark(error) });
@@ -9419,8 +9578,10 @@ function taskRoute(req, res, path) {
   if (!taskObj || !mayReadTask(req, taskObj)) return json(res, 404, { error: "Task not found" });
   if (parts[5] === "stream") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
-    res.write(`data: ${JSON.stringify(publicTask(taskObj))}\n\n`);
-    const unsubscribe = tasks.subscribe(id, (data) => res.write(data));
+    // host-view: scrubbed
+    res.write(sseFrameForViewer(req.authSession, `data: ${JSON.stringify(publicTask(taskObj))}\n\n`));
+    // host-view: scrubbed
+    const unsubscribe = tasks.subscribe(id, (data) => res.write(sseFrameForViewer(req.authSession, data)));
     req.on("close", unsubscribe);
     return;
   }
@@ -9438,7 +9599,8 @@ async function logsRoute(req, res, path) {
         "content-type": "text/plain; charset=utf-8",
         "content-disposition": `attachment; filename="${filename}"`
       });
-      res.end(result.stdout || result.stderr || "");
+      // host-view: scrubbed
+      res.end(textForViewer(req.authSession, result.stdout || result.stderr || ""));
     } catch (error) {
       json(res, 500, { error: redact(error.stdout || error?.message || "Unexpected error.") });
     }
@@ -9456,11 +9618,13 @@ async function logsRoute(req, res, path) {
         captureOutput: false,
         signal: controller.signal,
         onLine: (line) => {
-          if (!res.destroyed) res.write(`data: ${JSON.stringify({ line })}\n\n`);
+          // host-view: scrubbed
+          if (!res.destroyed) res.write(`data: ${JSON.stringify({ line: textForViewer(req.authSession, line) })}\n\n`);
         }
       });
     } catch (error) {
-      if (!res.destroyed) res.write(`event: error\ndata: ${JSON.stringify({ error: errorTextForViewer(req.authSession, error) })}\n\n`);
+      // host-view: scrubbed
+      if (!res.destroyed) res.write(`event: error\ndata: ${JSON.stringify({ error: textForViewer(req.authSession, errorTextForViewer(req.authSession, error)) })}\n\n`);
     } finally {
       res.off("close", disconnected);
       if (!res.destroyed && !res.writableEnded) res.end();
@@ -9546,6 +9710,14 @@ function publicDirectorySettings() {
   };
 }
 
+// True when the browser labels this request as started by another site.
+// Sec-Fetch-Site is set by the browser and cannot be forged by a page. A request
+// without the header (an older browser, or plain http) is not refused here.
+function isCrossSiteNavigation(req) {
+  const fetchSite = String(req.headers["sec-fetch-site"] || "");
+  return fetchSite === "cross-site" || fetchSite === "same-site";
+}
+
 // Completes the guided Discord setup from an OWNER session. No password here:
 // authorization is the owner session itself (which was created by entering the
 // password to START setup), plus the requirement that the captured Discord
@@ -9560,6 +9732,12 @@ async function discordSetupFinalize(req, res, session) {
   if (!config.authDisabled && !csrfTokenMatches(req.headers["x-csrf-token"], session.csrf)) return deny(403, { error: "Your setup session expired. Start Discord setup again." }, "csrf");
   const captured = session.pendingDiscordSetup;
   if (!captured) return deny(400, { error: "Continue with Discord first." }, "no_identity");
+  // The captured identity is only good for a short window after Discord
+  // authorized it; an old capture left in a long-lived owner session is refused.
+  if (setupIdentityExpired(captured)) {
+    delete session.pendingDiscordSetup;
+    return deny(400, { error: "Your Discord sign-in is too old to use. Connect with Discord again, then save within 10 minutes.", requiresAuthorization: true }, "identity_expired");
+  }
   if (captured.applicationVersion && captured.applicationVersion !== readDiscordSetupApplication().version) {
     delete session.pendingDiscordSetup;
     return deny(409, { error: "The application settings changed. Connect with Discord again before saving access roles.", requiresAuthorization: true }, "application_changed");
@@ -10249,6 +10427,12 @@ function acceptsHtmlPage(req) {
 // Only the setup flow, which the Owner started, still uses this directly with
 // its own text. Every page a visitor who is not signed in can reach goes
 // through signedOutPage() below, so one place decides the wording (#1785).
+// The Owner's own Discord setup flow is the one place a page may say what to do in the Console's own words:
+// it is reached from a session that proved to be the Owner, so it is not a signed-out page.
+function ownerSetupErrorPage(res, status, message, title) {
+  return html(res, status, oauthErrorPage(message, title));
+}
+
 function oauthErrorPage(message, title = "Discord Could Not Connect", ref = "") {
   return renderSignInErrorPage(message, title, ref);
 }
@@ -10317,6 +10501,7 @@ function signedOutPage(req, res, status, kind, reasonText, operatorText = "", ex
 // for this one caller.
 function html(res, status, body, headers = {}) {
   res.writeHead(status, withSecurityHeaders({ "content-type": "text/html; charset=utf-8", ...headers }));
+  // host-view: fixed (OAuth error page text built from constants)
   res.end(body);
 }
 
@@ -10463,9 +10648,10 @@ async function handleOAuthCallback(req, res) {
       upstreamStatus: error.upstreamStatus,
       upstreamOperation: error.upstreamOperation
     });
-    // Setup failures go to the Owner who started the flow and keep their steps;
-    // every other failure is a visitor who is not signed in.
-    if (isSetupCallback) return html(res, failure.status, oauthErrorPage(failure.message, failure.title));
+    // A setup failure is reached with the one-time state and cookie the Owner's own /start issued (the
+    // Owner's session is not re-read here), so it keeps its steps; every other failure is a visitor who
+    // is not signed in.
+    if (isSetupCallback) return ownerSetupErrorPage(res, failure.status, failure.message, failure.title);
     return signedOutPage(req, res, failure.status, failure.kind, failure.reason, failure.operator);
   }
   if (consumed.purpose === "setup") {
@@ -10488,6 +10674,14 @@ async function handleOAuthCallback(req, res) {
       oauthCallbackRateLimiter.recordFailure(rateKey);
       audit(config, sanitizedUrl(req, "/api/auth/discord/callback"), "auth.oauth.callback", { ok: false, purpose: "setup", reason: "owner_session_gone" });
       return signedOutPage(req, res, 403, "incomplete", "owner_session_gone", "The Owner's console session ended while Discord was authorizing setup. Sign in with the Console password and start Discord setup again.");
+    }
+    // The session that started the round-trip must still be an owner session:
+    // its tier could have changed since /start, and only an owner may receive this.
+    // This page is reached when that session is not the Owner's any more; it shows fixed text only.
+    if ((ownerSession.tier || "owner") !== "owner" || SETUP_SCOPES.has(ownerSession.scope)) {
+      oauthCallbackRateLimiter.recordFailure(rateKey);
+      audit(config, sanitizedUrl(req, "/api/auth/discord/callback"), "auth.oauth.callback", { ok: false, purpose: "setup", reason: "owner_session_not_owner" });
+      return ownerSetupErrorPage(res, 403, "Only the console owner can set up Discord sign-in. Sign in as the owner and start Discord setup again.", "Not Allowed");
     }
     ownerSession.pendingDiscordSetup = captured; // readSessionById returns the live object, so this sticks
     audit(config, sanitizedUrl(req, "/api/auth/discord/callback"), "auth.oauth.callback", { ok: true, purpose: "setup", userId: identity.userId, guilds: identity.guilds.length });
