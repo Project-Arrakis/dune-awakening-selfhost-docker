@@ -2,13 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { Boxes, ChevronDown, ChevronUp, Trash2, X } from "lucide-react";
 import type { VehicleModule, VehicleRow, VehicleSharedEntry } from "../../api/vehicles";
 import { DataTable, type SortDirection } from "../../components/common/DataTable";
+import { GamePicture } from "../../components/common/GamePicture";
+import { vehiclePicture } from "../../lib/gamePictures";
 import { cachedInstanceNames, resolveInstanceNames } from "../maps/instanceNames";
+import { sectorForWorldPoint } from "../liveMap/liveMapSectorGrid";
 import { friendlyMapName } from "../maps/mapNames";
 import { VehiclePermissionsTab } from "./VehiclePermissionsTab";
+import { VehiclePsuAugmentEditor } from "./VehiclePsuAugmentEditor";
 import { VehicleStorageOverlay } from "./VehicleStorageOverlay";
 
 const GLOBAL_COLUMNS = ["name", "type", "owner", "shared_with", "condition_percent", "fuel_percent", "location"];
-const PLAYER_COLUMNS = ["name", "type", "relationship", "owner", "condition_percent", "fuel_percent", "location"];
+const PLAYER_COLUMNS = ["name", "type", "condition_percent", "fuel_percent", "location"];
+// Shown when a player's list mixes access levels; hidden when every row is the same level.
+const PLAYER_ACCESS_COLUMNS = ["name", "type", "relationship", "owner", "condition_percent", "fuel_percent", "location"];
+// Co-owner view: every row has the same access level but the owner differs, so keep Owner only.
+const PLAYER_OWNER_COLUMNS = ["name", "type", "owner", "condition_percent", "fuel_percent", "location"];
 const COLUMN_LABELS: Record<string, string> = {
   name: "Vehicle",
   type: "Type",
@@ -23,6 +31,8 @@ const COLUMN_LABELS: Record<string, string> = {
 type VehicleTableProps = {
   rows: VehicleRow[];
   context?: "global" | "player";
+  showAccessColumns?: boolean;
+  showOwnerColumn?: boolean;
   emptyMessage?: string;
   sortColumn?: string;
   sortDirection?: SortDirection;
@@ -42,6 +52,9 @@ type VehicleTableProps = {
   // shipped), so PlayerVehiclesTab's mount is unaffected until these are
   // deliberately wired through there too.
   canDeleteVehicle?: boolean;
+  // capabilities.vehicleStoredDelete. Off, a Stored for Recovery row stays
+  // blocked.
+  canDeleteStoredVehicle?: boolean;
   // Whether the server can read a vehicle's cargo hold at all
   // (capabilities.vehicleStorage). Off by default so a mount that does not
   // pass it through never offers a button that comes back unsupported.
@@ -105,6 +118,14 @@ function vehicleLifecycleLocation(row: VehicleRow) {
   }
 }
 
+// States the server refuses to delete, as tooltips. VehicleRecovery applies
+// only when canDeleteStoredVehicle is off.
+const DELETE_BLOCKED_REASONS: Record<string, string> = {
+  Travel: "In Transit — cannot be deleted until it arrives",
+  VehicleBackup: "In Vehicle Backup — cannot be deleted until its owner takes it back out",
+  VehicleRecovery: "Stored for Recovery — cannot be deleted as an ordinary vehicle"
+};
+
 function formatMapPartition(row: VehicleRow, instanceNames: Map<string, string>) {
   const rawMap = String(row.map || "").trim();
   const lifecycleLocation = vehicleLifecycleLocation(row);
@@ -126,9 +147,9 @@ function mapGridSector(row: VehicleRow): string | null {
   const x = toNumber(row.x);
   const y = toNumber(row.y);
   if (x === null || y === null) return null;
-  const letter = String.fromCharCode(65 + Math.max(0, Math.min(8, Math.floor((1125000 - y) / 250000))));
-  const number = Math.max(0, Math.min(8, Math.floor((x + 1125000) / 250000))) + 1;
-  return `${letter}-${number}`;
+  // Same grid as the Live Map; null outside it rather than a clamped edge cell.
+  const sector = sectorForWorldPoint(x, y);
+  return sector ? `${sector[0]}-${sector.slice(1)}` : null;
 }
 
 function formatDurability(value: unknown): string {
@@ -147,7 +168,10 @@ function renderVehicleCell(row: Record<string, unknown>, column: string, instanc
     const rawLocation = lifecycleLocation
       ? `${vehicle.map || "Unknown map"} · ${lifecycleLocation}`
       : `${vehicle.map || "Unknown map"} · Partition ${vehicle.partition_id}`;
-    return <div className="vehicles-name-cell"><span className="vehicles-name">{vehicle.name || "—"}</span><span className="vehicles-location" title={rawLocation}>{formatMapPartition(vehicle, instanceNames)}</span></div>;
+    return <div className="vehicles-name-with-picture">
+      <GamePicture src={vehiclePicture(vehicle.type)} />
+      <div className="vehicles-name-cell"><span className="vehicles-name">{vehicle.name || "—"}</span><span className="vehicles-location" title={rawLocation}>{formatMapPartition(vehicle, instanceNames)}</span></div>
+    </div>;
   }
   if (column === "location") {
     const sector = mapGridSector(vehicle);
@@ -176,23 +200,29 @@ function splitComponentName(name: string): { base: string; position: string | nu
   return match ? { base: match[1], position: `${match[2]} ${match[3]}` } : { base: name, position: null };
 }
 
-function renderComponent(module: VehicleModule, index: number) {
+function renderComponent(module: VehicleModule, index: number, vehicleId: string, onSaved?: () => void) {
   const percent = module.conditionPercent;
   const { base, position } = splitComponentName(module.name || "");
   return (
-    <div className="vehicles-component-card" key={`${module.templateId}-${index}`}>
+    <div className="vehicles-component-card" key={module.id || `${module.templateId}-${index}`}>
       <span className="vehicles-component-name">{base}{position && <span className="vehicles-component-position">{position}</span>}</span>
       {percent === null || percent === undefined
         ? <span className="vehicles-component-meta">{module.condition === null || module.condition === undefined ? "Durability not reported" : `${formatDurability(module.condition)} durability`}</span>
         : <><div className="vehicles-meter"><i style={{ width: `${Math.max(0, Math.min(100, Math.round(percent)))}%`, background: meterColor(percent) }} /></div><span className="vehicles-component-meta">{formatDurability(module.condition)} / {formatDurability(module.maxCondition)} · {Math.round(percent)}%{module.maxInferred ? " Estimated" : ""}</span></>}
+      {Boolean(module.augments?.length) && (
+        <div className="vehicles-component-meta">
+          <strong>Augments</strong> {module.augments?.map((augment) => augment.name).join(", ")}
+        </div>
+      )}
+      {module.canEditAugments && module.id && <VehiclePsuAugmentEditor vehicleId={vehicleId} module={{ ...module, id: module.id }} onSaved={onSaved} />}
     </div>
   );
 }
 
 export function VehicleTable({
-  rows, context = "global", emptyMessage = "No vehicles have been found yet.", sortColumn, sortDirection, onSort,
+  rows, context = "global", showAccessColumns = false, showOwnerColumn = false, emptyMessage = "No vehicles have been found yet.", sortColumn, sortDirection, onSort,
   canEditPermissions = false, onPermissionsSaved, focusVehicleId, focusNonce, confirmAction,
-  canDeleteVehicle = false, storageSupported = false, onError, queuedDeleteVehicleIds, deletingId, cancelingDeleteId, onDeleteVehicle, onCancelQueuedDelete
+  canDeleteVehicle = false, canDeleteStoredVehicle = false, storageSupported = false, onError, queuedDeleteVehicleIds, deletingId, cancelingDeleteId, onDeleteVehicle, onCancelQueuedDelete
 }: VehicleTableProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedTab, setExpandedTab] = useState<"components" | "permissions">("components");
@@ -203,7 +233,7 @@ export function VehicleTable({
   const [instanceNames, setInstanceNames] = useState<Map<string, string>>(new Map());
   const expandedContentRef = useRef<HTMLDivElement>(null);
   const satisfiedFocusNonceRef = useRef<number | undefined>(undefined);
-  const columns = context === "player" ? PLAYER_COLUMNS : GLOBAL_COLUMNS;
+  const columns = context === "player" ? (showAccessColumns ? PLAYER_ACCESS_COLUMNS : showOwnerColumn ? PLAYER_OWNER_COLUMNS : PLAYER_COLUMNS) : GLOBAL_COLUMNS;
   const partitionMapsKey = [...new Set(rows.map((row) => vehiclePartitionMap(row.map)).filter(Boolean))].sort().join(",");
 
   useEffect(() => {
@@ -300,6 +330,8 @@ export function VehicleTable({
         const id = String(vehicle.id);
         const label = vehicle.name || `vehicle ${id}`;
         const queued = queuedDeleteVehicleIds?.has(id) ?? false;
+        const storedDelete = canDeleteStoredVehicle && vehicle.lifecycle_state === "VehicleRecovery";
+        const blockedReason = storedDelete ? "" : DELETE_BLOCKED_REASONS[String(vehicle.lifecycle_state || "")];
         return queued
           ? <span className="vehicles-queued-delete" title="Delete queued — applies when this map next restarts or stops">
               <Trash2 size={16} aria-label={`Delete queued for ${label}`} />
@@ -313,10 +345,13 @@ export function VehicleTable({
             </span>
           : <button
               className="icon-toggle-button danger"
-              title="Delete Vehicle"
-              aria-label={`Delete ${label}`}
+              title={blockedReason || (storedDelete ? "Delete Stored Vehicle" : "Delete Vehicle")}
+              aria-label={blockedReason ? `Cannot delete ${label}: ${blockedReason}` : `Delete ${storedDelete ? "stored vehicle " : ""}${label}`}
+              // aria-disabled keeps the button focusable, so the reason is
+              // reachable by keyboard.
+              aria-disabled={blockedReason ? true : undefined}
               disabled={deletingId === id}
-              onClick={(event) => { event.stopPropagation(); onDeleteVehicle?.(vehicle); }}
+              onClick={(event) => { event.stopPropagation(); if (!blockedReason) onDeleteVehicle?.(vehicle); }}
             ><Trash2 size={16} /></button>;
       } : undefined}
       secondaryActionPosition="start"
@@ -356,7 +391,9 @@ export function VehicleTable({
               onClick={(event) => { event.stopPropagation(); setStorageFor(vehicle); }}
             ><Boxes size={14} aria-hidden="true" /> View Contents</button>}
           </div>
-          {modules.length === 0 ? <p className="muted">No components fitted.</p> : <div className="vehicles-component-grid">{modules.map(renderComponent)}</div>}
+          {modules.length === 0 ? <p className="muted">No components fitted.</p> : <div className="vehicles-component-grid">
+            {modules.map((module, index) => renderComponent(module, index, id, onPermissionsSaved))}
+          </div>}
         </div>;
         // tabIndex=-1 makes this programmatically focusable (see the
         // expandedId effect above) without adding it to the normal Tab

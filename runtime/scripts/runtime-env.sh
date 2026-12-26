@@ -9,6 +9,8 @@ source runtime/scripts/env-file.sh
 source runtime/scripts/host-file-ownership.sh
 # shellcheck source=runtime/scripts/lib/secrets.sh
 source runtime/scripts/lib/secrets.sh
+# shellcheck source=runtime/scripts/lib/ports.sh
+source runtime/scripts/lib/ports.sh
 
 # shellcheck disable=SC1091
 source runtime/scripts/compose-project.sh
@@ -42,6 +44,14 @@ value_is_known() {
   [ -n "$value" ] && [ "$value" != "unknown" ]
 }
 
+# A missing boot ID (including a legacy marker) is treated as an active stop.
+dune_manual_stop_applies_to_boot() {
+  local marker_boot_id current_boot_id
+  marker_boot_id="$(awk -F= '$1 == "DUNE_MANUAL_STOP_BOOT_ID" { print substr($0, length($1) + 2); exit }' "$1" 2>/dev/null || true)"
+  current_boot_id="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+  [[ -z "$marker_boot_id" || -z "$current_boot_id" || "$marker_boot_id" = "$current_boot_id" ]]
+}
+
 is_ipv4() {
   printf '%s' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
 }
@@ -57,6 +67,10 @@ read_ipv4_ip_nonlocal_bind() {
 }
 
 config_value() {
+  if [[ $2 == SERVER_TITLE && -r $1 ]]; then
+    ( . runtime/scripts/read-settings.sh "$1" SERVER_TITLE )
+    return
+  fi
   local file="$1"
   local key="$2"
 
@@ -71,27 +85,6 @@ config_value() {
     }
   ' "$file"
 }
-
-port_env_value() {
-  local key="$1"
-  local default_value="$2"
-  local value="${!key:-$default_value}"
-
-  if printf '%s' "$value" | grep -Eq '^[0-9]+$' && [ "$value" -ge 1 ] && [ "$value" -le 65535 ]; then
-    printf '%s' "$value"
-    return 0
-  fi
-
-  printf '%s\n' "Invalid $key=$value; expected TCP/UDP port 1-65535." >&2
-  return 1
-}
-
-resolve_postgres_port() { port_env_value POSTGRES_PORT 15432; }
-resolve_rmq_admin_port() { port_env_value RMQ_ADMIN_PORT 32573; }
-resolve_rmq_game_port() { port_env_value RMQ_GAME_PORT 31982; }
-resolve_rmq_game_http_port() { port_env_value RMQ_GAME_HTTP_PORT 31983; }
-resolve_text_router_port() { port_env_value TEXT_ROUTER_PORT 5059; }
-resolve_director_port() { port_env_value DIRECTOR_PORT 11717; }
 
 normalize_generated_env_permissions() {
   local file
@@ -292,6 +285,39 @@ detect_local_ip() {
   return 1
 }
 
+# The Console runs on the host network. Offer only addresses the game can
+# actually bind, including Tailscale's shared IPv4 space. Automatic LAN
+# detection above deliberately keeps its existing behavior.
+local_ip_candidates() {
+  ip -o -4 addr show up scope global | awk '
+    $2 !~ /^(lo$|docker|br-|veth|virbr|cni[0-9]|podman)/ && $3 == "inet" {
+      sub(/@.*/, "", $2)
+      sub(/\/.*/, "", $4)
+      split($4, octet, ".")
+      if (octet[1] == 10 || (octet[1] == 192 && octet[2] == 168) ||
+          (octet[1] == 172 && octet[2] >= 16 && octet[2] <= 31) ||
+          (octet[1] == 100 && octet[2] >= 64 && octet[2] <= 127)) {
+        if (!seen[$4]++) print $4 "\t" $2
+      }
+    }
+  '
+}
+
+local_ip_available() {
+  local address="$1"
+  is_ipv4 "$address" || return 1
+  local_ip_candidates | awk -v address="$address" '$1 == address { found = 1 } END { exit !found }'
+}
+
+selected_local_ip() {
+  if [ "$(config_value .env DUNE_LOCAL_IP_MODE || true)" = "manual" ] &&
+     [ "$(resolve_server_ip_mode)" = "local" ]; then
+    config_value .env SERVER_IP
+  else
+    printf 'auto'
+  fi
+}
+
 detect_docker_desktop_host_bind_ip() {
   local ip="" container=""
 
@@ -413,12 +439,32 @@ resolve_server_ip() {
 }
 
 resolve_bind_ip() {
-  local requested existing detected
+  local requested existing detected selected
+
+  selected="$(selected_local_ip)"
+  if [ "$selected" != auto ]; then
+    if ! local_ip_available "$selected"; then
+      echo "Selected Local IP is unavailable. Connect the interface or choose Automatic in Server Control." >&2
+      return 1
+    fi
+    printf '%s' "$selected"
+    return 0
+  fi
 
   requested="$(first_known_value "${SERVER_BIND_IP:-}" "$(config_value .env SERVER_BIND_IP 2>/dev/null || true)" || true)"
   if bind_ip_is_assigned "$requested"; then
     printf '%s' "$requested"
     return 0
+  fi
+
+  # After removing a selection the old running containers still carry its
+  # POD_IP. Prefer the LAN again without changing legacy installations.
+  if [ "$(config_value .env DUNE_LOCAL_IP_MODE || true)" = auto ]; then
+    detected="$(detect_local_ip 2>/dev/null || true)"
+    if bind_ip_is_assigned "$detected"; then
+      printf '%s' "$detected"
+      return 0
+    fi
   fi
 
   existing="$(first_known_value \
@@ -543,33 +589,52 @@ resolve_rmq_admin_host() {
 
 ensure_host_latency_tuned() {
   local stamp="runtime/generated/host-latency-tune.stamp"
+  local lock="runtime/generated/host-latency-tune.lock"
   local interval="${DUNE_HOST_LATENCY_TUNE_INTERVAL_SECONDS:-300}"
-  local now last elapsed latency_log
+  local now last elapsed latency_log lock_fd
 
   [ "${DUNE_HOST_LATENCY_TUNE:-1}" = "1" ] || return 0
   [ -x runtime/scripts/host-latency-tune.sh ] || return 0
   mkdir -p runtime/generated
 
+  if ! exec {lock_fd}>>"$lock"; then
+    echo "WARN could not open host latency tuning lock; continuing startup." >&2
+    return 0
+  fi
+  dune_set_host_path_owner "$lock"
+  # A concurrent map can proceed while a single worker tunes the host.
+  if ! flock -n "$lock_fd"; then
+    exec {lock_fd}>&-
+    return 0
+  fi
   now="$(date +%s)"
   last="$(cat "$stamp" 2>/dev/null || true)"
   if [ -n "$last" ] && [ "$last" -gt 0 ] 2>/dev/null; then
     elapsed=$((now - last))
-    [ "$elapsed" -lt "$interval" ] && return 0
+    if [ "$elapsed" -lt "$interval" ]; then
+      exec {lock_fd}>&-
+      return 0
+    fi
   fi
 
   latency_log="$(mktemp "${TMPDIR:-/tmp}/dune-host-latency-tune.XXXXXX.log")" || {
     echo "WARN could not create a temporary host latency tuning log; continuing startup." >&2
+    exec {lock_fd}>&-
     return 0
   }
   if timeout --kill-after=2s "${DUNE_HOST_LATENCY_TUNE_TIMEOUT_SECONDS:-30}s" runtime/scripts/host-latency-tune.sh >"$latency_log" 2>&1; then
     rm -f "$latency_log"
-    printf '%s\n' "$now" >"$stamp"
-    dune_set_host_path_owner "$stamp"
   else
     dune_set_host_path_owner "$latency_log"
     echo "WARN host latency tuning did not complete; continuing startup. See $latency_log" >&2
   fi
+  # Record attempts as well as successes to avoid repeated expensive retries.
+  if printf '%s\n' "$now" >"$stamp"; then
+    dune_set_host_path_owner "$stamp"
+  fi
+  exec {lock_fd}>&-
 }
+
 
 game_external_address_override_env_args() {
   local mode advertised_ip
@@ -708,7 +773,7 @@ effective_memory_for_map() {
   local partition="${2:-}"
   local partition_key map_key configured recommended
 
-  if [ -n "$partition" ]; then
+  if [ -n "$partition" ] && [ "${map,,}" != "polarcap_1" ]; then
     partition_key="DUNE_MEMORY_PARTITION_${partition}"
     configured="${!partition_key:-}"
     if [ -n "$configured" ]; then

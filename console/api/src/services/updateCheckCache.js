@@ -11,12 +11,30 @@ export function createUpdateCheckCache(config, options = {}) {
   let cached = null;
   let inFlight = null;
   let generation = 0;
-  let diskLoaded = false;
+  let diskStamp;
+  let failure = null;
+  const errorCacheMs = Math.max(0, Number(options.errorCacheMs || 0));
+
+  // Scheduled and CLI updates remove the on-disk result from another process.
+  // A missing cache from the start is valid on a read-only installation.
+  function fileStamp() {
+    try {
+      const stat = statSync(cacheFile, { bigint: true });
+      return `${stat.ino}:${stat.mtimeNs}:${stat.size}`;
+    } catch {
+      return null;
+    }
+  }
 
   function loadDiskCache() {
-    if (diskLoaded) return;
-    diskLoaded = true;
     if (!cacheFile) return;
+    const stamp = fileStamp();
+    if (stamp === diskStamp) return;
+    if (diskStamp !== undefined) generation += 1;
+    diskStamp = stamp;
+    cached = null;
+    failure = null;
+    if (!stamp) return;
     try {
       if (statSync(cacheFile).size > MAX_PERSISTED_CACHE_BYTES) return;
       cached = normalizeEntry(JSON.parse(readFileSync(cacheFile, "utf8")));
@@ -29,6 +47,7 @@ export function createUpdateCheckCache(config, options = {}) {
     if (!cacheFile) return;
     try {
       writeJsonAtomic(cacheFile, entry, 0o600);
+      diskStamp = fileStamp();
     } catch {
       // A read-only runtime directory must not make a successful Steam check
       // fail. The current process can still reuse its in-memory result.
@@ -38,6 +57,7 @@ export function createUpdateCheckCache(config, options = {}) {
   async function read(readOptions = {}) {
     loadDiskCache();
     const currentTime = now();
+    if (failure && currentTime < failure.until) throw failure.error;
     if (!readOptions.fresh && cached && currentTime - cached.sampledAtMs < cacheMs) {
       return { ...cached, fromCache: true };
     }
@@ -46,13 +66,21 @@ export function createUpdateCheckCache(config, options = {}) {
     }
     const collectionGeneration = generation;
     const pending = Promise.resolve().then(collect).then((result) => {
+      if (collectionGeneration === generation) {
+        loadDiskCache();
+        if (collectionGeneration !== generation) return read();
+      }
       const sampledAtMs = now();
       const entry = { ...result, sampledAtMs, sampledAt: new Date(sampledAtMs).toISOString() };
       if (collectionGeneration === generation) {
+        failure = null;
         cached = entry;
         persist(entry);
       }
       return entry;
+    }).catch((error) => {
+      if (collectionGeneration === generation && errorCacheMs > 0) failure = { error, until: now() + errorCacheMs };
+      throw error;
     }).finally(() => {
       if (inFlight?.promise === pending) inFlight = null;
     });
@@ -72,9 +100,10 @@ export function createUpdateCheckCache(config, options = {}) {
   function invalidate() {
     generation += 1;
     cached = null;
-    diskLoaded = true;
+    failure = null;
     if (cacheFile) {
       try { rmSync(cacheFile, { force: true }); } catch { /* best effort */ }
+      diskStamp = fileStamp();
     }
   }
   return { read, peek, invalidate };

@@ -4,6 +4,7 @@ import { marketBotApi, type MarketBotStatus } from "../../api/marketBot";
 import { MarketBotOverlay } from "./MarketBotOverlay";
 
 vi.mock("../../api/marketBot", () => ({
+  MARKET_BOT_DISABLE_BACKUPS_PHRASE: "DISABLE MARKET BOT BACKUPS",
   marketBotApi: {
     status: vi.fn(),
     exchanges: vi.fn(),
@@ -16,8 +17,10 @@ vi.mock("../../api/marketBot", () => ({
     runBuyback: vi.fn(),
     runSeed: vi.fn(),
     unseed: vi.fn(),
+    saveSettings: vi.fn(),
     setActivePlan: vi.fn(),
     renamePlan: vi.fn(),
+    savePlanAs: vi.fn(),
     downloadPlanCsv: vi.fn(),
     uploadPlanCsv: vi.fn()
   }
@@ -63,9 +66,9 @@ const EXCHANGES = {
   ]
 };
 
-function renderOverlay() {
+function renderOverlay(canWrite = true) {
   const props = { onClose: vi.fn(), onError: vi.fn(), confirmAction: vi.fn().mockResolvedValue(true) };
-  render(<MarketBotOverlay {...props} />);
+  render(<MarketBotOverlay {...props} canWrite={canWrite} />);
   return props;
 }
 
@@ -87,6 +90,24 @@ beforeEach(() => {
 });
 
 describe("MarketBotOverlay", () => {
+  it("allows read-only plan and activity access without offering writes", async () => {
+    renderOverlay(false);
+    await screen.findByText(/2,910 rows · v0\.14\.0/);
+    expect(screen.getByRole("button", { name: "Download CSV" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Probe Eligibility" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save Buyback Schedule" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run Sweep Now" })).toBeDisabled();
+    expect(screen.getByLabelText("Back Up the Database Before Every Write")).toBeDisabled();
+    expect(screen.getByLabelText("Upload CSV")).toBeDisabled();
+    await selectTab("Reseed");
+    expect(screen.getByRole("button", { name: "Save Reseed Schedule" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run Reseed Now" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove NPC Listings" })).toBeDisabled();
+    await selectTab("Activity");
+    expect(screen.getByRole("button", { name: "Clear Log" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refresh Log (Dry-Run)" })).toBeDisabled();
+  });
+
   it("loads status and exchanges with organized settings tabs", async () => {
     renderOverlay();
 
@@ -187,6 +208,108 @@ describe("MarketBotOverlay", () => {
 
     await waitFor(() => expect(props.confirmAction).toHaveBeenCalled());
     expect(marketBotApi.runBuyback).not.toHaveBeenCalled();
+  });
+
+  it("shows safety backups on by default and disables them only after confirming, with the server phrase", async () => {
+    vi.mocked(marketBotApi.saveSettings).mockResolvedValue({ safetyBackups: false });
+    const props = renderOverlay();
+
+    const toggle = await screen.findByLabelText("Back Up the Database Before Every Write");
+    expect(toggle).toBeChecked();
+    expect(screen.queryByText(/without a restore point/)).not.toBeInTheDocument();
+
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ settings: { safetyBackups: false } }));
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(props.confirmAction).toHaveBeenCalledWith(
+      expect.stringMatching(/Turn off Market Bot safety backups\?/),
+      expect.objectContaining({ title: "Disable Safety Backups", danger: true })
+    ));
+    await waitFor(() => expect(marketBotApi.saveSettings).toHaveBeenCalledWith({ safetyBackups: false, confirmation: "DISABLE MARKET BOT BACKUPS" }));
+    expect(await screen.findByText(/without a restore point/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Back Up the Database Before Every Write")).not.toBeChecked();
+  });
+
+  it("keeps safety backups on when the disable confirmation is declined", async () => {
+    const props = renderOverlay();
+    props.confirmAction.mockResolvedValue(false);
+
+    fireEvent.click(await screen.findByLabelText("Back Up the Database Before Every Write"));
+
+    await waitFor(() => expect(props.confirmAction).toHaveBeenCalled());
+    expect(marketBotApi.saveSettings).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Back Up the Database Before Every Write")).toBeChecked();
+  });
+
+  it("re-enables safety backups without a confirmation and flags skipped backups in run results", async () => {
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ settings: { safetyBackups: false } }));
+    vi.mocked(marketBotApi.runBuyback).mockResolvedValue({ status: "swept", purchased: 1, totalUnits: "10", totalSolari: "500", backupSkipped: true });
+    vi.mocked(marketBotApi.saveSettings).mockResolvedValue({ safetyBackups: true });
+    const props = renderOverlay();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Run Sweep Now" }));
+    await waitFor(() => expect(props.confirmAction).toHaveBeenCalledWith(expect.stringMatching(/Safety backups are off, so no backup is taken\./), expect.anything()));
+    expect(await screen.findByText(/bought 1 listing\(s\), 10 units for 500 Solari\. No safety backup was taken\./)).toBeInTheDocument();
+
+    props.confirmAction.mockClear();
+    fireEvent.click(screen.getByLabelText("Back Up the Database Before Every Write"));
+    await waitFor(() => expect(marketBotApi.saveSettings).toHaveBeenCalledWith({ safetyBackups: true }));
+    expect(props.confirmAction).not.toHaveBeenCalled();
+  });
+
+  it("includes optional content only after confirming and excludes it without one", async () => {
+    const pack = { id: "1.6.0", label: "Polar Cap (1.6.0)", items: 318, enabled: false };
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ contentPacks: [pack] }));
+    vi.mocked(marketBotApi.saveSettings).mockResolvedValue({ safetyBackups: true, contentPacks: ["1.6.0"] });
+    const props = renderOverlay();
+
+    const toggle = await screen.findByLabelText("Include Polar Cap (1.6.0) Items");
+    expect(toggle).not.toBeChecked();
+    props.confirmAction.mockResolvedValueOnce(false);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(props.confirmAction).toHaveBeenCalledWith(
+      expect.stringMatching(/list 318 more items/),
+      expect.objectContaining({ title: "Include Optional Content" })
+    ));
+    expect(marketBotApi.saveSettings).not.toHaveBeenCalled();
+
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ contentPacks: [{ ...pack, enabled: true }] }));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(marketBotApi.saveSettings).toHaveBeenCalledWith({ contentPacks: ["1.6.0"] }));
+    await waitFor(() => expect(screen.getByLabelText("Include Polar Cap (1.6.0) Items")).toBeChecked());
+
+    props.confirmAction.mockClear();
+    fireEvent.click(screen.getByLabelText("Include Polar Cap (1.6.0) Items"));
+    await waitFor(() => expect(marketBotApi.saveSettings).toHaveBeenLastCalledWith({ contentPacks: [] }));
+    expect(props.confirmAction).not.toHaveBeenCalled();
+    expect(await screen.findByText(/items are excluded\. Existing listings stay/)).toBeInTheDocument();
+  });
+
+  it("allows vendor-only buyback only after confirming and turns it off without one", async () => {
+    const pack = { id: "1.6.0", label: "Polar Cap (1.6.0)", items: 318, enabled: true };
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ contentPacks: [pack] }));
+    vi.mocked(marketBotApi.saveSettings).mockResolvedValue({ safetyBackups: true, contentPacks: ["1.6.0"], vendorOnlyBuyback: true });
+    const props = renderOverlay();
+
+    const toggle = await screen.findByLabelText("Buy Back Vendor-Only Schematics");
+    expect(toggle).not.toBeChecked();
+    props.confirmAction.mockResolvedValueOnce(false);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(props.confirmAction).toHaveBeenCalledWith(
+      expect.stringMatching(/turn Scrip or Ice into Solari/),
+      expect.objectContaining({ title: "Allow Vendor-Only Buyback" })
+    ));
+    expect(marketBotApi.saveSettings).not.toHaveBeenCalled();
+
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({ contentPacks: [pack], settings: { safetyBackups: true, contentPacks: ["1.6.0"], vendorOnlyBuyback: true } }));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(marketBotApi.saveSettings).toHaveBeenCalledWith({ vendorOnlyBuyback: true }));
+    await waitFor(() => expect(screen.getByLabelText("Buy Back Vendor-Only Schematics")).toBeChecked());
+
+    props.confirmAction.mockClear();
+    fireEvent.click(screen.getByLabelText("Buy Back Vendor-Only Schematics"));
+    await waitFor(() => expect(marketBotApi.saveSettings).toHaveBeenLastCalledWith({ vendorOnlyBuyback: false }));
+    expect(props.confirmAction).not.toHaveBeenCalled();
   });
 
   it("saves the seed schedule with the chosen augment pricing", async () => {
@@ -305,6 +428,21 @@ describe("MarketBotOverlay", () => {
     await waitFor(() => expect(props.confirmAction).toHaveBeenCalled());
     await waitFor(() => expect(marketBotApi.unseed).toHaveBeenCalledWith({ exchangeId: "42" }));
     expect(await screen.findByText(/removed 180 NPC listing\(s\) from exchange 42/)).toBeInTheDocument();
+  });
+
+  it("refreshes the exchange order counts after removing NPC listings", async () => {
+    vi.mocked(marketBotApi.unseed).mockResolvedValue({ status: "unseeded", removedListings: "30", removedItems: "30", exchangeId: "42" });
+    renderOverlay();
+    expect(await screen.findByRole("option", { name: "Exchange 42 — 2 Access Points — 30 Bot / 10 Player Orders" })).toBeInTheDocument();
+    vi.mocked(marketBotApi.exchanges).mockResolvedValue({
+      ...EXCHANGES,
+      rows: [{ ...EXCHANGES.rows[0], orderCount: 10, botOrders: 0 }, EXCHANGES.rows[1]]
+    });
+    await selectTab("Reseed");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Remove NPC Listings" }));
+
+    expect(await screen.findByRole("option", { name: "Exchange 42 — 2 Access Points — 0 Bot / 10 Player Orders" })).toBeInTheDocument();
   });
 
   it("reports an empty market without claiming anything was removed", async () => {
@@ -447,6 +585,23 @@ describe("MarketBotOverlay", () => {
     await waitFor(() => expect(marketBotApi.renamePlan).toHaveBeenCalledWith({ planId: "cheap-water", name: "Weekend Sale" }));
   });
 
+  it("saves the read-only bundled plan with Items edits as a new named plan", async () => {
+    const bundled = { id: "bundled", name: "Bundled", source: "bundled" as const, readOnly: true, rows: 2910, panelVersion: "0.14.0", generatedAt: "", active: true };
+    vi.mocked(marketBotApi.status).mockResolvedValue(statusFixture({
+      plans: { activePlanId: "bundled", items: [bundled] }
+    }));
+    vi.mocked(marketBotApi.savePlanAs).mockResolvedValue({ id: "prod-prices", name: "Prod Prices", rows: 2905, active: false });
+    renderOverlay();
+
+    const saveAs = await screen.findByRole("button", { name: "Save as New Plan" });
+    expect(saveAs).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save Plan Name" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Seed Plan Name"), { target: { value: "Prod Prices" } });
+    fireEvent.click(saveAs);
+    await waitFor(() => expect(marketBotApi.savePlanAs).toHaveBeenCalledWith({ planId: "bundled", name: "Prod Prices" }));
+    expect(await screen.findByText(/Saved 2,905 row\(s\) as "Prod Prices"/)).toBeInTheDocument();
+  });
+
   it("downloads the selected seed plan as CSV and uploads a named list as the active plan", async () => {
     const createObjectURL = vi.fn(() => "blob:csv");
     const revokeObjectURL = vi.fn();
@@ -473,6 +628,23 @@ describe("MarketBotOverlay", () => {
     expect(form.get("planId")).toBe("bundled");
     expect(await screen.findByText(/Imported 1 row\(s\) as "Cheap Water"/)).toBeInTheDocument();
     vi.unstubAllGlobals();
+  });
+
+  it("shows what an imported CSV left out because the Exchange never carries it", async () => {
+    vi.mocked(marketBotApi.uploadPlanCsv).mockResolvedValue({
+      id: "old-export",
+      name: "Old Export",
+      rows: 1,
+      active: true,
+      warnings: ["Left out 2 item(s) the Exchange never carries: Minotaur_Sword, ProcessedIce."]
+    });
+    renderOverlay();
+    fireEvent.change(await screen.findByLabelText("Seed Plan Name"), { target: { value: "Old Export" } });
+    const file = new File(["template_id,price\nWaterBottle,10\nMinotaur_Sword,5\n"], "old.csv", { type: "text/csv" });
+    fireEvent.change(await screen.findByLabelText("Upload CSV"), { target: { files: [file] } });
+    await waitFor(() => expect(marketBotApi.uploadPlanCsv).toHaveBeenCalled());
+    expect(await screen.findByText(/Imported 1 row\(s\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Left out 2 item\(s\) the Exchange never carries: Minotaur_Sword, ProcessedIce\./)).toBeInTheDocument();
   });
 
   it("rejects SQL or non-CSV uploads before calling the import API", async () => {

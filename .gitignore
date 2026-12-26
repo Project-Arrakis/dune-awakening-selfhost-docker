@@ -2,8 +2,11 @@
 .env
 .env.lock
 runtime/secrets/
+runtime/private-network/
+console/api/runtime/
 runtime/generated/
 runtime/backups/
+runtime/system-backup/
 runtime/addons/
 *.bak-before-*
 
@@ -21,9 +24,10 @@ work/
 *.log
 *.tmp
 .DS_Store
-console/api/node_modules/
-console/web/node_modules/
+console/api/node_modules
+console/web/node_modules
 console/web/dist/
+console/web/dist-preview/
 *.tsbuildinfo
 **/bin/
 **/obj/

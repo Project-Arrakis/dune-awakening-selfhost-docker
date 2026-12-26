@@ -72,6 +72,9 @@ except Exception:
     raise SystemExit(0)
 if obj.get("PlayerId") and obj.get("PlayerId") != "*":
     obj["PlayerId"] = "<redacted>"
+for key in ("X", "Y", "Z", "Rotation", "Yaw"):
+    if key in obj:
+        obj[key] = "<redacted>"
 print(json.dumps(obj, separators=(",", ":")))
 PY
 }
@@ -182,48 +185,39 @@ resolve_player_id() {
   printf '%s' "$resolved"
 }
 
-account_id_for_player_id() {
+grant_backpack_id() {
   local player_id="$1"
-
-  [ "$player_id" != "*" ] || return 0
-  if printf '%s' "$player_id" | grep -Eq '^[0-9]+$'; then
-    docker exec "$POSTGRES_CONTAINER" psql -U dune -d dune -At -c "
-      select id
-      from dune.accounts
-      where id = ${player_id}
-      limit 1;
-    " 2>/dev/null | tr -d '[:space:]' || true
-    return 0
-  fi
-  docker exec "$POSTGRES_CONTAINER" psql -U dune -d dune -At -c "
-    select id from (
-      select id
-      from dune.accounts
-      where \"user\" = '${player_id//\'/\'\'}'
-         or funcom_id = '${player_id//\'/\'\'}'
+  [ -n "$player_id" ] && [ "$player_id" != "*" ] || return 0
+  docker exec -i "$POSTGRES_CONTAINER" psql -X -U dune -d dune -Atq -v ON_ERROR_STOP=1 -v player_id="$player_id" 2>/dev/null <<'SQL' || return 0
+    with accounts as (
+      select id from dune.accounts
+      where lower("user") = lower(:'player_id') or lower(funcom_id) = lower(:'player_id')
       union
-      select id
-      from dune.encrypted_accounts
-      where convert_from(encrypted_funcom_id, 'UTF8') = '${player_id//\'/\'\'}'
-         or coalesce(\"user\"::text, '') = '${player_id//\'/\'\'}'
-    ) matches
-    limit 1;
-  " 2>/dev/null | tr -d '[:space:]' || true
+      select id from dune.encrypted_accounts
+      where lower(convert_from(encrypted_funcom_id, 'UTF8')) = lower(:'player_id')
+         or lower("user"::text) = lower(:'player_id')
+    )
+    select min(inv.id)
+    from dune.inventories inv
+    join dune.player_state ps on ps.player_pawn_id = inv.actor_id
+    where inv.inventory_type = 0 and lower(ps.online_status::text) = 'online'
+      and ps.account_id in (select id from accounts)
+    having count(distinct inv.id) = 1;
+SQL
 }
 
-player_item_stack_count() {
-  local account_id="$1"
-  local item_id="$2"
-
-  [ -n "$account_id" ] || return 0
-  docker exec "$POSTGRES_CONTAINER" psql -U dune -d dune -At -c "
+# Pin both samples to the same backpack. Storage or equipment changes on the
+# account must not confirm a delivery to the character.
+backpack_item_stack_count() {
+  local backpack_id="$1" item_id="$2"
+  [[ "$backpack_id" =~ ^[0-9]+$ ]] || return 0
+  docker exec -i "$POSTGRES_CONTAINER" psql -X -U dune -d dune -Atq -v ON_ERROR_STOP=1 -v backpack_id="$backpack_id" -v item_id="$item_id" 2>/dev/null <<'SQL' || return 0
     select coalesce(sum(it.stack_size), 0)
-    from dune.items it
-    join dune.inventories inv on inv.id = it.inventory_id
-    join dune.actors a on a.id = inv.actor_id
-    where a.owner_account_id = ${account_id}
-      and it.template_id = '${item_id//\'/\'\'}';
-  " 2>/dev/null | tr -d '[:space:]' || true
+    from dune.inventories inv
+    left join dune.items it on it.inventory_id = inv.id and it.template_id = :'item_id'
+    where inv.id = :'backpack_id'::bigint and inv.inventory_type = 0
+    group by inv.id;
+SQL
 }
 
 validate_quantity() {
@@ -354,36 +348,76 @@ items_path, mode, value = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(items_path, encoding="utf-8") as f:
     items = json.load(f)
 
+# A row may carry "grantId": the id the game's item table uses, when it differs from
+# the catalog id (the catalog id is the key of the game's building-unlock data). The
+# item is given by its grantId, and either spelling finds the row. The console API
+# (normalizeItem in adminCatalog.js) does the same.
+def by_id(wanted):
+    for item in items:
+        if str(item.get("id") or "") == wanted:
+            return item
+    for item in items:
+        if str(item.get("grantId") or "") == wanted:
+            return item
+    return None
+
+# Names are compared ignoring case and ignoring which apostrophe is used: the game
+# writes many names with a typographic apostrophe, a keyboard types a straight one.
+# The console API (foldItemName in adminCatalog.js) folds the same five characters.
+APOSTROPHES = {0x2018: "'", 0x2019: "'", 0x201B: "'", 0x02BC: "'", 0x2032: "'"}
+
+def fold(text):
+    return str(text or "").translate(APOSTROPHES).casefold()
+
 def emit(item):
     print(json.dumps({
-        "id": item.get("id") or value,
+        "id": item.get("grantId") or item.get("id") or value,
         "name": item.get("name") or item.get("id") or value,
         "category": item.get("category") or "manual",
         "source": item.get("source") or "manual",
     }, ensure_ascii=False))
 
 if mode == "id":
-    for item in items:
-        if str(item.get("id") or "") == value:
-            emit(item)
-            raise SystemExit(0)
+    found = by_id(value)
+    if found is not None:
+        emit(found)
+        raise SystemExit(0)
     emit({"id": value, "name": value, "category": "manual", "source": "manual"})
     raise SystemExit(0)
 
-folded = value.casefold()
-name_matches = [item for item in items if str(item.get("name") or "").casefold() == folded]
+# A display name can match several rows. The same four steps run in the console
+# API (resolveCatalogItem in console/api/src/adminCatalog.js); keep them in sync:
+#   1. rows with the same id are one item (first row wins)
+#   2. of several ids, the one that is exactly the text typed wins
+#   3. otherwise the only row that is not a schematic wins
+#   4. otherwise the name is ambiguous and must be given as an id
+folded = fold(value)
+name_matches = []
+seen_ids = set()
+for item in items:
+    if fold(item.get("name")) != folded:
+        continue
+    item_id = str(item.get("id") or "")
+    if item_id in seen_ids:
+        continue
+    seen_ids.add(item_id)
+    name_matches.append(item)
 if len(name_matches) > 1:
-    non_schematics = [item for item in name_matches if str(item.get("category") or "").casefold() != "schematics"]
-    if len(non_schematics) == 1:
-        emit(non_schematics[0])
-        raise SystemExit(0)
+    same_id = [item for item in name_matches if str(item.get("id") or "") == value]
+    if len(same_id) == 1:
+        name_matches = same_id
+    else:
+        non_schematics = [item for item in name_matches if str(item.get("category") or "").casefold() != "schematics"]
+        if len(non_schematics) == 1:
+            name_matches = non_schematics
 if len(name_matches) == 1:
     emit(name_matches[0])
     raise SystemExit(0)
 if len(name_matches) > 1:
-    print(f"Ambiguous item name: {value}", file=sys.stderr)
+    print(f"Ambiguous item name: {value}. Use grant-item-id with one of these ids.", file=sys.stderr)
     for index, item in enumerate(name_matches[:25], 1):
         print(f"{index}) {item.get('name', '')}", file=sys.stderr)
+        print(f"   id: {item.get('id', '')}", file=sys.stderr)
         print(f"   category: {item.get('category', '')}", file=sys.stderr)
         print(f"   source: {item.get('source', '')}", file=sys.stderr)
     raise SystemExit(2)
@@ -392,13 +426,18 @@ id_matches = [item for item in items if str(item.get("id") or "") == value]
 if len(id_matches) == 1:
     emit(id_matches[0])
     raise SystemExit(0)
+if not id_matches:
+    grant_id_match = by_id(value)
+    if grant_id_match is not None:
+        emit(grant_id_match)
+        raise SystemExit(0)
 
 partial = [
     item for item in items
-    if folded in str(item.get("name") or "").casefold()
-    or folded in str(item.get("category") or "").casefold()
-    or folded in str(item.get("source") or "").casefold()
-    or folded in str(item.get("id") or "").casefold()
+    if folded in fold(item.get("name"))
+    or folded in fold(item.get("category"))
+    or folded in fold(item.get("source"))
+    or folded in fold(item.get("id"))
 ]
 if partial:
     print(f"No exact item name or id found for: {value}", file=sys.stderr)
@@ -497,10 +536,12 @@ PY
 vehicle_list_command() {
   local query="${1:-}"
   require_catalog_file "$VEHICLES_FILE" "vehicle"
-  python3 - "$VEHICLES_FILE" "$query" <<'PY'
+  local catalog
+  catalog="$(runtime/scripts/experimental-tanks.sh catalog "$VEHICLES_FILE")"
+  python3 - "$catalog" "$query" <<'PY'
 import json, sys
 path, query = sys.argv[1], sys.argv[2].casefold()
-vehicles = json.load(open(path, encoding="utf-8"))
+vehicles = json.loads(path)
 for vehicle in vehicles:
     vid = str(vehicle.get("id") or "")
     actor = str(vehicle.get("actor_class") or "")
@@ -517,10 +558,12 @@ PY
 resolve_vehicle() {
   local vehicle_id="$1" template_name="${2:-}"
   require_catalog_file "$VEHICLES_FILE" "vehicle"
-  python3 - "$VEHICLES_FILE" "$vehicle_id" "$template_name" <<'PY'
+  local catalog
+  catalog="$(runtime/scripts/experimental-tanks.sh catalog "$VEHICLES_FILE")"
+  python3 - "$catalog" "$vehicle_id" "$template_name" <<'PY'
 import json, sys
 path, vehicle_id, template_name = sys.argv[1], sys.argv[2], sys.argv[3]
-vehicles = json.load(open(path, encoding="utf-8"))
+vehicles = json.loads(path)
 for vehicle in vehicles:
     if str(vehicle.get("id") or "").casefold() != vehicle_id.casefold():
         continue
@@ -812,7 +855,7 @@ normalize_faction_name() {
 
 specialization_apply_sql() {
   local actor_id="$1" account_id="$2" level="$3" xp="$4" tracks_csv="$5" grant_keystones="$6" unlock_faction="$7"
-  local track_array keystone_sql faction_sql unlock_faction_sql journey_id_column journey_id_value
+  local track_array keystone_sql faction_sql unlock_faction_sql journey_id_column journey_id_value faction_nodes
 
   track_array="$(specialization_track_sql_array "$tracks_csv")"
   unlock_faction_sql="${unlock_faction//\'/\'\'}"
@@ -845,7 +888,7 @@ specialization_apply_sql() {
       exit 1
     fi
     if [ "$journey_id_column" = "character_id" ]; then
-      journey_id_value="$(psql_admin -At -v ON_ERROR_STOP=1 -c "select id from dune.player_state where account_id = $account_id::bigint limit 1;" | tr -d '\r[:space:]')"
+      journey_id_value="$(psql_admin -At -v ON_ERROR_STOP=1 -c "select id from dune.player_state where account_id = $account_id::bigint and player_pawn_id = $actor_id::bigint;" | tr -d '\r[:space:]')"
       if [ -z "$journey_id_value" ]; then
         echo "Cannot unlock faction journey because no player_state row was found for account_id $account_id." >&2
         exit 1
@@ -853,6 +896,18 @@ specialization_apply_sql() {
     else
       journey_id_value="$account_id"
     fi
+    faction_nodes="$(python3 - <<'PY'
+import json
+from pathlib import Path
+cards = json.loads(Path("console/api/src/duneDb/journey-cards.json").read_text())
+root = "DA_FQ_ClimbTheRanks"
+selected = root + ".JoinAHouse"
+nodes = [selected]
+for node in nodes:
+    nodes.extend(cards[node].get("c", []))
+print(json.dumps({"selected": nodes, "siblings": cards[root]["c"]}).replace("'", "''"))
+PY
+)"
     faction_sql="
       insert into dune.player_faction (actor_id, faction_id, utc_time_faction_change)
       select $actor_id::bigint, f.id, now()
@@ -868,13 +923,27 @@ specialization_apply_sql() {
       on conflict (actor_id, faction_id)
       do nothing;
 
-      update dune.journey_story_node
+      insert into dune.journey_story_node
+        ($journey_id_column, story_node_id, complete_condition_state, reveal_condition_state,
+         has_pending_reward, fail_condition_state, metadata_state, reset_group)
+      select $journey_id_value::bigint, node, 'true', 'true', false, '{}', '{}', 'Default'
+      from jsonb_array_elements_text('$faction_nodes'::jsonb->'selected') as selected(node)
+      on conflict ($journey_id_column, story_node_id) do update
       set complete_condition_state = 'true'::jsonb,
           reveal_condition_state = 'true'::jsonb,
           has_pending_reward = false,
-          fail_condition_state = '{}'::jsonb
-      where $journey_id_column = $journey_id_value::bigint
-        and story_node_id like 'DA_FQ_ClimbTheRanks.JoinAHouse%';
+          fail_condition_state = '{}'::jsonb;
+
+      insert into dune.journey_story_node
+        ($journey_id_column, story_node_id, complete_condition_state, reveal_condition_state,
+         has_pending_reward, fail_condition_state, metadata_state, reset_group)
+      select $journey_id_value::bigint, 'DA_FQ_ClimbTheRanks', 'true', '{}', false, '{}', '{}', 'Default'
+      where not exists (
+        select 1 from jsonb_array_elements_text('$faction_nodes'::jsonb->'siblings') as sibling(node)
+        where not exists (select 1 from dune.journey_story_node j
+          where j.$journey_id_column = $journey_id_value::bigint and j.story_node_id = sibling.node
+            and j.complete_condition_state = 'true'::jsonb))
+      on conflict ($journey_id_column, story_node_id) do update set complete_condition_state = 'true'::jsonb;
     "
   fi
 
@@ -1064,7 +1133,9 @@ publish_inner_json() {
   fi
 
   printf '%s\n' "$output" | redact_sensitive_output
-  if ! printf '%s\n' "$output" | grep -q 'publish=ok'; then
+  # grep -q may close the pipe early, causing printf to fail with SIGPIPE
+  # under pipefail even though RabbitMQ accepted the command. Consume all output.
+  if ! printf '%s\n' "$output" | grep -F 'publish=ok' >/dev/null; then
     echo "RabbitMQ publish did not report publish=ok." >&2
     exit 1
   fi
@@ -1140,17 +1211,18 @@ login_queue_player_id() {
 
 rmq_login_queues() {
   require_rmq_game_running
-  docker exec "$RMQ_CONTAINER" rabbitmqctl -q list_queues name consumers messages state 2>/dev/null \
+  docker exec "$RMQ_CONTAINER" rabbitmqctl -q list_queues name consumers messages state owner_pid \
     | awk -F '\t' '$1 ~ /_queue$/ { print }'
 }
 
 rmq_login_queue_row() {
-  local queue="$1"
-  rmq_login_queues | awk -F '\t' -v queue="$queue" '$1 == queue { print; found = 1 } END { exit found ? 0 : 1 }'
+  local queue="$1" rows
+  rows="$(rmq_login_queues)" || return 2
+  printf '%s\n' "$rows" | awk -F '\t' -v queue="$queue" '$1 == queue { print; found = 1 } END { exit found ? 0 : 1 }'
 }
 
 login_queues_command() {
-  local show_all=0 rows row queue consumers messages state player status_row online_status map shown=0
+  local show_all=0 rows row queue consumers messages state owner player status_row online_status map shown=0
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --all) show_all=1 ;;
@@ -1166,7 +1238,7 @@ login_queues_command() {
   fi
 
   printf '%-24s %-9s %-9s %-10s %-12s %s\n' "Player" "Consumers" "Messages" "State" "DB Status" "Map"
-  while IFS=$'\t' read -r queue consumers messages state; do
+  while IFS=$'\t' read -r queue consumers messages state owner; do
     [ -n "${queue:-}" ] || continue
     player="$(login_queue_player_id "$queue")"
     status_row="$(player_status_for_fls "$player" || true)"
@@ -1188,7 +1260,7 @@ login_queues_command() {
 }
 
 repair_login_queue_command() {
-  local target="${1:-}" yes=0 force=0 queue player row consumers messages state status_row online_status map answer payload output rc
+  local target="${1:-}" yes=0 force=0 queue player row consumers messages state owner status_row online_status map answer payload output rc
   [ -n "$target" ] || { echo "Usage: dune admin repair-login-queue <player-fls-id|queue-name> [--yes] [--force]" >&2; exit 2; }
   shift || true
   while [ "$#" -gt 0 ]; do
@@ -1202,13 +1274,19 @@ repair_login_queue_command() {
 
   queue="$(normalize_login_queue_name "$target")"
   player="$(login_queue_player_id "$queue")"
-  row="$(rmq_login_queue_row "$queue" || true)"
-  if [ -z "$row" ]; then
-    echo "No RabbitMQ login queue exists for $(redact_fls "$player")."
-    return 0
+  if row="$(rmq_login_queue_row "$queue")"; then
+    :
+  else
+    rc=$?
+    if [ "$rc" -eq 1 ]; then
+      echo "No RabbitMQ login queue exists for $(redact_fls "$player"). Nothing needs to be deleted."
+      return 0
+    fi
+    echo "Could not inspect the login queue. Nothing was deleted. Check RabbitMQ and try again." >&2
+    return 1
   fi
 
-  IFS=$'\t' read -r queue consumers messages state <<< "$row"
+  IFS=$'\t' read -r queue consumers messages state owner <<< "$row"
   status_row="$(player_status_for_fls "$player" || true)"
   IFS='|' read -r online_status map <<< "$status_row"
   online_status="${online_status:-Unknown}"
@@ -1217,7 +1295,17 @@ repair_login_queue_command() {
   echo "Target queue: $queue"
   echo "Player:       $(redact_fls "$player")"
   echo "Queue state:  consumers=${consumers:-0} messages=${messages:-0} state=${state:-unknown}"
+  echo "Client connection: $([ -n "${owner:-}" ] && printf 'Connected' || printf 'No exclusive owner')"
   echo "DB status:    $online_status${map:+ on $map}"
+
+  if ! [[ "${consumers:-}" =~ ^[0-9]+$ ]] || [ "${state:-}" != running ]; then
+    echo "The queue is not in a verified idle state. Nothing was deleted." >&2
+    return 1
+  fi
+  if [ "$consumers" -gt 0 ] || [ -n "${owner:-}" ]; then
+    echo "The login queue is still in use. Nothing was deleted. Close the game, wait for the client to disconnect, then try again." >&2
+    return 1
+  fi
 
   if printf '%s' "$online_status" | grep -Eiq '^online$' && [ "$force" != "1" ]; then
     echo "Refusing to delete the login queue because the player still appears Online." >&2
@@ -1236,11 +1324,22 @@ repair_login_queue_command() {
 
   payload="{\"Queue\":\"$queue\",\"PlayerId\":\"$player\",\"Consumers\":\"${consumers:-0}\",\"Messages\":\"${messages:-0}\",\"State\":\"${state:-unknown}\",\"DbStatus\":\"$online_status\"}"
   set +e
-  output="$(docker exec "$RMQ_CONTAINER" rabbitmqctl -q delete_queue "$queue" 2>&1)"
+  # The broker checks consumers atomically as well: a client can reconnect
+  # between inspection and deletion. --force bypasses stale DB status only.
+  output="$(docker exec "$RMQ_CONTAINER" rabbitmqctl -q delete_queue "$queue" --if-unused 2>&1)"
   rc=$?
   set -e
   if [ "$rc" -ne 0 ]; then
+    if row="$(rmq_login_queue_row "$queue")"; then
+      :
+    else
+      if [ "$?" -eq 1 ]; then
+        echo "The login queue is already gone. Nothing else was deleted."
+        return 0
+      fi
+    fi
     printf '%s\n' "$output" >&2
+    echo "The queue was not repaired. Close the game, wait for the client to disconnect, then try again. Active queues are never forcibly deleted." >&2
     audit_admin_action "RepairLoginQueue" "$(redact_fls "$player")" "$queue" "$payload" "rabbitmq-game" "failed" "$output"
     exit "$rc"
   fi
@@ -1271,6 +1370,7 @@ player_status_for_fls() {
     left join dune.player_state ps on ps.account_id = m.id
     left join dune.farm_state fs on fs.server_id = ps.server_id
     left join dune.world_partition wp on wp.partition_id = ps.previous_server_partition_id
+    order by (lower(ps.online_status::text) = 'online') desc nulls last
     limit 1;
   " 2>/dev/null | tr -d '\r' || true
 }
@@ -1334,7 +1434,9 @@ player_position_for_fls() {
       ((a.transform).rotation).z::float8,
       ((a.transform).rotation).w::float8,
       coalesce(a.dimension_index::text, ''),
-      coalesce(a.class, '')
+      coalesce(a.class, ''),
+      a.id::text,
+      a.serial::text
     from matched_accounts m
     join dune.player_state ps on ps.account_id = m.id
     join dune.actors a on a.id = ps.player_pawn_id
@@ -1344,11 +1446,48 @@ player_position_for_fls() {
   " 2>/dev/null | tr -d '\r' || true
 }
 
+fresh_player_position_for_fls() {
+  local player="$1" baseline="$2" row deadline
+  local -a first current
+  IFS='|' read -r -a first <<< "$baseline"
+  if [ "${first[0]:-}" != "Online" ] || [ -z "${first[3]:-}" ] ||
+     ! [[ "${first[13]:-}" =~ ^[0-9]+$ && "${first[14]:-}" =~ ^[0-9]+$ ]]; then
+    echo "Cannot verify a fresh position for this online character. Nothing was spawned." >&2
+    return 1
+  fi
+  echo "Waiting for a fresh player position. Please stand still on clear ground." >&2
+  deadline=$((SECONDS + 120))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    sleep 2
+    row="$(player_position_for_fls "$player")"
+    IFS='|' read -r -a current <<< "$row"
+    # A logout, pawn replacement or travel invalidates the original request.
+    if [ "${current[0]:-}" != "Online" ] ||
+       [ "${current[1]:-}" != "${first[1]}" ] ||
+       [ "${current[2]:-}" != "${first[2]}" ] ||
+       [ "${current[3]:-}" != "${first[3]}" ] ||
+       [ "${current[13]:-}" != "${first[13]}" ]; then
+      echo "The character moved to another session or went offline. Nothing was spawned; try again after loading in." >&2
+      return 1
+    fi
+    # A new serial proves the game saved a new position after this request.
+    # Repeated reads of an unchanged row cannot establish freshness.
+    if [[ "${current[14]:-}" =~ ^[0-9]+$ ]] && [ "${current[14]}" != "${first[14]}" ]; then
+      printf '%s\n' "$row"
+      return 0
+    fi
+  done
+  echo "The game did not save a fresh player position in time. Nothing was spawned; stand still and try again." >&2
+  return 1
+}
+
 compute_spawn_in_front() {
   local x="$1" y="$2" z="$3" qx="$4" qy="$5" qz="$6" qw="$7" offset="$8" z_offset="${9:-0}"
   python3 - "$x" "$y" "$z" "$qx" "$qy" "$qz" "$qw" "$offset" "$z_offset" <<'PY'
 import json, math, sys
 x, y, z, qx, qy, qz, qw, offset, z_offset = map(float, sys.argv[1:])
+if not all(math.isfinite(v) for v in (x, y, z, qx, qy, qz, qw, offset, z_offset)):
+    raise SystemExit("The saved position is invalid. Nothing was spawned.")
 # Unreal uses X/Y as horizontal axes and Z as up. Use the pawn's +X forward vector,
 # projected onto the ground plane, so pitch/roll do not skew the spawn point.
 fx = 1.0 - 2.0 * (qy * qy + qz * qz)
@@ -1491,7 +1630,7 @@ grant_item() {
   local durability="${5:-1.0}"
   local quality="${6:-0}"
   local original_player_id item_json item_id item_name item_category item_source inner_json
-  local verify_account_id before_count after_count expected_count verified_quantity
+  local verify_backpack_id before_count after_count expected_count verified_quantity
   local status_row status_rc online_status online_map error_text
 
   if [ -z "$player_id" ] || [ -z "$item_value" ]; then
@@ -1566,20 +1705,20 @@ grant_item() {
   fi
 
   require_token_file
-  verify_account_id="$(account_id_for_player_id "$player_id")"
-  before_count="$(player_item_stack_count "$verify_account_id" "$item_id")"
+  verify_backpack_id="$(grant_backpack_id "$player_id")"
+  before_count="$(backpack_item_stack_count "$verify_backpack_id" "$item_id")"
   if ! publish_inner_json "$inner_json" "grant-item"; then
     audit_admin_action "AddItemToInventory" "$(redact_fls "$player_id")" "$item_name x$quantity" "$inner_json" "$ADMIN_COMMAND_PATH" "failed" "RabbitMQ publish failed"
     exit 1
   fi
   audit_admin_action "AddItemToInventory" "$(redact_fls "$player_id")" "$item_name x$quantity" "$inner_json" "$ADMIN_COMMAND_PATH" "published"
-  after_count="$(player_item_stack_count "$verify_account_id" "$item_id")"
+  after_count="$(backpack_item_stack_count "$verify_backpack_id" "$item_id")"
   if [ -n "${before_count:-}" ] && [ -n "${after_count:-}" ]; then
     expected_count="$((before_count + quantity))"
     for _ in 1 2 3 4 5 6 7 8 9 10; do
       [ "$after_count" -ge "$expected_count" ] && break
       sleep 1
-      after_count="$(player_item_stack_count "$verify_account_id" "$item_id")"
+      after_count="$(backpack_item_stack_count "$verify_backpack_id" "$item_id")"
       [ -n "${after_count:-}" ] || break
     done
   fi
@@ -1596,6 +1735,8 @@ grant_item() {
       echo "WARNING: publish succeeded, but the player's inventory stack did not increase for $item_name." >&2
       echo "The game server may reject this template for AddItemToInventory, or the player may need to relog/refresh inventory." >&2
     fi
+  else
+    echo "Backpack delivery could not be verified. Check the character's inventory before retrying." >&2
   fi
 }
 
@@ -1617,10 +1758,10 @@ EOF
 grant_template() {
   local player_id="${1:-}"
   local template_name="${2:-}"
-  local original_player_id verify_account_id
+  local original_player_id verify_backpack_id
   local item_id quantity item_json item_name item_category item_source inner_json
   local before_count after_count expected_count
-  local failures=0
+  local failures=0 unverified=0
   local work_file
 
   if [ -z "$player_id" ] || [ -z "$template_name" ]; then
@@ -1674,15 +1815,15 @@ grant_template() {
 
   echo
   require_token_file
-  verify_account_id="$(account_id_for_player_id "$player_id")"
+  verify_backpack_id="$(grant_backpack_id "$player_id")"
   work_file="$(mktemp)"
   trap 'rm -f "$work_file"' RETURN
 
   while IFS=$'\t' read -r item_id quantity; do
     item_json="$(resolve_item "id" "$item_id")"
     item_name="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["name"])' "$item_json")"
-    before_count="$(player_item_stack_count "$verify_account_id" "$item_id")"
-    printf '%s\t%s\t%s\t%s\n' "$item_id" "$quantity" "${before_count:-}" "$item_name" >> "$work_file"
+    before_count="$(backpack_item_stack_count "$verify_backpack_id" "$item_id")"
+    printf '%s\t%s\t%s\t%s\n' "$item_id" "$quantity" "${before_count:-unknown}" "$item_name" >> "$work_file"
   done < <(template_scout_ornithopter_mk6_components)
 
   echo "Publishing template component grants..."
@@ -1693,20 +1834,28 @@ grant_template() {
   echo "Published all Scout Ornithopter Mk6 component grants."
   audit_admin_action "GrantTemplate" "$(redact_fls "$player_id")" "Scout Ornithopter Mk6" '{"Template":"scout-ornithopter-mk6"}' "$ADMIN_COMMAND_PATH" "published"
 
+  if [ "$player_id" = "*" ]; then
+    echo "Broadcast template published. Individual backpack delivery cannot be verified for a broadcast."
+    return 0
+  fi
+
   echo "Verifying inventory changes..."
   sleep 1
   while IFS=$'\t' read -r item_id quantity before_count item_name; do
-    [ -n "${before_count:-}" ] || continue
-    after_count="$(player_item_stack_count "$verify_account_id" "$item_id")"
-    [ -n "${after_count:-}" ] || continue
-    expected_count=$((before_count + quantity))
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-      [ "$after_count" -ge "$expected_count" ] && break
-      sleep 1
-      after_count="$(player_item_stack_count "$verify_account_id" "$item_id")"
-      [ -n "${after_count:-}" ] || break
-    done
-    if [ "$after_count" -ge "$expected_count" ]; then
+    after_count="$(backpack_item_stack_count "$verify_backpack_id" "$item_id")"
+    if [ "$before_count" != unknown ] && [ -n "$after_count" ]; then
+      expected_count=$((before_count + quantity))
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [ "$after_count" -ge "$expected_count" ] && break
+        sleep 1
+        after_count="$(backpack_item_stack_count "$verify_backpack_id" "$item_id")"
+        [ -n "$after_count" ] || break
+      done
+    fi
+    if [ "$before_count" = unknown ] || [ -z "$after_count" ]; then
+      unverified=$((unverified + 1))
+      echo "Backpack delivery could not be verified for $item_name." >&2
+    elif [ "$after_count" -ge "$expected_count" ]; then
       echo "Verified: $item_name ($before_count -> $after_count)."
     else
       failures=$((failures + 1))
@@ -1714,8 +1863,8 @@ grant_template() {
     fi
   done < "$work_file"
 
-  if [ "$failures" -ne 0 ]; then
-    echo "Template grant completed with $failures verification warning(s)." >&2
+  if [ "$failures" -ne 0 ] || [ "$unverified" -ne 0 ]; then
+    echo "Template published. Components below the expected count: $failures. Components with unavailable backpack counts: $unverified. Check inventory before retrying." >&2
     exit 1
   fi
   echo "Template grant completed: Scout Ornithopter Mk6."
@@ -1756,6 +1905,9 @@ import json, sys
 payload = json.loads(sys.argv[1])
 if payload.get("PlayerId") != "*":
     payload["PlayerId"] = "<redacted>"
+for key in ("X", "Y", "Z", "Rotation", "Yaw"):
+    if key in payload:
+        payload[key] = "<redacted>"
 print(json.dumps(payload, separators=(",", ":")))
 PY
     echo "Dry run: not publishing."
@@ -1799,6 +1951,9 @@ import json, sys
 payload = json.loads(sys.argv[1])
 if payload.get("PlayerId") != "*":
     payload["PlayerId"] = "<redacted>"
+for key in ("X", "Y", "Z", "Rotation", "Yaw"):
+    if key in payload:
+        payload[key] = "<redacted>"
 print(json.dumps(payload, separators=(",", ":")))
 PY
 
@@ -1904,7 +2059,7 @@ player_location_command() {
   target="$(resolve_player_id "$target")"
   row="$(player_position_for_fls "$target" || true)"
   [ -n "$row" ] || { echo "No player location found for $(redact_fls "$target")." >&2; exit 1; }
-  IFS='|' read -r status map partition server x y z qx qy qz qw dimension actor_class <<< "$row"
+  IFS='|' read -r status map partition server x y z qx qy qz qw dimension actor_class _ _ <<< "$row"
   echo "Player: $(redact_fls "$target")"
   echo "Status: ${status:-Unknown}"
   echo "Map: ${map:-unknown}"
@@ -1986,6 +2141,18 @@ teleport_command() {
   publish_player_command "TeleportTo" "$player" 0 "${args[@]}"
 }
 
+guard_tank_spawn() {
+  local player="$1" row status map partition server dimension container
+  row="$(player_position_for_fls "$player")"
+  IFS='|' read -r status map partition server _ _ _ _ _ _ _ dimension _ <<< "$row"
+  if [ "$status" != "Online" ] || [ "$map" != "Survival_1" ] || ! [[ "$partition" =~ ^[0-9]+$ ]]; then
+    echo "Tank spawning requires an online player in a patched Hagga Sietch." >&2; return 1
+  fi
+  container="dune-server-survival-1"
+  [ "$dimension" = "0" ] || container="dune-server-survival-1-$partition"
+  runtime/scripts/experimental-tanks.sh guard "$map" "$container" "$partition" "$server"
+}
+
 spawn_vehicle_at_command() {
   local player="${1:-}" class_name="${2:-}" template="${3:-}" x="${4:-}" y="${5:-}" z="${6:-}" rotation="${7:-0}"
   local resolved_player vehicle_json vehicle_id actor_class before_vehicle_id
@@ -2000,6 +2167,7 @@ spawn_vehicle_at_command() {
   vehicle_id="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$vehicle_json")"
   actor_class="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["actor_class"])' "$vehicle_json")"
   template="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["template"])' "$vehicle_json")"
+  if [ "$vehicle_id" = "Tank" ]; then guard_tank_spawn "$resolved_player"; fi
   echo "Vehicle: $vehicle_id"
   echo "Actor class: $actor_class"
   echo "Template: $template"
@@ -2048,7 +2216,8 @@ PY
     echo "Vehicle spawn-in-front requires the player to be online with player_state.player_pawn_id and actors.transform available." >&2
     exit 1
   fi
-  IFS='|' read -r status map partition server x y z qx qy qz qw dimension actor_class <<< "$row"
+  row="$(fresh_player_position_for_fls "$resolved_player" "$row")" || return 1
+  IFS='|' read -r status map partition server x y z qx qy qz qw dimension actor_class _ _ <<< "$row"
   if ! printf '%s' "${status:-Offline}" | grep -Eiq '^online$'; then
     echo "Player is ${status:-Offline}. Vehicle spawn requires the player to be online." >&2
     exit 1
@@ -2061,11 +2230,11 @@ PY
   sy="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["y"])' "$spawn_json")"
   sz="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["z"])' "$spawn_json")"
   rotation="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["rotation"])' "$spawn_json")"
-  echo "Player location: map=${map:-unknown} partition=${partition:-unknown} X=$x Y=$y Z=$z"
+  echo "Fresh player position confirmed: map=${map:-unknown} partition=${partition:-unknown}"
   if [ "$z_offset" != "0" ] || [ "$offset" != "$original_offset" ]; then
     echo "Flying vehicle adjustment: offset=$offset units, Z lift=$z_offset units"
   fi
-  echo "Computed spawn point $offset units in front: X=$sx Y=$sy Z=$sz Rotation=$rotation"
+  echo "Spawning $offset units in front of the character."
   spawn_vehicle_at_command "$resolved_player" "$vehicle_id" "$template" "$sx" "$sy" "$sz" "$rotation"
 }
 

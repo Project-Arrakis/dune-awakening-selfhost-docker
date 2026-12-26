@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import fcntl
 import json
 import math
 import os
 import re
+import stat
 import sys
 import tempfile
 from base64 import b64decode
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from functools import wraps
 from pathlib import Path
 
 
@@ -17,6 +21,27 @@ PROFILE_PATH = Path(os.environ.get("DUNE_GAMEPLAY_PROFILE", str(ROOT / "runtime"
 SIETCH_CONFIG_PATH = Path(os.environ.get("DUNE_SIETCH_CONFIG", str(ROOT / "runtime" / "generated" / "sietch-config.json")))
 LANDSRAAD_RESTART_MARKER_PATH = Path(os.environ.get("DUNE_LANDSRAAD_RESTART_MARKER", str(ROOT / "runtime" / "generated" / "landsraad-restart-required")))
 PRIVATE_SETTINGS_MODE = 0o600
+
+
+def lock_gameplay_profile(operation, *, mode=fcntl.LOCK_EX):
+    @wraps(operation)
+    def locked(*args, **kwargs):
+        # Lock a separate inode because writing the profile replaces the file.
+        lock_path = PROFILE_PATH.with_suffix(PROFILE_PATH.suffix + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, PRIVATE_SETTINGS_MODE)
+        try:
+            apply_host_ownership(lock_path)
+            fcntl.flock(fd, mode)
+            return operation(*args, **kwargs)
+        finally:
+            os.close(fd)
+
+    return locked
+
+
+def lock_gameplay_profile_shared(operation):
+    return lock_gameplay_profile(operation, mode=fcntl.LOCK_SH)
 
 
 def configured_host_owner() -> tuple[int, int] | None:
@@ -66,36 +91,44 @@ def apply_host_ownership(path: Path) -> None:
 
 BUILDING_SETTINGS_SECTION = "/Script/DuneSandbox.BuildingSettings"
 SERVER_CUSTOM_SETTINGS_SECTION = "/Script/DuneSandbox.UserServerCustomSettings"
+CORIOLIS_STORM_SECTION = "/Script/DuneSandbox.CoriolisStormConfig"
+CORIOLIS_MULTIPLAYER_SECTION = "/Script/DuneSandbox.CoriolisStormConfigMultiplayer"
 CORIOLIS_SUBSYSTEM_SECTION = "/Script/DuneSandbox.CoriolisSubsystem"
 LANDSRAAD_SETTINGS_SECTION = "/Script/DuneSandbox.LandsraadSettings"
-LANDSRAAD_DATA_KEY = "Data"
-LANDSRAAD_DATA_TEMPLATE = '(m_NumberOfWeeksTermRetention=4,m_NumberOfDecreesToNominate=3,m_NumberOfGuildsInHighscoreList=5,m_TermStartedMessage=(Name="LandsraadTermStarted"),m_VotingStartedMessage=(Name="LandsraadVotingStarted"),m_TaskProgressedMessage=(Name="LandsraadProgressNotification"),m_DecreeActivatedMessage=(Name="LandsraadDecreeActivated"),m_bIsPlayerVotingEnabled=True,m_bIsTerritoryControlEnabled=True,m_BoardLayouts=(/Script/DuneSandbox.BoardLayoutDataAsset\'"/Game/Dune/Systems/Landsraad/BoardLayouts/DefaultLandsraadBoardLayout.DefaultLandsraadBoardLayout"\'),m_LandsraadVotingPeriodDurationInSec=118500,m_LandsraadCycleDurationInSeconds=604800,m_LandsraadSuspendedPeriodDurationInSeconds=300,m_FirstTaskRevealDelayFromCompetitionStartInSeconds=0.000000,m_LandsraadRevealedTaskTimestampMinuteDifference=1,m_LandsraadTaskProgressUpdateFrequency=15.000000,m_LandsraadTaskDailyRevealFrequency=25.000000,m_LandsraadProgressFactionBalanceCurve=/Script/Engine.CurveFloat\'"/Game/Dune/Systems/Landsraad/Curve_LandsraadProgressFactionBalanceCurve.Curve_LandsraadProgressFactionBalanceCurve"\',m_LandsraadContractsPerVotingBlock=3,m_LandsraadContractsRepeatCooldownSeconds=14400,m_LandsraadContractsMaxActiveAmount=3,m_LandsraadContractsAbandonCooldownSeconds=2,m_LandsraadContractsDailyBonusPerDay=35,m_LandsraadContractsDailyBonusMax=35,m_LandsraadContractsDailyBonusReferenceTimestamp=1760572800,m_LandsraadContractsDailyBonusRefreshCycleLength=7200,m_LandsraadContractsTimeToShowRewardInteractiveNotification=30.000000,m_LandsraadContractsTimeToShowErrorNotification=70.000000,m_LandsraadContractsTimeToShowPendingClaimRewardTutorial=300,m_LandsraadTaskRewardsData="/Game/Dune/Systems/Landsraad/DA_TaskRewardsDataAsset.DA_TaskRewardsDataAsset",m_LandsraadHouseSelectContractDialogContentWidget="/Game/Dune/GUI/Widgets/Menus/Gameplay/PlayerMenu/Landsraad/W_LandsraadHouseSelectContractDialog.W_LandsraadHouseSelectContractDialog_C",m_LandsraadContractReportDialogContentWidget="/Game/Dune/GUI/Widgets/Menus/Gameplay/PlayerMenu/Landsraad/W_LandsraadContractReportDialog.W_LandsraadContractReportDialog_C",m_LandsraadClaimHouseRewardDialogWidget="/Game/Dune/GUI/Widgets/Menus/Gameplay/PlayerMenu/Landsraad/W_LandsraadHouseRewardClaimDialog.W_LandsraadHouseRewardClaimDialog_C",m_TaskGoalAmount=56000,m_ControlPointsPerCycle=2,m_LandsraadContractsUnlockGameplayTag=(TagName="Journey.LandsraadContractsUnlocked"),m_LandsraadContractsNewMarkerGameplayTags=(GameplayTags=((TagName="DialogueFlags.Factions.LandsraadOnboardingActive"))),m_ControlPointAreaMaterial="/Game/Dune/Systems/Landsraad/Materials/M_LandsRaadControlPointCapsule.M_LandsRaadControlPointCapsule")'
-LANDSRAAD_DATA_TEMPLATE = LANDSRAAD_DATA_TEMPLATE.replace(
-    "m_LandsraadVotingPeriodDurationInSec=118500,",
-    "m_LandsraadVotingPeriodDurationInSec=118500,m_VotingPeriodStartBeforeCoriolisCycleInSec=118800,",
-)
+LANDSRAAD_DATA_KEY = "DedicatedServerData"
+LEGACY_LANDSRAAD_DATA_KEY = "Data"
+# Packaged dedicated-server defaults from game build 2205802. Existing saved
+# structs are edited in place; this template is only used for a new override.
+LANDSRAAD_DATA_TEMPLATE = '(m_NumberOfWeeksTermRetention=4,m_NumberOfDecreesToNominate=3,m_bDecreeRerollingEnabled=True,m_DecreeRerollCost=1000,m_MaxRerollAttemptsPerTerm=5,m_NumberOfGuildsInHighscoreList=5,m_TermStartedMessage=(Name="LandsraadTermStarted"),m_VotingStartedMessage=(Name="LandsraadVotingStarted"),m_TaskProgressedMessage=(Name="LandsraadProgressNotification"),m_DecreeActivatedMessage=(Name="LandsraadDecreeActivated"),LandsraadBoardLimitedAccessMessage=LOCTABLE("/Game/Dune/Localization/ST_Localization_UI.ST_Localization_UI", "UI/Landsraad_BoardMenu_LimitedAccessMessage"),LandsraadVotingWarningMessage=LOCTABLE("/Game/Dune/Localization/ST_Localization_UI.ST_Localization_UI", "UI/Landsraad_DecreeMenu_VotingWarningMessage"),m_bIsPlayerVotingEnabled=True,m_bIsTerritoryControlEnabled=True,m_BoardLayouts=(/Script/DuneSandbox.BoardLayoutDataAsset\'"/Game/Dune/Systems/Landsraad/BoardLayouts/DefaultLandsraadBoardLayout.DefaultLandsraadBoardLayout"\'),m_LandsraadVotingPeriodDurationInSec=118500,m_LandsraadSuspendedPeriodDurationInSeconds=300,m_FirstTaskRevealDelayFromCompetitionStartInSeconds=0.000000,m_LandsraadRevealedTaskTimestampMinuteDifference=1,m_LandsraadTaskProgressUpdateFrequency=15.000000,m_LandsraadTaskDailyRevealFrequency=25.000000,m_LandsraadProgressFactionBalanceCurve=/Script/Engine.CurveFloat\'"/Game/Dune/Systems/Landsraad/Curve_LandsraadProgressFactionBalanceCurve.Curve_LandsraadProgressFactionBalanceCurve"\',m_LandsraadContractsPerVotingBlock=3,m_LandsraadContractsRepeatCooldownSeconds=57600,m_LandsraadContractsMaxActiveAmount=3,m_LandsraadContractsAbandonCooldownSeconds=3600,m_bLandsraadContractsShouldLimitDailyBonus=True,m_LandsraadContractsDailyBonusPerDay=5,m_LandsraadContractsDailyBonusMax=35,m_LandsraadContractsDailyBonusRefreshCycleLength=86400,m_LandsraadContractsTimeToShowRewardInteractiveNotification=30.000000,m_LandsraadContractsTimeToShowErrorNotification=70.000000,m_LandsraadContractsTimeToShowPendingClaimRewardTutorial=300,m_LandsraadTaskRewardsData="/Game/Dune/Systems/Landsraad/DA_TaskRewardsDataAsset.DA_TaskRewardsDataAsset",m_LandsraadHouseSelectContractDialogContentWidget="/Game/Dune/GUI/Widgets/Menus/Gameplay/PlayerMenu/Landsraad/W_LandsraadHouseSelectContractDialog.W_LandsraadHouseSelectContractDialog_C",m_LandsraadContractReportDialogContentWidget="/Game/Dune/GUI/Widgets/Menus/Gameplay/PlayerMenu/Landsraad/W_LandsraadContractReportDialog.W_LandsraadContractReportDialog_C",m_LandsraadClaimHouseRewardDialogWidget="/Game/Dune/GUI/Widgets/Menus/Gameplay/PlayerMenu/Landsraad/W_LandsraadHouseRewardClaimDialog.W_LandsraadHouseRewardClaimDialog_C",m_TaskGoalAmount=70000,m_ControlPointsPerCycle=2,m_LandsraadContractsUnlockGameplayTag=(TagName="Journey.LandsraadContractsUnlocked"),m_LandsraadContractsNewMarkerGameplayTags=(GameplayTags=((TagName="DialogueFlags.Factions.LandsraadOnboardingActive"))),m_ControlPointAreaMaterial="/Game/Dune/Systems/Landsraad/Materials/M_LandsRaadControlPointCapsule.M_LandsRaadControlPointCapsule",bIsLandsraadEnabled=True,m_LandsraadContractsDailyBonusReferenceTimestamp=1760572800,LandsraadMinimumTermDurationInSeconds=172800,LandsraadStartYear=2026,LandsraadStartMonth=3,LandsraadStartDay=3,LandsraadStartHour=4,LandsraadStartMinute=55,bUseCoriolisReferenceDate=True,m_LandsraadControlPointClassForCheats="/Game/Dune/Systems/Landsraad/BP_LandsraadControlPoint.BP_LandsraadControlPoint_C")'
+# The dedicated cycle length belongs to ServerCustomSettings.ini, in hours.
+# Keep the seconds-based Console API for existing profiles and integrations.
+LANDSRAAD_HOURS = "m_LandsraadCycleDurationInHoursDedicatedServer"
+LANDSRAAD_CYCLE = "landsraad_cycle_duration_seconds"
+LEGACY_CYCLE = "m_LandsraadCycleDurationInSeconds"
+LEGACY_VOTING_OFFSET = "m_VotingPeriodStartBeforeCoriolisCycleInSec"
+LANDSRAAD_VOTING = "m_LandsraadVotingPeriodDurationInSec"
+LANDSRAAD_SUSPENSION = "m_LandsraadSuspendedPeriodDurationInSeconds"
 LANDSRAAD_DATA_FIELDS = {
     "landsraad_term_retention_weeks": ("m_NumberOfWeeksTermRetention", "4", "integer", 1, 52),
     "landsraad_decrees_to_nominate": ("m_NumberOfDecreesToNominate", "3", "integer", 1, 20),
     "landsraad_highscore_guilds": ("m_NumberOfGuildsInHighscoreList", "5", "integer", 1, 100),
     "landsraad_player_voting_enabled": ("m_bIsPlayerVotingEnabled", "True", "boolean", None, None),
     "landsraad_territory_control_enabled": ("m_bIsTerritoryControlEnabled", "True", "boolean", None, None),
-    "landsraad_voting_period_seconds": ("m_LandsraadVotingPeriodDurationInSec", "118500", "integer", 60, 6048000),
-    "landsraad_voting_start_before_coriolis_seconds": ("m_VotingPeriodStartBeforeCoriolisCycleInSec", "118800", "integer", 0, 6048000),
-    "landsraad_cycle_duration_seconds": ("m_LandsraadCycleDurationInSeconds", "604800", "integer", 3600, 31536000),
-    "landsraad_suspended_period_seconds": ("m_LandsraadSuspendedPeriodDurationInSeconds", "300", "integer", 0, 604800),
+    "landsraad_follow_coriolis": ("bUseCoriolisReferenceDate", "True", "boolean", None, None),
+    "landsraad_voting_period_seconds": (LANDSRAAD_VOTING, "118500", "integer", 60, 6048000),
+    "landsraad_suspended_period_seconds": (LANDSRAAD_SUSPENSION, "300", "integer", 0, 604800),
     "landsraad_first_task_reveal_delay_seconds": ("m_FirstTaskRevealDelayFromCompetitionStartInSeconds", "0", "number", 0, 604800),
     "landsraad_task_reveal_minute_difference": ("m_LandsraadRevealedTaskTimestampMinuteDifference", "1", "integer", 0, 10080),
     "landsraad_task_progress_update_seconds": ("m_LandsraadTaskProgressUpdateFrequency", "15", "number", 1, 3600),
     "landsraad_task_daily_reveal_frequency": ("m_LandsraadTaskDailyRevealFrequency", "25", "number", 1, 10080),
     "landsraad_contracts_per_voting_block": ("m_LandsraadContractsPerVotingBlock", "3", "integer", 1, 100),
-    "landsraad_contract_repeat_cooldown_seconds": ("m_LandsraadContractsRepeatCooldownSeconds", "14400", "integer", 0, 2592000),
+    "landsraad_contract_repeat_cooldown_seconds": ("m_LandsraadContractsRepeatCooldownSeconds", "57600", "integer", 0, 2592000),
     "landsraad_max_active_contracts": ("m_LandsraadContractsMaxActiveAmount", "3", "integer", 1, 100),
-    "landsraad_contract_abandon_cooldown_seconds": ("m_LandsraadContractsAbandonCooldownSeconds", "2", "integer", 0, 604800),
-    "landsraad_daily_contract_bonus": ("m_LandsraadContractsDailyBonusPerDay", "35", "integer", 0, 1000000),
+    "landsraad_contract_abandon_cooldown_seconds": ("m_LandsraadContractsAbandonCooldownSeconds", "3600", "integer", 0, 604800),
+    "landsraad_daily_contract_bonus": ("m_LandsraadContractsDailyBonusPerDay", "5", "integer", 0, 1000000),
     "landsraad_max_daily_contract_bonus": ("m_LandsraadContractsDailyBonusMax", "35", "integer", 0, 1000000),
-    "landsraad_daily_bonus_refresh_seconds": ("m_LandsraadContractsDailyBonusRefreshCycleLength", "7200", "integer", 60, 2592000),
-    "landsraad_task_goal_amount": ("m_TaskGoalAmount", "56000", "integer", 1, 2147483647),
+    "landsraad_daily_bonus_refresh_seconds": ("m_LandsraadContractsDailyBonusRefreshCycleLength", "86400", "integer", 60, 2592000),
+    "landsraad_task_goal_amount": ("m_TaskGoalAmount", "70000", "integer", 1, 2147483647),
     "landsraad_control_points_per_cycle": ("m_ControlPointsPerCycle", "2", "integer", 0, 1000000),
 }
 STAKING_EXTENSION_ARRAY_LENGTH = 10
@@ -218,6 +251,7 @@ SERVER_CUSTOM_FIELDS = {
     "player_shield_damage_absorption_multiplier": (SERVER_CUSTOM_SETTINGS_SECTION, "PlayerShieldDamageAbsorptionMultiplier", "1.000000"),
     "npc_shield_damage_absorption_multiplier": (SERVER_CUSTOM_SETTINGS_SECTION, "NPCShieldDamageAbsorptionMultiplier", "1.000000"),
     "heat_buildup_rate": (SERVER_CUSTOM_SETTINGS_SECTION, "HeatBuildupRate", "1.000000"),
+    "cold_buildup_rate": (SERVER_CUSTOM_SETTINGS_SECTION, "ColdBuildupRate", "1.000000"),
     "thirst_multiplier": (SERVER_CUSTOM_SETTINGS_SECTION, "ThirstMultiplier", "1.000000"),
     "drop_equipment_on_death": (SERVER_CUSTOM_SETTINGS_SECTION, "DropEquipmentOnDeath", "Default"),
     "allow_dynamic_building_damage": (SERVER_CUSTOM_SETTINGS_SECTION, "bAllowDynamicBuildingDamage", "True"),
@@ -226,6 +260,7 @@ SERVER_CUSTOM_FIELDS = {
     "sandworm_consequences": (SERVER_CUSTOM_SETTINGS_SECTION, "SandwormConsequences", "All"),
     "player_death_loot_rule": (SERVER_CUSTOM_SETTINGS_SECTION, "PlayerDeathLootRule", "DependsOnSecurityZone"),
     "building_restriction_limits_enabled": (SERVER_CUSTOM_SETTINGS_SECTION, "bIsBuildingRestrictionsEnabled", "True"),
+    "override_fiefdom_map_limits": (SERVER_CUSTOM_SETTINGS_SECTION, "bOverrideFiefdomMapLimits", "False"),
     "fiefdom_limit": (SERVER_CUSTOM_SETTINGS_SECTION, "FiefdomLimit", "3"),
     "building_piece_limit_multiplier": (SERVER_CUSTOM_SETTINGS_SECTION, "BuildingPieceLimitMultiplier", "1.000000"),
     "building_infinite_stability": (SERVER_CUSTOM_SETTINGS_SECTION, "bBuildingInfiniteStability", "False"),
@@ -235,6 +270,8 @@ SERVER_CUSTOM_FIELDS = {
     "landsraad_faction_standing_multiplier": (SERVER_CUSTOM_SETTINGS_SECTION, "LandsraadFactionStandingMultiplier", "1.000000"),
     "landsraad_disable_decree_reroll_limit": (SERVER_CUSTOM_SETTINGS_SECTION, "bLandsraadDisableDecreeRerollLimit", "False"),
 }
+
+BLOOD_AND_ICE_CUSTOM_FIELDS = {"cold_buildup_rate", "override_fiefdom_map_limits"}
 
 # Constraints published by Funcom alongside UserServerCustomSettings.ini in the
 # installed server build. Keep these keyed by our stable field ids so the same
@@ -280,6 +317,7 @@ SERVER_CUSTOM_NUMERIC_BOUNDS = {
         "item_durability_drain_multiplier",
         "intel_points_gain_multiplier",
         "heat_buildup_rate",
+        "cold_buildup_rate",
         "thirst_multiplier",
         "landsraad_contribution_multiplier",
         "landsraad_specialization_xp_multiplier",
@@ -303,13 +341,14 @@ SERVER_CUSTOM_FIELD_CATEGORIES = {
     **{key: "Combat" for key in ("pvp_mode", "player_damage_to_player", "player_damage_to_npc", "player_damage_to_vehicle", "npc_health", "npc_damage_to_player", "npc_damage_to_npc", "npc_respawn_multiplier", "pvp_damage_structures", "player_shield_damage_absorption_multiplier", "npc_shield_damage_absorption_multiplier")},
     **{key: "Progression" for key in ("global_xp_multiplier", "combat_xp", "gathering_xp", "mission_xp", "intel_points_gain_multiplier")},
     **{key: "Crafting And Resources" for key in ("gathering_amount", "crafting_cost", "water_extraction_rate", "crafting_time_multiplier", "building_cost_multiplier", "resource_respawn_speed", "loot_respawn_speed", "fuel_burn_time_multiplier", "inventory_volume_multiplier")},
-    **{key: "Survival" for key in ("player_stamina_drain", "heat_buildup_rate", "thirst_multiplier", "allow_sandstorms", "allow_sandworms", "sandworm_consequences")},
+    **{key: "Survival" for key in ("player_stamina_drain", "heat_buildup_rate", "cold_buildup_rate", "thirst_multiplier", "allow_sandstorms", "allow_sandworms", "sandworm_consequences")},
     **{key: "Death And Durability" for key in ("item_durability_drain_multiplier", "enable_item_max_durability_loss", "drop_equipment_on_death", "player_death_loot_rule")},
-    **{key: "Building" for key in ("allow_dynamic_building_damage", "building_restriction_limits_enabled", "fiefdom_limit", "building_piece_limit_multiplier", "building_infinite_stability", "base_backup_tool_time_restriction")},
+    **{key: "Building" for key in ("allow_dynamic_building_damage", "building_restriction_limits_enabled", "override_fiefdom_map_limits", "fiefdom_limit", "building_piece_limit_multiplier", "building_infinite_stability", "base_backup_tool_time_restriction")},
     **{key: "Landsraad" for key in ("landsraad_contribution_multiplier", "landsraad_specialization_xp_multiplier", "landsraad_faction_standing_multiplier", "landsraad_disable_decree_reroll_limit")},
 }
 
 ENGINE_FIELDS = {
+    "battleye_enabled": ("ConsoleVariables", "BattlEye.Enabled", "False"),
     "port": ("URL", "Port", "7777"),
     "igw_port": ("URL", "IGWPort", "7888"),
     "server_display_name": ("ConsoleVariables", "Bgd.ServerDisplayName", None),
@@ -425,6 +464,7 @@ def schema_comment_lines_by_section(comments: dict[str, tuple[str, ...]], fields
 # generic section-derived category logic the console uses for UserGame fields
 # can't distinguish them. This gives each one an explicit, functional grouping.
 ENGINE_FIELD_CATEGORIES = {
+    "battleye_enabled": "Server Security",
     "sandstorm_enabled": "Sandstorm",
     "sandstorm_treasure_enabled": "Sandstorm",
     "sandworm_enabled": "Sandworm",
@@ -464,8 +504,16 @@ ENGINE_FIELD_CATEGORIES = {
 # Free-text field descriptions shown in the console UI. Only populated for
 # fields as they're documented; metadata() falls back to "" for the rest.
 FIELD_DESCRIPTIONS = {
-    "staking_unit_vertical_extension_default_times": "Seconds required for every vertical Staking Unit extension level (0.1-604800). Leave empty to use Funcom's progressively longer defaults.",
-    "staking_unit_extension_default_times": "Seconds required for every horizontal Staking Unit extension level (0.1-604800). Leave empty to use Funcom's progressively longer defaults.",
+    "spice_addiction_enabled": "Turning this off prevents players from eating spiced food and disables the third ability slot.",
+    "instanced_map_return_grace_period_seconds": "Seconds the game holds a player's place in an instanced map (such as a dungeon) after they leave it, so they can return. Funcom added this setting in game build 1.6.0.1 with a stock value of 1800 (30 minutes). The game's stock config also lists a separate 2400-second value for The Facility, which this setting does not change. Earlier builds do not read it. Apply globally and restart the Battlegroup.",
+    "partition_pvp_enabled": "Adds this selected partition to UserGame's PvP list. This selects a whole server instance, not the northern Deep Desert zones. Do not also select the same partition in the PvE list. Zone boundaries are separate from this selector; Custom Settings also has PVPMode.",
+    "partition_pve_enabled": "Adds this selected partition to UserGame's PvE list. This is not the southern safe-zone switch. Selecting both lists produces a Console configuration warning; it does not confirm how the game resolves the overlap.",
+    "legacy_pvp_enabled": "Legacy UserGame game-mode flag (bPvPEnabled). The Console uses this only as a fallback when partition selectors are absent. It does not establish whether PvP is active in game or override Custom Settings by itself.",
+    "server_pve": "Legacy UserGame game-mode flag (bServerPVE). True alone is not proof that this instance is PvE: partition selectors and Custom Settings' PVPMode are separate controls. The Console does not verify their priority inside the game.",
+    "pvp_mode": "Custom Settings' PvP policy: NoPVP, Limited or FullPVP. UserGame has separate partition and legacy controls. Their priority is not verified across game builds; avoid contradictory settings and verify the result in game. The map badge describes UserGame configuration only.",
+    "battleye_enabled": "Controls the native server BattlEye anti-cheat setting. Apply globally and restart the Battlegroup after saving. The current Docker game image defaults to disabled. A BattlEye launch argument takes precedence over this setting.",
+    "staking_unit_vertical_extension_default_times": "Cooldown in seconds for each of the ten vertical Staking Unit extension levels. Leave empty to inherit a broader scope or use the game's progressive defaults. Server-only; applies after the affected maps restart.",
+    "staking_unit_extension_default_times": "Cooldown in seconds for each of the ten horizontal Staking Unit extension levels. Leave empty to inherit a broader scope or use the game's progressive defaults. Server-only; applies after the affected maps restart.",
     "server_display_name": "Display name shown for this server instance. Used as the Dimension name when the server is a Dimension server.",
     "server_login_password": "Password players must enter to join. Leave empty for no password.",
     "mining_output_multiplier": "Multiplier applied to personal mining output for all players.",
@@ -501,9 +549,14 @@ FIELD_DESCRIPTIONS = {
     "building_blueprint_max_extensions": "Maximum number of times a blueprinted building can be extended.",
     "base_backup_max_extensions": "Maximum number of times a Base Backup can be extended.",
     "building_restriction_limits_enabled": "Enforces building restriction limits (e.g. disallowing construction inside dungeons/restricted areas).",
+    "cold_buildup_rate": "Controls how quickly players get cold (the game calls it Cold Buildup Speed). Set to 0 to disable cold buildup: the cold bar never fills, so none of the frostbite stages (suspensor drain, slower power packs, damage over time) and no fatal overflow can start.",
+    "override_fiefdom_map_limits": "Replace the game's per-map Sub-fief limits with the configured Sub-fief Limit.",
+    "fiefdom_limit": "Maximum Sub-fiefs a player may own. In Blood and Ice, enable Override Per-Map Sub-fief Limits to apply this value.",
     "building_piece_limit_multiplier": "Scales building-piece limits, including lights. Values above Funcom's recommended range are supported, but may increase server and client load.",
-    "force_pvp_all_partitions": "If enabled, forces PvP on for every map partition regardless of each partition's individual PvP/PvE setting.",
-    "security_zones_enabled": "Master toggle for Security Zones. Disable to allow PvP and combat abilities everywhere on the map (no safe zones).",
+    "force_pvp_all_partitions": "UserGame force-PvP flag for all partitions within the selected scope. The Console flags an overlap with an explicit PvE selector. This is separate from Custom Settings' PVPMode; priority between the two systems is not verified.",
+    "security_zones_enabled": "Controls the Security Zones subsystem, which manages safe/restricted areas within a map. This does not select a PvP or PvE instance. Disabling zones may allow combat in previously protected areas; exact boundaries depend on the game build.",
+    "coriolis_trigger_shifting_sands": "Triggers Shifting Sands during Coriolis. This is separate from the database wipe and storm damage. Terrain changes can affect access to existing bases.",
+    "coriolis_does_damage": "Enables multiplayer Coriolis storm damage. Turning it off does not disable the database wipe or protect bases against changes to the terrain.",
     "coriolis_auto_spawn_enabled": "Whether Coriolis storms spawn automatically on their normal cycle.",
     "coriolis_cycle_start_year": "Base year shipped in the Coriolis configuration. Normally leave this unchanged when matching a regional schedule.",
     "coriolis_cycle_start_month": "Base month (1-12) shipped in the Coriolis configuration. Normally leave this unchanged when matching a regional schedule.",
@@ -523,6 +576,17 @@ FIELD_DESCRIPTIONS = {
 }
 
 FIELD_LABELS = {
+    "instanced_map_return_grace_period_seconds": "Instanced Map Return Grace Period (Seconds)",
+    "cold_buildup_rate": "Cold Buildup Rate",
+    "override_fiefdom_map_limits": "Override Per-Map Sub-fief Limits",
+    "staking_unit_extension_default_times": "Horizontal Staking Unit Cooldown (Seconds)",
+    "staking_unit_vertical_extension_default_times": "Vertical Staking Unit Cooldown (Seconds)",
+    "partition_pvp_enabled": "Partition PvP Selection",
+    "partition_pve_enabled": "Partition PvE Selection",
+    "legacy_pvp_enabled": "Legacy PvP Flag",
+    "server_pve": "Legacy Server PvE Flag",
+    "pvp_mode": "PvP Mode",
+    "battleye_enabled": "BattlEye Anti-Cheat",
     "restart_server_on_coriolis_cycle_end": "Restart Game Farm At Coriolis Cycle End",
     "coriolis_cycle_start_year": "Cycle Start Year",
     "coriolis_cycle_start_month": "Cycle Start Month",
@@ -551,6 +615,7 @@ CLIENT_FILE_REQUIRED = {
     # building values to match on every player's client.
     "max_landclaim_segments": "Game.ini",
     "building_restriction_limits_enabled": "Game.ini",
+    "base_backup_tool_time_restriction": "Game.ini",
     "hydration_enabled": "Game.ini",
     "water_consumption_rate": "Game.ini",
     "player_starting_water": "Game.ini",
@@ -599,18 +664,18 @@ MAP_FIELDS = {
     "sandstorm_damage_frames_per_overlap_interval": ("/Script/DuneSandbox.SandStormConfig", "m_DamageFramesPerOverlapInterval", "15"),
     "sandstorm_net_cull_distance_meters": ("/Script/DuneSandbox.SandStormConfig", "m_NetCullDistanceInMeters", "10000.000000"),
     "sandstorm_fade_distance_meters": ("/Script/DuneSandbox.SandStormConfig", "m_FadeDistanceInMeters", "9000.000000"),
-    "coriolis_auto_spawn_enabled": ("/Script/DuneSandbox.SandStormConfig", "m_bCoriolisAutoSpawnEnabled", "True"),
-    "coriolis_spawn_warnings_duration_hours": ("/Script/DuneSandbox.SandStormConfig", "m_CoriolisSpawnWarningsDurationInHours", "6"),
-    "coriolis_stage_1_duration_seconds": ("/Script/DuneSandbox.SandStormConfig", "m_CoriolisStage1DurationInSeconds", "32400.000000"),
-    "coriolis_stage_2_duration_seconds": ("/Script/DuneSandbox.SandStormConfig", "m_CoriolisStage2DurationInSeconds", "3540.000000"),
-    "coriolis_stage_3_duration_seconds": ("/Script/DuneSandbox.SandStormConfig", "m_CoriolisStage3DurationSeconds", "60.000000"),
-    "coriolis_stage_4_duration_seconds": ("/Script/DuneSandbox.SandStormConfig", "m_CoriolisStage4DurationSeconds", "60.000000"),
-    "coriolis_stage_5_duration_seconds": ("/Script/DuneSandbox.SandStormConfig", "m_CoriolisStage5DurationSeconds", "1740.000000"),
-    "coriolis_sandstorm_spawn_prevention_seconds": ("/Script/DuneSandbox.SandStormConfig", "m_CoriolisSandstormSpawnPreventionSeconds", "600.000000"),
-    "coriolis_does_damage": ("/Script/DuneSandbox.SandStormConfig", "m_bCoriolisDoesDamage", "False"),
-    "coriolis_trigger_shifting_sands": ("/Script/DuneSandbox.SandStormConfig", "m_bCoriolisTriggerShiftingSands", "False"),
-    "coriolis_light_damage": ("/Script/DuneSandbox.SandStormConfig", "m_CoriolisLightDamage", "5.000000"),
-    "coriolis_heavy_damage": ("/Script/DuneSandbox.SandStormConfig", "m_CoriolisHeavyDamage", "5000.000000"),
+    "coriolis_auto_spawn_enabled": (CORIOLIS_STORM_SECTION, "m_bCoriolisAutoSpawnEnabled", "True"),
+    "coriolis_spawn_warnings_duration_hours": (CORIOLIS_MULTIPLAYER_SECTION, "m_CoriolisSpawnWarningsDurationInHours", "6"),
+    "coriolis_stage_1_duration_seconds": (CORIOLIS_MULTIPLAYER_SECTION, "m_CoriolisStage1DurationInSeconds", "32400.000000"),
+    "coriolis_stage_2_duration_seconds": (CORIOLIS_MULTIPLAYER_SECTION, "m_CoriolisStage2DurationInSeconds", "3540.000000"),
+    "coriolis_stage_3_duration_seconds": (CORIOLIS_MULTIPLAYER_SECTION, "m_CoriolisStage3DurationSeconds", "60.000000"),
+    "coriolis_stage_4_duration_seconds": (CORIOLIS_MULTIPLAYER_SECTION, "m_CoriolisStage4DurationSeconds", "60.000000"),
+    "coriolis_stage_5_duration_seconds": (CORIOLIS_MULTIPLAYER_SECTION, "m_CoriolisStage5DurationSeconds", "1740.000000"),
+    "coriolis_sandstorm_spawn_prevention_seconds": (CORIOLIS_MULTIPLAYER_SECTION, "m_CoriolisSandstormSpawnPreventionSeconds", "600.000000"),
+    "coriolis_does_damage": (CORIOLIS_MULTIPLAYER_SECTION, "m_bCoriolisDoesDamage", "False"),
+    "coriolis_trigger_shifting_sands": (CORIOLIS_STORM_SECTION, "m_bCoriolisTriggerShiftingSands", "False"),
+    "coriolis_light_damage": (CORIOLIS_MULTIPLAYER_SECTION, "m_CoriolisLightDamage", "5.000000"),
+    "coriolis_heavy_damage": (CORIOLIS_MULTIPLAYER_SECTION, "m_CoriolisHeavyDamage", "5000.000000"),
     "storm_cycle_duration": ("/Script/DuneSandbox.SandStormConfig", "m_StormCycleDuration", "7200"),
     "storm_duration": ("/Script/DuneSandbox.SandStormConfig", "m_StormDuration", "600"),
     "storm_warning_duration": ("/Script/DuneSandbox.SandStormConfig", "m_StormWarningDuration", "120"),
@@ -680,6 +745,7 @@ MAP_FIELDS = {
     "inventory_weight_multiplier": ("/Script/DuneSandbox.DuneGameMode", "m_InventoryWeightMultiplier", "1.0"),
     "player_starting_water": ("/Script/DuneSandbox.DuneGameMode", "m_PlayerStartingWater", "100.0"),
     "default_reconnect_grace_period_seconds": ("/Script/DuneSandbox.DuneGameMode", "m_DefaultReconnectGracePeriodSeconds", "300"),
+    "instanced_map_return_grace_period_seconds": ("/Script/DuneSandbox.PlayerOnlineStateSettings", "m_InstancedMapReturnGracePeriodSeconds", "1800"),
     "cycle_duration_in_days": ("/Script/DuneSandbox.DuneGameMode", "m_CycleDurationInDays", "7"),
     "db_wipe_enabled": ("/Script/DuneSandbox.DuneGameMode", "m_bIsDbWipeEnabled", "True"),
     "max_guild_members_allowed": ("/Script/DuneSandbox.DuneGameMode", "m_MaxGuildMembersAllowed", "32"),
@@ -912,6 +978,7 @@ CORIOLIS_REGION_MIGRATION_FIELDS = (
 )
 
 
+@lock_gameplay_profile
 def migrate_coriolis_region_fields(region: str) -> str:
     """One-time, idempotent global-scope migration: for each of
     coriolis_cycle_start_hour/_day, if this deployment's region has a known
@@ -967,6 +1034,24 @@ def load_config() -> dict:
 
 def atomic_write_text(path: Path, content: str, mode: int = PRIVATE_SETTINGS_MODE) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Identical files need no write or fsync. Use the file descriptor so
+    # permission corrections never follow a symlink or modify a hard link.
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as current:
+            info = os.fstat(current.fileno())
+            if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and current.read() == content.encode("utf-8"):
+                latest = path.lstat()
+                if (latest.st_dev, latest.st_ino) == (info.st_dev, info.st_ino):
+                    if stat.S_IMODE(info.st_mode) != mode:
+                        os.fchmod(current.fileno(), mode)
+                    if os.geteuid() == 0:
+                        owner = configured_host_owner()
+                        if owner is not None and (info.st_uid, info.st_gid) != owner:
+                            os.fchown(current.fileno(), *owner)
+                    return
+    except OSError:
+        pass
     try:
         # NamedTemporaryFile creates with 0600, so password-bearing content is
         # never briefly exposed between creation and chmod.
@@ -1036,6 +1121,7 @@ def parse_profile_text(text: str) -> dict:
             profile["preamble"].append(raw)
         else:
             current["lines"].append(raw)
+    migrate_coriolis_sections(profile)
     return profile
 
 
@@ -1091,6 +1177,8 @@ def preflight_persisted_settings() -> int:
 
 
 def write_profile(profile: dict) -> None:
+    # Advanced UserGame imports convert unscoped sections to Global after parsing.
+    migrate_coriolis_sections(profile)
     migrate_legacy_base_backup_cooldown(profile)
     strip_retired_usergame_profile_lines(profile)
     normalize_profile_blank_lines(profile)
@@ -1170,6 +1258,32 @@ def strip_retired_usergame_profile_lines(profile: dict) -> None:
             raw for raw in block.get("lines", [])
             if not ((parsed := split_ini_assignment(raw)) and parsed[1] in keys)
         ]
+
+
+def migrate_coriolis_sections(profile: dict) -> None:
+    """Read older profiles without rewriting files. Prefer native values at the same scope."""
+    legacy = "/Script/DuneSandbox.SandStormConfig"
+    targets = {
+        key.casefold(): (section, key)
+        for section, key, _ in MAP_FIELDS.values()
+        if section in (CORIOLIS_STORM_SECTION, CORIOLIS_MULTIPLAYER_SECTION)
+    }
+    pending = {}
+    for block in profile["sections"]:
+        if block["scope"] not in ("Global", "Map", "Partition") or block["ini_section"].casefold() != legacy.casefold():
+            continue
+        retained = []
+        for raw in block["lines"]:
+            parsed = split_ini_assignment(raw)
+            if not parsed or parsed[0] or parsed[1].casefold() not in targets:
+                retained.append(raw)
+                continue
+            section, key = targets[parsed[1].casefold()]
+            pending[block["scope"].lower(), block["map"], block["partition"], section, key] = parsed[2]
+        block["lines"] = retained
+    for (scope, map_name, partition, section, key), value in pending.items():
+        if profile_get_key(profile, scope, section, key, map_name, partition) is None:
+            profile_set_key(profile, scope, section, key, value, map_name, partition)
 
 
 def migrate_legacy_base_backup_cooldown(profile: dict) -> None:
@@ -1436,27 +1550,67 @@ def normalize_augment_jackpot_roll_percentage(value: str) -> str:
     return raw
 
 
-def landsraad_data_for_scope(profile: dict, scope: str, map_name: str = "", partition_id: str = "") -> str:
-    value = profile_get_key(profile, scope, LANDSRAAD_SETTINGS_SECTION, LANDSRAAD_DATA_KEY, map_name, partition_id)
-    if not value:
-        return LANDSRAAD_DATA_TEMPLATE
-    current_parts = split_unreal_struct(value)
-    current_members = unreal_struct_values(value)
-    for part in split_unreal_struct(LANDSRAAD_DATA_TEMPLATE):
-        if "=" not in part:
-            continue
-        member = part.split("=", 1)[0].strip()
-        if member not in current_members:
-            current_parts.append(part)
-    return f"({','.join(current_parts)})"
+def landsraad_data_override(profile: dict, scope: str, map_name: str = "", partition_id: str = "") -> str | None:
+    # A native Advanced override wins over the old, ineffective Console key.
+    # Do not fill an existing struct with template values: preserve every
+    # supplied member, including newer game fields and custom schedules.
+    for key in (LANDSRAAD_DATA_KEY, LEGACY_LANDSRAAD_DATA_KEY):
+        value = profile_get_key(profile, scope, LANDSRAAD_SETTINGS_SECTION, key, map_name, partition_id)
+        if value:
+            return value
+    return None
 
 
-def landsraad_virtual_values(data: str) -> dict[str, str]:
+def landsraad_hours(profile: dict, map_name: str = "", partition_id: str = "") -> str | None:
+    scopes = server_custom_scope_chain(map_name, partition_id) if map_name else [("server_custom_global", "", "")]
+    for scope, target, partition in reversed(scopes):
+        hours = profile_get_key(profile, scope, SERVER_CUSTOM_SETTINGS_SECTION, LANDSRAAD_HOURS, target, partition)
+        if hours is not None:
+            return hours
+    return None
+
+
+def native_landsraad_data(data: str, hours: str | None) -> tuple[str, str | None]:
+    """Translate only the old Console members. Leave native and unknown members intact."""
+    if LEGACY_CYCLE not in data and LEGACY_VOTING_OFFSET not in data:
+        return data, hours
     members = unreal_struct_values(data)
-    return {
+    parts = [part for part in split_unreal_struct(data)
+             if part.partition("=")[0].strip() not in (LEGACY_CYCLE, LEGACY_VOTING_OFFSET)]
+    data = f"({','.join(parts)})"
+    # The old editor inserted a week and 33 hours on unrelated edits. Neither
+    # default should disconnect an existing storm schedule or alter voting.
+    cycle = members.get(LEGACY_CYCLE, "")
+    if hours is None and re.fullmatch(r"[0-9]{1,8}", cycle):
+        seconds = int(cycle)
+        if 3600 <= seconds <= 31536000 and seconds != 604800 and seconds % 3600 == 0:
+            hours = str(seconds // 3600)
+            data = update_unreal_struct(data, "bUseCoriolisReferenceDate", "False")
+    offset = members.get(LEGACY_VOTING_OFFSET, "")
+    suspended = members.get(LANDSRAAD_SUSPENSION, "300")
+    if (members.get(LANDSRAAD_VOTING, "118500") == "118500"
+            and truthy(members.get("bUseCoriolisReferenceDate", "True"))
+            and re.fullmatch(r"[0-9]{1,7}", offset) and re.fullmatch(r"[0-9]{1,7}", suspended)):
+        voting = int(offset) - int(suspended)
+        if int(offset) != 118800 and 60 <= voting <= 6048000:
+            data = update_unreal_struct(data, LANDSRAAD_VOTING, str(voting))
+    return data, hours
+
+
+def landsraad_schedule(profile: dict) -> tuple[str, str | None]:
+    data = landsraad_data_override(profile, "global") or LANDSRAAD_DATA_TEMPLATE
+    return native_landsraad_data(data, landsraad_hours(profile))
+
+
+def landsraad_virtual_values(profile: dict) -> dict[str, str]:
+    data, hours = landsraad_schedule(profile)
+    members = unreal_struct_values(data)
+    values = {
         field_id: members.get(member, default)
         for field_id, (member, default, _field_type, _minimum, _maximum) in LANDSRAAD_DATA_FIELDS.items()
     }
+    values[LANDSRAAD_CYCLE] = str(int(hours) * 3600) if hours and re.fullmatch(r"[0-9]{1,5}", hours) else "604800"
+    return values
 
 
 def profile_get_key(profile: dict, scope: str, section: str, key: str, map_name: str = "", partition_id: str = "") -> str | None:
@@ -1799,55 +1953,61 @@ def read_ini_array_key_present(path: Path, section: str, keys: set[str]) -> bool
     return False
 
 
-def update_ini_key(path: Path, section: str, key: str, value: str, append_prefix: str = "") -> None:
+def apply_ini_key_to_lines(lines: list[str], section: str, key: str, value: str, append_prefix: str = "") -> None:
+    current_section = None
+    section_start = None
+    section_end = None
+    target_index = None
+    target_key = f"{append_prefix}{key}"
+
+    for index, raw in enumerate(lines):
+        stripped = raw.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if current_section == section and section_end is None:
+                section_end = index
+            current_section = stripped[1:-1]
+            if current_section == section:
+                section_start = index
+            continue
+        if current_section == section and "=" in stripped and not stripped.startswith((";", "#")):
+            left = stripped.split("=", 1)[0].strip()
+            if left == target_key or (not append_prefix and left == key):
+                target_index = index
+
+    if current_section == section and section_end is None:
+        section_end = len(lines)
+
+    new_line = f"{target_key}={value}"
+    if target_index is not None:
+        lines[target_index] = new_line
+    elif section_start is not None:
+        insert_at = section_end if section_end is not None else len(lines)
+        lines.insert(insert_at, new_line)
+    else:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.extend([f"[{section}]", new_line])
+
+
+def update_ini_keys(path: Path, updates: list[tuple[str, str, str, str]]) -> None:
+    if not updates:
+        return
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_suffix(path.suffix + ".lock")
     lock_path.touch(exist_ok=True)
-    import fcntl
-
     with lock_path.open("r+") as lock_file:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
         if path.exists():
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
         else:
             lines = []
-
-        current_section = None
-        section_start = None
-        section_end = None
-        target_index = None
-        target_key = f"{append_prefix}{key}"
-
-        for index, raw in enumerate(lines):
-            stripped = raw.strip()
-            if stripped.startswith("[") and stripped.endswith("]"):
-                if current_section == section and section_end is None:
-                    section_end = index
-                current_section = stripped[1:-1]
-                if current_section == section:
-                    section_start = index
-                continue
-            if current_section == section and "=" in stripped and not stripped.startswith((";", "#")):
-                left = stripped.split("=", 1)[0].strip()
-                if left == target_key or (not append_prefix and left == key):
-                    target_index = index
-
-        if current_section == section and section_end is None:
-            section_end = len(lines)
-
-        new_line = f"{target_key}={value}"
-        if target_index is not None:
-            lines[target_index] = new_line
-        elif section_start is not None:
-            insert_at = section_end if section_end is not None else len(lines)
-            lines.insert(insert_at, new_line)
-        else:
-            if lines and lines[-1].strip():
-                lines.append("")
-            lines.extend([f"[{section}]", new_line])
-
+        for section, key, value, append_prefix in updates:
+            apply_ini_key_to_lines(lines, section, key, value, append_prefix)
         atomic_write_text(path, "\n".join(lines) + "\n")
 
+
+def update_ini_key(path: Path, section: str, key: str, value: str, append_prefix: str = "") -> None:
+    update_ini_keys(path, [(section, key, value, append_prefix)])
 
 def remove_ini_array_key(path: Path, section: str, key: str) -> None:
     if not path.exists():
@@ -2037,12 +2197,23 @@ def set_profile_field(profile: dict, scope: str, map_name: str, partition_id: st
             target_partition,
         )
         return
-    if field_id in LANDSRAAD_DATA_FIELDS:
+    if field_id == LANDSRAAD_CYCLE or field_id in LANDSRAAD_DATA_FIELDS:
         if scope != "global":
             raise SystemExit("Landsraad schedule and contract modifiers must use global scope.")
-        member = LANDSRAAD_DATA_FIELDS[field_id][0]
-        normalized = normalize_landsraad_data_value(field_id, value)
-        current = landsraad_data_for_scope(profile, "global")
+        current, hours = landsraad_schedule(profile)
+        if field_id == LANDSRAAD_CYCLE:
+            raw = str(value).strip()
+            if not re.fullmatch(r"[0-9]{1,8}", raw) or not 172800 <= int(raw) <= 31536000 or int(raw) % 3600:
+                raise SystemExit("Landsraad cycle must be 2 to 365 days in whole hours.")
+            hours = str(int(raw) // 3600)
+            # A duration-only save from an older client means an independent cycle.
+            member, normalized = "bUseCoriolisReferenceDate", "False"
+        else:
+            member = LANDSRAAD_DATA_FIELDS[field_id][0]
+            normalized = normalize_landsraad_data_value(field_id, value)
+        if hours is not None:
+            profile_set_key(profile, "server_custom_global", SERVER_CUSTOM_SETTINGS_SECTION, LANDSRAAD_HOURS, hours)
+        profile_remove_key(profile, "global", LANDSRAAD_SETTINGS_SECTION, LEGACY_LANDSRAAD_DATA_KEY)
         profile_set_key(
             profile,
             "global",
@@ -2204,8 +2375,7 @@ def profile_map_values(profile: dict, map_name: str) -> dict[str, str]:
         map_value = profile_get_key(profile, "map", section, ini_key, target_map)
         if map_value is not None:
             values[key] = map_value
-    global_data = profile_get_key(profile, "global", LANDSRAAD_SETTINGS_SECTION, LANDSRAAD_DATA_KEY)
-    values.update(landsraad_virtual_values(global_data or LANDSRAAD_DATA_TEMPLATE))
+    values.update(landsraad_virtual_values(profile))
     return sync_legacy_values(profile, values, "map", target_map)
 
 
@@ -2218,8 +2388,7 @@ def profile_global_values(profile: dict) -> dict[str, str]:
         global_value = profile_get_key(profile, "global", section, ini_key)
         if global_value is not None:
             values[key] = global_value
-    global_data = profile_get_key(profile, "global", LANDSRAAD_SETTINGS_SECTION, LANDSRAAD_DATA_KEY)
-    values.update(landsraad_virtual_values(global_data or LANDSRAAD_DATA_TEMPLATE))
+    values.update(landsraad_virtual_values(profile))
     return sync_legacy_values(profile, values, "global")
 
 
@@ -2291,7 +2460,16 @@ def merged_map_values(config: dict, map_name: str) -> dict[str, str]:
 
 
 def merged_global_values(config: dict) -> dict[str, str]:
-    return profile_global_values(read_profile())
+    profile = read_profile()
+    values = profile_global_values(profile)
+    # The Overmap owns the term. Respect a manually configured duration when
+    # the Console hasn't yet saved one, without importing it into the profile.
+    if landsraad_schedule(profile)[1] is None:
+        path = saved_dir_for("Overmap") / "Config" / "LinuxServer" / "ServerCustomSettings.ini"
+        hours = read_ini_value(path, SERVER_CUSTOM_SETTINGS_SECTION, LANDSRAAD_HOURS)
+        if hours and re.fullmatch(r"[0-9]{1,5}", hours):
+            values[LANDSRAAD_CYCLE] = str(int(hours) * 3600)
+    return values
 
 
 def merged_partition_values(config: dict, map_name: str, partition_id: str) -> dict[str, str]:
@@ -2318,6 +2496,54 @@ def server_custom_profile_value(profile: dict, field_id: str, map_name: str, par
             value = found
             configured = True
     return value, configured
+
+
+def blood_and_ice_settings_supported() -> bool:
+    tags = ROOT / "runtime" / "generated" / "image-tags.env"
+    try:
+        text = tags.read_text()
+    except FileNotFoundError:
+        text = ""
+    match = re.search(r"^DUNE_WORLD_IMAGE_TAG=(\d+)-\d+-shipping$", text, re.M)
+    return bool(match and int(match.group(1)) >= 2194562)
+
+
+def enabled_server_custom_fields() -> dict:
+    if blood_and_ice_settings_supported():
+        return SERVER_CUSTOM_FIELDS
+    return {key: value for key, value in SERVER_CUSTOM_FIELDS.items() if key not in BLOOD_AND_ICE_CUSTOM_FIELDS}
+
+
+def configured_base_backup_cooldown_seconds(profile: dict, map_name: str = "", partition_id: str = "") -> int | None:
+    """Mirror an explicit native cooldown into the game's legacy seconds gate.
+
+    The native hours setting is still emitted to ServerCustomSettings.ini. The
+    older BuildingSettings property remains present in the shipped game and is
+    also used by clients for the Reconstruction Tool's repeat-pickup gate.
+    Omit both legacy overrides when the operator has not configured this field.
+    """
+    section, key, _default = SERVER_CUSTOM_FIELDS["base_backup_tool_time_restriction"]
+    value = profile_get_key(profile, "server_custom_global", section, key)
+    if map_name:
+        target_map = canonical_map(map_name)
+        map_value = profile_get_key(profile, "server_custom_map", section, key, target_map)
+        if map_value is not None:
+            value = map_value
+        if partition_id:
+            partition_value = profile_get_key(
+                profile, "server_custom_partition", section, key, target_map, str(partition_id)
+            )
+            if partition_value is not None:
+                value = partition_value
+    if value is None:
+        return None
+    try:
+        hours = Decimal(str(value).strip())
+    except InvalidOperation as error:
+        raise ValueError(f"Invalid base reconstruction cooldown: {value}") from error
+    if not hours.is_finite() or hours < Decimal("0.2"):
+        raise ValueError(f"Invalid base reconstruction cooldown: {value}")
+    return int((hours * 3600).to_integral_value(rounding=ROUND_HALF_UP))
 
 
 def legacy_building_restriction_value(profile: dict, map_name: str, partition_id: str = "") -> tuple[str | None, bool]:
@@ -2348,6 +2574,11 @@ def server_custom_values(profile: dict, map_name: str, partition_id: str = "", i
         configured_value, configured = server_custom_profile_value(profile, field_id, target_map, partition_id)
         if configured:
             values[field_id] = str(configured_value)
+    explicit_override = server_custom_profile_value(profile, "override_fiefdom_map_limits", target_map, partition_id)[1]
+    explicit_limit = server_custom_profile_value(profile, "fiefdom_limit", target_map, partition_id)[1]
+    if explicit_limit and not explicit_override and blood_and_ice_settings_supported():
+        if not include_materialized or read_ini_value(path, SERVER_CUSTOM_SETTINGS_SECTION, "bOverrideFiefdomMapLimits") is None:
+            values["override_fiefdom_map_limits"] = "True"
     legacy_value, legacy_configured = legacy_building_restriction_value(profile, target_map, partition_id)
     _native_value, native_configured = server_custom_profile_value(profile, "building_restriction_limits_enabled", target_map, partition_id)
     if legacy_configured and not native_configured:
@@ -2408,7 +2639,7 @@ def print_rows(rows: dict[str, str], order: dict) -> int:
 
 def print_usergame_rows(rows: dict[str, str], order: dict) -> int:
     print_rows(rows, order)
-    for key in LANDSRAAD_DATA_FIELDS:
+    for key in (*LANDSRAAD_DATA_FIELDS, LANDSRAAD_CYCLE):
         print(f"{key}\t{rows.get(key, '')}")
     return 0
 
@@ -2438,6 +2669,8 @@ def metadata() -> int:
         recommended_minimum, recommended_maximum = (None, None)
         if field_id == "augment_jackpot_roll_percentage":
             minimum, maximum = AUGMENT_JACKPOT_ROLL_BOUNDS
+        if field_id in STAKING_EXTENSION_FIELDS:
+            minimum, maximum = 0.1, 604800
         if scope == "serverCustom":
             minimum, maximum = SERVER_CUSTOM_NUMERIC_BOUNDS.get(field_id, (None, None))
             recommended_minimum, recommended_maximum = SERVER_CUSTOM_RECOMMENDED_NUMERIC_BOUNDS.get(field_id, (None, None))
@@ -2454,6 +2687,7 @@ def metadata() -> int:
             "label": FIELD_LABELS.get(field_id, ""),
             "minimum": minimum,
             "maximum": maximum,
+            "allowEmpty": field_id in STAKING_EXTENSION_FIELDS,
             "recommendedMinimum": recommended_minimum,
             "recommendedMaximum": recommended_maximum,
             "options": list(SERVER_CUSTOM_ENUM_VALUES.get(field_id, ())) if scope == "serverCustom" else [],
@@ -2487,12 +2721,13 @@ def metadata() -> int:
         "game": [row("game", key, spec) for key, spec in public_game_fields.items()],
         "partition": [row("partition", key, spec) for key, spec in public_partition_fields.items()],
         "partitionEngine": [row("partitionEngine", key, spec) for key, spec in public_partition_engine_fields.items()],
-        "serverCustom": [row("serverCustom", key, spec) for key, spec in SERVER_CUSTOM_FIELDS.items()],
+        "serverCustom": [row("serverCustom", key, spec) for key, spec in enabled_server_custom_fields().items()],
     }
     print(json.dumps(payload, indent=2, sort_keys=True))
     return 0
 
 
+@lock_gameplay_profile
 def set_field(scope: str, name: str | None, field_id: str, value: str) -> int:
     config = load_config()
     profile = read_profile()
@@ -2515,6 +2750,7 @@ def set_field(scope: str, name: str | None, field_id: str, value: str) -> int:
     return 0
 
 
+@lock_gameplay_profile
 def unset_map_field(name: str, field_id: str) -> int:
     if field_id not in MAP_FIELDS:
         raise SystemExit(f"Unknown map field: {field_id}")
@@ -2529,6 +2765,7 @@ def unset_map_field(name: str, field_id: str) -> int:
     return 0
 
 
+@lock_gameplay_profile
 def set_dual_deepdesert_matchmaker(enabled: bool) -> int:
     """Manage only the two exact Unreal array entries owned by Dual Deep Desert.
 
@@ -2571,6 +2808,7 @@ def set_dual_deepdesert_matchmaker(enabled: bool) -> int:
     return 0
 
 
+@lock_gameplay_profile
 def set_partition_field(map_name: str, partition_id: str, field_id: str, value: str) -> int:
     if field_id not in PARTITION_FIELDS:
         raise SystemExit(f"Unknown partition field: {field_id}")
@@ -2580,6 +2818,7 @@ def set_partition_field(map_name: str, partition_id: str, field_id: str, value: 
     return 0
 
 
+@lock_gameplay_profile
 def set_partition_engine_field(map_name: str, partition_id: str, field_id: str, value: str) -> int:
     if field_id not in PARTITION_ENGINE_FIELDS:
         raise SystemExit(f"Unknown partition engine field: {field_id}")
@@ -2589,6 +2828,7 @@ def set_partition_engine_field(map_name: str, partition_id: str, field_id: str, 
     return 0
 
 
+@lock_gameplay_profile
 def reset_all() -> int:
     if CONFIG_PATH.exists():
         CONFIG_PATH.unlink()
@@ -2597,6 +2837,7 @@ def reset_all() -> int:
     return 0
 
 
+@lock_gameplay_profile
 def reset_engine_gameplay() -> int:
     profile = read_profile()
     for key, spec in ENGINE_FIELDS.items():
@@ -2608,6 +2849,7 @@ def reset_engine_gameplay() -> int:
     return 0
 
 
+@lock_gameplay_profile
 def reset_scoped_engine(map_name: str, partition_id: str | None = None) -> int:
     profile = read_profile()
     target_map = canonical_map(map_name)
@@ -2621,6 +2863,7 @@ def reset_scoped_engine(map_name: str, partition_id: str | None = None) -> int:
     return 0
 
 
+@lock_gameplay_profile
 def reset_game(map_name: str, partition_id: str | None = None) -> int:
     profile = read_profile()
     target_map = canonical_map(map_name)
@@ -2639,6 +2882,7 @@ def reset_game(map_name: str, partition_id: str | None = None) -> int:
     return 0
 
 
+@lock_gameplay_profile
 def reset_global_game() -> int:
     profile = read_profile()
     profile["sections"] = [
@@ -2847,6 +3091,11 @@ def compiled_usergame_ini(profile: dict, map_name: str, partition_id: str | None
                 section_lines.setdefault(section, []).append(f"+m_PvpEnabledPartitions={target_partition}")
             if truthy(values.get("partition_pve_enabled", "False")):
                 section_lines.setdefault(section, []).append(f"+m_PveEnabledPartitions={target_partition}")
+    cooldown_seconds = configured_base_backup_cooldown_seconds(profile, target_map, target_partition)
+    if cooldown_seconds is not None:
+        section_lines.setdefault(BUILDING_SETTINGS_SECTION, []).append(
+            f"m_BaseBackupToolTimeRestrictionInSeconds={cooldown_seconds}"
+        )
     scopes = [("global", "", ""), ("map", target_map, "")]
     if target_partition:
         scopes.append(("partition", target_map, target_partition))
@@ -2854,8 +3103,20 @@ def compiled_usergame_ini(profile: dict, map_name: str, partition_id: str | None
     # lines from profiles written by older releases without allowing unrelated
     # custom Advanced-editor values to be dropped.
     known = known_keys_by_section({**MAP_FIELDS, **RETIRED_USERGAME_FIELDS})
+    known.setdefault(LANDSRAAD_SETTINGS_SECTION, set()).update({LANDSRAAD_DATA_KEY, LEGACY_LANDSRAAD_DATA_KEY})
     known.setdefault("/Script/DuneSandbox.PvpPveSettings", set()).update({"m_PvpEnabledPartitions", "m_PveEnabledPartitions"})
     append_profile_unknown_lines(section_lines, profile, scopes, known)
+    for scope, scope_map, scope_partition in scopes:
+        data = landsraad_data_override(profile, scope, scope_map, scope_partition)
+        if data:
+            if scope == "global":
+                data, _ = native_landsraad_data(data, landsraad_hours(profile))
+            # Emit the most specific saved struct once, preserving its members.
+            # Never emit the obsolete Console Data key into game configuration.
+            section_lines[LANDSRAAD_SETTINGS_SECTION] = [
+                line for line in section_lines.get(LANDSRAAD_SETTINGS_SECTION, [])
+                if not line.startswith(f"{LANDSRAAD_DATA_KEY}=")
+            ] + [f"{LANDSRAAD_DATA_KEY}={data}"]
     pvp_pve_section = "/Script/DuneSandbox.PvpPveSettings"
     if pvp_pve_section in section_lines:
         # A Global-scoped array line can now duplicate the same value emitted
@@ -2904,8 +3165,14 @@ def client_game_ini(profile: dict, map_name: str, partition_id: str | None = Non
             continue
         section_lines.setdefault(section, []).append(f"{key}={value}")
 
-    # The server-side control moved to ServerCustomSettings.ini in Patch 1.5,
-    # while clients still consume the matching legacy Game.ini property.
+    # The native server control uses hours, but the Reconstruction Tool's
+    # repeat-pickup gate still needs the matching legacy seconds value on both
+    # the server and each client. Only export an explicit operator override.
+    cooldown_seconds = configured_base_backup_cooldown_seconds(profile, target_map, target_partition)
+    if cooldown_seconds is not None:
+        section_lines.setdefault(BUILDING_SETTINGS_SECTION, []).append(
+            f"m_BaseBackupToolTimeRestrictionInSeconds={cooldown_seconds}"
+        )
     custom_values = server_custom_values(profile, target_map or "Survival_1", target_partition, include_materialized=bool(target_map))
     restriction_value = custom_values["building_restriction_limits_enabled"]
     restriction_default = SERVER_CUSTOM_FIELDS["building_restriction_limits_enabled"][2]
@@ -2977,13 +3244,23 @@ def write_server_custom_settings(saved_dir: Path, profile: dict, map_name: str, 
     path = saved_dir / "Config" / "LinuxServer" / "ServerCustomSettings.ini"
     new_file = not path.exists()
     values = server_custom_values(profile, target_map, target_partition, include_materialized=True)
-    update_ini_key(path, SERVER_CUSTOM_SETTINGS_SECTION, "DifficultyLevel", "Custom")
-    for field_id, (section, key, _default) in SERVER_CUSTOM_FIELDS.items():
+    updates = [(SERVER_CUSTOM_SETTINGS_SECTION, "DifficultyLevel", "Custom", "")]
+    _, hours = landsraad_schedule(profile)
+    hours = landsraad_hours(profile, target_map, target_partition) or hours
+    if hours is not None:
+        updates.append((SERVER_CUSTOM_SETTINGS_SECTION, LANDSRAAD_HOURS, hours, ""))
+    for field_id, (section, key, _default) in enabled_server_custom_fields().items():
         _value, configured = server_custom_profile_value(profile, field_id, target_map, target_partition)
         if field_id == "building_restriction_limits_enabled" and not configured:
             _legacy_value, configured = legacy_building_restriction_value(profile, target_map, target_partition)
+        if field_id == "override_fiefdom_map_limits" and not configured:
+            # A pre-1.6 profile with an explicit limit had no separate switch.
+            # Preserve that intention once, without overwriting a manual opt-out.
+            configured = (values[field_id] == "True"
+                          and read_ini_value(path, section, key) is None)
         if new_file or configured:
-            update_ini_key(path, section, key, values[field_id])
+            updates.append((section, key, values[field_id], ""))
+    update_ini_keys(path, updates)
 
 
 def safe_runtime_dir_name(map_name: str, partition_id: str) -> str:
@@ -3074,12 +3351,15 @@ def decode_payload(encoded: str) -> dict:
     return payload
 
 
+@lock_gameplay_profile
 def bulk_save(scope: str, map_name: str, partition_id: str, encoded_values: str) -> int:
     values = decode_payload(encoded_values)
     target_map = canonical_map(map_name or "Survival_1")
     target_partition = str(partition_id or "").strip()
     profile = read_profile()
     landsraad_changed = False
+    if LANDSRAAD_CYCLE in values and truthy(str(values.get("landsraad_follow_coriolis", "False"))):
+        raise SystemExit("Disable Follow Coriolis Schedule before setting an independent cycle.")
     for field_id, value in values.items():
         if not isinstance(field_id, str):
             raise SystemExit("Settings field names must be strings.")
@@ -3091,7 +3371,7 @@ def bulk_save(scope: str, map_name: str, partition_id: str, encoded_values: str)
             # generated ini and let the rest of the string inject arbitrary keys or
             # a new [Section] once written by compiled_userengine_ini/compiled_usergame_ini.
             raise SystemExit(f"{field_id} may not contain a newline.")
-        landsraad_changed = landsraad_changed or field_id == "landsraad_enabled" or field_id in LANDSRAAD_DATA_FIELDS
+        landsraad_changed = landsraad_changed or field_id in ("landsraad_enabled", LANDSRAAD_CYCLE) or field_id in LANDSRAAD_DATA_FIELDS
         if scope == "engine":
             set_profile_field(profile, "engine", "", "", field_id, serialized)
         elif scope == "mapEngine":
@@ -3114,6 +3394,14 @@ def bulk_save(scope: str, map_name: str, partition_id: str, encoded_values: str)
             raise SystemExit("Unknown settings scope.")
     if scope == "engine":
         validate_profile_port_ranges(profile)
+    if {LANDSRAAD_CYCLE, "landsraad_follow_coriolis", "landsraad_voting_period_seconds",
+            "landsraad_suspended_period_seconds"}.intersection(values):
+        rules = landsraad_virtual_values(profile)
+        if not truthy(rules["landsraad_follow_coriolis"]):
+            voting = int(rules["landsraad_voting_period_seconds"])
+            suspension = int(rules["landsraad_suspended_period_seconds"])
+            if voting + suspension >= int(rules[LANDSRAAD_CYCLE]):
+                raise SystemExit("Voting and suspension together must be shorter than the Landsraad cycle.")
     write_profile(profile)
     for message in legacy_alias_conflict_warnings(profile, scope, target_map, target_partition):
         print(f"USERSETTINGS_WARNING: {message}")
@@ -3130,6 +3418,7 @@ def raw_write_encoded(kind: str, encoded_content: str, map_name: str | None = No
     return write_raw(kind, content, map_name, partition_id)
 
 
+@lock_gameplay_profile
 def profile_write_encoded(encoded_content: str) -> int:
     try:
         content = b64decode(encoded_content.encode("ascii")).decode("utf-8")
@@ -3341,6 +3630,9 @@ def _advanced_editor_duplicate_key_warnings(sections: list[dict]) -> list[str]:
             seen.setdefault(left, []).append(right)
         for key, values in seen.items():
             if len(values) > 1:
+                if any(term in key.lower() for term in ("password", "token", "secret")):
+                    warnings.append(f"{where}: {key} was set {len(values)} times. Only the last value applies.")
+                    continue
                 dropped = ", ".join(values[:-1])
                 warnings.append(
                     f"{where}: {key} was set {len(values)} times; only the last value "
@@ -3438,6 +3730,7 @@ def _advanced_editor_legacy_field_warnings(sections: list[dict]) -> list[str]:
     return warnings
 
 
+@lock_gameplay_profile
 def profile_game_write_encoded(encoded_content: str) -> int:
     try:
         content = b64decode(encoded_content.encode("ascii")).decode("utf-8")
@@ -3489,6 +3782,7 @@ def _validate_engine_section(scope: str, section: str, existing_sections_by_scop
     raise SystemExit(f'UserEngine.ini cannot contain a "{section}" section.')
 
 
+@lock_gameplay_profile
 def profile_engine_write_encoded(encoded_content: str) -> int:
     try:
         content = b64decode(encoded_content.encode("ascii")).decode("utf-8")
@@ -3669,10 +3963,10 @@ Dune.GlobalVehicleMiningOutputMultiplier=10
     migrate_legacy_base_backup_cooldown(reparsed)
     if server_custom_values(reparsed, "Survival_1", include_materialized=False)["base_backup_tool_time_restriction"] != "2":
         raise SystemExit("Legacy base backup cooldown did not migrate from seconds to native hours.")
-    if "m_BaseBackupToolTimeRestrictionInSeconds" in compiled_usergame_ini(reparsed, "Survival_1", "3"):
-        raise SystemExit("Legacy base backup cooldown leaked into compiled UserGame.ini.")
-    if "m_BaseBackupToolTimeRestrictionInSeconds" in client_game_ini(reparsed, "Survival_1", "3"):
-        raise SystemExit("Legacy base backup cooldown leaked into the client Game.ini export.")
+    if "m_BaseBackupToolTimeRestrictionInSeconds=7200" not in compiled_usergame_ini(reparsed, "Survival_1", "3"):
+        raise SystemExit("Native base backup cooldown was not mirrored into compiled UserGame.ini.")
+    if "m_BaseBackupToolTimeRestrictionInSeconds=7200" not in client_game_ini(reparsed, "Survival_1", "3"):
+        raise SystemExit("Native base backup cooldown was not mirrored into the client Game.ini export.")
     if server_custom_values(reparsed, "Survival_1", include_materialized=False)["building_restriction_limits_enabled"] != "True":
         raise SystemExit("Building restriction limits did not default to enabled when unset.")
     profile_set_key(reparsed, "server_custom_global", SERVER_CUSTOM_SETTINGS_SECTION, "bIsBuildingRestrictionsEnabled", "False")
@@ -3684,8 +3978,8 @@ Dune.GlobalVehicleMiningOutputMultiplier=10
     set_profile_field(reparsed, "global", "", "", "landsraad_player_voting_enabled", "False")
     landsraad_data = profile_get_key(reparsed, "global", LANDSRAAD_SETTINGS_SECTION, LANDSRAAD_DATA_KEY) or ""
     landsraad_members = unreal_struct_values(landsraad_data)
-    if landsraad_members.get("m_LandsraadCycleDurationInSeconds") != "1209600":
-        raise SystemExit("Landsraad cycle duration did not update the managed Data structure.")
+    if landsraad_hours(reparsed) != "336" or landsraad_members.get("bUseCoriolisReferenceDate") != "False":
+        raise SystemExit("Landsraad duration did not configure an independent 336-hour cycle.")
     if landsraad_members.get("m_bIsPlayerVotingEnabled") != "False":
         raise SystemExit("Landsraad voting toggle did not update the managed Data structure.")
     if "m_LandsraadTaskRewardsData" not in landsraad_members or "m_ControlPointAreaMaterial" not in landsraad_members:
@@ -3721,7 +4015,7 @@ Dune.GlobalVehicleMiningOutputMultiplier=10
     if "CustomMapEngineValue=keep-map" in stale_dropped or "CustomPartitionEngineValue=keep-partition" in stale_dropped:
         raise SystemExit("Stale scoped UserEngine section was not dropped on save.")
     preserved_landsraad = profile_get_key(reparsed, "global", LANDSRAAD_SETTINGS_SECTION, LANDSRAAD_DATA_KEY) or ""
-    if unreal_struct_values(preserved_landsraad).get("m_LandsraadCycleDurationInSeconds") != "1209600":
+    if landsraad_hours(reparsed) != "336" or unreal_struct_values(preserved_landsraad).get("bUseCoriolisReferenceDate") != "False":
         raise SystemExit("Advanced INI round trip dropped the Landsraad Data structure.")
     try:
         set_profile_field(reparsed, "global", "", "", "landsraad_cycle_duration_seconds", "59")
@@ -3906,6 +4200,7 @@ Dune.GlobalVehicleMiningOutputMultiplier=10
     return 0
 
 
+@lock_gameplay_profile
 def materialize_current_runtime_files() -> int:
     profile = read_profile()
     game_root = Path(os.environ.get("DUNE_USERSETTINGS_GAME_ROOT", str(ROOT / "runtime" / "game")))
@@ -3979,17 +4274,34 @@ def materialize_current_runtime_files() -> int:
     return 0
 
 
+@lock_gameplay_profile_shared
 def materialize(map_name: str, saved_dir: str, partition_id: str | None = None) -> int:
-    profile = read_profile()
-    target_map = canonical_map(map_name)
-    user_settings_dir = Path(saved_dir) / "UserSettings"
-    user_settings_dir.mkdir(parents=True, exist_ok=True)
-    engine_path = user_settings_dir / "UserEngine.ini"
-    game_path = user_settings_dir / "UserGame.ini"
-    write_compiled_userengine(engine_path, profile, target_map, str(partition_id) if partition_id else None)
-    write_compiled_usergame(game_path, profile, target_map, str(partition_id) if partition_id else None)
-    write_server_custom_settings(Path(saved_dir), profile, target_map, str(partition_id) if partition_id else None)
-    return 0
+    # Full materialize-current and profile changes retain the exclusive
+    # profile lock. Separate map launches can share the profile snapshot,
+    # provided only one launch writes a given Saved directory at a time.
+    target = Path(saved_dir).resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    # The game entrypoint changes ownership of everything inside Saved to
+    # its container account. Keep this host-side lock beside the mounted
+    # directory so subsequent launches also work for a different host UID.
+    lock_path = target.with_name(f".{target.name}.dune-materialize.lock")
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, PRIVATE_SETTINGS_MODE)
+    try:
+        apply_host_ownership(lock_path)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        profile = read_profile()
+        target_map = canonical_map(map_name)
+        user_settings_dir = target / "UserSettings"
+        user_settings_dir.mkdir(parents=True, exist_ok=True)
+        engine_path = user_settings_dir / "UserEngine.ini"
+        game_path = user_settings_dir / "UserGame.ini"
+        write_compiled_userengine(engine_path, profile, target_map, str(partition_id) if partition_id else None)
+        write_compiled_usergame(game_path, profile, target_map, str(partition_id) if partition_id else None)
+        write_server_custom_settings(target, profile, target_map, str(partition_id) if partition_id else None)
+        return 0
+    finally:
+        os.close(fd)
+
 
 
 # ─── Partition combat-state resolver ────────────────────────────────────────
@@ -4051,7 +4363,7 @@ def resolve_partition_combat_state(values: dict) -> dict:
     Returns a dict with keys: state, source, securityZonesEnabled, warnings,
     unresolvedFields. `state` is one of PARTITION_COMBAT_STATES.
 
-    Precedence (highest to lowest):
+    Console selection precedence (not a live check of game-side priority):
       1. partition_pvp_enabled AND partition_pve_enabled       -> CONFLICT
       2. force_pvp_all_partitions AND partition_pve_enabled    -> CONFLICT
       3. force_pvp_all_partitions                              -> PVP
@@ -4269,8 +4581,20 @@ def partition_combat_state_payload(map_name: str, partition_id: str, profile: di
     target_map = canonical_map(map_name)
     target_partition = str(partition_id)
 
-    configured_values = profile_partition_values(profile if profile is not None else read_profile(), target_map, target_partition)
+    profile = profile if profile is not None else read_profile()
+    configured_values = profile_partition_values(profile, target_map, target_partition)
     configured_result = resolve_partition_combat_state(configured_values)
+
+    # Report Custom Settings alongside UserGame, without inventing precedence
+    # between Funcom's two systems or changing the partition-selection contract.
+    custom_section, custom_key, custom_default = SERVER_CUSTOM_FIELDS["pvp_mode"]
+    custom_path = saved_dir_for(target_map, target_partition) / "Config" / "LinuxServer" / "ServerCustomSettings.ini"
+    written_custom_mode = read_ini_value(custom_path, custom_section, custom_key)
+    profile_custom_mode, custom_configured = server_custom_profile_value(profile, "pvp_mode", target_map, target_partition)
+    custom_mode = str(profile_custom_mode if custom_configured else written_custom_mode if written_custom_mode is not None else custom_default)
+    warnings = list(configured_result["warnings"])
+    if (configured_result["state"], custom_mode) in (("PVP", "NoPVP"), ("PVE", "FullPVP")):
+        warnings.append(f"UserGame selects {configured_result['state']} while Custom Settings specifies {custom_mode}. The game priority between these controls is not verified; check the result in game.")
 
     materialized_values = materialized_partition_combat_values(target_map, target_partition)
     materialized_result = resolve_partition_combat_state(materialized_values) if materialized_values is not None else None
@@ -4287,10 +4611,13 @@ def partition_combat_state_payload(map_name: str, partition_id: str, profile: di
         "configuredSource": configured_result["source"],
         "materializedState": materialized_result["state"] if materialized_result else None,
         "materializedSource": materialized_result["source"] if materialized_result else None,
+        "customPvpMode": custom_mode,
+        "customPvpModeSource": "profile" if custom_configured else "runtime-file" if written_custom_mode is not None else "default",
+        "materializedCustomPvpMode": written_custom_mode,
         "securityZonesEnabled": configured_result["securityZonesEnabled"],
         "restartRequired": configuration_drift,
         "configurationDrift": configuration_drift,
-        "warnings": configured_result["warnings"],
+        "warnings": warnings,
         "unresolvedFields": configured_result["unresolvedFields"],
     }
 
@@ -4318,6 +4645,74 @@ def partition_combat_states_command(map_name: str, partition_ids: list[str]) -> 
         "partitions": partitions,
     }
     print(json.dumps(payload, separators=(",", ":")))
+    return 0
+
+
+@lock_gameplay_profile
+def set_single_deepdesert_role(partition: str, role: str) -> int:
+    if not re.fullmatch(r"[1-9]\d{0,8}", partition) or role not in ("pve", "pvp"):
+        raise SystemExit("A Deep Desert partition and a PvE or PvP role are required.")
+    profile = read_profile()
+    map_name = "DeepDesert_1"
+    section = "/Script/DuneSandbox.PvpPveSettings"
+    # Older layouts and hand-edited profiles can select this same ID at several scopes.
+    # Remove only its entries, leaving the roles of all other worlds intact.
+    for scope, scope_map, scope_id in (("global", "", ""), ("map", map_name, ""), ("partition", map_name, partition)):
+        for key in ("m_PvpEnabledPartitions", "m_PveEnabledPartitions"):
+            profile_remove_key(profile, scope, section, key, scope_map, scope_id, value=partition)
+    selector = "m_PvpEnabledPartitions" if role == "pvp" else "m_PveEnabledPartitions"
+    profile_set_key(profile, "partition", section, selector, partition, map_name, partition, "+")
+    set_profile_field(profile, "partition", map_name, partition, "force_pvp_all_partitions", "False")
+    set_profile_field(profile, "partition", map_name, partition, "legacy_pvp_enabled", "True" if role == "pvp" else "False")
+    set_profile_field(profile, "partition", map_name, partition, "server_pve", "True" if role == "pve" else "False")
+    saved_dir = saved_dir_for(map_name, partition)
+    custom_ini = saved_dir / "Config" / "LinuxServer" / "ServerCustomSettings.ini"
+    custom_section, custom_key, default_mode = SERVER_CUSTOM_FIELDS["pvp_mode"]
+    native_mode = read_ini_value(custom_ini, custom_section, custom_key)
+    profile_mode, managed = server_custom_profile_value(profile, "pvp_mode", map_name, partition)
+    effective_mode = profile_mode if managed else native_mode or default_mode
+    # Preserve existing zone policy wherever it is compatible with the selected role.
+    corrected_mode = {("pvp", "NoPVP"): "Limited", ("pve", "FullPVP"): "NoPVP"}.get((role, effective_mode))
+    if corrected_mode:
+        set_profile_field(profile, "server_custom_partition", map_name, partition, "pvp_mode", corrected_mode)
+    write_profile(profile)
+    write_compiled_usergame(saved_dir / "UserSettings" / "UserGame.ini", profile, map_name, partition)
+    desired_mode = corrected_mode or profile_mode
+    if desired_mode and desired_mode != native_mode:
+        update_ini_key(custom_ini, custom_section, custom_key, desired_mode)
+    print(f"Deep Desert partition {partition} saved as {role.upper()}. The role takes effect on its next start.")
+    return 0
+
+
+def set_polar_combat_modes(profile: dict, modes: list[tuple[str, str]]) -> None:
+    map_name = "PolarCap_1"
+    section = "/Script/DuneSandbox.PvpPveSettings"
+    scopes = [("global", "", ""), ("map", map_name, "")]
+    global_force_pvp = truthy(profile_global_values(profile)["force_pvp_all_partitions"])
+    for partition, mode in modes:
+        values = profile_partition_values(profile, map_name, partition)
+        if mode == "pve" and (global_force_pvp or truthy(values["force_pvp_all_partitions"])):
+            raise SystemExit("Turn off PvP On All Partitions in UserGame Settings before selecting PvE for a Polar Sink world.")
+    for partition, mode in modes:
+        for scope, target_map, target_partition in [*scopes, ("partition", map_name, partition)]:
+            for key in ("m_PvpEnabledPartitions", "m_PveEnabledPartitions"):
+                profile_remove_key(profile, scope, section, key, target_map, target_partition, {"", "+", ".", "-"}, partition)
+        if mode == "pvp":
+            profile_set_key(profile, "global", section, "m_PvpEnabledPartitions", partition, prefix="+")
+            if not global_force_pvp:
+                set_profile_field(profile, "global", "", "", "force_pvp_all_partitions", "False")
+        set_profile_field(profile, "partition", map_name, partition, "legacy_pvp_enabled", "True" if mode == "pvp" else "False")
+        set_profile_field(profile, "partition", map_name, partition, "server_pve", "True" if mode == "pve" else "False")
+
+
+@lock_gameplay_profile
+def set_polar_combat_modes_command(args: list[str]) -> int:
+    if not args or any(not re.fullmatch(r"[1-9]\d{0,8}:(?:pve|pvp)", arg) for arg in args):
+        raise SystemExit("Invalid Polar Sink partition combat modes.")
+    profile = read_profile()
+    set_polar_combat_modes(profile, [tuple(arg.split(":", 1)) for arg in args])
+    write_profile(profile)
+    print("Polar Sink combat settings saved.")
     return 0
 
 
@@ -4393,10 +4788,14 @@ def main(argv: list[str]) -> int:
         return print_usergame_rows(merged_partition_values(config, canonical_map(argv[2]), argv[3]), PARTITION_FIELDS)
     if command == "server-custom-values" and len(argv) == 5:
         return print_server_custom_values(argv[2], argv[3], argv[4])
+    if command == "single-deepdesert-role" and len(argv) == 4:
+        return set_single_deepdesert_role(argv[2], argv[3])
     if command == "partition-combat-state" and len(argv) == 4:
         return partition_combat_state_command(argv[2], argv[3])
     if command == "partition-combat-states" and len(argv) >= 4:
         return partition_combat_states_command(argv[2], argv[3:])
+    if command == "polar-combat-set" and len(argv) >= 3:
+        return set_polar_combat_modes_command(argv[2:])
     if command == "partition-engine-values" and len(argv) == 4:
         return print_rows(merged_partition_engine_values(config, canonical_map(argv[2]), argv[3]), PARTITION_ENGINE_FIELDS)
     if command == "partition-engine-values-many" and len(argv) >= 4:

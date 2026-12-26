@@ -1,4 +1,5 @@
 import { api, post } from "./client";
+import { accessQuery, type PlayerAccessFilter } from "../lib/playerAccess";
 
 export type RefillDeviceResult = {
   placeableId: string;
@@ -54,6 +55,8 @@ export type AutoRefillBase = {
 export type AutoRefillState = {
   supported: boolean;
   thresholdPercent: number;
+  // Windtraps are scanned with the generators but against their own threshold.
+  windtrapThresholdPercent: number;
   intervalHours: number;
   nextRunAt: string;
   lastRunAt: string;
@@ -63,12 +66,13 @@ export type AutoRefillState = {
   bases: AutoRefillBase[];
 };
 
-// The four tunables shared by both auto-refill scanners. Layered console file
+// The five tunables shared by both auto-refill scanners. Layered console file
 // > env var > hardcoded default, which is why the payload carries more than
 // the values: `sources` says which layer won, and `defaults` is what Reset
 // restores (the env value where one is set, not the hardcoded fallback).
 export type AutoRefillSettingKey =
   | "thresholdPercent"
+  | "windtrapThresholdPercent"
   | "intervalHours"
   | "waterThresholdPercent"
   | "waterIntervalHours";
@@ -111,14 +115,33 @@ export type WaterContainerEntry = {
   bloodStored?: number;
   bloodCapacity?: number;
   bloodPercent?: number;
+  // Present and false only for a water holder the console has no capacity for (capacity and percent are 0
+  // then and mean "unknown", not "empty"). Absent for every known type.
+  capacityKnown?: boolean;
 };
 
 export type BaseWater = {
   supported: boolean;
   baseId: number;
   containers: WaterContainerEntry[];
+  waterCargo?: WaterCargoEntry[];
+  waterCargoError?: string;
   reason?: string;
 };
+
+export type WaterCargoEntry = {
+  vehicleId: number;
+  name: string;
+  stored: number;
+  capacity: number;
+  percent: number;
+  canManage: boolean;
+  queued: boolean;
+  autoRefillEnabled: boolean;
+  stalled: boolean;
+};
+
+export type WaterCargoOperation = { operation: "refill" | "cancel" } | { operation: "auto-refill"; enabled: boolean };
 
 export type AutoRefillWaterBase = {
   baseId: number;
@@ -144,8 +167,8 @@ export type AutoRefillWaterState = {
 
 // Storage containers plus the refining, crafting, and other inventories
 // (recycler, repair station, the base's own Sub-Fief console) at a base.
-// Generator and windtrap fuel is deliberately absent -- the Power and Water
-// tabs own it.
+// Generator fuel and windtrap filters are deliberately absent -- the Power tab
+// owns them.
 export type BaseInventoryGroupKey = "storage" | "refining" | "crafting" | "other";
 
 export type BaseInventoryGroup = {
@@ -171,6 +194,12 @@ export type BaseInventoryContainer = {
   // '##' || building_type as the default, which the backend strips.
   name: string;
   typeName: string;
+  // Lowercase dune.placeables.building_type (e.g. "spicesilo_placeable"); picks the game
+  // picture. Absent from an older API.
+  buildingType?: string;
+  // The item ids a type-restricted container takes (Schematic Archive, Mineral Vault, Sand Silo,
+  // Salvage Locker, Medical Storage Bin, Ammunition Chest); null or absent for any other container.
+  acceptedItemIds?: string[] | null;
   group: BaseInventoryGroupKey;
   usedSlots: number;
   maxSlots: number;
@@ -284,6 +313,10 @@ export type BaseContainerDeleteSafety = {
 // reused so that if the two ever need to diverge (adds queueable while a
 // running map holds, say) doing so does not silently retype the other one.
 export type BaseContainerAddSafety = BaseContainerDeleteSafety;
+
+// Set on a Give, Fill or Add response when a type-restricted 1.6.0 container
+// refused the item (see notAccepted.ts); nothing was written for it.
+export type SkippedNotAccepted = { templateId: string; name: string; reason?: string };
 
 // Mirrors giveItemToStorage's parameter surface. `quality` is the item grade
 // (0-5); `augmentQuality` is the grade rolled onto each selected augment.
@@ -430,6 +463,7 @@ export type BaseLandClaim = {
   yaw: number;
   verticalLevel: number;
   maxVerticalLevel: number;
+  maxSegments: number | null;
   segments: LandClaimSegment[];
   segmentCount: number;
   duplicateCoordinates: number;
@@ -454,7 +488,7 @@ export type BasesListResponse = {
   reason?: string;
 };
 
-type BasesListParams = { q?: string; page?: number; pageSize?: number; sortColumn?: string; sortDirection?: "asc" | "desc" };
+type BasesListParams = { q?: string; page?: number; pageSize?: number; sortColumn?: string; sortDirection?: "asc" | "desc"; access?: PlayerAccessFilter };
 
 function basesListQuery(params: BasesListParams) {
   const search = new URLSearchParams();
@@ -463,7 +497,7 @@ function basesListQuery(params: BasesListParams) {
   if (params.pageSize) search.set("pageSize", String(params.pageSize));
   if (params.sortColumn) search.set("sortColumn", params.sortColumn);
   if (params.sortDirection) search.set("sortDirection", params.sortDirection);
-  const qs = search.toString();
+  const qs = [search.toString(), accessQuery(params.access)].filter(Boolean).join("&");
   return qs ? `?${qs}` : "";
 }
 
@@ -564,6 +598,9 @@ export const basesApi = {
   },
   water: (baseId: string) =>
     api<BaseWater>(`/api/bases/${encodeURIComponent(baseId)}/water`),
+  updateWaterCargo: (baseId: string, vehicleId: number, body: WaterCargoOperation) =>
+    post<{ supported: boolean; result: { ok: boolean; queued?: boolean; totalAdded?: number } }>(
+      `/api/bases/${encodeURIComponent(baseId)}/water-cargo/${vehicleId}`, body),
   // Read-only. One response backs both the item rollup and the container
   // cards, so switching between them never refetches.
   inventory: (baseId: string) =>
@@ -604,7 +641,7 @@ export const basesApi = {
     }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/items/${encodeURIComponent(itemId)}`,
       { method: "DELETE", body: JSON.stringify(count === undefined ? { confirmation } : { confirmation, count }) }),
   // Creates a stored item. Always inserts a NEW row -- it never tops up a
-  // matching stack -- and always appends to the next free slot. There is no
+  // matching stack. Fixed grids use the highest free slot. There is no
   // slot parameter by design: clicking an empty cell in the grid is a shortcut
   // to the form, not a placement target, so nothing in the UI may promise one.
   addContainerItem: (baseId: string, placeableId: string, item: AddContainerItemRequest, confirmation: string) =>
@@ -615,7 +652,8 @@ export const basesApi = {
         inventoryId: string;
         typeName: string;
         group: BaseInventoryGroupKey;
-        added: {
+        // Absent when the container refused the item (skippedNotAccepted).
+        added?: {
           itemId: string;
           templateId: string;
           quantity: number;
@@ -623,7 +661,8 @@ export const basesApi = {
           positionIndex: number;
           augments?: string[];
         };
-        capacity: { usedSlots: number; maxSlots: number };
+        capacity?: { usedSlots: number; maxSlots: number };
+        skippedNotAccepted?: SkippedNotAccepted[];
         message: string;
         addSafety: BaseContainerAddSafety;
       };
@@ -678,7 +717,7 @@ export const basesApi = {
   giveContainerItem: (baseId: string, placeableId: string, body: { itemName?: string; itemId?: string; quantity: number; confirmation: string }) =>
     api<{
       supported: boolean;
-      result?: { ok: boolean; inserted: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }; insertedStacks?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }[]; stacks?: number; requested: number; given: number; clamped: boolean; clampReason?: "volume" | "slots" | "stack-rows" | null; message?: string };
+      result?: { ok: boolean; inserted?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }; insertedStacks?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }[]; stacks?: number; requested: number; given: number; clamped: boolean; clampReason?: "volume" | "slots" | "stack-rows" | null; skippedNotAccepted?: SkippedNotAccepted[]; message?: string };
       error?: string;
       reason?: string;
     }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/give-item`,
@@ -687,12 +726,8 @@ export const basesApi = {
   // one confirmation and one server-side transaction -- not N sequential
   // calls, which would let some items succeed and others fail on the same
   // click. Capped at 50 distinct items per batch by the backend.
-  // Never rejects on hitting a capacity limit: once one item in the batch
-  // does not fully fit (clamped, or zero room), the batch stops there --
-  // every requested item still appears in `results`, including ones never
-  // attempted because an earlier item already stopped the batch
-  // (`attempted: false`). `inserted` is only present on items that were
-  // actually given a row (`given > 0`).
+  // Current servers reject the whole batch before writing if any item cannot
+  // be given in full. Keep the partial-result fields for older backends.
   giveContainerItems: (baseId: string, placeableId: string, items: { itemName?: string; itemId?: string; quantity: number }[], confirmation: string) =>
     api<{
       supported: boolean;
@@ -711,16 +746,19 @@ export const basesApi = {
           clamped: boolean;
           clampReason?: "volume" | "slots" | "stack-rows" | null;
           attempted: boolean;
+          // True for an item the container refused; it never stops the batch.
+          notAccepted?: boolean;
           reason?: string;
         }[];
+        skippedNotAccepted?: SkippedNotAccepted[];
       };
       error?: string;
       reason?: string;
     }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/give-items`,
       { method: "POST", body: JSON.stringify({ items, confirmation }) }),
-  // Fills a Storage-group container with a raw resource, refined resource,
-  // or component -- the same server-side allowlist the standalone Storage
-  // tab's Fill action already enforces (FILLABLE_GROUPS in adminCatalog.js).
+  // Fills a Storage-group container with any catalog item (a type-restricted
+  // container takes only the items on its own list; fill to capacity needs the
+  // item to have a stack size or a volume).
   // Same clamp-and-inform contract as giveContainerItem. `requested` is
   // null for a "Fill to Capacity" call (quantity: 0, no specific amount was
   // ever asked for to compare against) and a real number for "Fill
@@ -731,7 +769,7 @@ export const basesApi = {
   fillContainerItem: (baseId: string, placeableId: string, body: { itemName?: string; itemId?: string; quantity: number; confirmation: string }) =>
     api<{
       supported: boolean;
-      result?: { ok: boolean; inserted: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }; insertedStacks?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }[]; stacks?: number; requested: number | null; given: number; clamped: boolean; clampReason?: "volume" | "slots" | "stack-rows" | null; message?: string };
+      result?: { ok: boolean; inserted?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }; insertedStacks?: { id: string; template_id: string; stack_size: number; quality_level: number; position_index: number; inventory_id: string; volume_override: number | null }[]; stacks?: number; requested: number | null; given: number; clamped: boolean; clampReason?: "volume" | "slots" | "stack-rows" | null; skippedNotAccepted?: SkippedNotAccepted[]; message?: string };
       error?: string;
       reason?: string;
     }>(`/api/bases/${encodeURIComponent(baseId)}/containers/${encodeURIComponent(placeableId)}/fill-item`,

@@ -247,13 +247,22 @@ else
   echo "    output: $OUTPUT"
 fi
 
+# Actual game-style ownership changes above the UID 1000 default.
+echo ""
+echo "15b. Materialization lock works with different host UIDs and GIDs"
+if bash "$REPO_ROOT/tests/materialize-host-uid-test.sh" dune-orch-test:lifecycle; then
+  pass "map materialization survives game ownership changes for different host identities"
+else
+  fail "map materialization fails for a non-default host identity"
+fi
+
 # ── Test 16: Startup paths invoke host runtime migration ──
 echo ""
 echo "16. Startup paths invoke host runtime migration"
 start_all_repair_line="$(grep -n -m1 'repair-host-runtime-permissions.sh' "$REPO_ROOT/runtime/scripts/start-all.sh" | cut -d: -f1 || true)"
-start_all_env_line="$(grep -n -m1 '\. \.\/.env' "$REPO_ROOT/runtime/scripts/start-all.sh" | cut -d: -f1 || true)"
+start_all_env_line="$(grep -nF -m1 '. runtime/scripts/read-settings.sh .env' "$REPO_ROOT/runtime/scripts/start-all.sh" | cut -d: -f1 || true)"
 autoscaler_repair_line="$(grep -n -m1 'repair-host-runtime-permissions.sh' "$REPO_ROOT/runtime/scripts/start-autoscaler.sh" | cut -d: -f1 || true)"
-autoscaler_env_line="$(grep -n -m1 '\. \.\/.env' "$REPO_ROOT/runtime/scripts/start-autoscaler.sh" | cut -d: -f1 || true)"
+autoscaler_env_line="$(grep -nF -m1 '. runtime/scripts/read-settings.sh .env' "$REPO_ROOT/runtime/scripts/start-autoscaler.sh" | cut -d: -f1 || true)"
 if [ -n "$start_all_repair_line" ] \
   && [ -n "$start_all_env_line" ] \
   && [ "$start_all_repair_line" -lt "$start_all_env_line" ] \

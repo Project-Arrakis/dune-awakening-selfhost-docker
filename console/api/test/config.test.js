@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 // The checked-out repo, not a temp fixture: the forwarding test below reads the
 // real compose file and .env.example.
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-import { loadConfig, publicConfig, readConsoleBuildId, resolvePorts } from "../src/config.js";
+import { loadConfig, publicConfig, readConsoleBuildId, resolvePorts, APP_NAME } from "../src/config.js";
 
 test("frontend build ID changes when the built entry file changes", () => {
   const staticDir = mkdtempSync(join(tmpdir(), "arrakis-build-id-"));
@@ -49,6 +49,51 @@ test("web config exposes safe deployment flags and JSON body limit", () => {
     process.env = previous;
     rmSync(repoRoot, { recursive: true, force: true });
   }
+});
+
+// #690: totpIssuer itself is just the static fallback (APP_NAME) -- the real,
+// live SERVER_TITLE-based issuer is computed per-request from the .env FILE
+// in the /api/auth/2fa/setup route handler, not baked into boot-time config
+// via process.env (docker-compose.web.yml's environment: passthrough doesn't
+// carry SERVER_TITLE, so a process.env-based version of this silently never
+// worked -- found live). See totpOptIn.integration.test.js's two issuer
+// tests for the real, route-level coverage.
+test("totpIssuer is the static fallback app name", () => {
+  const repoRoot = mkdtempSync(join(tmpdir(), "arrakis-config-"));
+  const previous = { ...process.env };
+  process.env.DUNE_DOCKER_DIR = repoRoot;
+  try {
+    assert.equal(loadConfig().totpIssuer, APP_NAME);
+  } finally {
+    process.env = previous;
+    rmSync(repoRoot, { recursive: true, force: true });
+  }
+});
+
+test("public config identifies the running QA build until the Console restarts on a public release", (t) => {
+  const repoRoot = mkdtempSync(join(tmpdir(), "arrakis-qa-preview-"));
+  const previousRoot = process.env.DUNE_DOCKER_DIR;
+  process.env.DUNE_DOCKER_DIR = repoRoot;
+  t.after(() => {
+    if (previousRoot === undefined) delete process.env.DUNE_DOCKER_DIR;
+    else process.env.DUNE_DOCKER_DIR = previousRoot;
+    rmSync(repoRoot, { recursive: true, force: true });
+  });
+
+  const releaseConfig = loadConfig();
+  const marker = join(repoRoot, "runtime", "generated", "qa-update-channel.env");
+  const sha = "a1b2c3d4".repeat(5);
+  writeFileSync(marker, `channel=qa\ncommit_sha=${sha}\n`);
+  assert.equal(publicConfig(releaseConfig).qaPreviewSha, "");
+
+  const qaConfig = loadConfig();
+  assert.equal(publicConfig(qaConfig).qaPreviewSha, "a1b2c3d4");
+  rmSync(marker);
+  assert.equal(publicConfig(qaConfig).qaPreviewSha, "a1b2c3d4");
+  assert.equal(publicConfig(loadConfig()).qaPreviewSha, "");
+
+  writeFileSync(marker, "channel=qa\ncommit_sha=invalid\n");
+  assert.equal(publicConfig(loadConfig()).qaPreviewSha, "");
 });
 
 // Regression guard: a full-codebase audit found 6 places hardcoded

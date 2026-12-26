@@ -11,20 +11,26 @@ See [API-REFERENCE.md](API-REFERENCE.md#market-board) for the endpoint contract.
 
 The panel has three tabs: **Exchange** (the read-only board below), **Bot
 Items** (the Market Bot's editable catalog — see [Bot items](#bot-items-catalog-overrides)),
-and **Transactions** (completed-order activity recorded from this release forward).
-The filter gear and Market Bot icons are unrelated to the tabs and work the
-same from every tab.
+and **Transactions** (completed-order activity). Switching tabs keeps filters and
+unsaved Bot Items. If the active seed plan or saved item overrides change while an edit is open, the editor keeps the original draft available for review and pauses saving until the current plan is reloaded. Above the tabs, accounts with Market Bot access see the next
+reseed, the next buyback, and whether safety backups are on. Accounts with write access can start both runs. **Seller Filters** and **Market Bot Settings** work the same from every tab.
 
 ## What it shows
 
-The board is **aggregated by item**: one row per `(template_id, quality_level)`,
-with the **lowest price**, **total stock**, and **listing count** across all matching
-sell orders. Item name, category, and icon come from the local
+The board shows **one row per item** with its grades, **best price**, **stock**, and
+**listing count**. Item name, category, tier, and icon come from the local
 `runtime/data/admin-items.json` catalog (`template_id` falls through as the name when
-the catalog has no entry); tier is parsed from a `T<n>_` template prefix when present.
+the catalog has no entry). **Player vs. Bot** compares the cheapest player listing with
+the bot price of the **same grade** and names that grade.
 
-Clicking a row drills down to the **individual sell orders** for that item, each with
-its resolved seller, price, quantity, and grade.
+Four tiles filter the board: all items, items sold by players, items sold by bots, and
+items that players offer below the bot price. Search applies while typing; category,
+tier, and grade narrow the list further.
+
+Selecting an item opens its details beside the list: the individual sell orders per
+grade with their resolved seller, the recorded sale prices of the last 30 days, and
+links to the item's bot price and its transactions. **Hide Seller** adds the seller to
+the blacklist described under [filter configuration](#filter-configuration-seller-filters).
 
 ### Seller resolution
 
@@ -61,13 +67,13 @@ effective rule is:
 - **player** = not a bot (not `is_npc_order` and not in `botOwnerIds`)
 - **all** = no owner filter
 
-The board defaults to **All listings**; switch to **Player listings** to focus on
-real player activity (most servers are dominated by NPC/broker stock) or **Bot
-listings** to see only bot/broker stock.
+The board defaults to **All Items**; switch to **Sold by Players** to focus on
+real player activity (most servers are dominated by NPC/broker stock) or **Sold by
+Bots** to see only bot/broker stock.
 
-## Filter configuration (gear icon)
+## Filter configuration (Seller Filters)
 
-The gear beside the owner selector opens a small overlay with two editable lists:
+**Seller Filters** opens a small overlay with two editable lists:
 
 - **Bot user ids** — owner ids to treat as bot listings, unioned with `is_npc_order`
   as described above. Use this to capture bots that post through player accounts, or
@@ -87,12 +93,14 @@ what the market shows — which is why every change is audited.
 
 ## Transaction history
 
-The **Transactions** tab records completed-order activity as it happens and
-shows the newest events in a filterable, paginated table. Summary cards report
-the number of recorded events, units, and per-unit-price × quantity value for
-the selected period. Filters cover item or owner, period, party type, and
-exchange id. PostgreSQL `bigint` ids and amounts stay decimal strings through
-the API and are formatted in the browser without JavaScript number rounding.
+The **Transactions** tab shows completed orders as they were recorded, newest first.
+Tiles report the number of sales, units, per-unit-price × quantity value, and the
+average sale, each compared with the period before when recording covers it. A chart
+shows the sales over time by party; selecting a column or one of the top items filters
+the table. Filters cover item or owner, period, party type, and exchange. Opening a row
+shows its order references. **Export CSV** saves up to 10,000 filtered rows in one bounded request. Formula-like text is escaped for spreadsheet safety, and separators and quotation marks are quoted. Re-export from the Console if a spreadsheet application rewrites the CSV. PostgreSQL
+`bigint` ids and amounts stay decimal strings through the API and are formatted in the
+browser without JavaScript number rounding.
 
 Recording is installed automatically when the Console starts. The history
 lives in the Console-owned `console_market_history.transactions` table, outside
@@ -124,14 +132,14 @@ and configured bot owner ids are classified as **Market Bot** while native
 
 ## Market Bot
 
-The Bot button beside the filter gear opens the console-managed **Market Bot**
+**Market Bot Settings** opens the console-managed **Market Bot**
 (ported from [jeffstokes72/eda-exchange-bot](https://github.com/jeffstokes72/eda-exchange-bot),
 which itself ports Easy Dune Admin's exchange seeder — the same engine the EDA
 Exchange Bot addon drives through the scheduler bridge, now first-class):
 
 - **Market reseed** stocks the CHOAM exchange with NPC sell listings from the
   **active seed plan** (the bundled catalog at `runtime/data/market-seed-plan.json`
-  by default, or an operator-named CSV-backed list) at a configurable price
+  by default, or an operator-named CSV-backed list; [what the bundled plan leaves out, and why](market-seed-coverage.md)) at a configurable price
   multiplier. Every run is **backup → clear the bot's own listings on that
   exchange → seed**; player listings are never touched. Standalone augment items
   are seeded with their stat rolls pinned to the bottom 20% of their ranges; the
@@ -142,13 +150,19 @@ Exchange Bot addon drives through the scheduler bridge, now first-class):
 - **Named seed plans** let the operator keep more than one seeding list. The
   Market Bot window has a seed-plan dropdown, a friendly-name field, and **Set
   as Active Plan** to choose which list reseeds and buyback caps use. **Download
-  CSV** exports the selected plan; **Upload CSV** imports a file from the
-  operator's computer as the current seeding list (creates or replaces a named
-  custom plan and makes it active). The bundled plan is read-only and is never
-  overwritten; custom plans live in `runtime/generated/market-bot/plans/`. CSV
-  columns are `template_id`, `display_name`, `kind`, `stack_size`, `price`,
-  `category_mask`, `category_depth`, `quality_level`, `special_boost`,
-  `listings`, `durability_cur`, and `durability_max`. Uploads must be UTF-8 CSV
+  CSV** exports the selected plan with the Items tab's edits applied (prices,
+  listing counts, on/off switches, and added items). The destination server
+  applies its own schedule and item overrides to the imported plan. **Upload CSV** imports a file
+  from the operator's computer as the current seeding list (creates or replaces
+  a named custom plan and makes it active). **Save as New Plan** stores the
+  selected plan plus the Items edits as a new named plan without making it
+  active. The bundled plan is read-only and is never overwritten; custom plans
+  live in `runtime/generated/market-bot/plans/`. CSV columns are `template_id`,
+  `display_name`, `kind`, `stack_size`, `price`, `category_mask`,
+  `category_depth`, `quality_level`, `special_boost`, `listings`,
+  `durability_cur`, `durability_max`, and `enabled` (`false` keeps the row in the
+  plan but the bot skips it; the Items tab can switch it back on; blank means
+  on). Uploads must be UTF-8 CSV
   with only those columns: extra metadata, SQL/JSON/HTML, spreadsheet formulas,
   and non-numeric cells are rejected. Missing fields are filled from the bundled
   catalog; a `template_id` without a grade expands every bundled grade of that
@@ -220,7 +234,7 @@ Exchange Bot addon drives through the scheduler bridge, now first-class):
   and raw Steam IDs are never published.
 - **Backup labeling and retention**: every Market Bot database write is preceded
   by a backup whose filename carries the origin (for example
-  `dune-db-market-bot-buyback-<scope>-<timestamp>.backup`; the sidecar's
+  `<server-slug>-market-bot-buyback-<YYYYMMDD-HHMMSS>.backup`; the sidecar's
   `backup_origin` records `market-bot-seed`, `market-bot-buyback`, or
   `market-bot-unseed`), and the Backups page shows them as **Market Bot
   Backup**. Because schedules mint backups unattended, only the **5 newest**
@@ -228,6 +242,27 @@ Exchange Bot addon drives through the scheduler bridge, now first-class):
   ones are pruned by the sidecar origin — including unlabeled ones written by
   earlier releases. Manual, automatic, and safety backups are never candidates.
   Set `DUNE_MARKET_BOT_BACKUP_KEEP` to change the count.
+- **Safety Backups toggle**: the **Safety Backups** block above the Market Bot
+  tabs turns these backups off for the whole bot — buyback, reseed, and NPC
+  listing removal, scheduled and manual. It is on by default; turning it off
+  asks for confirmation and the server requires the phrase
+  `DISABLE MARKET BOT BACKUPS`, while turning it back on needs none. The setting
+  lives in `runtime/generated/market-bot/settings.json`; a missing or corrupt
+  file keeps backups on. A run that skipped its backup says so in its run
+  summary, its audit entry (`backupSkipped: true`), and its Buyback Sweep Log
+  batch. Existing backups are left alone.
+- **Optional content**: items from a game update are tagged in the bundled plan
+  (`content: "1.6.0"`) and left out of reseeds and buyback until the pack is
+  switched on under **Optional Content** in the Market Bot window. Packs are off
+  by default, so a server on an older game version never lists items it doesn't
+  know; turn one on after the server runs that version. The switch is stored as
+  `contentPacks` in `runtime/generated/market-bot/settings.json`, where anything
+  but a known id counts as off. It matches by template id, so custom CSV plans
+  follow it too. While a pack is off, buyback reports player listings of its
+  items as having no reference price. Switching off doesn't remove existing
+  listings; they go on the next reseed or with **Remove NPC listings**. Bot Items
+  has a **Content** filter and marks items whose pack is off; per-item settings
+  are kept either way.
 - **Schedules** run unattended inside the console API process (no browser page needs
   to stay open) and survive restarts. They are console-owned and authorized by RBAC
   at save time. Seed and buyback share one running lock, so they can never write the
@@ -248,13 +283,26 @@ left each ranged type as a depth-2 sibling (`pistol=2` … `lasgun=13`,
 Ranged Weapons (`0x0101xxxx`) was empty. Unique schematics already used
 folder 3 correctly (Maula patterns at `0x01030200`).
 
-The bundled seed plan, plus seed/buyback/CSV load, now nest those guessed
-gun types under Ranged Weapons at depth 3 (Maula `0x01010200`) and move
-ammunition to `0x01020000`. The gun remap applies only to `equippable`
+The legacy type codes are not the client's folder order either, so seed,
+buyback and CSV load map each one to its real depth-3 folder under Ranged
+Weapons (Maula `0x01010000`, Karpov `0x01010100`) and move ammunition to
+`0x01020000`. Every bundled row uses the folder the game itself assigns,
+checked against the client's category tree and a live exchange.
+
+The gun remap applies only to `equippable`
 rows, so a custom schematic sitting in Unique Schematics (`0x01030000`
 depth 2) is not pulled into Ranged Weapons subtype 3. This Console seeds
 from a static plan, so it corrects the map before use. A reseed is required
 for already-listed NPC orders to pick up the new masks.
+
+The game also appears to correct categories itself. Its
+`try_update_exchange_categories_hash` function compares a category hash with
+`dune_exchange_categories_hash` and, on a mismatch, returns every listed item's
+category so the server can rewrite it with `update_sell_orders_categories`. Each
+reseed sets that hash to 0, and listings on a live server had the corrected
+folders after its maps restarted. Masks in a custom plan exported before this
+change stay as written until then, so re-export the CSV from the bundled plan to
+pick up the corrected folders.
 
 ### In-game vehicle categories
 
@@ -276,15 +324,76 @@ tabs (Garments, Utility, Augmentations, Misc) already match their intended
 folder families; ranged weapons were corrected separately. A reseed is
 required for already-listed NPC orders to pick up the new masks.
 
+### In-game augmentation categories
+
+The Augmentations tab's depth-2 folders are Garment (0), Melee (1), Ranged (2),
+Tool (3), Vehicle (4), Misc (5), and Unique Schematics (6). Game version 1.6.0
+added Tool and Vehicle, which moved Misc from 3 and Unique Schematics from 4.
+
+### 1.6.0 (Polar Cap) rows
+
+The 1.6.0 rows come from the public test client's item tables and follow the
+plan's existing Tier 6 rules: 25x vendor price for rare gear, 5x for standard
+gear, and the fixed schematic and augment price ladders. Augment grades start at
+the minimum grade in each augment's client asset. The plan leaves out
+items tagged `Items.ExcludeFromExchange`, placeholder and cut items, cosmetics,
+building sets, schematics that aren't unique, and schematics with no exchange
+folder. It also leaves out
+Glacial Ice and Processed Ice: their vendor prices are 1 and 901 but one refines
+into the other 1:1, so buyback would pay for a free loop. Add them under Bot
+Items once their prices are settled.
+
+33 Polar Cap schematics are sold by the game's own vendor only for Processed
+Ice or House Scrip (`vendor_pricing.polar_cap_scrip_or_ice_templates`). The
+bundled plan ships their rows (105, one per grade) with `enabled: false`, so
+the bot never lists them unless you ask it to. To sell one for Solari, switch
+on the Polar Cap content pack, then find the row under **Bot Items** (it carries
+a **Vendor-Only** tag), set a price and switch it on. Bot Items never offers
+them under **Add Item**, because they're already plan rows.
+
+Buyback skips these schematics even when their rows are on: players buy them
+for Scrip or Ice, so buying them back would turn Scrip or Ice into Solari. To
+allow it, turn on **Buy Back Vendor-Only Schematics** under **Optional
+Content**. That stores `vendorOnlyBuyback: true` in
+`runtime/generated/market-bot/settings.json`; anything else counts as off.
+Buyback then takes only the grades whose rows you switched on. The switch keys
+off the template list, so custom CSV plans follow it too.
+
+The Market Bot keeps buyback below the lowest reference Solari vendor price
+for the item's exact grade. This applies to every buyback price basis and
+leaves seed listing prices as configured. The reference comes from explicit
+purchase offers and the verified Potent Thermo-cap vendor tag rule in Steam
+build 27097626 and applies to game server build
+2196818 (1.6.0.1). Game server build 2201293 (1.6.0.2) uses the same reference
+on the assumption that those purchase offers are unchanged. On server build
+2205802 (1.6.05.0), all 305 reference prices matched Steam client build
+27415414. Two additional grade-zero mural patents each have a 10,000 Solari
+vendor price, so buyback is capped at 9,999 when included in a custom plan.
+Neither mural was added to the default listings. The reference
+records the lowest positive base-price × vendor-factor result for each
+template and grade, rounded down. Other game builds use the operator's
+configured buyback basis.
+
 ### Bot items (catalog overrides)
 
-The **Bot items** tab, alongside the read-only **Exchange** tab, lets an admin
+The **Bot Items** tab, alongside the read-only **Exchange** tab, lets an admin
 edit the Market Bot's sellable catalog per item, beyond the reseed schedule's
-category-wide multipliers and its ~30-item commodity stack allowlist:
+category-wide multipliers and its ~30-item commodity stack allowlist.
 
-- **Overrides** — enable/disable, reprice, or change the listing count of any
-  bundled seed-plan row. A disabled item is dropped from both reseed and
-  buyback entirely, not just hidden in the UI.
+An item's grades share one row that opens to the price of each grade. **Plan
+Price** is the editable value. **In-Game Price** is what the next reseed asks for
+it: the plan price scaled by the reseed schedule's multipliers, with discounted
+augments priced from their schematic. **Best Player Price** is the cheapest live
+player listing of that grade.
+
+Selected rows can be switched on or off, repriced by percent or to a fixed price,
+or reset to the plan. Bulk actions only reach rows that match the current filters.
+**Review Changes** lists every edit with its old and new value before saving.
+Saved edits reach the market with the next reseed.
+
+
+- **Overrides** — enable, disable, reprice, or change the listing count of a
+  seed-plan row. A disabled grade is excluded from both reseed and buyback.
 - **New items** — add a template not in the bundled plan at all. New items can
   only be picked from `runtime/data/admin-items.json` (the same catalog behind
   Give Items / Care Packages), never typed freely. `buildings`, `contracts`,
@@ -293,6 +402,8 @@ category-wide multipliers and its ~30-item commodity stack allowlist:
   story-unique items, etc., flagged by the upstream generator) is hard-blocked
   from both the picker and from being edited if it already exists as an
   override.
+- A row set back to its plan values stores no override, so it follows later plan
+  updates again.
 - Overrides are stored console-side in `runtime/generated/market-bot/items.json`
   (`{ overrides: { <template_id>: { enabled, price, listings } }, newItems: {
   <template_id>: { name, category, price, listings, ... } } }`) and are never
@@ -318,8 +429,8 @@ already uninstalled, the console creates clean disabled Market Bot schedules; ga
 database listings are not changed. A malformed legacy schedule postpones removal
 instead of discarding it, and an interrupted cleanup is retried on the next startup.
 
-Reads, the eligibility probe, and dry-run log refresh require the `exchange:market` action; schedule saves,
-run-now, and log clear require `exchange:market-write`. Neither is granted to the viewer tiers
+Reads and the eligibility probe require the `exchange:market` action; the dry-run log refresh, schedule
+saves, run-now, and log clear require `exchange:market-write`. Neither is granted to the viewer tiers
 that receive `exchange:read`, so by default only the admin tier (`exchange:*`) sees
 the Market Bot button at all. All mutations are rate-limited and audited.
 

@@ -12,7 +12,7 @@ REQUESTED_HOST_GID="${DUNE_HOST_GID:-}"
 CALLER_UID="$(id -u)"
 CALLER_GID="$(id -g)"
 
-[ -r .env ] && . ./.env
+[ -r .env ] && . runtime/scripts/read-settings.sh .env
 source "$SCRIPT_ROOT/runtime/scripts/host-paths.sh"
 
 OWNER_UID="$(stat -c '%u' .)"
@@ -66,6 +66,7 @@ CONTROL_PATHS=(
   runtime/logs
   runtime/backups
   runtime/secrets
+  runtime/system-backup
   runtime/addons
   runtime/container
   runtime/text-router
@@ -115,6 +116,17 @@ docker run --rm \
         [ -e "$path" ] || continue
         chown "$TARGET_UID:$TARGET_GID" "$path"
         [ ! -d "$path" ] || chmod u+rwx "$path"
+      done
+      # Per-map materialization locks are host control state, outside the
+      # game-owned Saved mount. Never follow a substituted symbolic link.
+      for path in runtime/game/*/.Saved.dune-materialize.lock; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        if [ ! -f "$path" ] || [ -L "$path" ]; then
+          echo "Invalid host materialization lock: $path" >&2
+          exit 1
+        fi
+        chown -h "$TARGET_UID:$TARGET_GID" "$path"
+        chmod 600 "$path"
       done
       for path in runtime/game/*/Saved/UserSettings runtime/game/*/Saved/Config/LinuxServer; do
         [ -e "$path" ] || continue
@@ -209,7 +221,7 @@ docker run --rm \
         echo "Host runtime path is not writable by UID:GID $(id -u):$(id -g): runtime/game" >&2
         exit 1
       }
-      for path in runtime/game/artifacts runtime/game/* runtime/game/*/Saved runtime/game/*/Saved/UserSettings; do
+      for path in runtime/game/artifacts runtime/game/* runtime/game/*/Saved runtime/game/*/Saved/UserSettings runtime/game/*/.Saved.dune-materialize.lock; do
         [ -e "$path" ] || continue
         [ -w "$path" ] || {
           echo "Host-managed game path is not writable by UID:GID $(id -u):$(id -g): $path" >&2

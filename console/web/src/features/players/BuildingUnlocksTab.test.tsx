@@ -29,10 +29,24 @@ describe("BuildingUnlocksTab", () => {
     render(<BuildingUnlocksTab dbPlayerId="123" playerName="Chani" confirmAction={vi.fn().mockResolvedValue(true)} />);
 
     expect(await screen.findByText("Basic Lighting")).toBeInTheDocument();
+    expect(screen.getByText("BasicLighting_Patent")).toHaveAttribute("title", "BasicLighting_Patent");
     expect(screen.getByText("Windtrap")).toBeInTheDocument();
     expect(screen.getByText("Developer Storage Container")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Show Experimental" })).toBeChecked();
     expect(screen.getByRole("button", { name: "Owned" })).toBeDisabled();
+  });
+
+  it("keeps placeholder patents view only even if the server reports Available", async () => {
+    vi.mocked(playersApi.buildingUnlocks).mockResolvedValue({
+      capabilities: { buildingUnlockOwnership: true },
+      rows: [{ itemId: "MTX_Movie_Props_Patent", name: "XX_Movie_Props NAME", group: "Experimental", status: "Available", experimental: true, readOnly: true }]
+    });
+    render(<BuildingUnlocksTab dbPlayerId="123" playerName="Chani" confirmAction={vi.fn()} />);
+    expect(await screen.findByText("View Only")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Grant" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show Experimental" }));
+    expect(screen.queryByText("XX_Movie_Props NAME")).toBeNull();
+    expect(playersApi.grantBuildingUnlock).not.toHaveBeenCalled();
   });
 
   it("can hide experimental entries", async () => {
