@@ -19,7 +19,7 @@ RUN npm run build \
 # changed source stops the build (the downloaded-binary hashes this replaces guarded the same thing).
 # klauspost/compress is already at v1.20.5 in this tag (fixed in 1.20.2). To update: change the tag and
 # the commit id together, read what `go get` changes (`git diff go.mod`), and run the image scan.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS compose-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS compose-build
 ARG TARGETARCH
 ARG COMPOSE_VERSION=v5.8.1
 ARG COMPOSE_COMMIT=60046ef6022f64924562cb01806aaee0353ea5a1
