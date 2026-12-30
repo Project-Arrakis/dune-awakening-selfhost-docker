@@ -1,7 +1,7 @@
 # Both node stages and the Go builder are pinned by digest: a moved tag cannot change what is built. The node tag names the patch release (24.24.0, past the Brotli fix in 24.22.1), so the level can be read from the file. Dependabot's
 # docker ecosystem proposes the digest updates; to update by hand, resolve the tag's multi-platform digest
 # (`docker buildx imagetools inspect <tag>`), change tag and digest together and run the image scan.
-FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS web-build
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS web-build
 WORKDIR /app/web
 COPY console/web/package.json ./
 COPY console/web/package-lock.json ./
@@ -33,7 +33,7 @@ RUN test "$(git rev-parse HEAD)" = "${COMPOSE_COMMIT}" \
         -ldflags "-w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" \
         -o /out/docker-compose ./cmd
 
-FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
+FROM node:24.24.0-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 LABEL io.github.red-blink.dune-selfhost.component="console"
 WORKDIR /app
 ENV NODE_ENV=production
