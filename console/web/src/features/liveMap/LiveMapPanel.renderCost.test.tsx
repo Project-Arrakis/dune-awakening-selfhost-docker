@@ -2,11 +2,22 @@
 // who a marker can be teleported to, the Coriolis countdown, and the two readouts that used to follow
 // the frame because the countdown rendered the whole panel every second.
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { liveMapApi, type LiveMapMarker } from "../../api/liveMap";
 import { LiveMapPanel } from "./LiveMapPanel";
 
-vi.mock("../../api/liveMap", () => ({ liveMapApi: { markers: vi.fn(), teleportPlayer: vi.fn() } }));
+vi.mock("../../api/liveMap", () => ({ liveMapApi: { markers: vi.fn(), shipwrecks: vi.fn(), teleportPlayer: vi.fn() } }));
+// The real terrain needs WebGL2. This one is ready at once, over flat sand.
+vi.mock("./terrain/DeepDesertTerrain", () => ({
+  default: ({ onReady, onTerrainApi }: { onReady?: () => void; onTerrainApi?: (api: unknown) => void }) => {
+    useEffect(() => {
+      onTerrainApi?.({ pick: () => null, heightAt: () => 1000, pivotZ: 1000, topZ: 140000, occluded: () => false });
+      onReady?.();
+    }, [onReady, onTerrainApi]);
+    return <canvas className="live-map-terrain" />;
+  }
+}));
 vi.mock("../../api/maps", () => ({ mapsApi: { combatState: vi.fn().mockResolvedValue({ partitions: [] }) } }));
 
 const START = new Date("2027-01-01T00:00:00.000Z").getTime();
@@ -39,8 +50,12 @@ const everyone = () => [
   cave
 ];
 
+const deepDesert = { ...map, key: "DeepDesert", label: "The Deep Desert", actorMap: "DeepDesert", width: 4096, height: 4096, minX: -1268450, maxX: 1158400, minY: -1261434, maxY: 1165416, defaultPartitionId: 8 };
+
 let rows: LiveMapMarker[] = [];
 let nextCycleAt = "";
+/** What a read says about the map itself; a test overrides what it needs. */
+let served: Record<string, unknown> = {};
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -48,10 +63,11 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   rows = everyone();
   nextCycleAt = "";
+  served = {};
   vi.mocked(liveMapApi.markers).mockImplementation(async (_map, _partition, includeStatic) => ({
     // The five-second read carries no static points; the panel keeps the ones it has.
     rows: includeStatic ? rows : rows.filter((row) => row.type !== "poi"),
-    overlays: {}, capabilities: {}, map, maps: { HaggaBasin: map }, defaultMap: "HaggaBasin", partitions, coriolisNextCycleAt: nextCycleAt
+    overlays: {}, capabilities: {}, map, maps: { HaggaBasin: map }, defaultMap: "HaggaBasin", partitions, coriolisNextCycleAt: nextCycleAt, ...served
   }) as never);
 });
 afterEach(() => {
@@ -152,6 +168,18 @@ it("follows the next read as players go offline and come back", async () => {
   expect(teleportButton()).toBeEnabled();
 });
 
+it("offers every online player on this map when the map reports no partition", async () => {
+  served = { partitions: [] };
+  const { container } = await open();
+  const everyoneHere = ["Liet", "Stilgar", "Farok", "Harah", "Korba", "Idaho"];
+  expect(offered("POI's: Cave")).toEqual(everyoneHere);
+  // A marker with a partition of its own still takes only the players in it.
+  expect(offered("Base: Second")).toEqual(["Farok"]);
+  fireEvent.doubleClick(container.querySelector(".live-map-canvas")!, { clientX: 5, clientY: 5 });
+  fireEvent.click(teleportButton());
+  expect(listedPlayers()).toEqual(everyoneHere);
+});
+
 /** A map with `count` bases and one player, counting how often that player's online status is read. */
 function countedPlayer(count: number) {
   const counter = { reads: 0 };
@@ -225,17 +253,44 @@ it("does not render the map for a pan with no popup open", async () => {
   expect(counter.reads).toBe(0);
 });
 
-it("turns an open popup back into view within a second of the map being scrolled", async () => {
+it.each([
+  ["a pinned marker", "Base: First", () => pin("Base: First")],
+  ["a hovered marker", "Base: First", () => fireEvent.mouseEnter(screen.getByRole("button", { name: "Base: First" }))],
+  ["a picked location", "Picked location", () => fireEvent.doubleClick(document.querySelector(".live-map-canvas")!, { clientX: 400, clientY: 5 })]
+])("turns the popup of %s back into view within a second of the map being scrolled", async (_what, name, openPopup) => {
   nextCycleAt = after(90_000_000);
   const { frame } = await open({ width: 1000, height: 800 });
   autoRefreshOff();
-  pin("Base: First");
-  const popup = () => screen.getByRole("dialog", { name: "Base: First" });
+  // The map is fitted to the frame a step after it first draws; a location is picked on the fitted map.
+  await settle(1000);
+  openPopup();
+  const popup = () => screen.getByRole("dialog", { name });
   await settle(1000);
   expect(popup()).not.toHaveClass("anchor-left");
   frame.scrollLeft = 350;
   await settle(1000);
   expect(popup()).toHaveClass("anchor-left");
+});
+
+it("picks up a moved view within a second while the map is tilted, even with no scroll event", async () => {
+  nextCycleAt = after(90_000_000);
+  rows = [{ ...base("Sietch", 8), map: "DeepDesert", x: -52656, y: -52066 }];
+  served = { map: deepDesert, maps: { DeepDesert: deepDesert }, defaultMap: "DeepDesert", coriolisLayout: 3, partitions: [{ map: "DeepDesert", partition_id: 8, name: "PvP", marker_count: 1 }] };
+  const { container, frame } = await open({ width: 1000, height: 800 });
+  autoRefreshOff();
+  await act(async () => { await vi.dynamicImportSettled(); });
+  await settle(1000);
+  // Zoomed in far enough for the map to be wider than the frame, then leaned back.
+  for (let i = 0; i < 6; i++) fireEvent.click(screen.getByRole("button", { name: "Zoom In" }));
+  fireEvent.change(screen.getByRole("slider", { name: "Tilt" }), { target: { value: "40" } });
+  const layer = () => container.querySelector<HTMLElement>(".live-map-marker-layer")!;
+  frame.scrollLeft = 100;
+  fireEvent.scroll(frame);
+  await settle(1000);
+  expect(layer().style.left).toBe("100px");
+  frame.scrollLeft = 300;
+  await settle(1000);
+  expect(layer().style.left).toBe("300px");
 });
 
 it("updates the zoom readout within a second of the frame changing size", async () => {
@@ -249,4 +304,12 @@ it("updates the zoom readout within a second of the frame changing size", async 
   Object.assign(size, { width: 400, height: 400 });
   await settle(1000);
   expect(zoomReadout()).not.toBe("0%");
+});
+
+it("leaves no timer running once it is closed", async () => {
+  nextCycleAt = after(90_000_000);
+  const { unmount } = await open();
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
+  unmount();
+  expect(vi.getTimerCount()).toBe(0);
 });

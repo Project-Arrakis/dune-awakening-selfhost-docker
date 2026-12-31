@@ -76,7 +76,7 @@ describe("LiveMapTiles", () => {
     frameRef.current = frame;
     const view = render(<LiveMapTiles mapKey="HaggaBasin" mapWidth={size} mapHeight={size} frameRef={frameRef} />);
     const tiles = () => [...view.container.querySelectorAll<HTMLImageElement>("img.live-map-tile")];
-    return { frame, tiles };
+    return { frame, tiles, unmount: view.unmount };
   }
 
   it("draws nothing at a zoom the base image covers", () => {
@@ -128,6 +128,38 @@ describe("LiveMapTiles", () => {
       expect(tiles()).toHaveLength(1);
       act(() => { vi.advanceTimersByTime(1_000); });
       expect(tiles()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tries each failed tile again in its own time", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const { tiles } = mount(16384, 8192 - 500);
+      fireEvent.error(tiles()[0]);
+      act(() => { vi.advanceTimersByTime(20_000); });
+      fireEvent.error(tiles()[0]);
+      expect(tiles()).toHaveLength(0);
+      act(() => { vi.advanceTimersByTime(40_000); });
+      expect(tiles()).toHaveLength(1);
+      act(() => { vi.advanceTimersByTime(19_000); });
+      expect(tiles()).toHaveLength(1);
+      act(() => { vi.advanceTimersByTime(1_000); });
+      expect(tiles()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves no timer behind when it is closed with a failed tile waiting", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const { tiles, unmount } = mount(16384, 8192 - 500);
+      fireEvent.error(tiles()[0]);
+      expect(vi.getTimerCount()).toBe(1);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
