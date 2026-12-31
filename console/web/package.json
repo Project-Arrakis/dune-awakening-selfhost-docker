@@ -11,6 +11,7 @@
     "build": "tsc -b && vite build",
     "build:preview": "tsc -b && node scripts/build-preview.mjs",
     "test:preview": "node browser-tests/preview.mjs",
+    "perf:live-map": "node browser-tests/live-map-perf.mjs",
     "check:preview-seo": "node --test scripts/preview-seo.test.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run",
