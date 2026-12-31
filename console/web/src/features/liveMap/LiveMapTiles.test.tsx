@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRef } from "react";
 import { LiveMapTiles } from "./LiveMapTiles";
@@ -117,5 +117,19 @@ describe("LiveMapTiles", () => {
     fireEvent.scroll(frame);
     expect(tiles()).toHaveLength(2);
     now.mockRestore();
+  });
+
+  it("tries a failed tile again after a minute with nothing else rendering it (#1871)", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const { tiles } = mount(16384, 8192 - 500);
+      fireEvent.error(tiles()[0]);
+      act(() => { vi.advanceTimersByTime(59_000); });
+      expect(tiles()).toHaveLength(1);
+      act(() => { vi.advanceTimersByTime(1_000); });
+      expect(tiles()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
