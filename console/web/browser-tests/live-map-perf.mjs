@@ -157,9 +157,12 @@ async function launch() {
   let nextId = 0;
   const pending = new Map();
   const pageErrors = [];
+  const pageLog = []; // printed when a wait times out
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data);
     if (message.method === 'Runtime.exceptionThrown') pageErrors.push(String(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text).slice(0, 300));
+    if (message.method === 'Runtime.consoleAPICalled') pageLog.push(`console.${message.params.type}: ${message.params.args.map((arg) => arg.value ?? arg.description).join(' ')}`.slice(0, 300));
+    if (message.method === 'Log.entryAdded') pageLog.push(`${message.params.entry.level}: ${message.params.entry.text} ${message.params.entry.url || ''}`.slice(0, 300));
     const waiting = pending.get(message.id);
     if (!waiting) return;
     pending.delete(message.id);
@@ -180,7 +183,7 @@ async function launch() {
     socket.close();
     fs.rmSync(profile, { recursive: true, force: true });
   };
-  return { send, close, pageErrors };
+  return { send, close, pageErrors, pageLog };
 }
 
 // Runs in the page before the app. With `hold`, intervals of a second or more (the Live Map's
@@ -234,7 +237,9 @@ async function openPage(browser, base, { hold }) {
   const send = (method, params) => browser.send(method, params, sessionId);
   await send('Page.enable');
   await send('Runtime.enable');
+  await send('Log.enable');
   await send('Performance.enable');
+  await send('Page.bringToFront');
   await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(${initScript})(${hold}, ${JSON.stringify(JSON.stringify(LAYER_DEFAULTS))}, ${JSON.stringify(JSON.stringify(SUBTYPE_DEFAULTS))})` });
 
@@ -246,7 +251,10 @@ async function openPage(browser, base, { hold }) {
   const until = async (expression, label, timeout = 120_000) => {
     const end = Date.now() + timeout;
     while (!await evaluate(expression)) {
-      if (Date.now() > end) throw new Error(`timed out waiting for ${label}; page says: ${(await evaluate('document.body.innerText')).slice(0, 600)}`);
+      if (Date.now() > end) {
+        const state = await evaluate(`[location.href, document.readyState, document.visibilityState, document.body.innerText.slice(0, 600), document.body.innerHTML.slice(0, 600)].join('\\n')`);
+        throw new Error(`timed out waiting for ${label}\n${state}\npage errors: ${browser.pageErrors.join(' | ')}\nlog: ${browser.pageLog.slice(-20).join(' | ')}`);
+      }
       await sleep(50);
     }
   };
