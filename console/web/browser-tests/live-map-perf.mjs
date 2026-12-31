@@ -117,6 +117,12 @@ const server = http.createServer((req, res) => {
     if (url.pathname === '/api/setup/state') body = { files: { complete: true }, config: {} };
     if (url.pathname === '/api/i18n/languages') body = { languages: [{ code: 'EN', name: 'English', nativeName: 'English' }], totalSourceStrings: 1 };
     if (url.pathname === '/api/maps/combat-state') body = { partitions: [] };
+    if (url.pathname === '/api/server/performance') {
+      const usage = { usedBytes: 512, totalBytes: 1024, percent: 50 };
+      body = { cpuPercent: 20, memory: usage, disk: usage };
+    }
+    if (url.pathname === '/api/settings') body = { config: { port: 8088 }, files: {} };
+    if (url.pathname === '/api/server/restart-queue') body = { state: { entries: [] }, settings: { defaultCountdownMinutes: 30, broadcastCheckpoints: [15], messages: {} }, defaults: { messages: {} }, playersOnline: 0 };
     if (url.pathname === '/api/guilds') body = { rows: [], totalCount: 0, capabilities: { guilds: true } };
     if (url.pathname === '/api/map/markers') {
       const full = url.searchParams.get('static') !== '0';
