@@ -32,8 +32,8 @@ Map**): the 3D view of the Deep Desert and the table of locations are only there
    ```
 
 2. `runtime/scripts/kynes-map.sh enable`. It refuses a tag, a digest that is not one, and a missing key. It waits for the
-   container's health check, then asks the Console for its health from inside the container. When either fails it says why and
-   removes the container.
+   container's health check, then asks the Console from inside the container, with the key, for the maps. When something
+   fails it says why and removes the container it made. A container from before that was not replaced yet stays.
 3. In `.env`, `DUNE_KYNES_MAP=1`, then recreate the Console container.
 
 To change the image, change the digest, run `enable` again and recreate the Console container: it shows only a container of the
@@ -59,7 +59,7 @@ The container reaches the Console over its own Docker network, at the address th
 - A Console on loopback only (`127.0.0.1`) cannot be reached from a container, and `enable` refuses. A host name or an IPv6
   address needs `DUNE_KYNES_CONSOLE_URL`.
 
-`enable` also stops when `ADMIN_ALLOWED_IPS` does not have the container's address or a host firewall drops it. Both are protections, so open
+`enable` also stops when `ADMIN_ALLOWED_IPS` does not have the container's address (it names the address to add) or a host firewall drops it. Both are protections, so open
 them for the map's network only, never for everyone.
 
 ## Who can reach the map

@@ -11,6 +11,8 @@ const KYNES_PORT = 3102; // the image's own
 // Never .Config.Env: it is not needed, and it is where a container's secrets would be.
 const FORMAT = '{"running":{{json .State.Running}},"image":{{json .Config.Image}},"networks":{{json .NetworkSettings.Networks}}}';
 
+const FORGET_MS = 1000;
+
 const execDocker = (file, args) => new Promise((resolve, reject) => {
   execFile(file, args, { timeout: 5000, maxBuffer: 256 * 1024 }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
 });
@@ -23,7 +25,8 @@ export function createKynesMapLocator({
   now = Date.now
 } = {}) {
   const wanted = image && /^[0-9a-f]{64}$/.test(sha256 || "") ? `${image}@sha256:${sha256}` : "";
-  let asked = null; // { at, answer }: one question for all requests of the next ttlMs
+  let asked = null; // { at, answer, open }: one question for all requests of the next ttlMs
+  let forgotten = null; // when the last answer was dropped
 
   async function ask() {
     try {
@@ -39,10 +42,20 @@ export function createKynesMapLocator({
     async locate() {
       if (!wanted) return null;
       const time = now();
-      if (!asked || time - asked.at >= ttlMs || time < asked.at) asked = { at: time, answer: ask() };
+      if (!asked || time - asked.at >= ttlMs || time < asked.at) {
+        const question = { at: time, answer: ask(), open: true };
+        question.answer.then(() => { question.open = false; });
+        asked = question;
+      }
       return asked.answer;
     },
-    // After a connection that failed: the container may have been made again, at another address.
-    forget() { asked = null; }
+    // After a connection that failed: the container may have been made again, at another address. Many can fail at once, so a
+    // question still open is kept, and an answer is dropped once a second at most.
+    forget() {
+      const time = now();
+      if (!asked || asked.open || (forgotten !== null && time >= forgotten && time - forgotten < FORGET_MS)) return;
+      forgotten = time;
+      asked = null;
+    }
   };
 }

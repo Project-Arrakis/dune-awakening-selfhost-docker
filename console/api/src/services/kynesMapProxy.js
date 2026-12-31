@@ -13,7 +13,8 @@ import { json, withSecurityHeaders } from "../auth.js";
 
 const PREFIX = "/kynes";
 // The one address of the map whose answer stays open: its live stream.
-const STREAM = `${PREFIX}/api/map/stream`;
+// The map's router takes it in any case and with a slash at the end.
+const STREAM = new RegExp(`^${PREFIX}/api/map/stream/?$`, "i");
 // The header the map takes the visitor's address from (KYNES_CLIENT_IP_HEADER in docker-compose.kynes-map.yml).
 const CLIENT_HEADER = "x-dune-map-client";
 // The tiers that may see the Live Map. An allow list: the player tier has no Live Map whatever a saved policy says, and a
@@ -103,7 +104,7 @@ export function createKynesMapProxy({
     if (req.method !== "GET" && req.method !== "HEAD") return refuse(res, 405, "The Kynes map is read-only.", { allow: "GET, HEAD" });
     const path = kynesUpstreamPath(req.url);
     if (!path) return refuse(res, 404, "Not found");
-    const places = path.split("?")[0] === STREAM ? streams : short;
+    const places = STREAM.test(path.split("?")[0]) ? streams : short;
     if (!places.take(session.id)) return refuse(res, 429, "Too many open map requests. Try again in a moment.", { "retry-after": "5" });
     return pass(req, res, path, () => places.give(session.id));
   }

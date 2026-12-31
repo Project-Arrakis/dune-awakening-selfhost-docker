@@ -55,30 +55,52 @@ resolve_console_address() {
   DUNE_KYNES_CONSOLE_ADDRESS="$host"
 }
 
-remove_map() {
-  # Not compose down: that would ask for the image settings again.
-  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-  docker network rm "$PROJECT" >/dev/null 2>&1 || true
+container_id() {
+  docker inspect "$CONTAINER" --format '{{.Id}}' 2>/dev/null || true
 }
 
-# For a failure after the start: a map that does not work is not left running.
+# The container enable found, if any.
+PREVIOUS_ID=""
+
+# For a failure from the start on: a map that does not work is not left running. Only
+# a container this run made is removed: one that was there before may still work. The
+# network stays, so the next try gets an address of the same range.
 give_up() {
-  remove_map
-  fail "$1 The container was removed."
+  local id
+  id="$(container_id)"
+  if [ -n "$id" ] && [ "$id" != "$PREVIOUS_ID" ]; then
+    docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+    fail "$1 The new container was removed."
+  fi
+  [ -z "$id" ] || fail "$1 The container that was there before was left as it is."
+  fail "$1"
 }
 
-# Asks the Console for its health from inside the container.
+# Asks the Console from inside the container: its health first, which needs no key, then
+# the maps with the map's key. The key is read in the container and never printed.
 check_console() {
-  local rc=0
+  local rc=0 address
   docker exec "$CONTAINER" node -e '
-    fetch(process.env.KYNES_CONSOLE_URL.replace(/\/+$/, "") + "/api/health", { signal: AbortSignal.timeout(5000) })
-      .then((r) => process.exit(r.ok ? 0 : r.status === 403 ? 3 : 4), () => process.exit(2));
+    const ask = (path, headers) => fetch(process.env.KYNES_CONSOLE_URL.replace(/\/+$/, "") + path, { headers, redirect: "error", signal: AbortSignal.timeout(5000) })
+      .then((r) => r.status, () => process.exit(2));
+    (async () => {
+      const health = await ask("/api/health", {});
+      if (health !== 200) process.exit(health === 403 ? 3 : 4);
+      const key = require("node:fs").readFileSync(process.env.KYNES_API_KEY_FILE, "utf8").trim();
+      const maps = await ask("/api/map/partitions", { authorization: "Bearer " + key });
+      process.exit({ 200: 0, 401: 5, 403: 6 }[maps] ?? 4);
+    })().catch(() => process.exit(4));
   ' || rc=$?
   case "$rc" in
     0) ;;
-    3) give_up "The Console refused the map's address: ADMIN_ALLOWED_IPS does not have it." ;;
+    3)
+      address="$(docker inspect "$CONTAINER" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || true)"
+      give_up "The Console refused the map's address, ${address:-unknown}: ADMIN_ALLOWED_IPS does not have it."
+      ;;
     2) give_up "The map could not reach the Console. Check ADMIN_BIND_HOST and the host's firewall, or set DUNE_KYNES_CONSOLE_URL." ;;
-    *) give_up "The Console did not answer the map as expected." ;;
+    5) give_up "The Console refused the key in $KEY_FILE. It may be revoked or incomplete." ;;
+    6) give_up "The key in $KEY_FILE may not read the maps. It needs maps:read and realtime:read." ;;
+    *) give_up "The Console did not answer the map as expected. Check that the Console and its database are running." ;;
   esac
 }
 
@@ -100,6 +122,7 @@ enable_map() {
   resolve_console_address
   DUNE_KYNES_USER="$owner:$owner"
   export DUNE_KYNES_IMAGE DUNE_KYNES_IMAGE_SHA256 DUNE_KYNES_USER DUNE_KYNES_CONSOLE_ADDRESS
+  PREVIOUS_ID="$(container_id)"
   # -p, because a COMPOSE_PROJECT_NAME in .env would win over the name in the file.
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d --force-recreate || give_up "The map could not be started."
   if ! wait_for_map; then
@@ -133,7 +156,9 @@ status_map() {
 case "${1:-status}" in
   enable) enable_map ;;
   disable)
-    remove_map
+    # Not compose down: that would ask for the image settings again.
+    docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+    docker network rm "$PROJECT" >/dev/null 2>&1 || true
     status_map
     ;;
   status) status_map ;;
