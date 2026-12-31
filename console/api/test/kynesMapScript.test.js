@@ -18,8 +18,9 @@ test("the image is always name@sha256:digest, and neither has a default", () => 
   assert.doesNotMatch(compose, /^\s+build:/m);
 });
 
-test("the container is loopback only, read-only and unprivileged, and cannot reach the Docker socket", () => {
-  assert.match(compose, /^\s+- "127\.0\.0\.1:\$\{DUNE_KYNES_MAP_PORT:-3102\}:3102"$/m);
+test("the container is on a network of its own with no published port, read-only and unprivileged, and cannot reach the Docker socket", () => {
+  assert.doesNotMatch(compose, /^\s+ports:/m);
+  assert.match(compose, /networks:\n\s+default:\n\s+name: dune-kynes-map$/m);
   assert.match(compose, /^\s+read_only: true$/m);
   assert.match(compose, /cap_drop:\n\s+- ALL/);
   assert.match(compose, /no-new-privileges:true/);
@@ -37,14 +38,19 @@ function sandbox(t, { env = "", key = "dak_test" } = {}) {
   copyFileSync(join(repoRoot, "docker-compose.kynes-map.yml"), join(dir, "docker-compose.kynes-map.yml"));
   writeFileSync(join(dir, ".env"), env);
   if (key !== null) writeFileSync(join(dir, "runtime/secrets/kynes-map-api-key.txt"), key, { mode: 0o600 });
-  writeFileSync(join(dir, "bin/docker"), '#!/bin/sh\necho "docker $* image=$DUNE_KYNES_IMAGE sha=$DUNE_KYNES_IMAGE_SHA256 user=$DUNE_KYNES_USER" >>"$MOCK_CALLS"\ncase "$1" in inspect) echo healthy ;; ps) echo dune-kynes-map ;; esac\n');
+  writeFileSync(join(dir, "bin/docker"), `#!/bin/sh
+echo "docker $* image=$DUNE_KYNES_IMAGE sha=$DUNE_KYNES_IMAGE_SHA256 user=$DUNE_KYNES_USER address=$DUNE_KYNES_CONSOLE_ADDRESS" >>"$MOCK_CALLS"
+case "$1" in inspect) echo "\${MOCK_HEALTH:-healthy}" ;; ps) echo dune-kynes-map ;; exec) exit "\${MOCK_REACH:-0}" ;; esac
+`);
+  // What tls-front-config.py answers for ADMIN_BIND_HOST=auto.
+  writeFileSync(join(dir, "bin/python3"), '#!/bin/sh\necho "http://${MOCK_AUTO:-192.0.2.10}:8088"\n');
   // The key's owner decides the container's user; the test may itself run as root.
-  writeFileSync(join(dir, "bin/stat"), '#!/bin/sh\necho "${MOCK_OWNER:-1000}"\n');
-  for (const name of ["docker", "stat"]) chmodSync(join(dir, "bin", name), 0o755);
+  writeFileSync(join(dir, "bin/stat"), '#!/bin/sh\ncase "$*" in *api-key*) echo "${MOCK_OWNER:-1000}" ;; *) echo "${MOCK_DIR_OWNER:-1000}" ;; esac\n');
+  for (const name of ["docker", "stat", "python3"]) chmodSync(join(dir, "bin", name), 0o755);
   const calls = join(dir, "calls");
   writeFileSync(calls, "");
   const run = (command, extra = {}) => spawnSync("bash", [join(dir, "runtime/scripts/kynes-map.sh"), command], {
-    encoding: "utf8", env: { PATH: `${join(dir, "bin")}:${process.env.PATH}`, MOCK_CALLS: calls, ...extra }
+    encoding: "utf8", env: { PATH: `${join(dir, "bin")}:${process.env.PATH}`, MOCK_CALLS: calls, DUNE_KYNES_MAP_WAIT_SECONDS: "1", ...extra }
   });
   return { run, calls: () => readFileSync(calls, "utf8") };
 }
@@ -55,7 +61,7 @@ test("enable starts the pinned image as the key's owner", { skip: !posix }, (t) 
   const s = sandbox(t, { env: good });
   const result = s.run("enable");
   assert.equal(result.status, 0, result.stderr);
-  assert.match(s.calls(), new RegExp(`docker compose .*docker-compose\\.kynes-map\\.yml up -d.* image=registry\\.example/kynes sha=${DIGEST} user=1000:1000`));
+  assert.match(s.calls(), new RegExp(`docker compose -p dune-kynes-map .*docker-compose\\.kynes-map\\.yml up -d.* image=registry\\.example/kynes sha=${DIGEST} user=1000:1000`));
 });
 
 test("enable refuses anything but an exact digest, and starts nothing", { skip: !posix }, (t) => {
@@ -85,4 +91,51 @@ test("disable needs no image settings", { skip: !posix }, (t) => {
   const result = s.run("disable");
   assert.equal(result.status, 0, result.stderr);
   assert.match(s.calls(), /docker rm -f dune-kynes-map/);
+});
+
+test("the project name of the game stack in .env does not take over the map's", { skip: !posix }, (t) => {
+  const s = sandbox(t, { env: `${good}COMPOSE_PROJECT_NAME=dune-game\n` });
+  assert.equal(s.run("enable", { COMPOSE_PROJECT_NAME: "dune-game" }).status, 0);
+  assert.match(s.calls(), /docker compose -p dune-kynes-map /);
+});
+
+test("the map is given the address the Console listens on", { skip: !posix }, (t) => {
+  for (const [line, address] of [["ADMIN_BIND_HOST=auto\n", "192.0.2.10"], ["ADMIN_BIND_HOST=198.51.100.4\n", "198.51.100.4"], ["ADMIN_BIND_HOST=0.0.0.0\n", "host-gateway"], ["", "host-gateway"]]) {
+    const s = sandbox(t, { env: good + line });
+    const result = s.run("enable");
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(s.calls(), new RegExp(`up -d.* address=${address}\\n`), line);
+  }
+});
+
+test("a Console the map cannot reach by design is refused before anything starts", { skip: !posix }, (t) => {
+  for (const [line, extra] of [["ADMIN_BIND_HOST=127.0.0.1\n", {}], ["ADMIN_BIND_HOST=localhost\n", {}], ["ADMIN_BIND_HOST=auto\n", { MOCK_AUTO: "127.0.0.1" }], ["ADMIN_BIND_HOST=console.example\n", {}]]) {
+    const s = sandbox(t, { env: good + line });
+    const result = s.run("enable", extra);
+    assert.notEqual(result.status, 0, line);
+    assert.match(result.stderr, /ADMIN_BIND_HOST/);
+    assert.doesNotMatch(s.calls(), /compose/);
+  }
+  const own = sandbox(t, { env: `${good}ADMIN_BIND_HOST=127.0.0.1\nDUNE_KYNES_CONSOLE_URL=https://console.example\n` });
+  assert.equal(own.run("enable").status, 0, "an address of the operator's own is used as it is");
+});
+
+test("a failed enable says why and leaves no container behind", { skip: !posix }, (t) => {
+  for (const [extra, message] of [[{ MOCK_HEALTH: "starting" }, /healthy/], [{ MOCK_REACH: "3" }, /ADMIN_ALLOWED_IPS/], [{ MOCK_REACH: "2" }, /could not reach the Console/]]) {
+    const s = sandbox(t, { env: good });
+    const result = s.run("enable", extra);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, message);
+    assert.match(s.calls().trim().split("\n").filter((line) => / rm -f /.test(line)).at(-1) || "", /docker rm -f dune-kynes-map/);
+  }
+});
+
+test("a key the system backup could not read is refused", { skip: !posix }, (t) => {
+  const other = sandbox(t, { env: good });
+  const result = other.run("enable", { MOCK_OWNER: "10001", MOCK_DIR_OWNER: "1000" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /backup/);
+  assert.doesNotMatch(other.calls(), /compose/);
+  // Root reads every key, so on an installation of root's any other owner is fine.
+  assert.equal(sandbox(t, { env: good }).run("enable", { MOCK_OWNER: "10001", MOCK_DIR_OWNER: "0" }).status, 0);
 });

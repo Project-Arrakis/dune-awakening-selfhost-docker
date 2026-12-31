@@ -1,12 +1,15 @@
 import nodeTest from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import net from "node:net";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAuth } from "../src/auth.js";
-import { createKynesMapProxy, isKynesMapPath, kynesMapEnabled, kynesMapPort, kynesUpstreamPath } from "../src/services/kynesMapProxy.js";
+import { getAllPolicies } from "../src/policy.js";
+import { createKynesMapLocator } from "../src/services/kynesMapContainer.js";
+import { createKynesMapProxy, isKynesMapPath, kynesMapEnabled, kynesUpstreamPath } from "../src/services/kynesMapProxy.js";
 import { api, getFreePort, listenOn, login, startConsole, stopProcess, test, waitForHealth } from "../test-support/consoleHarness.js";
 
 // The proxy to the Kynes map (issue #1870). One test per security requirement of the design review: every one of them runs
@@ -64,7 +67,7 @@ async function setup(t, { answer, enabled = true, evaluate = (session, action) =
   const mapPort = await getFreePort();
   await listenOn(map, mapPort);
   const auth = createAuth({ sessionSecret: randomBytes(32).toString("base64url"), adminPassword: "x", authDisabled: false });
-  const proxy = createKynesMapProxy({ enabled, port: mapPort, peekSession: auth.peekSession, evaluate, clientAddress: clientAddress || (() => "198.51.100.7"), ...options });
+  const proxy = createKynesMapProxy({ enabled, locate: async () => ({ host: "127.0.0.1", port: mapPort }), peekSession: auth.peekSession, evaluate, clientAddress: clientAddress || (() => "198.51.100.7"), ...options });
   const front = http.createServer((req, res) => (proxy.handles(req) ? proxy.handle(req, res) : res.writeHead(299).end("not the map")));
   const port = await getFreePort();
   await listenOn(front, port);
@@ -155,10 +158,7 @@ nodeTest("only the map's own path belongs to the proxy, and the query goes on un
   assert.equal(kynesUpstreamPath("/kynes"), null);
 });
 
-test("one fixed upstream: the request cannot choose the host, and the port setting cannot name one", async (t) => {
-  assert.equal(kynesMapPort({}), 3102);
-  assert.equal(kynesMapPort({ DUNE_KYNES_MAP_PORT: "3199" }), 3199);
-  for (const bad of ["evil.example", "3102@evil.example", "0", "65536", "31 02", "-1", "3102/x"]) assert.equal(kynesMapPort({ DUNE_KYNES_MAP_PORT: bad }), null, bad);
+test("one fixed upstream: the request cannot choose the host", async (t) => {
   const s = await setup(t);
   const { headers } = s.as("owner");
   await request(s.port, "/kynes/", { headers: { ...headers, host: "evil.example", "x-forwarded-host": "evil.example" } });
@@ -167,9 +167,60 @@ test("one fixed upstream: the request cannot choose the host, and the port setti
   assert.equal(s.seen[0].headers["x-forwarded-host"], undefined);
 });
 
-test("a bad port setting answers 503 instead of guessing", async (t) => {
-  const s = await setup(t, { port: null });
-  assert.equal((await request(s.port, "/kynes/", s.as("owner"))).status, 503);
+test("no request goes out while the map container cannot be proven, and the page is told so", async (t) => {
+  for (const locate of [async () => null, async () => { throw new Error("socket /var/run/docker.sock"); }]) {
+    const s = await setup(t, { locate });
+    const res = await request(s.port, "/kynes/", s.as("owner"));
+    assert.equal(res.status, 503);
+    assert.match(res.body, /container/);
+    assert.doesNotMatch(res.body, /docker\.sock/);
+    assert.equal(s.seen.length, 0);
+    assert.equal(s.proxy.open(), 0);
+  }
+});
+
+const DIGEST = "ab".repeat(32);
+const INSPECTED = { running: true, image: `registry.example/kynes@sha256:${DIGEST}`, networks: { "dune-kynes-map": { IPAddress: "172.30.0.2" } } };
+const locatorFor = (answer) => createKynesMapLocator({ image: "registry.example/kynes", sha256: DIGEST, run: async () => (typeof answer === "string" ? answer : JSON.stringify(answer)) });
+
+nodeTest("the map is only the running container of the configured digest, at its own address", async () => {
+  assert.deepEqual(await locatorFor(INSPECTED).locate(), { host: "172.30.0.2", port: 3102 });
+  const refused = {
+    stopped: { ...INSPECTED, running: false },
+    "another digest": { ...INSPECTED, image: `registry.example/kynes@sha256:${"cd".repeat(32)}` },
+    "a tag": { ...INSPECTED, image: "registry.example/kynes:latest" },
+    "another image name": { ...INSPECTED, image: `evil.example/kynes@sha256:${DIGEST}` },
+    "another network": { ...INSPECTED, networks: { bridge: { IPAddress: "172.17.0.2" } } },
+    "no address": { ...INSPECTED, networks: { "dune-kynes-map": { IPAddress: "" } } },
+    "not an address": { ...INSPECTED, networks: { "dune-kynes-map": { IPAddress: "evil.example" } } },
+    "not JSON": "Error"
+  };
+  for (const [name, answer] of Object.entries(refused)) assert.equal(await locatorFor(answer).locate(), null, name);
+  assert.equal(await createKynesMapLocator({ image: "x", sha256: DIGEST, run: async () => { throw new Error("no such container"); } }).locate(), null);
+  for (const [image, sha256] of [["", DIGEST], ["registry.example/kynes", ""], ["registry.example/kynes", "latest"]]) {
+    assert.equal(await createKynesMapLocator({ image, sha256, run: async () => assert.fail("Docker is not asked without a pinned image") }).locate(), null);
+  }
+});
+
+nodeTest("Docker is asked once for many requests, again after a while, and again after a failed connection", async () => {
+  let asked = 0, now = 0, answer = INSPECTED;
+  const locator = createKynesMapLocator({ image: "registry.example/kynes", sha256: DIGEST, ttlMs: 1000, now: () => now, run: async (file, args) => {
+    asked += 1;
+    assert.equal(file, "docker");
+    assert.equal(args[0], "inspect");
+    assert.equal(args.join(" ").includes(".Env"), false, "the container's settings are not read");
+    return JSON.stringify(answer);
+  } });
+  await Promise.all(Array.from({ length: 50 }, () => locator.locate()));
+  assert.equal(asked, 1);
+  answer = { ...INSPECTED, running: false };
+  now = 1001;
+  assert.equal(await locator.locate(), null);
+  assert.equal(asked, 2);
+  answer = INSPECTED;
+  locator.forget();
+  assert.notEqual(await locator.locate(), null);
+  assert.equal(asked, 3);
 });
 
 test("the Console's cookie, Authorization and CSRF header are not sent on, nor anything else but the listed headers", async (t) => {
@@ -282,71 +333,190 @@ test("a visitor who leaves closes the map's side too", async (t) => {
   assert.equal(s.proxy.open(), 0);
 });
 
-test("open requests are limited per session, and the place is given back", async (t) => {
-  const s = await setup(t, { maxOpenPerSession: 2 });
+test("a first load over HTTP/2 fits: 120 requests of one session at once, beside its stream", async (t) => {
+  const waiting = [];
+  const s = await setup(t, { answer: (req, res) => {
+    if (req.url.startsWith("/kynes/api/map/stream")) { res.writeHead(200, MAP_HEADERS); return res.write("data: {}\n\n"); }
+    // Nothing is answered before all are here, so all 120 are open at the same time.
+    waiting.push(res);
+    if (waiting.length === 120) for (const one of waiting) { one.writeHead(200, MAP_HEADERS); one.end("x"); }
+    return undefined;
+  }, headersTimeoutMs: 5000 });
   const { headers } = s.as("owner");
-  const first = await openStream(s.port, headers);
+  const stream = await openStream(s.port, headers);
+  const all = await Promise.all(Array.from({ length: 120 }, (_, i) => request(s.port, `/kynes/js/${i}.js`, { headers })));
+  assert.deepEqual([...new Set(all.map((res) => res.status))], [200]);
+  stream.abort();
+});
+
+test("short requests are limited too, per session and in all", async (t) => {
+  const s = await setup(t, { answer: () => {}, maxOpenPerSession: 1, maxOpen: 2 });
+  const hang = async (headers, open) => {
+    request(s.port, "/kynes/js/a.js", { headers }).catch(() => null);
+    for (let i = 0; i < 200 && s.proxy.open() < open; i += 1) await new Promise((done) => setTimeout(done, 10));
+  };
+  const { headers } = s.as("owner");
+  await hang(headers, 1);
+  assert.equal((await request(s.port, "/kynes/js/b.js", { headers })).status, 429);
+  await hang(s.as("owner").headers, 2);
+  assert.equal((await request(s.port, "/kynes/js/c.js", s.as("owner"))).status, 429, "the total");
+});
+
+test("streams have a total limit of their own, and leave the places of short requests alone", async (t) => {
+  const s = await setup(t, { maxStreams: 2, maxOpen: 1 });
+  const { headers } = s.as("owner");
   await openStream(s.port, headers);
-  const third = await request(s.port, "/kynes/", { headers });
-  assert.equal(third.status, 429);
-  assert.equal(third.headers["retry-after"], "5");
-  assert.equal((await request(s.port, "/kynes/", s.as("owner"))).status, 200, "another session is not affected");
-  first.abort();
-  for (let i = 0; i < 100 && s.proxy.open() > 1; i += 1) await new Promise((done) => setTimeout(done, 20));
+  await openStream(s.port, s.as("owner").headers);
+  assert.equal((await openStream(s.port, s.as("owner").headers)).status, 429);
   assert.equal((await request(s.port, "/kynes/", { headers })).status, 200);
 });
 
+test("a stream that goes quiet is ended", async (t) => {
+  const s = await setup(t, { idleTimeoutMs: 60 });
+  const stream = await openStream(s.port, s.as("owner").headers);
+  await stream.closed;
+  assert.equal(s.proxy.open(), 0);
+});
+
+test("open streams are limited per session, and the place is given back", async (t) => {
+  const s = await setup(t, { maxStreamsPerSession: 2 });
+  const { headers } = s.as("owner");
+  const first = await openStream(s.port, headers);
+  await openStream(s.port, headers);
+  const third = await request(s.port, "/kynes/api/map/stream?map=HaggaBasin", { headers });
+  assert.equal(third.status, 429);
+  assert.equal(third.headers["retry-after"], "5");
+  assert.equal((await openStream(s.port, s.as("owner").headers)).status, 200, "another session is not affected");
+  first.abort();
+  for (let i = 0; i < 100 && s.proxy.open() > 2; i += 1) await new Promise((done) => setTimeout(done, 20));
+  assert.equal((await openStream(s.port, headers)).status, 200);
+});
+
 test("a map that is down, or never answers, is a plain error that names no address", async (t) => {
-  const s = await setup(t, { port: await getFreePort() });
+  let forgotten = 0;
+  const deadPort = await getFreePort();
+  const s = await setup(t, { locate: async () => ({ host: "127.0.0.1", port: deadPort }), forget: () => { forgotten += 1; } });
   const down = await request(s.port, "/kynes/", s.as("owner"));
   assert.equal(down.status, 503);
+  assert.equal(forgotten, 1, "the address is looked up again");
   assert.doesNotMatch(down.body, /127\.0\.0\.1|ECONNREFUSED/);
   const slow = await setup(t, { answer: () => {}, headersTimeoutMs: 50 });
   assert.equal((await request(slow.port, "/kynes/", slow.as("owner"))).status, 503);
   assert.equal(slow.proxy.open(), 0);
 });
 
-test("the real Console: off it answers 404 and says so; on it asks for a login, then shows the map", async () => {
-  const asked = [];
-  const map = http.createServer((req, res) => { asked.push(req.url); res.writeHead(200, MAP_HEADERS); res.end("map page"); });
-  const mapPort = await getFreePort();
-  await listenOn(map, mapPort);
-  const children = [];
+// The real Console with a stand-in `docker` command and a stand-in map at the address that command gives. Port 3102 is the
+// map's own and fixed, so every run takes a loopback address of its own.
+async function realConsole(t) {
+  const part = () => 2 + Math.floor(Math.random() * 250);
+  const host = `127.${part()}.${part()}.${part()}`;
+  const seen = [];
+  const map = http.createServer((req, res) => {
+    seen.push({ url: req.url, headers: req.headers });
+    res.writeHead(200, MAP_HEADERS);
+    if (req.url.startsWith("/kynes/api/map/stream")) res.write("data: {}\n\n");
+    else res.end("map page");
+  });
+  await new Promise((done, failed) => { map.once("error", failed); map.listen(3102, host, done); });
+  t.after(() => close(map));
+  const dir = mkdtempSync(join(tmpdir(), "kynes-map-"));
+  for (const name of ["bin", "runtime/generated", "runtime/secrets"]) mkdirSync(join(dir, name), { recursive: true });
+  const inspect = (more = {}) => writeFileSync(join(dir, "inspect.json"), JSON.stringify({ ...INSPECTED, networks: { "dune-kynes-map": { IPAddress: host } }, ...more }));
+  inspect();
+  writeFileSync(join(dir, "bin/docker"), `#!/bin/sh\ncase "$*" in "inspect "*dune-kynes-map) cat "${join(dir, "inspect.json")}" ;; *) exit 1 ;; esac\n`);
+  chmodSync(join(dir, "bin/docker"), 0o755);
+  // Sessions the Console finds on disk when it starts, as after a restart.
+  const sessionSecret = randomBytes(48).toString("base64url");
+  writeFileSync(join(dir, "runtime/secrets/admin-web-session-secret.txt"), sessionSecret, { mode: 0o600 });
+  const auth = createAuth({ sessionSecret, adminPassword: "correct-horse", adminPasswordEnvManaged: true, authDisabled: false, sessionStoreFile: join(dir, "runtime/generated/sessions.json") });
+  const as = (tier) => ({ headers: { cookie: `asc_session=${encodeURIComponent(auth.makeSession({ tier, userId: "1" }).cookie)}` } });
   const boot = async (env) => {
     const port = await getFreePort();
-    const { child } = startConsole(port, mkdtempSync(join(tmpdir(), "kynes-map-")), { ADMIN_PASSWORD: "correct-horse", DUNE_KYNES_MAP_PORT: String(mapPort), ...env });
-    children.push(child);
+    const { child } = startConsole(port, dir, { ADMIN_PASSWORD: "correct-horse", PATH: `${join(dir, "bin")}:${process.env.PATH}`, DUNE_KYNES_IMAGE: "registry.example/kynes", DUNE_KYNES_IMAGE_SHA256: DIGEST, ...env });
+    t.after(() => stopProcess(child));
     await waitForHealth(port);
     return port;
   };
-  const flag = async (port) => (await (await api(port, "/api/auth/state", { method: "GET" })).json()).config.kynesMap;
-  try {
-    const off = await boot({ DUNE_KYNES_MAP: "" });
-    assert.equal(await flag(off), false);
-    const offLogin = await login(off, { password: "correct-horse" });
-    assert.equal((await request(off, "/kynes/", { headers: { cookie: `asc_session=${offLogin.cookie}` } })).status, 404);
+  return { dir, seen, inspect, as, boot };
+}
+const linux = { skip: process.platform === "linux" ? false : "needs all of 127.0.0.0/8" };
+const stateFlag = async (port) => (await (await api(port, "/api/auth/state", { method: "GET" })).json()).config.kynesMap;
 
-    const on = await boot({ DUNE_KYNES_MAP: "1" });
-    assert.equal(await flag(on), true);
-    assert.equal((await request(on, "/kynes/")).status, 401);
-    const signedIn = await login(on, { password: "correct-horse" });
-    const headers = { cookie: `asc_session=${signedIn.cookie}` };
-    const page = await request(on, "/kynes/", { headers });
-    assert.equal(page.status, 200);
-    assert.equal(page.body, "map page");
-    assert.deepEqual(asked, ["/kynes/"]);
-    assert.equal(page.headers["x-frame-options"], "SAMEORIGIN");
-    // The Console's own page still refuses to be framed.
-    assert.match((await request(on, "/", { headers })).headers["content-security-policy"], /frame-ancestors 'none'/);
-  } finally {
-    for (const child of children) await stopProcess(child);
-    await close(map);
-  }
+test("the real Console, off: 404, and the state says so", linux, async (t) => {
+  const c = await realConsole(t);
+  const owner = c.as("owner");
+  const port = await c.boot({ DUNE_KYNES_MAP: "" });
+  assert.equal(await stateFlag(port), false);
+  assert.equal((await request(port, "/kynes/", owner)).status, 404);
+  assert.equal(c.seen.length, 0);
+});
+
+test("the real Console, on: asks for a login, shows the map, and signing out ends the stream", linux, async (t) => {
+  const c = await realConsole(t);
+  const port = await c.boot({ DUNE_KYNES_MAP: "1" });
+  assert.equal(await stateFlag(port), true);
+  assert.equal((await request(port, "/kynes/")).status, 401);
+  const { cookie, csrf } = await login(port, { password: "correct-horse" });
+  const headers = { cookie: `asc_session=${cookie}` };
+  const page = await request(port, "/kynes/", { headers });
+  assert.equal(page.status, 200);
+  assert.equal(page.body, "map page");
+  assert.equal(page.headers["x-frame-options"], "SAMEORIGIN");
+  assert.equal(c.seen[0].headers["x-dune-map-client"], "127.0.0.1");
+  assert.equal(c.seen[0].headers.cookie, undefined);
+  // The Console's own page still refuses to be framed.
+  assert.match((await request(port, "/", { headers })).headers["content-security-policy"], /frame-ancestors 'none'/);
+  const stream = await openStream(port, headers);
+  assert.equal(stream.status, 200);
+  assert.equal((await api(port, "/api/auth/logout", { cookie, csrf, body: {} })).status, 200);
+  await stream.closed;
+  assert.equal((await request(port, "/kynes/", { headers })).status, 401);
+});
+
+test("the real Console, on: another image in the map's place is not shown", linux, async (t) => {
+  const c = await realConsole(t);
+  c.inspect({ image: `registry.example/kynes@sha256:${"cd".repeat(32)}` });
+  const owner = c.as("owner");
+  const port = await c.boot({ DUNE_KYNES_MAP: "1" });
+  assert.equal((await request(port, "/kynes/", owner)).status, 503);
+  assert.equal(c.seen.length, 0);
+});
+
+test("the real Console asks the saved policy: a moderator without maps:read is refused, and so is a player", linux, async (t) => {
+  const c = await realConsole(t);
+  const moderator = c.as("moderator"), player = c.as("player");
+  const before = await c.boot({ DUNE_KYNES_MAP: "1" });
+  assert.equal((await request(before, "/kynes/", moderator)).status, 200);
+  assert.equal((await request(before, "/kynes/", player)).status, 403);
+  const policies = structuredClone(getAllPolicies());
+  policies.moderator.statements.push({ Effect: "Deny", Action: ["maps:read"] });
+  writeFileSync(join(c.dir, "runtime/generated/iam-policies.json"), JSON.stringify(policies));
+  const after = await c.boot({ DUNE_KYNES_MAP: "1" });
+  assert.equal((await request(after, "/kynes/", moderator)).status, 403);
+});
+
+test("an upgrade is not passed on, and an absolute-form address does not open the map", async (t) => {
+  const s = await setup(t);
+  const { headers } = s.as("owner");
+  const raw = (text) => new Promise((resolve, reject) => {
+    let got = "";
+    const socket = net.connect(s.port, "127.0.0.1", () => socket.write(text));
+    socket.on("data", (chunk) => { got += chunk; });
+    socket.on("close", () => resolve(got));
+    socket.on("error", reject);
+  });
+  const upgraded = await raw(`GET /kynes/ HTTP/1.1\r\nHost: x\r\nCookie: ${headers.cookie}\r\nConnection: Upgrade, close\r\nUpgrade: websocket\r\nSec-WebSocket-Key: eA==\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+  assert.doesNotMatch(upgraded, /^HTTP\/1\.1 101/);
+  for (const one of s.seen) assert.equal(one.headers.upgrade, undefined);
+  const before = s.seen.length;
+  const absolute = await raw(`GET http://evil.example/kynes/ HTTP/1.1\r\nHost: evil.example\r\nCookie: ${headers.cookie}\r\nConnection: close\r\n\r\n`);
+  assert.match(absolute, /^HTTP\/1\.1 299/, "not taken as a path of the map");
+  assert.equal(s.seen.length, before);
 });
 
 nodeTest("the settings reach the container and are off as shipped", () => {
   const read = (name) => readFileSync(new URL(`../../../${name}`, import.meta.url), "utf8");
   assert.match(read("docker-compose.web.yml"), /^\s+DUNE_KYNES_MAP: "\$\{DUNE_KYNES_MAP:-0\}"$/m);
-  assert.match(read("docker-compose.web.yml"), /^\s+DUNE_KYNES_MAP_PORT: "\$\{DUNE_KYNES_MAP_PORT:-\}"$/m);
+  for (const name of ["DUNE_KYNES_IMAGE", "DUNE_KYNES_IMAGE_SHA256"]) assert.ok(read("docker-compose.web.yml").includes(`      ${name}: "\${${name}:-}"`), name);
   assert.match(read(".env.example"), /^DUNE_KYNES_MAP=0$/m);
 });

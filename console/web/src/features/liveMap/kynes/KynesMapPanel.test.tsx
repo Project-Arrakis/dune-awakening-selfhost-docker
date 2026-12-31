@@ -173,10 +173,118 @@ it("ends the pick when the map ends it, and when the copy changes", async () => 
 it("teleports an online player to a marker, at the marker's height", async () => {
   await open();
   fromMap({ type: "select", layer: "bases", id: "4" });
+  expect(screen.getByText("Teleport Player Here")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Player to teleport here"), { target: { value: "player:8" } });
   fireEvent.click(screen.getByText("Teleport Player Here"));
   await waitFor(() => expect(liveMapApi.teleportPlayer).toHaveBeenCalledExactlyOnceWith({ playerId: "act-8", x: 40, y: 50, z: 60, yaw: 0, partitionId: 3, online: true }));
   fireEvent.click(screen.getByText("Open in Bases"));
   expect(props.onOpenBase).toHaveBeenCalledWith("4");
+});
+
+it("a chosen player who leaves is not replaced by another", async () => {
+  const rows = [...ROWS, { ...ROWS[1], id: 9, name: "Gurney", action_player_id: "act-9" }];
+  const reads = (now: unknown[]) => vi.mocked(api).mockImplementation((async (path: string) => (path.startsWith("/kynes/") ? { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] } : { rows: now, overlays: {} })) as typeof api);
+  reads(rows);
+  await open();
+  fromMap({ type: "select", layer: "bases", id: "4" });
+  const choice = () => screen.getByLabelText("Player to teleport here") as HTMLSelectElement;
+  fireEvent.change(choice(), { target: { value: "player:9" } });
+  expect(screen.getByText("Teleport Player Here")).toBeEnabled();
+  reads(ROWS);
+  fireEvent.click(screen.getByText("Auto-Refresh"));
+  await waitFor(() => expect(choice().value).toBe(""));
+  expect(screen.getByText("Teleport Player Here")).toBeDisabled();
+  // Back again: still nobody until the admin chooses.
+  reads(rows);
+  fireEvent.click(screen.getByText("Auto-Refresh"));
+  await screen.findByText("Gurney");
+  expect(choice().value).toBe("");
+});
+
+it("another selection during a pick ends it, says so, and moves nobody", async () => {
+  await open();
+  const start = () => { fromMap({ type: "select", layer: "players-offline", id: "7" }); fireEvent.click(screen.getByText("Teleport")); };
+  const others = [
+    () => fromMap({ type: "select", layer: "players-online", id: "8" }),
+    () => fromMap({ type: "select", layer: "bases", id: "4" }),
+    () => { fireEvent.change(screen.getByRole("searchbox"), { target: { value: "stilgar" } }); fireEvent.click(screen.getAllByText(/Stilgar · player/)[0]); }
+  ];
+  for (const other of others) {
+    start();
+    other();
+    expect(screen.getByText(/move of Chani was cancelled/)).toBeInTheDocument();
+    expect(sent.filter((message) => message.type === "pick").at(-1)).toMatchObject({ on: false });
+    fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 1, y: 1 });
+  }
+  expect(props.confirmAction).not.toHaveBeenCalled();
+});
+
+it("selecting the same player again keeps the pick", async () => {
+  await open();
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  fireEvent.click(screen.getByText("Teleport"));
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 1, y: 1 });
+  await waitFor(() => expect(props.confirmAction).toHaveBeenCalledTimes(1));
+});
+
+it("two points in one go ask once", async () => {
+  await open();
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  fireEvent.click(screen.getByText("Teleport"));
+  act(() => {
+    for (const x of [1, 2]) window.dispatchEvent(new MessageEvent("message", { data: { kynes: 1, type: "point", map: "HaggaBasin", partition: 3, x, y: 1 }, origin: window.location.origin, source: frame().contentWindow }));
+  });
+  await screen.findByText("Respawn Location Saved");
+  expect(props.confirmAction).toHaveBeenCalledTimes(1);
+});
+
+it("a pick the map refuses ends with the reason", async () => {
+  await open();
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  for (const [reason, text] of [["map", /cannot pick a place on this chart/], ["partition", /does not know which copy/]] as const) {
+    fireEvent.click(screen.getByText("Teleport"));
+    fromMap({ type: "refused", reason });
+    fromMap({ type: "pick", on: false });
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/Click the place/)).toBeNull();
+  }
+});
+
+it("Escape on the page ends the pick", async () => {
+  await open();
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(sent.at(-1)).toEqual({ kynes: 1, type: "pick", on: false });
+});
+
+it("shows why the map refused the markers", async () => {
+  await open();
+  fromMap({ type: "refused", reason: "too-many-points" });
+  expect(screen.getByText("too-many-points")).toBeInTheDocument();
+});
+
+it("tries again after a failed first read, of each of the three reads", async () => {
+  vi.useFakeTimers();
+  try {
+    const failed = new Set<string>();
+    const once = (name: string) => { if (!failed.has(name)) { failed.add(name); throw new Error("busy"); } };
+    vi.mocked(api).mockImplementation((async (path: string) => { once(path); return path.startsWith("/kynes/") ? { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] } : { rows: ROWS, overlays: {} }; }) as typeof api);
+    const world = { maps: { HaggaBasin: HAGGA }, partitions: [] };
+    vi.mocked(liveMapApi.markers).mockRejectedValueOnce(new Error("busy")).mockResolvedValue(world as never);
+    render(<LiveMapEntry {...props} />);
+    vi.spyOn(frame().contentWindow!, "postMessage").mockImplementation(((message: Sent) => { sent.push(message); }) as typeof window.postMessage);
+    // Off, so that only a retry can bring the markers.
+    fireEvent.click(screen.getByText("Auto-Refresh"));
+    fromMap({ type: "ready" });
+    fromMap({ type: "view", map: "HaggaBasin", partition: 3 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(failed.size).toBe(2);
+    expect(layersSent().at(-1)!.layers).not.toEqual([]);
+    // Each outage is reported once.
+    expect(props.onError).toHaveBeenCalledTimes(3);
+  } finally { vi.useRealTimers(); }
 });
 
 it("finds a marker by its owner and shows it on the map", async () => {
