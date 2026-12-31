@@ -155,7 +155,8 @@ CVE-2026-77214 exp:2027-01-07  # libexpat1 -- XML_ParseBuffer heap over-read; no
 # over console, runtime/scripts, Dockerfiles returns nothing, and the image only runs `apt-get install` of binary
 # packages from the Debian archive. Not checked: anything an operator runs by hand inside the container. Short
 # expiry on purpose (14 days, not the 2027-01-07 re-triage date): remove the line when Debian publishes a fixed dpkg.
-CVE-2026-91094 exp:2026-12-29  # dpkg -- dpkg-source quilt directory traversal; not reachable here; no fix in Debian
+# Extended by the owner on 2026-12-30 to 2027-01-07 (#1869): the 14 days had passed and there is still no fix.
+CVE-2026-91094 exp:2027-01-07  # dpkg -- dpkg-source quilt directory traversal; not reachable here; no fix in Debian
 
 # Added 2026-10-09 (found on PR #1194, unrelated to its diff: advisories published after main's last green run).
 # Each was checked for a fix first. All expire 2027-01-07, the date of the standing re-triage in #1180.
@@ -378,7 +379,7 @@ CVE-2026-120144 exp:2027-01-07  # postgresql type-cache invalidation (PG18 only)
 # The four entries below are renewed because no fix is available for the Console image; each new date is
 # 2026-12-19, so one re-triage covers them and the python entry at the end of this file. The reasons,
 # triage notes and the impact statement of the 2026-11-27 block are unchanged; only the facts below were
-# re-checked.
+# re-checked. The sqlite and expat entries were renewed again on 2026-12-30, to 2027-01-07 (#1869).
 
 # --- Renewed 2026-11-27, after the 2026-11-25 expiry -------------------------
 # Accepted by the owner on 2026-11-27 until 2026-12-08; renewed to 2026-12-19 on 2026-12-05 (see the
@@ -399,8 +400,8 @@ CVE-2026-120144 exp:2027-01-07  # postgresql type-cache invalidation (PG18 only)
 # liblastlog2, and anything an operator runs by hand inside the container.
 # Re-check 2026-12-05: tracker still lists trixie 3.46.1-7+deb13u2 vulnerable, <no-dsa> (Minor issue);
 # fixed only in forky and sid (3.54.1-2).
-CVE-2026-119374 exp:2026-12-19  # libsqlite3-0 -- FTS5 secure-delete heap overflow; no trixie fix (re-checked 2026-12-05)
-CVE-2026-119379 exp:2026-12-19  # libsqlite3-0 -- session changeset_apply heap overflow; no trixie fix (re-checked 2026-12-05)
+CVE-2026-119374 exp:2027-01-07  # libsqlite3-0 -- FTS5 secure-delete heap overflow; no trixie fix (re-checked 2026-12-05)
+CVE-2026-119379 exp:2027-01-07  # libsqlite3-0 -- session changeset_apply heap overflow; no trixie fix (re-checked 2026-12-05)
 
 # libexpat1 2.9.0-1~deb13u1. Debian tracker 2026-11-27: trixie and trixie-security vulnerable, <no-dsa>
 # (Minor issue); fixed in forky (2.10.0). CPU denial of service while parsing XML with nested entities.
@@ -409,7 +410,7 @@ CVE-2026-119379 exp:2026-12-19  # libsqlite3-0 -- session changeset_apply heap o
 # use (Python 3.13.5) never loads pyexpat. The one DOMParser call is browser-side HTML parsing.
 # Re-check 2026-12-05: tracker still lists trixie and trixie-security 2.9.0-1~deb13u1 vulnerable,
 # <no-dsa> (Minor issue); fixed only in forky and sid (2.11.0-2).
-CVE-2026-115506 exp:2026-12-19  # libexpat1 -- entity amplification detected too late (DoS); no trixie fix (re-checked 2026-12-05)
+CVE-2026-115506 exp:2027-01-07  # libexpat1 -- entity amplification detected too late (DoS); no trixie fix (re-checked 2026-12-05)
 
 # CVE-2026-115791, Python 3.13.5-2+deb13u5 from Debian trixie, reported in four packages of the image
 # (python3.13, python3.13-minimal, libpython3.13-minimal, libpython3.13-stdlib). Trivy 2026-12-06:
@@ -435,3 +436,32 @@ CVE-2026-115791 exp:2026-12-19  # python3.13 and libpython3.13 -- tarfile/zipfil
 # anything an operator configures by hand inside the container. Re-check on the next base-image bump
 # or apt layer rebuild, and remove these lines when trixie-security publishes a fixed krb5.
 CVE-2026-137717 exp:2027-01-07  # libkrb5-3, libgssapi-krb5-2, libk5crypto3, libkrb5support0 -- KDC DoS; no trixie fix (triaged 2026-12-16)
+
+# --- Triaged 2026-12-30 (#1869) -------------------------------------------------
+# Accepted by the owner on 2026-12-30 until 2027-01-07 (the standing re-triage, #1180). Trivy reports each as
+# `affected` with no fixed version, and the Debian tracker (2026-12-30) lists each as open in trixie.
+# Impact if one were exploited: the Console container holds the host Docker socket and uses host networking,
+# so treat code running inside it as control of the host.
+# Not checked for any of them: a built image, and anything an operator runs by hand inside the container.
+#
+# Renewed by the same decision, on their own lines in this file (notes unchanged, still no trixie fix):
+# CVE-2026-119374 and CVE-2026-119379 (libsqlite3-0), CVE-2026-115506 (libexpat1), CVE-2026-91094 (dpkg).
+#
+# libsqlite3-0 3.46.1-7+deb13u2, heap overflows in FTS5 (full-text search). They need a crafted database, or SQL
+# from an attacker, that uses FTS5. No file in the repository names fts5; the one SQLite user among its scripts,
+# runtime/scripts/director-log-cache.py, makes its own cache and is started by autoscaler.sh.
+CVE-2026-154739 exp:2027-01-07  # libsqlite3-0 -- FTS5 NEAR query heap overflow; no trixie fix
+CVE-2026-154740 exp:2027-01-07  # libsqlite3-0 -- FTS5 fts5MergePrefixLists() heap overflow; no trixie fix
+CVE-2026-159452 exp:2027-01-07  # libsqlite3-0 -- FTS5 fts5PoslistFilterCallback() heap overflow; no trixie fix
+#
+# krb5 1.21.3-5+deb13u2 (libkrb5-3, libgssapi-krb5-2, libk5crypto3, libkrb5support0). The first needs a Kerberos
+# realm that trusts an attacker's realm and rule-based auth_to_local settings; the second is in the KDC and
+# kadmind. Nothing in the repository's code, scripts or compose files sets a Kerberos or GSSAPI option.
+# psql's own default (gssencmode=prefer) may look for a Kerberos ticket when it connects; that is the client side,
+# which neither finding is in.
+CVE-2026-144713 exp:2027-01-07  # krb5 libraries -- auth_to_local rule matches another realm; no trixie fix
+CVE-2026-144715 exp:2027-01-07  # krb5 libraries -- KDC/kadmind memory corruption, oversized key; no trixie fix
+#
+# glibc 2.41-12+deb13u6 (libc6, libc-bin). Overflow when text is converted in a locale that uses the CP1255
+# (Hebrew Windows) character set. No file in the repository names that character set or sets such a locale.
+CVE-2026-146838 exp:2027-01-07  # libc6/libc-bin -- CP1255 wcrtomb overflow; no trixie fix

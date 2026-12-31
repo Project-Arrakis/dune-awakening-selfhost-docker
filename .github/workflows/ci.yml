@@ -45,7 +45,14 @@ jobs:
         working-directory: console/web
 
   api-tests:
+    # Four runners side by side, each with a PostgreSQL of its own. The Release
+    # gate reads the result of the whole matrix: one failed shard fails it.
+    name: api-tests (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     services:
       postgres:
         # Service containers start before steps, so select the verified mirror here.
@@ -73,12 +80,13 @@ jobs:
         working-directory: console/api
       - name: Run console API tests
         # Several integration suites create and remove isolated PostgreSQL
-        # databases. Keep test files serial in CI so one suite cannot terminate
-        # another suite's connection during database cleanup.
-        run: node --test --test-concurrency=1 test/*.test.js
+        # databases. Keep test files serial within a shard so one suite cannot
+        # terminate another suite's connection during database cleanup.
+        run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/${{ strategy.job-total }} test/*.test.js
         working-directory: console/api
 
       - name: Test addon companion uninstall against Docker and PostgreSQL
+        if: matrix.shard == 1
         run: |
           bash ../../.github/ci-images.sh alpine:3.22
           DUNE_ADDON_UNINSTALL_DOCKER_TEST=1 node --test test/addonUninstall.integration.test.js
