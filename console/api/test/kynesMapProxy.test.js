@@ -399,7 +399,7 @@ test("a stream counts as one however its address is written", async (t) => {
   for (const path of ["/kynes/api/map/stream", "/kynes/api/map/stream/", "/kynes/api/map/Stream?map=x", "/kynes/API/Map/STREAM/?map=x"]) {
     assert.equal((await request(s.port, path, { headers })).status, 429, path);
   }
-  assert.equal((await request(s.port, "/kynes/api/map/streams", { headers })).status, 200);
+  assert.equal((await request(s.port, "/kynes/api/map/config", { headers })).status, 200);
 });
 
 test("a stream that goes quiet is ended", async (t) => {
