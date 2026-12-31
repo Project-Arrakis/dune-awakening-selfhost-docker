@@ -82,7 +82,7 @@ jobs:
         # Several integration suites create and remove isolated PostgreSQL
         # databases. Keep test files serial within a shard so one suite cannot
         # terminate another suite's connection during database cleanup.
-        run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/4 test/*.test.js
+        run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/${{ strategy.job-total }} test/*.test.js
         working-directory: console/api
 
       - name: Test addon companion uninstall against Docker and PostgreSQL
