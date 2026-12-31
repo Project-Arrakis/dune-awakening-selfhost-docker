@@ -115,6 +115,8 @@ const server = http.createServer((req, res) => {
     let body = { ok: true, stdout: '', rows: [], items: [], keys: [], areas: [], addons: [], players: [], pending: [], byTarget: [], tasks: [] };
     if (url.pathname === '/api/auth/state') body = { authenticated: true, csrfToken: 'perf', config: { version: '1.4.59' } };
     if (url.pathname === '/api/setup/state') body = { files: { complete: true }, config: {} };
+    // Without a signed-in user the sidebar has no entries to click.
+    if (url.pathname === '/api/auth/me') body = { user: { id: '1', username: 'example', tier: 'owner', guildId: '' }, allowedActions: ['guilds:read', 'maps:read', 'setup:read'] };
     if (url.pathname === '/api/i18n/languages') body = { languages: [{ code: 'EN', name: 'English', nativeName: 'English' }], totalSourceStrings: 1 };
     if (url.pathname === '/api/maps/combat-state') body = { partitions: [] };
     if (url.pathname === '/api/server/performance') {
