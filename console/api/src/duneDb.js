@@ -4310,7 +4310,7 @@ const LIVE_MAP_CONFIGS = {
     key: "DeepDesert",
     label: "The Deep Desert",
     actorMap: "DeepDesert",
-    image: "/images/maps/deep-desert.png",
+    image: "/images/maps/deep-desert.webp",
     width: 4096,
     height: 4096,
     // The rect is the in-game sector grid (see liveMapSector.js), squared up: the

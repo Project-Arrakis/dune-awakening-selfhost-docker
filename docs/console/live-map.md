@@ -470,7 +470,7 @@ current cycle selected, not from a picture. The game ships no terrain texture fo
 it: its in-game map is a mesh diorama. The sand is a height field built from the
 map's landscape tiles, and the rock is the map's own meshes. The view is top-down
 by default and can be [tilted and turned](#tilt-and-rotation). The flat
-`images/maps/deep-desert.png` stays as the [fallback](#when-it-falls-back).
+`images/maps/deep-desert.webp` stays as the [fallback](#when-it-falls-back).
 
 ### How it fits together
 
@@ -754,7 +754,7 @@ the game's paks and a local Oodle DLL, so it cannot run in CI.
 ### When it falls back
 
 The rendered terrain is an upgrade over the flat image, never a replacement.
-Every case below shows `deep-desert.png` instead, with no error state and no loss
+Every case below shows `deep-desert.webp` instead, with no error state and no loss
 of markers, teleport, pan or zoom. Which case applied is shown as **Terrain**
 beside the Coriolis readout.
 

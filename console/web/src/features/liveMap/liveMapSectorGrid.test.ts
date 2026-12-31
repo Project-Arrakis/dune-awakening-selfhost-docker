@@ -6,7 +6,7 @@ import { projectToScreen, screenToWorldAtZ } from "./terrain/terrainCamera";
 
 const DEEP_DESERT: LiveMapConfig = {
   key: "DeepDesert", label: "The Deep Desert", actorMap: "DeepDesert",
-  image: "/images/maps/deep-desert.png", width: 4096, height: 4096,
+  image: "/images/maps/deep-desert.webp", width: 4096, height: 4096,
   minX: -1268450, maxX: 1158400, minY: -1261434, maxY: 1165416,
   flipY: false, defaultPartitionId: 8
 };
