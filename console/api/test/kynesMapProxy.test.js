@@ -307,7 +307,8 @@ test("a map that is down, or never answers, is a plain error that names no addre
 });
 
 test("the real Console: off it answers 404 and says so; on it asks for a login, then shows the map", async () => {
-  const map = http.createServer((req, res) => { res.writeHead(200, MAP_HEADERS); res.end(`map ${req.url}`); });
+  const asked = [];
+  const map = http.createServer((req, res) => { asked.push(req.url); res.writeHead(200, MAP_HEADERS); res.end("map page"); });
   const mapPort = await getFreePort();
   await listenOn(map, mapPort);
   const children = [];
@@ -332,7 +333,8 @@ test("the real Console: off it answers 404 and says so; on it asks for a login, 
     const headers = { cookie: `asc_session=${signedIn.cookie}` };
     const page = await request(on, "/kynes/", { headers });
     assert.equal(page.status, 200);
-    assert.equal(page.body, "map /kynes/");
+    assert.equal(page.body, "map page");
+    assert.deepEqual(asked, ["/kynes/"]);
     assert.equal(page.headers["x-frame-options"], "SAMEORIGIN");
     // The Console's own page still refuses to be framed.
     assert.match((await request(on, "/", { headers })).headers["content-security-policy"], /frame-ancestors 'none'/);
