@@ -19,6 +19,7 @@ export type KynesMapPanelProps = {
 };
 type World = { maps: Record<string, LiveMapConfig>; partitions: LiveMapPartition[] };
 type Result = { status: "running" | "succeeded" | "failed"; title: string; message?: string };
+type ArmedPick = { key: string; name: string };
 type Read = { map: string; partition: number; rows: LiveMapMarker[]; readAt: number };
 
 const POLL_MS = 5000;
@@ -27,9 +28,30 @@ const READY_MS = 15000;
 // The height the current map uses for a picked place: the game drops the player to the ground.
 const PICK_HEIGHT = 5000;
 const MAX_RESULTS = 50;
+// How long a refusal of the map stays on the page: longer than a read, so one that repeats stays.
+const REFUSED_MS = 15000;
+const retryMs = (failures: number) => Math.min(60_000, 2000 * 2 ** Math.min(failures, 6));
 
 const keyOf = (row: LiveMapMarker) => `${row.type}:${row.id}`;
 const playerIdOf = (row: LiveMapMarker) => String(firstDefined(row.action_player_id, row.fls_id, row.funcom_id, row.account_id, row.id) || "");
+
+// Runs a read until it works once, waiting longer after each failure. Only the first failure is reported. Returns the stop.
+function readUntilDone<T>(read: () => Promise<T>, done: (answer: T) => void, failed: (error: unknown) => void) {
+  let live = true;
+  let timer = 0;
+  const attempt = async (failures: number) => {
+    try {
+      const answer = await read();
+      if (live) done(answer);
+    } catch (error) {
+      if (!live) return;
+      if (failures === 0) failed(error);
+      timer = window.setTimeout(() => void attempt(failures + 1), retryMs(failures));
+    }
+  };
+  void attempt(0);
+  return () => { live = false; window.clearTimeout(timer); };
+}
 
 export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnicalDetails, onOpenBase, onOpenVehicle, onShowCurrentMap }: KynesMapPanelProps & { onShowCurrentMap: () => void }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
@@ -51,7 +73,12 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
   const [readFailed, setReadFailed] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedKey, setSelectedKey] = useState("");
-  const [picking, setPicking] = useState(false);
+  // The player a place is being picked for, from the press of Teleport on: a later selection never changes who is moved. The ref
+  // is what a message is checked against, so two points in one go cannot both count.
+  const [picking, setPicking] = useState<ArmedPick | null>(null);
+  const pickRef = useRef<ArmedPick | null>(null);
+  const [notice, setNotice] = useState("");
+  const [refused, setRefused] = useState<{ reason: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [destinationPlayer, setDestinationPlayer] = useState("");
   const [result, setResult] = useState<Result | null>(null);
@@ -74,6 +101,22 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
   const copyName = config ? `${config.label}, ${partitionRow?.name || `partition ${partition}`}` : "";
   const onlinePlayers = rows.filter((row) => row.type === "player" && isOnline(row));
 
+  function startPick(row: LiveMapMarker) {
+    pickRef.current = { key: keyOf(row), name: markerName(row) };
+    setPicking(pickRef.current);
+    setNotice("");
+  }
+  const endPick = useCallback((why = "") => {
+    if (!pickRef.current) return;
+    if (why) setNotice(`The move of ${pickRef.current.name} was cancelled: ${why}.`);
+    pickRef.current = null;
+    setPicking(null);
+  }, []);
+  function choose(key: string) {
+    if (key !== pickRef.current?.key) endPick(key ? "another marker was selected" : "the selection was closed");
+    setSelectedKey(key);
+  }
+
   // The handler is replaced on every render and read through a ref: the listener itself is added once, before the frame.
   const onMessage = useRef<(data: unknown) => void>(() => {});
   onMessage.current = (data) => {
@@ -83,21 +126,27 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
       setReadyCount((count) => count + 1);
       setLate(false);
       setCanPick(true);
-      setPicking(false);
+      endPick("the map was loaded again");
     } else if (message.type === "view") {
+      if (message.map !== view?.map || message.partition !== partition) endPick("the map shows another map or copy");
       setView((now) => (now && now.map === message.map && now.partition === message.partition ? now : { map: message.map, partition: message.partition }));
     } else if (message.type === "refused") {
-      if (message.reason === "type") { setCanPick(false); setPicking(false); }
+      if (message.reason === "type") { setCanPick(false); endPick("this map cannot pick a place"); return; }
+      if (pickRef.current && message.reason === "map") { endPick("the map cannot pick a place on this chart"); return; }
+      if (pickRef.current && message.reason === "partition") { endPick("the map does not know which copy it shows"); return; }
+      setRefused({ reason: message.reason });
       if (message.reason === "outside") setBoundsAsked(Math.floor(Date.now() / 30_000)); // at most one new question in 30 seconds
     } else if (message.type === "select") {
       const row = rows.find((candidate) => layerOf(candidate) === message.layer && String(candidate.id) === message.id);
-      if (row) setSelectedKey(keyOf(row));
+      if (row) choose(keyOf(row));
     } else if (message.type === "pick") {
-      setPicking(false);
-    } else if (picking && !busy && message.map === view?.map && message.partition === partition) {
+      endPick("it was ended on the map");
+    } else if (pickRef.current && !busy && message.map === view?.map && message.partition === partition) {
       // A point nobody asked for, or one of another copy, moves nobody.
-      setPicking(false);
-      if (selected?.type === "player") void teleport(selected, { x: message.x, y: message.y, z: PICK_HEIGHT }, "");
+      const { key } = pickRef.current;
+      const player = rows.find((row) => keyOf(row) === key);
+      endPick(player ? "" : "the player is no longer on the map shown");
+      if (player) void teleport(player, { x: message.x, y: message.y, z: PICK_HEIGHT }, "");
     }
   };
 
@@ -118,49 +167,66 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
   }, [ready]);
 
   // The Console's own maps: the teleport bounds and the partitions' names.
-  useEffect(() => {
-    let live = true;
-    liveMapApi.markers("", "", false)
-      .then((answer) => { if (live) setWorld({ maps: answer.maps || {}, partitions: answer.partitions || [] }); })
-      .catch((error) => { if (live) onError(friendlyInlineError(error)); });
-    return () => { live = false; };
-  }, [onError]);
+  useEffect(() => readUntilDone(
+    () => liveMapApi.markers("", "", false),
+    (answer) => setWorld({ maps: answer.maps || {}, partitions: answer.partitions || [] }),
+    (error) => onError(friendlyInlineError(error))
+  ), [onError]);
 
   // The bounds the map draws, from the map: they follow its picture, not the Console's.
   useEffect(() => {
     if (!ready) return undefined;
-    let live = true;
-    api<{ maps?: { key: string; bounds?: Bounds }[] }>(`${KYNES_URL}api/map/config`)
-      .then((answer) => { if (live) setBounds(Object.fromEntries((answer.maps || []).flatMap((map) => (map.bounds ? [[map.key, map.bounds]] : [])))); })
-      .catch((error) => { if (live) onError(friendlyInlineError(error)); });
-    return () => { live = false; };
+    return readUntilDone(
+      () => api<{ maps?: { key: string; bounds?: Bounds }[] }>(`${KYNES_URL}api/map/config`),
+      (answer) => setBounds(Object.fromEntries((answer.maps || []).flatMap((map) => (map.bounds ? [[map.key, map.bounds]] : [])))),
+      (error) => onError(friendlyInlineError(error))
+    );
   }, [ready, readyCount, boundsAsked, view?.map, onError]);
 
   // Another copy: what was picked or selected belongs to the old one.
-  useEffect(() => { setSelectedKey(""); setPicking(false); setReadFailed(false); }, [view]);
+  useEffect(() => { setSelectedKey(""); setDestinationPlayer(""); setReadFailed(false); setRefused(null); }, [view]);
 
-  // Reads the copy shown, and again every few seconds. With auto refresh off, one read per copy. A failed read (a 401 or 403
-  // too) takes everything off the map at once.
+  useEffect(() => {
+    if (!refused) return undefined;
+    const timer = window.setTimeout(() => setRefused(null), REFUSED_MS);
+    return () => window.clearTimeout(timer);
+  }, [refused]);
+
+  // The map hears Escape only while the keyboard is in its frame.
+  useEffect(() => {
+    if (!picking) return undefined;
+    const cancel = (event: KeyboardEvent) => { if (event.key === "Escape") endPick("Escape was pressed"); };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [picking, endPick]);
+
+  // Reads the copy shown, and again every few seconds. With auto refresh off, one read per copy that works. A failed read
+  // (a 401 or 403 too) takes everything off the map at once, and is tried again later and later.
   const actorMap = config?.actorMap || "";
   useEffect(() => {
     if (!ready || !actorMap || !partition) return undefined;
     let live = true;
     let timer = 0;
+    let failures = 0;
     const load = async () => {
+      let again = autoRefresh ? POLL_MS : 0;
       try {
         const answer = await api<{ rows: LiveMapMarker[]; overlays?: Record<string, string> }>(`/api/map/overlays?map=${encodeURIComponent(actorMap)}`);
         if (!live) return;
         setRead({ map: actorMap, partition, rows: answer.rows || [], readAt: Date.now() });
         setReasons(Object.values(answer.overlays || {}).filter(Boolean));
         setReadFailed(false);
+        failures = 0;
       } catch (error) {
         if (!live) return;
         clearLayers();
         setRead(null);
         setReadFailed(true);
-        onError(friendlyInlineError(error));
+        if (failures === 0) onError(friendlyInlineError(error));
+        again = Math.max(again, retryMs(failures));
+        failures += 1;
       }
-      if (live && autoRefresh) timer = window.setTimeout(load, POLL_MS);
+      if (live && again) timer = window.setTimeout(load, again);
     };
     void load();
     return () => { live = false; window.clearTimeout(timer); };
@@ -172,7 +238,7 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
   }, [ready, readyCount, view, partition, read, mapBounds, actorMap, layers, autoRefresh, send]);
 
   // Sent once when the map gets ready too, with nothing to end: a map that cannot pick answers it with "refused type".
-  useEffect(() => { if (ready) send({ type: "pick", on: picking }); }, [picking, ready, readyCount, send]);
+  useEffect(() => { if (ready) send({ type: "pick", on: picking !== null }); }, [picking, ready, readyCount, send]);
 
   async function teleport(player: LiveMapMarker, place: { x: number; y: number; z: number }, destination: string) {
     const playerId = playerIdOf(player);
@@ -219,14 +285,17 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
   }
 
   function select(row: LiveMapMarker) {
-    setSelectedKey(keyOf(row));
+    choose(keyOf(row));
     if (canPick) send({ type: "focus", layer: layerOf(row), id: String(row.id) });
   }
 
   const found = search.trim() ? rows.filter((row) => matchesSearch(row, search)) : [];
   const running = partitionRow?.ready !== false;
   const passengers = onlinePlayers.filter((row) => keyOf(row) !== selectedKey);
-  const passenger = passengers.find((row) => keyOf(row) === destinationPlayer) || passengers[0];
+  const passenger = passengers.find((row) => keyOf(row) === destinationPlayer) || null;
+  // Nobody is chosen for the admin: a chosen player who leaves is not replaced by the next one.
+  const passengerGone = destinationPlayer !== "" && !passenger;
+  useEffect(() => { if (passengerGone) setDestinationPlayer(""); }, [passengerGone]);
   const selectedHeight = typeof selected?.z === "number" ? selected.z : PICK_HEIGHT;
 
   return <section className="panel">
@@ -254,17 +323,20 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
       <div className="action-row">
         {selected.type === "base" && <button type="button" onClick={() => onOpenBase(String(selected.id))}>Open in Bases</button>}
         {selected.type === "vehicle" && <button type="button" onClick={() => onOpenVehicle(String(selected.id))}>Open in Vehicles</button>}
-        {selected.type === "player" && canPick && !picking && <button type="button" disabled={busy} onClick={() => setPicking(true)}>Teleport</button>}
-        {passenger && running && <>
-          <select aria-label="Player to teleport here" value={keyOf(passenger)} onChange={(event) => setDestinationPlayer(event.target.value)} data-no-translate>
-            {passengers.map((row) => <option key={keyOf(row)} value={keyOf(row)}>{markerName(row)}</option>)}
+        {selected.type === "player" && canPick && !picking && <button type="button" disabled={busy} onClick={() => startPick(selected)}>Teleport</button>}
+        {passengers.length > 0 && running && <>
+          <select aria-label="Player to teleport here" value={passenger ? keyOf(passenger) : ""} onChange={(event) => setDestinationPlayer(event.target.value)}>
+            <option value="">Choose a player</option>
+            {passengers.map((row) => <option key={keyOf(row)} value={keyOf(row)} data-no-translate>{markerName(row)}</option>)}
           </select>
-          <button type="button" disabled={busy} onClick={() => void teleport(passenger, { x: Number(selected.x), y: Number(selected.y), z: selectedHeight }, markerName(selected))}>Teleport Player Here</button>
+          <button type="button" disabled={busy || !passenger} onClick={() => passenger && void teleport(passenger, { x: Number(selected.x), y: Number(selected.y), z: selectedHeight }, markerName(selected))}>Teleport Player Here</button>
         </>}
-        <button type="button" onClick={() => { setSelectedKey(""); setPicking(false); }}>Close</button>
+        <button type="button" onClick={() => choose("")}>Close</button>
       </div>
-      {picking && <p role="status">Click the place on the map to move this player to. <button type="button" onClick={() => setPicking(false)}>Cancel</button></p>}
     </div>}
+    {picking && <p role="status">Click the place on the map to move this player to. <strong data-no-translate>{picking.name}</strong> <button type="button" onClick={() => endPick()}>Cancel</button></p>}
+    {notice && <p role="status" data-no-translate>{notice}</p>}
+    {refused && <p role="alert">The map did not accept what this page sent: <span data-no-translate>{refused.reason}</span></p>}
     {result && <div className={`result-panel home-task-result result-${result.status === "succeeded" ? "ok" : result.status === "failed" ? "fail" : "running"}`} aria-live="polite">
       <strong className={result.status === "running" ? "loading-dots" : ""}>{result.title}</strong>
       {result.message && <p>{result.message}</p>}

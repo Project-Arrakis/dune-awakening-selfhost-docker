@@ -127,7 +127,7 @@ Realtime Data position agent (host networking, serves `127.0.0.1:8796`,
 managed by `runtime/scripts/realtime-agent.sh` and Settings → API Keys; see
 [`docs/console/realtime.md`](../console/realtime.md)).
 `docker-compose.kynes-map.yml` runs `dune-kynes-map`, the optional Kynes map
-(its own bridge network, published on `127.0.0.1:3102`, image pinned by digest,
+(its own Docker network, no published port, image pinned by digest,
 managed by `runtime/scripts/kynes-map.sh`). The Console serves it to signed-in
 admins under `/kynes/`; see
 [`docs/console/kynes-map.md`](../console/kynes-map.md).

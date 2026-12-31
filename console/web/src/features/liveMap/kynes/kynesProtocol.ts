@@ -44,7 +44,7 @@ export function readKynesMessage(data: unknown): KynesMessage | null {
     case "view":
       if (!isText(message.map, MAX_TEXT) || (message.partition !== null && !isPartition(message.partition))) return null;
       return { type: "view", map: message.map, partition: message.partition as number | null };
-    case "refused": return isText(message.reason, MAX_TEXT) ? { type: "refused", reason: message.reason } : null;
+    case "refused": return typeof message.reason === "string" && /^[A-Za-z-]{1,40}$/.test(message.reason) ? { type: "refused", reason: message.reason } : null;
     case "select": return isText(message.layer, MAX_ID) && isText(message.id, MAX_ID) ? { type: "select", layer: message.layer, id: message.id } : null;
     case "point":
       if (!isText(message.map, MAX_TEXT) || !isPartition(message.partition) || !Number.isFinite(message.x) || !Number.isFinite(message.y)) return null;

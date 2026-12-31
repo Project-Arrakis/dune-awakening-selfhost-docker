@@ -13,14 +13,15 @@ services:
     restart: unless-stopped
     # The owner of the key file, set by kynes-map.sh, so the key can stay 0600.
     user: "${DUNE_KYNES_USER:-10001:10001}"
-    # Loopback of the host only: the map has no login. The Console's proxy asks for
-    # one and is the only way in.
-    ports:
-      - "127.0.0.1:${DUNE_KYNES_MAP_PORT:-3102}:3102"
+    # No published port: the map has no login, and a port on the host could be taken
+    # by another program while the container is down. The Console asks Docker for the
+    # container's own address, and its proxy asks for a login.
+    #
+    # Where the Console listens, worked out by kynes-map.sh from ADMIN_BIND_HOST.
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - "dune-console.internal:${DUNE_KYNES_CONSOLE_ADDRESS:-host-gateway}"
     environment:
-      KYNES_CONSOLE_URL: "${DUNE_KYNES_CONSOLE_URL:-http://host.docker.internal:${ADMIN_WEB_PORT:-${ADMIN_BIND_PORT:-8088}}}"
+      KYNES_CONSOLE_URL: "${DUNE_KYNES_CONSOLE_URL:-http://dune-console.internal:${ADMIN_WEB_PORT:-${ADMIN_BIND_PORT:-8088}}}"
       KYNES_API_KEY_FILE: /run/secrets/kynes_api_key
       KYNES_BASE_PATH: /kynes
       KYNES_FRAME_SELF: "1"
@@ -34,8 +35,8 @@ services:
       KYNES_STATIC_RATE: "3000"
     volumes:
       # The Console's own map pictures.
-      - ./console/web/public/images/maps:/assets:ro
-      - ./runtime/secrets/kynes-map-api-key.txt:/run/secrets/kynes_api_key:ro
+      - ./console/web/public/images/maps:/assets:ro,z
+      - ./runtime/secrets/kynes-map-api-key.txt:/run/secrets/kynes_api_key:ro,z
     read_only: true
     tmpfs:
       - /tmp
@@ -51,3 +52,7 @@ services:
       options:
         max-size: "${DUNE_DOCKER_LOG_MAX_SIZE:-10m}"
         max-file: "${DUNE_DOCKER_LOG_MAX_FILES:-3}"
+
+networks:
+  default:
+    name: dune-kynes-map

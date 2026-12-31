@@ -18,7 +18,9 @@ Map**): the 3D view of the Deep Desert and the table of locations are only there
 - **The image's digest.** Kynes publishes source, not images: build the image from a release tag, push it to a registry you
   control, and note the digest the push prints.
 - **A Console API key** with `maps:read` and `realtime:read`, saved as `runtime/secrets/kynes-map-api-key.txt`, mode `0600`,
-  owned by a user other than root. The map reads the public parts of the map with it.
+  owned by the owner of `runtime/secrets`. The map runs as that user and reads the public parts of the map with the key. An
+  installation of root's needs another owner for this one file, for example `chown 10001`: the map does not run as root.
+  A key of any other user is refused, because the system backup copies `runtime/secrets` whole and could not read it.
 
 ## Turning it on
 
@@ -30,34 +32,48 @@ Map**): the 3D view of the Deep Desert and the table of locations are only there
    ```
 
 2. `runtime/scripts/kynes-map.sh enable`. It refuses a tag, a digest that is not one, and a missing key. It waits for the
-   container's health check.
+   container's health check, then asks the Console for its health from inside the container. When either fails it says why and
+   removes the container.
 3. In `.env`, `DUNE_KYNES_MAP=1`, then recreate the Console container.
+
+To change the image, change the digest, run `enable` again and recreate the Console container: it shows only a container of the
+digest it was started with.
 
 To turn it off, set `DUNE_KYNES_MAP=0` and recreate the Console container, then `runtime/scripts/kynes-map.sh disable`. Nothing is
 stored, so there is nothing else to undo.
 
+**Before you go back to a Console version without this feature, run `kynes-map.sh disable`.** The older version does not have the script,
+and the container would keep running. If that has happened, `docker rm -f dune-kynes-map` removes it.
+
 | Setting | Default | Meaning |
 |---|---|---|
 | `DUNE_KYNES_MAP` | `0` | `1`: the Live Map shows the Kynes map and the Console serves it under `/kynes/` |
-| `DUNE_KYNES_MAP_PORT` | `3102` | the map's port on this host's loopback |
 | `DUNE_KYNES_IMAGE`, `DUNE_KYNES_IMAGE_SHA256` | none | the image, by name and digest |
-| `DUNE_KYNES_CONSOLE_URL` | this host, the Console's port | where the map reaches the Console |
+| `DUNE_KYNES_CONSOLE_URL` | the address of `ADMIN_BIND_HOST`, the Console's port | where the map reaches the Console |
 
-The container reaches the Console over the Docker bridge. A Console that listens on loopback only (`ADMIN_BIND_HOST=127.0.0.1`),
-a host firewall that drops the bridge, or an `ADMIN_ALLOWED_IPS` without the bridge's addresses stops it: the map then draws
-its picture and fixed places but no live data. Each of these is a protection, so open it for the bridge only, never for
-everyone.
+The container reaches the Console over its own Docker network, at the address the Console listens on:
+
+- `ADMIN_BIND_HOST=auto`, as shipped, is the first private address of the host. `enable` works it out as the Console does. Run
+  `enable` again when that address changes.
+- An IPv4 address is used as it is, and `0.0.0.0` is reached through Docker's host gateway.
+- A Console on loopback only (`127.0.0.1`) cannot be reached from a container, and `enable` refuses. A host name or an IPv6
+  address needs `DUNE_KYNES_CONSOLE_URL`.
+
+`enable` also stops when `ADMIN_ALLOWED_IPS` does not have the container's address or a host firewall drops it. Both are protections, so open
+them for the map's network only, never for everyone.
 
 ## Who can reach the map
 
-The map has no login and listens on the host's loopback only (`127.0.0.1:3102`). A process on the host can read it there; it holds
+The map has no login and no port on the host. It answers on its own Docker network, where a program on the host can read it; it holds
 nothing of the Console's layers. Everyone else comes through the Console at `/kynes/`, which is closed by default:
 
+- The Console asks Docker where the container is, and passes a request on only while `dune-kynes-map` runs the image and digest
+  set in `.env`. Another program or another image in its place is not shown (503).
 - Every request, the stream included, needs a signed-in browser session that holds `maps:read`. The player tier is refused
   whatever a saved policy says. An API key does not open it.
 - The login and the permission are asked again every 10 seconds while an answer is open, so sign-out ends the stream. An
   open map does not keep a login alive.
-- `GET` and `HEAD` only, to one fixed address. A path with a percent sign, an empty segment or a dot segment is refused.
+- `GET` and `HEAD` only, to that one address. A path with a percent sign, an empty segment or a dot segment is refused.
 - A short list of headers goes to the map. The cookie, `Authorization` and the CSRF token are not on it. The visitor's
   address is sent as `x-dune-map-client`, which the Console always writes itself.
 - A short list of headers comes back. `Set-Cookie` and redirects are not on it. The map's own framing headers are kept, and an answer
@@ -75,7 +91,8 @@ without news, unless Auto-Refresh is off. The map takes 10,000 markers; storage 
 
 ## Teleport
 
-- **To a place:** select a player on the map or in the search, **Teleport**, click the place, confirm. This works for an offline
+- **To a place:** select a player on the map or in the search, **Teleport**, click the place, confirm. Selecting something else before
+  the click ends the move and says so. This works for an offline
   player too (their respawn location is saved). Dragging a marker is not offered here.
 - **To a marker:** select it, choose an online player of the same copy, **Teleport Player Here**, confirm.
 
