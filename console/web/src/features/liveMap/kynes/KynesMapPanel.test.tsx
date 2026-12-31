@@ -279,7 +279,8 @@ it("tries again after a failed first read, of each of the three reads", async ()
     fireEvent.click(screen.getByText("Auto-Refresh"));
     fromMap({ type: "ready" });
     fromMap({ type: "view", map: "HaggaBasin", partition: 3 });
-    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    // In steps: each read starts once the one before it is on the page.
+    for (let i = 0; i < 6; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(2_500); });
     expect(failed.size).toBe(2);
     expect(layersSent().at(-1)!.layers).not.toEqual([]);
     // Each outage is reported once at most.
