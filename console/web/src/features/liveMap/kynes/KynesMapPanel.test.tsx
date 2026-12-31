@@ -5,7 +5,7 @@ import { liveMapApi } from "../../../api/liveMap";
 import { LiveMapEntry } from "./LiveMapEntry";
 import { setKynesMapEnabled } from "./kynesSetting";
 
-vi.mock("../../../api/client", () => ({ api: vi.fn() }));
+vi.mock("../../../api/client", async (original) => ({ ...(await original<typeof import("../../../api/client")>()), api: vi.fn() }));
 vi.mock("../../../api/liveMap", () => ({ liveMapApi: { markers: vi.fn(), teleportPlayer: vi.fn() } }));
 vi.mock("../LiveMapPanel", () => ({ LiveMapPanel: () => <p>today's map</p> }));
 
