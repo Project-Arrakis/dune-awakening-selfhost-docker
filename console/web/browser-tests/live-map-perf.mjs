@@ -305,13 +305,22 @@ async function openPage(browser, base, { hold }) {
     const timeout = sleep(120_000).then(() => { throw new Error(`the map did not draw ${drawn} markers`); });
     return Promise.race([evaluate('window.__perf.pending'), timeout]);
   };
-  const openGuilds = async () => {
+  // The button is found and the watcher armed before `delay`, so nothing waits for a free main
+  // thread between the delay and the press: a press during a render is queued, as a person's is.
+  const openGuilds = async (delay = 0) => {
     const at = await centre(navButton('Guilds'));
     await evaluate(`window.__perf.arm(() => [...document.querySelectorAll('main h2')].some((h2) => h2.textContent.trim() === 'Guilds'))`);
+    await sleep(delay);
     await press(at);
     return evaluate('window.__perf.pending');
   };
-  return { send, evaluate, until, metrics, quiet, cost, centre, press, open, openMap, openGuilds, close: () => browser.send('Target.closeTarget', { targetId }) };
+  // Loads the Guilds code and goes Home again: every timed switch is then a repeat visit.
+  const warm = async () => {
+    await openGuilds();
+    await press(await centre('.sidebar-home-button'));
+    if (hold) await quiet(); else await sleep(1500);
+  };
+  return { send, evaluate, until, metrics, quiet, cost, centre, press, open, warm, openMap, openGuilds, close: () => browser.send('Target.closeTarget', { targetId }) };
 }
 
 // ---- measurements -------------------------------------------------------------------------------
@@ -329,8 +338,13 @@ const costCell = (samples) => samples.length ? `${spread(samples.map((s) => s.ta
 async function fire(page, interval) {
   await page.evaluate(`(() => {
     for (const marker of document.querySelectorAll('${MARKERS}')) marker.__perfSeen = true;
-    window.__perf.mutations = 0;
-    window.__perf.observer = new MutationObserver((records) => { window.__perf.mutations += records.length; });
+    window.__perf.mutations = [];
+    window.__perf.observer = new MutationObserver((records) => {
+      for (const record of records) {
+        const node = record.target.nodeType === 1 ? record.target : record.target.parentElement;
+        window.__perf.mutations.push([record.type, record.attributeName || '', node.tagName.toLowerCase(), String(node.getAttribute('class') || '').split(' ')[0]].join(' ').trim());
+      }
+    });
     window.__perf.observer.observe(document.querySelector('main'), { subtree: true, childList: true, attributes: true, characterData: true });
   })()`);
   const responses = await page.evaluate('window.__perf.markerResponses');
@@ -340,7 +354,9 @@ async function fire(page, interval) {
   });
   const dom = await page.evaluate(`(() => {
     window.__perf.observer.disconnect();
-    return { mutations: window.__perf.mutations, rebuilt: [...document.querySelectorAll('${MARKERS}')].filter((marker) => !marker.__perfSeen).length };
+    const changed = {};
+    for (const entry of window.__perf.mutations) changed[entry] = (changed[entry] || 0) + 1;
+    return { mutations: window.__perf.mutations.length, changed, rebuilt: [...document.querySelectorAll('${MARKERS}')].filter((marker) => !marker.__perfSeen).length };
   })()`);
   return { ...result, ...dom };
 }
@@ -379,6 +395,9 @@ async function measureHeld(browser, base, variant, { samples, rebuilds }) {
   const page = await openPage(browser, base, { hold: true });
   try {
     await page.open();
+    await page.warm();
+    scenario.markerRequests = 0;
+    scenario.fullRequests = 0;
     out.firstDraw.push(await page.openMap(variant.drawn));
     await page.quiet();
     out.requestsOnOpen = `${scenario.markerRequests} (${scenario.fullRequests} full)`;
@@ -414,7 +433,7 @@ async function measureHeld(browser, base, variant, { samples, rebuilds }) {
 
 /** Idle long tasks with the app's timers running as they normally would. */
 async function measureIdle(browser, base, variant, mode) {
-  Object.assign(scenario, { rows: makeRows(variant), partitionReady: true, clock: mode !== 'clock off', dropLive: false, markerRequests: 0, fullRequests: 0 });
+  Object.assign(scenario, { rows: makeRows(variant), partitionReady: mode !== 'scan off', clock: mode !== 'clock off', dropLive: false, markerRequests: 0, fullRequests: 0 });
   const page = await openPage(browser, base, { hold: false });
   try {
     await page.open();
@@ -445,12 +464,12 @@ async function measureNaturalSwitch(browser, base, variant, samples) {
   const times = [];
   try {
     await page.open();
+    await page.warm();
     let seed = 77;
     for (let i = 0; i < samples; i++) {
       await page.openMap(variant.drawn);
       seed = (seed * 48271) % 2147483647;
-      await sleep(3000 + seed % 5000);
-      times.push(await page.openGuilds());
+      times.push(await page.openGuilds(3000 + seed % 5000));
     }
   } finally {
     await page.close();
@@ -514,12 +533,15 @@ try {
   // Tab switch without the map, for comparison.
   Object.assign(scenario, { rows: [], partitionReady: true, clock: true, dropLive: false });
   const fromHome = [];
+  const control = await openPage(browser, base, { hold: true });
+  await control.open();
+  await control.warm();
   for (let i = 0; i < SAMPLES; i++) {
-    const page = await openPage(browser, base, { hold: true });
-    await page.open();
-    fromHome.push(await page.openGuilds());
-    await page.close();
+    fromHome.push(await control.openGuilds());
+    await control.press(await control.centre('.sidebar-home-button'));
+    await control.quiet();
   }
+  await control.close();
 
   for (const variant of VARIANTS) {
     console.log(`measuring ${variant.name}`);
@@ -530,7 +552,8 @@ try {
   for (const variant of VARIANTS.filter((v) => v.idle)) {
     console.log(`idle and timers-running clicks: ${variant.name}`);
     results.idle[variant.name] = [];
-    for (const mode of ['as shipped', 'clock off', 'auto-refresh off']) results.idle[variant.name].push(await measureIdle(browser, base, variant, mode));
+    const modes = ['as shipped', 'clock off', 'auto-refresh off', ...(variant.loaded >= 2000 ? ['scan off'] : [])];
+    for (const mode of modes) results.idle[variant.name].push(await measureIdle(browser, base, variant, mode));
     results.natural[variant.name] = await measureNaturalSwitch(browser, base, variant, SAMPLES + 3);
   }
   for (const variant of VARIANTS.filter((v) => v.drawn === 500 && v.loaded === 500 || v.drawn === 5000)) {
@@ -548,14 +571,15 @@ try {
   say('### Baseline (columns: drawn markers, or drawn of loaded)');
   say();
   table(['measure', ...names], [
-    ['click Live Map to markers on screen', ...column((r) => spread(r.firstDraw))],
+    ['first open of the map: click to markers on screen (1 sample)', ...column((r) => round(r.firstDraw[0]))],
+    ['open again: click to markers on screen', ...column((r) => spread(r.firstDraw.slice(1)))],
     ['marker reads on open', ...column((r) => r.requestsOnOpen)],
     ['DOM elements', ...column((r) => r.dom.elements)],
     ['marker elements', ...column((r) => r.dom.markers)],
     ['actor table rows', ...column((r) => r.dom.tableRows)],
     ['JS heap MB', ...column((r) => round(r.heapMb))],
     ['one 1 s clock tick, main thread', ...column((r) => costCell(r.tick))],
-    ['DOM changes in one tick', ...column((r) => round(median(r.tick.map((s) => s.mutations))))],
+    ['DOM change records in one tick', ...column((r) => round(median(r.tick.map((s) => s.mutations))))],
     ['one 5 s read, same data, main thread', ...column((r) => costCell(r.steady))],
     ['marker elements rebuilt by it', ...column((r) => round(median(r.steady.map((s) => s.rebuilt))))],
     ['one 60 s full read, main thread', ...column((r) => costCell(r.full))],
@@ -571,6 +595,9 @@ try {
   ]);
   say(`Click Guilds from Home, no map: ${spread(fromHome)} ms.`);
   say();
+  const widest = results.variants['5000'];
+  say(`What one clock tick changes at 5000 drawn: ${Object.entries(widest.tick.at(-1).changed).map(([what, count]) => `${count} x ${what}`).join('; ')}.`);
+  say();
 
   say('### Separating the causes');
   say();
@@ -582,10 +609,10 @@ try {
     const full = results.variants[name];
     for (const [label, other] of [['as shipped', full], ['scan off', results.noScan[name]], ['no actors', results.noTable[name]]]) {
       if (!other || !results.noScan[name]) continue;
-      controls.push([name, label, costCell(other.tick), costCell(other.steady), costCell(other.enter), spread(other.switchMs), other.dom.tableRows]);
+      controls.push([name, label, spread(other.firstDraw.slice(1)), costCell(other.tick), costCell(other.steady), costCell(other.enter), spread(other.switchMs), other.dom.tableRows]);
     }
   }
-  table(['size', 'run', 'clock tick', '5 s read', 'mouse onto marker', 'tab switch ms', 'table rows'], controls);
+  table(['size', 'run', 'open again ms', 'clock tick', '5 s read', 'mouse onto marker', 'tab switch ms', 'table rows'], controls);
 
   say(`### Idle ${IDLE_MS / 1000} s with the map open`);
   say();
