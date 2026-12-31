@@ -223,6 +223,28 @@ nodeTest("Docker is asked once for many requests, again after a while, and again
   assert.equal(asked, 3);
 });
 
+nodeTest("failed connections do not start a Docker question each", async () => {
+  let asked = 0, now = 5000;
+  const answers = [];
+  const locator = createKynesMapLocator({ image: "registry.example/kynes", sha256: DIGEST, now: () => now, run: () => {
+    asked += 1;
+    return new Promise((done) => answers.push(() => done(JSON.stringify(INSPECTED))));
+  } });
+  // While a question is open, a failure of an older request does not start another.
+  const waiting = [locator.locate()];
+  for (let i = 0; i < 50; i += 1) { locator.forget(); waiting.push(locator.locate()); }
+  assert.equal(asked, 1);
+  answers.shift()();
+  for (const place of await Promise.all(waiting)) assert.notEqual(place, null);
+  // Answered: the first failure asks again, the others of the same second do not.
+  const failOnce = async () => { locator.forget(); const place = locator.locate(); answers.shift()?.(); await place; };
+  for (let i = 0; i < 50; i += 1) await failOnce();
+  assert.equal(asked, 2);
+  now += 1000;
+  await failOnce();
+  assert.equal(asked, 3);
+});
+
 test("the Console's cookie, Authorization and CSRF header are not sent on, nor anything else but the listed headers", async (t) => {
   const s = await setup(t);
   const { headers, session } = s.as("owner");
@@ -369,6 +391,15 @@ test("streams have a total limit of their own, and leave the places of short req
   await openStream(s.port, s.as("owner").headers);
   assert.equal((await openStream(s.port, s.as("owner").headers)).status, 429);
   assert.equal((await request(s.port, "/kynes/", { headers })).status, 200);
+});
+
+test("a stream counts as one however its address is written", async (t) => {
+  const s = await setup(t, { maxStreams: 0 });
+  const { headers } = s.as("owner");
+  for (const path of ["/kynes/api/map/stream", "/kynes/api/map/stream/", "/kynes/api/map/Stream?map=x", "/kynes/API/Map/STREAM/?map=x"]) {
+    assert.equal((await request(s.port, path, { headers })).status, 429, path);
+  }
+  assert.equal((await request(s.port, "/kynes/api/map/streams", { headers })).status, 200);
 });
 
 test("a stream that goes quiet is ended", async (t) => {
