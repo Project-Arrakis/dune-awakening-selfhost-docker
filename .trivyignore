@@ -155,6 +155,7 @@ CVE-2026-77214 exp:2027-01-07  # libexpat1 -- XML_ParseBuffer heap over-read; no
 # over console, runtime/scripts, Dockerfiles returns nothing, and the image only runs `apt-get install` of binary
 # packages from the Debian archive. Not checked: anything an operator runs by hand inside the container. Short
 # expiry on purpose (14 days, not the 2027-01-07 re-triage date): remove the line when Debian publishes a fixed dpkg.
+# Extended by the owner on 2026-12-30 to 2027-01-07 (#1869): the 14 days had passed and there is still no fix.
 CVE-2026-91094 exp:2027-01-07  # dpkg -- dpkg-source quilt directory traversal; not reachable here; no fix in Debian
 
 # Added 2026-10-09 (found on PR #1194, unrelated to its diff: advisories published after main's last green run).
@@ -378,7 +379,7 @@ CVE-2026-120144 exp:2027-01-07  # postgresql type-cache invalidation (PG18 only)
 # The four entries below are renewed because no fix is available for the Console image; each new date is
 # 2026-12-19, so one re-triage covers them and the python entry at the end of this file. The reasons,
 # triage notes and the impact statement of the 2026-11-27 block are unchanged; only the facts below were
-# re-checked.
+# re-checked. The sqlite and expat entries were renewed again on 2026-12-30, to 2027-01-07 (#1869).
 
 # --- Renewed 2026-11-27, after the 2026-11-25 expiry -------------------------
 # Accepted by the owner on 2026-11-27 until 2026-12-08; renewed to 2026-12-19 on 2026-12-05 (see the
@@ -456,6 +457,8 @@ CVE-2026-159452 exp:2027-01-07  # libsqlite3-0 -- FTS5 fts5PoslistFilterCallback
 # krb5 1.21.3-5+deb13u2 (libkrb5-3, libgssapi-krb5-2, libk5crypto3, libkrb5support0). The first needs a Kerberos
 # realm that trusts an attacker's realm and rule-based auth_to_local settings; the second is in the KDC and
 # kadmind. Nothing in the repository's code, scripts or compose files sets a Kerberos or GSSAPI option.
+# psql's own default (gssencmode=prefer) may look for a Kerberos ticket when it connects; that is the client side,
+# which neither finding is in.
 CVE-2026-144713 exp:2027-01-07  # krb5 libraries -- auth_to_local rule matches another realm; no trixie fix
 CVE-2026-144715 exp:2027-01-07  # krb5 libraries -- KDC/kadmind memory corruption, oversized key; no trixie fix
 #
