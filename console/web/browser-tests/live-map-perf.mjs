@@ -288,7 +288,15 @@ async function openPage(browser, base, { hold }) {
     const ms = (name) => (after[name] - before[name]) * 1000;
     return { task: ms('TaskDuration'), script: ms('ScriptDuration'), style: ms('RecalcStyleDuration'), layout: ms('LayoutDuration') };
   };
-  const centre = (selector) => evaluate(`(() => { const element = document.querySelector(${JSON.stringify(selector)}); element.scrollIntoView({ block: 'center' }); const box = element.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+  // The selector goes in as an argument, not as text built into the page's code.
+  const centre = async (selector) => {
+    const { result: pageWindow } = await send('Runtime.evaluate', { expression: 'window' });
+    const { result } = await send('Runtime.callFunctionOn', {
+      objectId: pageWindow.objectId, returnByValue: true, arguments: [{ value: selector }],
+      functionDeclaration: `function (selector) { const element = document.querySelector(selector); element.scrollIntoView({ block: 'center' }); const box = element.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; }`
+    });
+    return result.value;
+  };
   const press = async ({ x, y }) => {
     await Promise.all(['mousePressed', 'mouseReleased'].map((type) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })));
   };
