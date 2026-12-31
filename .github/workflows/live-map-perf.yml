@@ -1,0 +1,43 @@
+name: Live Map performance
+
+# Reports the Live Map's numbers with synthetic data (#1871). It does not judge them:
+# the job fails only when the test could not take them, never because they are slow.
+# Not part of the release gate.
+
+on:
+  pull_request:
+    paths:
+      - "console/web/src/features/liveMap/**"
+      - "console/web/browser-tests/live-map-perf.mjs"
+      - ".github/workflows/live-map-perf.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: live-map-perf-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  live-map-perf:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: console/web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+        working-directory: console/web
+      - name: Build console web
+        run: npm run build
+        working-directory: console/web
+      - name: Measure the Live Map
+        run: npm run perf:live-map
+        working-directory: console/web
