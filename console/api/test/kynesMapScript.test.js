@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// The optional Kynes map container (issue #1870): it runs only from an exact digest, and with nothing it does not need.
+
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const compose = readFileSync(join(repoRoot, "docker-compose.kynes-map.yml"), "utf8");
+const DIGEST = "ab".repeat(32);
+const posix = process.platform !== "win32";
+
+test("the image is always name@sha256:digest, and neither has a default", () => {
+  assert.match(compose, /^\s+image: "\$\{DUNE_KYNES_IMAGE:\?[^}]+\}@sha256:\$\{DUNE_KYNES_IMAGE_SHA256:\?[^}]+\}"$/m);
+  assert.doesNotMatch(compose, /^\s+build:/m);
+});
+
+test("the container is loopback only, read-only and unprivileged, and cannot reach the Docker socket", () => {
+  assert.match(compose, /^\s+- "127\.0\.0\.1:\$\{DUNE_KYNES_MAP_PORT:-3102\}:3102"$/m);
+  assert.match(compose, /^\s+read_only: true$/m);
+  assert.match(compose, /cap_drop:\n\s+- ALL/);
+  assert.match(compose, /no-new-privileges:true/);
+  assert.doesNotMatch(compose, /network_mode|privileged|docker\.sock|pid:/);
+  for (const line of ["KYNES_BASE_PATH: /kynes", 'KYNES_FRAME_SELF: "1"', 'KYNES_HOST_LAYERS: "1"']) assert.ok(compose.includes(line), line);
+});
+
+function sandbox(t, { env = "", key = "dak_test" } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "kynes-script-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "runtime/scripts"), { recursive: true });
+  mkdirSync(join(dir, "runtime/secrets"), { recursive: true });
+  mkdirSync(join(dir, "bin"));
+  copyFileSync(join(repoRoot, "runtime/scripts/kynes-map.sh"), join(dir, "runtime/scripts/kynes-map.sh"));
+  copyFileSync(join(repoRoot, "docker-compose.kynes-map.yml"), join(dir, "docker-compose.kynes-map.yml"));
+  writeFileSync(join(dir, ".env"), env);
+  if (key !== null) writeFileSync(join(dir, "runtime/secrets/kynes-map-api-key.txt"), key, { mode: 0o600 });
+  writeFileSync(join(dir, "bin/docker"), '#!/bin/sh\necho "docker $* image=$DUNE_KYNES_IMAGE sha=$DUNE_KYNES_IMAGE_SHA256 user=$DUNE_KYNES_USER" >>"$MOCK_CALLS"\ncase "$1" in inspect) echo healthy ;; ps) echo dune-kynes-map ;; esac\n');
+  // The key's owner decides the container's user; the test may itself run as root.
+  writeFileSync(join(dir, "bin/stat"), '#!/bin/sh\necho "${MOCK_OWNER:-1000}"\n');
+  for (const name of ["docker", "stat"]) chmodSync(join(dir, "bin", name), 0o755);
+  const calls = join(dir, "calls");
+  writeFileSync(calls, "");
+  const run = (command, extra = {}) => spawnSync("bash", [join(dir, "runtime/scripts/kynes-map.sh"), command], {
+    encoding: "utf8", env: { PATH: `${join(dir, "bin")}:${process.env.PATH}`, MOCK_CALLS: calls, ...extra }
+  });
+  return { run, calls: () => readFileSync(calls, "utf8") };
+}
+
+const good = `DUNE_KYNES_IMAGE=registry.example/kynes\nDUNE_KYNES_IMAGE_SHA256=${DIGEST}\n`;
+
+test("enable starts the pinned image as the key's owner", { skip: !posix }, (t) => {
+  const s = sandbox(t, { env: good });
+  const result = s.run("enable");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(s.calls(), new RegExp(`docker compose .*docker-compose\\.kynes-map\\.yml up -d.* image=registry\\.example/kynes sha=${DIGEST} user=1000:1000`));
+});
+
+test("enable refuses anything but an exact digest, and starts nothing", { skip: !posix }, (t) => {
+  for (const env of ["", "DUNE_KYNES_IMAGE=registry.example/kynes\n", `DUNE_KYNES_IMAGE_SHA256=${DIGEST}\n`,
+    "DUNE_KYNES_IMAGE=registry.example/kynes\nDUNE_KYNES_IMAGE_SHA256=latest\n",
+    `DUNE_KYNES_IMAGE=registry.example/kynes\nDUNE_KYNES_IMAGE_SHA256=${DIGEST.slice(1)}\n`,
+    `DUNE_KYNES_IMAGE=registry.example/kynes@sha256:${DIGEST}\nDUNE_KYNES_IMAGE_SHA256=${DIGEST}\n`]) {
+    const s = sandbox(t, { env });
+    const result = s.run("enable");
+    assert.notEqual(result.status, 0, env);
+    assert.doesNotMatch(s.calls(), /compose/, env);
+  }
+});
+
+test("enable refuses a missing or empty key and a key owned by root", { skip: !posix }, (t) => {
+  for (const [key, extra] of [[null, {}], ["", {}], ["dak_test", { MOCK_OWNER: "0" }]]) {
+    const s = sandbox(t, { env: good, key });
+    const result = s.run("enable", extra);
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(s.calls(), /compose/);
+    assert.doesNotMatch(result.stdout + result.stderr, /dak_test/);
+  }
+});
+
+test("disable needs no image settings", { skip: !posix }, (t) => {
+  const s = sandbox(t);
+  const result = s.run("disable");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(s.calls(), /docker rm -f dune-kynes-map/);
+});
