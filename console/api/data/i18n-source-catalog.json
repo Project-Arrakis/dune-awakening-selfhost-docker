@@ -11046,7 +11046,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 237,
+        "line": 306,
         "nearby": [
           "Live Map",
           "The Kynes map with the players, vehicles, bases and storage of this server on it.",
@@ -13980,10 +13980,11 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 266,
+        "line": 337,
         "nearby": [
           "Close",
           "Click the place on the map to move this player to.",
+          "The map did not accept what this page sent:",
           "Kynes map"
         ]
       },
@@ -16004,6 +16005,18 @@
         ]
       }
     ],
+    "Choose a player": [
+      {
+        "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
+        "line": 329,
+        "nearby": [
+          "Teleport",
+          "Player to teleport here",
+          "Teleport Player Here",
+          "Close"
+        ]
+      }
+    ],
     "Choose a port on your computer": [
       {
         "file": "console/web/src/features/database/DatabasePanel.tsx",
@@ -16666,12 +16679,12 @@
     "Click the place on the map to move this player to.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 266,
+        "line": 337,
         "nearby": [
           "Teleport Player Here",
           "Close",
           "Cancel",
-          "Kynes map"
+          "The map did not accept what this page sent:"
         ]
       }
     ],
@@ -16842,9 +16855,9 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 264,
+        "line": 334,
         "nearby": [
-          "Teleport",
+          "Choose a player",
           "Teleport Player Here",
           "Click the place on the map to move this player to.",
           "Cancel"
@@ -33977,10 +33990,10 @@
     "Kynes map": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 272,
+        "line": 344,
         "nearby": [
-          "Click the place on the map to move this player to.",
-          "Cancel"
+          "Cancel",
+          "The map did not accept what this page sent:"
         ]
       }
     ],
@@ -34936,7 +34949,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 234,
+        "line": 303,
         "nearby": [
           "Respawn Location Saved",
           "Teleport Failed",
@@ -36589,7 +36602,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 199,
+        "line": 265,
         "nearby": [
           "Status",
           "Map",
@@ -37093,7 +37106,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 198,
+        "line": 264,
         "nearby": [
           "Player",
           "Status",
@@ -42023,7 +42036,7 @@
     "Nothing on the map shown matches.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 247,
+        "line": 316,
         "nearby": [
           "The markers could not be read, so they were taken off the map.",
           "Some markers are not shown: the map takes 10,000 at a time.",
@@ -42594,7 +42607,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 210,
+        "line": 276,
         "nearby": [
           "Teleport Sent",
           "Offline Teleport Not Available",
@@ -42616,7 +42629,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 210,
+        "line": 276,
         "nearby": [
           "Teleporting Player",
           "Teleport Sent",
@@ -43156,7 +43169,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 255,
+        "line": 324,
         "nearby": [
           "Nothing on the map shown matches.",
           "Selected marker",
@@ -43178,12 +43191,12 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 256,
+        "line": 325,
         "nearby": [
           "Selected marker",
           "Open in Bases",
           "Teleport",
-          "Teleport Player Here"
+          "Player to teleport here"
         ]
       }
     ],
@@ -43298,7 +43311,7 @@
     "Open the Current Map": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 238,
+        "line": 307,
         "nearby": [
           "The Kynes map with the players, vehicles, bases and storage of this server on it.",
           "Auto-Refresh",
@@ -46063,6 +46076,18 @@
           "Player admin layout",
           "Close",
           "Player admin sections"
+        ]
+      }
+    ],
+    "Player to teleport here": [
+      {
+        "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
+        "line": 328,
+        "nearby": [
+          "Open in Vehicles",
+          "Teleport",
+          "Choose a player",
+          "Teleport Player Here"
         ]
       }
     ],
@@ -51860,7 +51885,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 212,
+        "line": 278,
         "nearby": [
           "Offline Teleport Not Available",
           "Offline teleport is not supported by this database.",
@@ -57006,7 +57031,7 @@
     "Search players, vehicles, bases and storage": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 239,
+        "line": 308,
         "nearby": [
           "Auto-Refresh",
           "Open the Current Map",
@@ -57018,7 +57043,7 @@
     "Search players, vehicles, bases, storage": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 239,
+        "line": 308,
         "nearby": [
           "Open the Current Map",
           "Search players, vehicles, bases and storage",
@@ -57823,7 +57848,7 @@
     "Selected marker": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 251,
+        "line": 320,
         "nearby": [
           "Some markers are not shown: the map takes 10,000 at a time.",
           "Nothing on the map shown matches.",
@@ -60740,7 +60765,7 @@
     "Some markers are not shown: the map takes 10,000 at a time.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 244,
+        "line": 313,
         "nearby": [
           "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place.",
           "The markers could not be read, so they were taken off the map.",
@@ -61685,7 +61710,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 197,
+        "line": 263,
         "nearby": [
           "Teleport",
           "Player",
@@ -63138,7 +63163,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 194,
+        "line": 260,
         "nearby": [
           "Teleport Failed",
           "That place is outside the area a player can be moved to.",
@@ -63148,12 +63173,12 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 257,
+        "line": 326,
         "nearby": [
           "Open in Bases",
           "Open in Vehicles",
-          "Teleport Player Here",
-          "Close"
+          "Player to teleport here",
+          "Choose a player"
         ]
       },
       {
@@ -63271,14 +63296,14 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 183,
+        "line": 249,
         "nearby": [
           "This player marker does not include a usable admin player ID."
         ]
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 187,
+        "line": 253,
         "nearby": [
           "This player marker does not include a usable admin player ID.",
           "That place is outside the area a player can be moved to.",
@@ -63287,7 +63312,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 215,
+        "line": 281,
         "nearby": [
           "Offline teleport is not supported by this database.",
           "Respawn Location Saved",
@@ -63375,10 +63400,10 @@
     "Teleport Player Here": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 262,
+        "line": 332,
         "nearby": [
-          "Open in Vehicles",
-          "Teleport",
+          "Player to teleport here",
+          "Choose a player",
           "Close",
           "Click the place on the map to move this player to."
         ]
@@ -63417,7 +63442,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 208,
+        "line": 274,
         "nearby": [
           "Location",
           "Teleporting Player",
@@ -63497,7 +63522,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 203,
+        "line": 269,
         "nearby": [
           "Map",
           "Location",
@@ -63719,7 +63744,7 @@
     "That place is outside the area a player can be moved to.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 187,
+        "line": 253,
         "nearby": [
           "This player marker does not include a usable admin player ID.",
           "Teleport Failed",
@@ -64484,7 +64509,7 @@
     "The Kynes map did not answer. Open the current map, or check that the map service runs a version with host layers.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 241,
+        "line": 310,
         "nearby": [
           "Search players, vehicles, bases and storage",
           "Search players, vehicles, bases, storage",
@@ -64496,7 +64521,7 @@
     "The Kynes map with the players, vehicles, bases and storage of this server on it.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 234,
+        "line": 303,
         "nearby": [
           "Teleport Failed",
           "Live Map",
@@ -64549,6 +64574,17 @@
           "Combat Configuration",
           "UserGame Selection",
           "Custom PvP Mode"
+        ]
+      }
+    ],
+    "The map did not accept what this page sent:": [
+      {
+        "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
+        "line": 339,
+        "nearby": [
+          "Click the place on the map to move this player to.",
+          "Cancel",
+          "Kynes map"
         ]
       }
     ],
@@ -64612,7 +64648,7 @@
     "The markers could not be read, so they were taken off the map.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 243,
+        "line": 312,
         "nearby": [
           "The Kynes map did not answer. Open the current map, or check that the map service runs a version with host layers.",
           "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place.",
@@ -66050,7 +66086,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 183,
+        "line": 249,
         "nearby": [
           "Teleport Failed",
           "That place is outside the area a player can be moved to."
@@ -66279,7 +66315,7 @@
     "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 242,
+        "line": 311,
         "nearby": [
           "Search players, vehicles, bases, storage",
           "The Kynes map did not answer. Open the current map, or check that the map service runs a version with host layers.",

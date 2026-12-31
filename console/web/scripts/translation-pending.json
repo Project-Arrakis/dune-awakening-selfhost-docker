@@ -253,6 +253,9 @@
     "The Kynes map did not answer. Open the current map, or check that the map service runs a version with host layers.",
     "The Kynes map with the players, vehicles, bases and storage of this server on it.",
     "The markers could not be read, so they were taken off the map.",
-    "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place."
+    "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place.",
+    "Choose a player",
+    "Player to teleport here",
+    "The map did not accept what this page sent:"
   ]
 }
