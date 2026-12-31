@@ -48,6 +48,9 @@ services:
       # Realtime Data: where the optional MapViewer3D position agent listens
       # (plain HTTP on loopback only). Empty = http://127.0.0.1:8796.
       DUNE_REALTIME_AGENT_URL: "${DUNE_REALTIME_AGENT_URL:-}"
+      # Optional Kynes map in the Live Map (docs/console/kynes-map.md): 1 = on, and its port on this host's loopback.
+      DUNE_KYNES_MAP: "${DUNE_KYNES_MAP:-0}"
+      DUNE_KYNES_MAP_PORT: "${DUNE_KYNES_MAP_PORT:-}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
       ADMIN_TASK_RETENTION: "${ADMIN_TASK_RETENTION:-200}"
       # Seed values for the Bases auto-refill settings. The console settings

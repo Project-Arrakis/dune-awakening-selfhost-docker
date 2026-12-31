@@ -57,6 +57,7 @@ import { collectContainerHealth } from "./services/containerHealth.js";
 import { createRealtime, parseObjectFilter, RealtimeError } from "./services/realtime.js";
 import { createEncryptedApi, EncryptedApiError } from "./services/encryptedApi.js";
 import { createRealtimeAgent, RealtimeAgentError } from "./services/realtimeAgent.js";
+import { createKynesMapProxy } from "./services/kynesMapProxy.js";
 import { tlsClientAddress } from "./services/tlsClientAddress.js";
 import { createConsoleAccess } from "./services/consoleAccess.js";
 import { activityAccount, activityCheatFlagsView, activityEconomyView, activitySessionView, activityTransferReceipt, activityTransfersView, canOpenServerActivity, cheatFlagFilters, observeActivitySessions, observeActivityWallets, recordActivityWalletAdjustment, saveWalletAlert, searchPlayers as searchActivityPlayers, validWalletAlert } from "./services/serverActivity.js";
@@ -431,6 +432,7 @@ const apiKeyDenials = createApiKeyDenialRecorder({ audit, config, apiKeys });
 const realtime = createRealtime();
 const realtimeAgent = createRealtimeAgent({ repoRoot: config.repoRoot, health: () => realtime.health() });
 const encryptedApi = createEncryptedApi({ repoRoot: config.repoRoot });
+const kynesMap = createKynesMapProxy({ peekSession: auth.peekSession, evaluate, clientAddress: remoteIpOf });
 // Proof that a restore was previewed, for the apply that follows it. In memory
 // beside the sessions it is keyed by -- see the module header for why it is not
 // persisted.
@@ -825,6 +827,7 @@ async function requestHandler(req, res, opts = {}) {
       await handleApi(req, res, path);
       return;
     }
+    if (kynesMap.handles(req)) return kynesMap.handle(req, res);
     if (req.url?.startsWith("/atrium/")) {
       const allowedUser = String(process.env.ATRIUM_ALLOWED_USER_ID || "").trim();
       if (allowedUser) {

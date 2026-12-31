@@ -1,0 +1,3 @@
+.kynes-map-frame { display: block; width: 100%; height: min(78vh, 1100px); min-height: 420px; border: 1px solid var(--line, #3a3a3a); border-radius: 8px; background: #111; }
+.kynes-map-results { display: grid; gap: 4px; max-height: 220px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.kynes-map-results button { width: 100%; text-align: left; }

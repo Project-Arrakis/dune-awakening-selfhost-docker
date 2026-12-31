@@ -1,0 +1,113 @@
+import type { LiveMapMarker } from "../../../api/liveMap";
+
+// The messages between this page and the Kynes map it shows in a frame (docs/embedding.md, "Messages", in the Kynes
+// repository). Pure functions: what may be sent is built here, and what arrives is checked here.
+
+export const KYNES_URL = "/kynes/";
+export const MAX_POINTS = 10_000;
+const MAX_ID = 64;
+const MAX_TEXT = 64;
+
+export type Bounds = { minX: number; maxX: number; minY: number; maxY: number };
+export type KynesView = { map: string; partition: number | null };
+export type KynesLayerId = "players-online" | "players-offline" | "vehicles" | "bases" | "storage";
+export type KynesPoint = { id: string; x: number; y: number; name: string; note?: string };
+export type KynesLayer = { id: KynesLayerId; group: string; label: string; color: string; icon: "player" | "vehicle" | "base" | "storage"; points: KynesPoint[] };
+export type KynesMessage =
+  | { type: "ready" }
+  | { type: "view"; map: string; partition: number | null }
+  | { type: "refused"; reason: string }
+  | { type: "select"; layer: string; id: string }
+  | { type: "point"; map: string; partition: number; x: number; y: number }
+  | { type: "pick"; on: false };
+
+const LAYERS: Omit<KynesLayer, "points">[] = [
+  { id: "players-online", group: "Console", label: "Players online", color: "#4ade80", icon: "player" },
+  { id: "players-offline", group: "Console", label: "Players offline", color: "#94a3b8", icon: "player" },
+  { id: "bases", group: "Console", label: "Bases", color: "#60a5fa", icon: "base" },
+  { id: "vehicles", group: "Console", label: "Vehicles", color: "#fbbf24", icon: "vehicle" },
+  // Last, so it is what is cut when a server has more than the map takes.
+  { id: "storage", group: "Console", label: "Storage", color: "#c084fc", icon: "storage" }
+];
+
+const isText = (value: unknown, max: number): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
+const isPartition = (value: unknown): value is number => Number.isInteger(value) && Number(value) > 0;
+
+// One message of the map, or null. The caller has checked the window and the origin; the page behind them is a program of
+// its own all the same, so every field is checked before it is used.
+export function readKynesMessage(data: unknown): KynesMessage | null {
+  if (!data || typeof data !== "object") return null;
+  const message = data as Record<string, unknown>;
+  if (message.kynes !== 1) return null;
+  switch (message.type) {
+    case "ready": return { type: "ready" };
+    case "view":
+      if (!isText(message.map, MAX_TEXT) || (message.partition !== null && !isPartition(message.partition))) return null;
+      return { type: "view", map: message.map, partition: message.partition as number | null };
+    case "refused": return isText(message.reason, MAX_TEXT) ? { type: "refused", reason: message.reason } : null;
+    case "select": return isText(message.layer, MAX_ID) && isText(message.id, MAX_ID) ? { type: "select", layer: message.layer, id: message.id } : null;
+    case "point":
+      if (!isText(message.map, MAX_TEXT) || !isPartition(message.partition) || !Number.isFinite(message.x) || !Number.isFinite(message.y)) return null;
+      return { type: "point", map: message.map, partition: message.partition, x: Number(message.x), y: Number(message.y) };
+    case "pick": return message.on === false ? { type: "pick", on: false } : null;
+    default: return null;
+  }
+}
+
+export const isOnline = (row: LiveMapMarker) => String(row.online_status || "").toLowerCase() === "online";
+
+export function layerOf(row: LiveMapMarker): KynesLayerId | null {
+  if (row.type === "player") return isOnline(row) ? "players-online" : "players-offline";
+  if (row.type === "vehicle") return "vehicles";
+  if (row.type === "base") return "bases";
+  return row.type === "storage" ? "storage" : null;
+}
+
+export function markerName(row: LiveMapMarker) {
+  const raw = String(row.name || row.id);
+  return raw.replace(/^\/Game\/.*\//, "").replace(/^BP_/, "").replace(/_C$/, "").replaceAll("_", " ");
+}
+
+export function markerNote(row: LiveMapMarker) {
+  const owner = row.owner_name ? `Owner: ${String(row.owner_name)}` : "";
+  if (row.type === "player") return isOnline(row) ? "Online" : "Offline";
+  if (row.type === "base") return [row.base_type, owner].filter(Boolean).map(String).join(", ");
+  if (row.type === "storage") return row.item_count === undefined || row.item_count === null ? owner : `Items: ${Number(row.item_count) || 0}`;
+  return owner;
+}
+
+const inside = (row: LiveMapMarker, bounds: Bounds) => {
+  if (row.x === undefined || row.x === null || row.y === undefined || row.y === null) return false;
+  const x = Number(row.x), y = Number(row.y);
+  return Number.isFinite(x) && Number.isFinite(y) && x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY;
+};
+
+// The rows of the copy shown that the map can draw. One point outside the map's bounds would refuse the whole message.
+export function rowsOfCopy(rows: LiveMapMarker[], actorMap: string, partition: number, bounds: Bounds) {
+  return rows.filter((row) => row.map === actorMap && Number(row.partition_id) === partition && layerOf(row) !== null && inside(row, bounds));
+}
+
+// The layers for those rows. Only the listed fields are copied: account, Funcom and FLS ids stay on this page.
+export function buildLayers(rows: LiveMapMarker[]): { layers: KynesLayer[]; left: number } {
+  const layers: KynesLayer[] = [];
+  let sent = 0;
+  for (const layer of LAYERS) {
+    const seen = new Set<string>();
+    const points: KynesPoint[] = [];
+    for (const row of rows) {
+      const id = String(row.id ?? "");
+      if (layerOf(row) !== layer.id || !id || id.length > MAX_ID || seen.has(id) || sent >= MAX_POINTS) continue;
+      seen.add(id);
+      sent += 1;
+      const note = markerNote(row).slice(0, MAX_TEXT);
+      points.push({ id, x: Number(row.x), y: Number(row.y), name: markerName(row).slice(0, MAX_TEXT), ...(note ? { note } : {}) });
+    }
+    if (points.length) layers.push({ ...layer, points });
+  }
+  return { layers, left: rows.length - sent };
+}
+
+export function matchesSearch(row: LiveMapMarker, search: string) {
+  const wanted = search.trim().toLowerCase();
+  return Boolean(wanted) && [markerName(row), row.owner_name, row.type, row.sector, row.id].some((value) => String(value ?? "").toLowerCase().includes(wanted));
+}
