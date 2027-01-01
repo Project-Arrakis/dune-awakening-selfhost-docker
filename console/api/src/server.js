@@ -154,6 +154,7 @@ import { createQaUpdates } from "./services/qaUpdates.js";
 import { SETUP_CONFIG_KEYS, validHostDatacenterId } from "./services/setupConfig.js";
 import { clearRestartHistory, readRestartHistory } from "./services/restartHistory.js";
 import { playerListSettingsView, resolvePlayerInactiveWeeks, savePlayerListSettings } from "./services/playerListSettings.js";
+import { askDockerWhatRuns, autoStartBattlegroup, CONSOLE_CONTAINER, LOCK_HELD, manualStopActive } from "./services/bootAutoStart.js";
 import { resolveAutoStartBattlegroup, saveServerStartupSettings, serverStartupSettingsView } from "./services/serverStartupSettings.js";
 
 const config = loadConfig();
@@ -1130,7 +1131,9 @@ function serverActivityAccess(session) {
 function scheduleBootAutoStart() {
   if (config.mockMode) return;
   setTimeout(() => {
-    void maybeAutoStartStackOnBoot();
+    maybeAutoStartStackOnBoot().catch((error) => {
+      console.error(`Boot auto-start failed: ${redact(error?.message || "Unexpected error.")}`);
+    });
   }, 5000).unref?.();
 }
 
@@ -1147,43 +1150,47 @@ async function editPlayerJourney(playerId, body, edit) {
 }
 
 async function maybeAutoStartStackOnBoot() {
-  if (!resolveAutoStartBattlegroup(config.repoRoot)) {
-    console.log("Boot auto-start skipped because automatic Battlegroup startup is disabled.");
-    return;
-  }
-  if (!isSetupComplete()) {
-    console.log("Boot auto-start skipped because first-time setup is not complete.");
-    return;
-  }
-  const mainContainers = [
-    "dune-postgres",
-    "dune-rmq-admin",
-    "dune-rmq-game",
-    "dune-text-router",
-    "dune-director",
-    "dune-server-gateway",
-    "dune-server-survival-1",
-    "dune-server-overmap"
-  ];
-  const names = await dockerPsNames().catch((error) => {
-    console.error(`Boot auto-start skipped: ${redact(error?.message || "Unexpected error.")}`);
-    return [];
+  await autoStartBattlegroup({
+    skipReason: () => {
+      if (!resolveAutoStartBattlegroup(config.repoRoot)) return "automatic Battlegroup startup is disabled";
+      if (manualStopActive(config.repoRoot)) return "manual stop is active for this Linux boot";
+      return isSetupComplete() ? "" : "first-time setup is not complete";
+    },
+    ask: () => askDockerWhatRuns({ cwd: config.repoRoot }),
+    start: runStartAll,
+    // docker-compose.web.yml sets this variable and the container's name.
+    mustInclude: process.env.DUNE_CONTAINER_REPO_ROOT ? CONSOLE_CONTAINER : "",
+    pause: (ms) => new Promise((resume) => setTimeout(resume, ms)),
+    log: (line) => console.log(line),
+    warn: (line) => console.error(redact(line))
   });
-  if (mainContainers.some((name) => names.includes(name))) return;
+}
 
-  const child = spawn("runtime/scripts/start-all.sh", [], {
-    cwd: config.repoRoot,
-    shell: false,
-    detached: true,
-    env: { ...process.env }
-  });
-  child.stdout.on("data", (chunk) => process.stdout.write(`[boot-autostart] ${redact(chunk.toString())}`));
-  child.stderr.on("data", (chunk) => process.stderr.write(`[boot-autostart] ${redact(chunk.toString())}`));
-  child.on("error", (error) => console.error(`Boot auto-start failed: ${redact(error?.message || "Unexpected error.")}`));
-  child.on("close", (code) => {
-    if (code === 0) console.log("Boot auto-start completed.");
-    else if (code === 2) console.log("Boot auto-start skipped because manual stop is active for this Linux boot.");
-    else console.error(`Boot auto-start exited with code ${code}.`);
+// Resolves with the exit code of start-all.sh, null when it could not be run.
+function runStartAll() {
+  return new Promise((resolveCode) => {
+    const child = spawn("runtime/scripts/start-all.sh", [], {
+      cwd: config.repoRoot,
+      shell: false,
+      detached: true,
+      env: { ...process.env }
+    });
+    child.stdout.on("data", (chunk) => process.stdout.write(`[boot-autostart] ${redact(chunk.toString())}`));
+    child.stderr.on("data", (chunk) => {
+      const text = chunk.toString();
+      // autoStartBattlegroup() says this itself, without a line a minute.
+      if (!/^Another battlegroup lifecycle operation is already running\.\s*$/.test(text)) process.stderr.write(`[boot-autostart] ${redact(text)}`);
+    });
+    child.on("error", (error) => {
+      console.error(`Boot auto-start failed: ${redact(error?.message || "Unexpected error.")}`);
+      resolveCode(null);
+    });
+    child.on("close", (code) => {
+      if (code === 0) console.log("Boot auto-start completed.");
+      else if (code === 2) console.log("Boot auto-start skipped because manual stop is active for this Linux boot.");
+      else if (code !== LOCK_HELD) console.error(`Boot auto-start exited with code ${code}.`);
+      resolveCode(code);
+    });
   });
 }
 

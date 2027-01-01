@@ -202,6 +202,15 @@ the Deep Desert warm-up publisher and the spice-field override reconciler
   generator and water refills, base and vehicle deletes, and base
   permission changes once their map is down. These run only while the
   console container is running.
+- **Automatic Battlegroup start:** five seconds after its own start the API
+  asks Docker which containers run and runs `runtime/scripts/start-all.sh`
+  when none of the main ones does (`services/bootAutoStart.js`; Settings →
+  Server Startup turns it off). Only a complete answer counts, and in the
+  shipped container it has to name the console itself. Without one the API
+  asks six times with a ten-second pause in between, then once a minute for
+  about half an hour, and then starts nothing. Before each question it reads
+  the setting, the manual stop marker and the setup state again. The console
+  log says what happens in lines that begin with `Boot auto-start`.
 
 ### 2.2 Web (`console/web/`)
 
