@@ -92,7 +92,7 @@ Compared with the page's own map. "Comes" means it is in the frame as soon as th
 | Ground that bubbles before a bloom, with the time | no | **missing:** needs the feed reader |
 | Worm breaches and roaming worms, fallen ships | no | **missing:** needs the feed reader |
 | Resource nodes with the spent ones marked, complete lists | the Console's own list | the Console's list comes; the rest is **missing:** needs the feed reader |
-| Hazard areas in the game's outline | its own areas on Hagga Basin, too small and with sharp corners | comes with `places.json` (above) |
+| Hazard areas in the game's outline | has it on Hagga Basin, worked out in the browser one kind after the other, off by default (see [live-map.md](live-map.md)) | comes with `places.json` (above); the map draws them itself |
 | Places the Console does not list, Trial of Aql, cave sizes | no | comes with `places.json` |
 | Plants of the whole map | as markers | comes, as far as the Console lists them |
 | Markers grouped where they crowd, hover cards, details card, keyboard steps, distance from a point | popups on click | comes |
