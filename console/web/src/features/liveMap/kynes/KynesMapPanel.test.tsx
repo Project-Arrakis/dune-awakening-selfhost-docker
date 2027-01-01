@@ -458,9 +458,8 @@ it("shows the picked place on the map while the dialog asks, and takes it away a
   fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 100, y: -200 });
   await waitFor(() => expect(place()?.points).toEqual([{ id: "place", x: 100, y: -200, name: "Chani goes here" }]));
   // The map always draws, rings and names the mark it is asked for, whatever its own search or switches hide; it has the mark by then.
-  const at = (type: string, text: string) => sent.findLastIndex((message) => message.type === type && JSON.stringify(message).includes(text));
   expect(sent.at(-1)).toEqual({ kynes: 1, type: "focus", layer: "picked-place", id: "place" });
-  expect(at("focus", "picked-place")).toBeGreaterThan(sent.findIndex((message) => JSON.stringify(message).includes("Chani goes here")));
+  expect(sent.slice(0, -1).some((message) => message.type === "layers" && JSON.stringify(message).includes("Chani goes here"))).toBe(true);
   // The style sheet moves the dialog aside for this class, so that it does not cover the place.
   expect(document.querySelector(".kynes-map-panel")).toHaveClass("asking");
   await act(async () => answer(false));
