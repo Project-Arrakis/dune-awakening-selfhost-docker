@@ -11,7 +11,7 @@ Map**): the 3D view of the Deep Desert and the table of locations are only there
 
 ## What it needs
 
-- **An image of Kynes. v0.8.1 is recommended** and is the release this page was tested with. v0.8.0 is the oldest that works: it is
+- **An image of Kynes. v0.9.1 is recommended** (commit `445a14633da7050b14d6765bf8eafbda203b50a6`) and was tested with this page. v0.8.0 is the oldest that works: it is
   the first that takes the Console's markers, can pick a place, reports a selected marker and moves to one. An older one shows its own
   map only, and the page says that it is not responding.
 - **The image's digest.** Kynes publishes source, not images: build the image from a release tag, push it to a registry you
@@ -88,7 +88,7 @@ without hazard areas. A later version of the file is read without a restart. The
 
 Compared with the page's own map. "Comes" means it is in the frame as soon as the map is on; the rest says what it needs.
 
-| Kynes v0.8.1 shows | The Console's own map | With the framed map |
+| Kynes v0.9.1 shows | The Console's own map | With the framed map |
 |---|---|---|
 | Players, vehicles, bases, storage, with select, search and teleport | has it | comes, from the Console's own reads |
 | One entry per running sietch in one Map list | a map button and a partition list | comes |

@@ -2,12 +2,9 @@ import type { LiveMapMarker } from "../../api/liveMap";
 
 // What markers are called, for the Live Map and for the Kynes map that can take its place.
 
-// Layer sub-type labels come straight off the game's blueprint names
-// ("ContainerVehicle", "BeneGesserit", "TradingPost") with no natural word
-// spacing. Insert a space at each lower/digit -> upper word boundary
-// (and turn underscores into spaces) purely for legend/settings display --
-// the raw subtype string is still what's used for the checkbox key, CSS
-// class, and filter state.
+// The game's blueprint names ("ContainerVehicle", "BeneGesserit", "TradingPost")
+// have no spaces between their words. Put one at each lower/digit -> upper
+// boundary and turn underscores into spaces. For display only.
 export function spaceWords(text: string) {
   return text.replaceAll("_", " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/\s+/g, " ").trim();
 }
