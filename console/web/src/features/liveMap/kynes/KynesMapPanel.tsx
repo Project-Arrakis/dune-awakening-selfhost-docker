@@ -28,7 +28,7 @@ const READY_MS = 15000;
 // The height the current map uses for a picked place: the game drops the player to the ground.
 const PICK_HEIGHT = 5000;
 const MAX_RESULTS = 50;
-// How long a refusal of the map, or the reason a move was cancelled, stays on the page: longer than a read, so one that repeats stays.
+// How long a refusal of the map, the reason a move was cancelled, or a good result stays on the page: longer than a read, so one that repeats stays.
 const REFUSED_MS = 15000;
 const retryMs = (failures: number) => Math.min(60_000, 2000 * 2 ** Math.min(failures, 6));
 
@@ -168,22 +168,35 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
     return () => window.clearTimeout(timer);
   }, [ready]);
 
+  // The page's error banner is shared: an error of these reads is taken back when the last of them works again, and no other is.
+  const failing = useRef(new Set<string>());
+  const report = useCallback((read: string, error: unknown) => {
+    failing.current.add(read);
+    onError(friendlyInlineError(error));
+  }, [onError]);
+  const recovered = useCallback((read: string) => {
+    if (failing.current.delete(read) && failing.current.size === 0) onError("");
+  }, [onError]);
+
   // The Console's own maps: the teleport bounds and the partitions' names.
   useEffect(() => readUntilDone(
     () => liveMapApi.markers("", "", false),
-    (answer) => setWorld({ maps: answer.maps || {}, partitions: answer.partitions || [] }),
-    (error) => onError(friendlyInlineError(error))
-  ), [onError]);
+    (answer) => { setWorld({ maps: answer.maps || {}, partitions: answer.partitions || [] }); recovered("maps"); },
+    (error) => report("maps", error)
+  ), [report, recovered]);
 
   // The bounds the map draws, from the map: they follow its picture, not the Console's.
   useEffect(() => {
     if (!ready) return undefined;
     return readUntilDone(
       () => api<{ maps?: { key: string; bounds?: Bounds }[] }>(`${KYNES_URL}api/map/config`),
-      (answer) => setBounds(Object.fromEntries((answer.maps || []).flatMap((map) => (map.bounds ? [[map.key, map.bounds]] : [])))),
-      (error) => onError(friendlyInlineError(error))
+      (answer) => {
+        setBounds(Object.fromEntries((answer.maps || []).flatMap((map) => (map.bounds ? [[map.key, map.bounds]] : []))));
+        recovered("bounds");
+      },
+      (error) => report("bounds", error)
     );
-  }, [ready, readyCount, boundsAsked, view?.map, onError]);
+  }, [ready, readyCount, boundsAsked, view?.map, report, recovered]);
 
   // Another copy: what was picked or selected belongs to the old one.
   useEffect(() => { setSelectedKey(""); setDestinationPlayer(""); setReadFailed(false); setRefused(null); }, [view]);
@@ -199,6 +212,12 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
     const timer = window.setTimeout(() => setNotice(""), REFUSED_MS);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  // A failed result stays until it is closed, as elsewhere in the Console.
+  useEffect(() => {
+    if (result?.status !== "succeeded") return undefined;
+    const timer = window.setTimeout(() => setResult(null), REFUSED_MS);
+    return () => window.clearTimeout(timer);
+  }, [result]);
 
   // The map hears Escape only while the keyboard is in its frame.
   useEffect(() => {
@@ -224,13 +243,14 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
         setRead({ map: actorMap, partition, rows: answer.rows || [], readAt: Date.now() });
         setReasons(Object.values(answer.overlays || {}).filter(Boolean));
         setReadFailed(false);
+        recovered("markers");
         failures = 0;
       } catch (error) {
         if (!live) return;
         clearLayers();
         setRead(null);
         setReadFailed(true);
-        if (failures === 0) onError(friendlyInlineError(error));
+        if (failures === 0) report("markers", error);
         again = Math.max(again, retryMs(failures));
         failures += 1;
       }
@@ -238,7 +258,7 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
     };
     void load();
     return () => { live = false; window.clearTimeout(timer); };
-  }, [ready, actorMap, partition, autoRefresh, clearLayers, onError]);
+  }, [ready, actorMap, partition, autoRefresh, clearLayers, report, recovered]);
 
   useEffect(() => {
     if (!ready || !view || !partition || !read || !mapBounds || read.map !== actorMap || read.partition !== partition) return;

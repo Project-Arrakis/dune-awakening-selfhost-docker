@@ -9,7 +9,10 @@
 .kynes-map-tray { position: sticky; z-index: 5; bottom: 12px; display: grid; gap: 10px; margin-top: 12px; padding: 12px 16px; border: 1px solid var(--line, #3a3a3a); border-radius: 8px; background: var(--panel, #171a1d); box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
 .kynes-map-tray p { margin: 0; }
 .kynes-map-tray .action-row { margin: 0; gap: 8px; }
-.kynes-map-tray .result-panel button { justify-self: start; }
+/* One row, so it covers little of the map. The Console's fade would leave an unseen box on the map: the page takes a result away itself. */
+.kynes-map-tray .home-task-result { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0; padding: 8px 12px; animation: none; }
+.kynes-map-tray .home-task-result > p { flex: 1 1 280px; }
+.kynes-map-tray .home-task-result > button { margin-inline-start: auto; }
 .kynes-map-selected, .kynes-map-picking { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .kynes-map-selected > .action-row { flex: 1 1 420px; justify-content: flex-end; }
 .kynes-map-selected select { max-width: 280px; }
