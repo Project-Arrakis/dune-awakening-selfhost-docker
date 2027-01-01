@@ -6,19 +6,21 @@ The Live Map page can show the [Kynes](https://github.com/Project-Arrakis/kynes)
 server's players, vehicles, bases and storage drawn on top. The map is a container of its own. The Console shows it in a
 frame, gives it the markers in the browser, and keeps teleport to itself.
 
-Off, the page is exactly as described in [live-map.md](live-map.md). On, that map stays one button away (**Open the Current
+Off, the page is exactly as described in [live-map.md](live-map.md). On, that map stays one button away (**Open the Console
 Map**): the 3D view of the Deep Desert and the table of locations are only there.
 
 ## What it needs
 
-- **An image of Kynes v0.8.0 or later.** v0.8.0 is the first release that takes the Console's markers and that can pick a
-  place, report a selected marker and move to one. An older one shows its own map only, and the page says it did not answer.
+- **An image of Kynes. v0.8.1 is recommended** and is the release this page was tested with. v0.8.0 is the oldest that works: it is
+  the first that takes the Console's markers, can pick a place, reports a selected marker and moves to one. An older one shows its own
+  map only, and the page says that it is not responding.
 - **The image's digest.** Kynes publishes source, not images: build the image from a release tag, push it to a registry you
   control, and note the digest the push prints.
 - **A Console API key** with `maps:read` and `realtime:read`, saved as `runtime/secrets/kynes-map-api-key.txt`, mode `0600`,
-  owned by the owner of `runtime/secrets`. The map runs as that user and reads the public parts of the map with the key. An
-  installation of root's needs another owner for this one file, for example `chown 10001`: the map does not run as root.
-  A key of any other user is refused, because the system backup copies `runtime/secrets` whole and could not read it.
+  owned by the owner of `runtime/secrets`. The map runs as that user and reads the public parts of the map with the key. If
+  root owns the installation, give this one file another owner, for example `chown 10001`: the map does not run as root. The repair of
+  file owners at every server start leaves this file as it is then. On any other installation a key of another user is refused, because
+  the system backup copies `runtime/secrets` whole and could not read it.
 
 ## Turning it on
 
@@ -37,8 +39,14 @@ Map**): the 3D view of the Deep Desert and the table of locations are only there
 To change the image, change the digest, run `enable` again and recreate the Console container: it shows only a container of the
 digest it was started with.
 
-To turn it off, set `DUNE_KYNES_MAP=0` and recreate the Console container, then `runtime/scripts/kynes-map.sh disable`. Nothing is
-stored, so there is nothing else to undo.
+To turn it off:
+
+1. Set `DUNE_KYNES_MAP=0` in `.env` and recreate the Console container.
+2. `runtime/scripts/kynes-map.sh disable` stops the map and removes its container and network.
+3. If you do not want it back, revoke the map's API key in the Console and delete `runtime/secrets/kynes-map-api-key.txt`. Until it is
+   revoked the key can still read the maps.
+
+`runtime/generated/kynes-map/places.json`, if you made one, stays until you delete it. Nothing else is stored.
 
 **Before you go back to a Console version without this feature, run `kynes-map.sh disable`.** The older version does not have the script,
 and the container would keep running. If that has happened, `docker rm -f dune-kynes-map` removes it.
@@ -64,14 +72,15 @@ them for the map's network only, never for everyone.
 
 The Console's list of places does not carry the quicksand, drumsand and radiation areas, so the map draws them from a file of yours. Make
 `places.json` from your own copy of the game's files with Kynes's `scripts/places-from-export.js` (see "Hazard areas" in Kynes's
-`docs/map.md`), put it in `runtime/generated/kynes-map/`, readable by the owner of the key file, and run `enable` again. A later
-version of the file is read without a restart. Without the file the map has no hazard areas. The file is game data: keep it out of a public repository.
+`docs/map.md`), put it in `runtime/generated/kynes-map/`, readable by the owner of the key file, and run `enable` again. It must be a
+file in that folder, not a link to another place, and at most 16 MB. `enable` warns when the map cannot use it; the map runs all the same,
+without hazard areas. A later version of the file is read without a restart. The file is game data: keep it out of a public repository.
 
 ## What the framed map adds
 
 Compared with the page's own map. "Comes" means it is in the frame as soon as the map is on; the rest says what it needs.
 
-| Kynes v0.8.0 shows | The Console's own map | With the framed map |
+| Kynes v0.8.1 shows | The Console's own map | With the framed map |
 |---|---|---|
 | Players, vehicles, bases, storage, with select, search and teleport | has it | comes, from the Console's own reads |
 | One entry per running sietch in one Map list | a map button and a partition list | comes |
@@ -92,7 +101,7 @@ Compared with the page's own map. "Comes" means it is in the frame as soon as th
 | Members' sub-fiefs with pictures, own bases after a Steam sign-in | no | **missing** on purpose: the Console shows every base itself |
 | Copy link to a place | no | **missing** on purpose: the map hides it in a frame |
 
-The other way round, only the page's own map has: the 3D view and this week's terrain of the Deep Desert, the sharp picture when zoomed in,
+Only the Console's own map has: the 3D view and this week's terrain of the Deep Desert, the sharp picture when zoomed in,
 region outlines and names, the "Found here" list of a place, the table of locations, the Coriolis seed and the partition's state, and the
 Console's languages (the framed map is in English).
 
@@ -120,19 +129,23 @@ digest: read what you build, and change the digest only on purpose.
 
 ## The markers
 
-The page reads `GET /api/map/overlays` for the copy the map shows, every 5 seconds, and hands the rows to the frame with
+The page reads `GET /api/map/overlays` for the sietch the map shows, every 5 seconds, and hands the rows to the frame with
 `postMessage`. They never go to the map's service. Only an id, a position, a name and a short note are handed over: account,
-Funcom and FLS ids stay on the page. When a read fails, or the login ends, the markers go at once. The map drops them by itself after 30 seconds
-without news, unless Auto-Refresh is off. The map takes 10,000 markers; storage is left out first, and the page says so.
+Funcom and FLS ids stay on the page. When a read fails, or the login ends, the markers go at once, and the page says why beside the map. The map drops them by itself after 30 seconds
+without news, unless Auto-Refresh is off. The map takes 10,000 markers; storage is left out first, and the page says so. A marker
+that was left out is still found by the search; the page says that it is not drawn.
 
 ## Teleport
 
-What you select is shown in a bar at the lower edge of the window, so the map does not move while you work.
+What you select is shown in a bar below the map. The bar is always there, and messages lie on the map's lower edge, so the map does not move
+while you work.
 
-- **To a place:** select a player on the map or in the search, **Teleport**, click the place, confirm. Selecting something else before
-  the click ends the move and says so. This works for an offline
+- **To a place:** select a player on the map or in the search, **Teleport**, click the place, confirm. The place is
+  marked on the map while the dialog asks. Selecting something else before the click ends the move and says so; a failed read of the markers
+  does too, or anything else that moves the map on the page. This works for an offline
   player too (their respawn location is saved). Dragging a marker is not offered here.
-- **To a marker:** select it, choose an online player of the same copy, **Teleport Player Here**, confirm.
+- **To a marker:** select it, **Bring a Player Here**, choose an online player of the same sietch, **Teleport Here**, confirm.
 
-Both use the Console's own confirm dialog and `POST /api/map/teleport-player` (`maps:teleport`), as the current map does. A
+Both use the Console's own confirm dialog and `POST /api/map/teleport-player` (`maps:teleport`), as the Console's own map does. With
+Auto-Refresh off, the markers are read once after a teleport. A
 place outside the map's teleport area is refused by the page and by the API.
