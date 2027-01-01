@@ -12,6 +12,8 @@ import { getFreePort, startConsole, stopProcess, test, waitForHealth, waitForLog
 const SECOND = 1000;
 const FIRST_QUESTION = 5 * SECOND;
 const DOCKER_LIMIT = 10 * SECOND;
+const LOG_LIMIT = { timeoutMs: FIRST_QUESTION + 15 * SECOND };
+const SETTLE = 2 * SECOND; // a wrong start would have left its note by then
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // `answer` is the shell code of `docker ps`; $asked is the number of the question, from 1.
@@ -45,6 +47,7 @@ ${answer}
     child: proc.child,
     logs: proc.logs,
     stop,
+    switchOff: () => writeFileSync(join(tempDir, "runtime/generated/server-startup-settings.json"), JSON.stringify({ autoStartBattlegroup: false })),
     started: () => existsSync(started),
     questionsBeforeStart: () => Number(readFileSync(started, "utf8"))
   };
@@ -61,42 +64,54 @@ test("the Console's automatic start of the Battlegroup (#1890)", { concurrency: 
   await Promise.all([
     t.test("docker ps fails: nothing is started and the log does not claim anything else", () =>
       withConsole("echo 'Cannot connect to the Docker daemon' >&2; exit 1", {}, async (c) => {
-        await wait(FIRST_QUESTION + 3 * SECOND);
+        assert.ok(await waitForLog(c.logs, /Boot auto-start/, LOG_LIMIT), c.logs());
+        await wait(SETTLE);
         nothingStarted(c);
         assert.match(c.logs(), /Boot auto-start: .*Cannot connect to the Docker daemon.*attempt 1 of \d+.*Nothing was started/);
-        assert.doesNotMatch(c.logs(), /Boot auto-start skipped: /);
+        assert.doesNotMatch(c.logs(), /Boot auto-start (skipped|not needed)/);
       })),
     t.test("docker ps does not answer in time: nothing is started", () =>
       withConsole("exec sleep 120", {}, async (c) => {
-        await wait(FIRST_QUESTION + DOCKER_LIMIT + 3 * SECOND);
+        assert.ok(await waitForLog(c.logs, /Boot auto-start/, { timeoutMs: DOCKER_LIMIT + LOG_LIMIT.timeoutMs }), c.logs());
+        await wait(SETTLE);
         nothingStarted(c);
         assert.match(c.logs(), /Boot auto-start: .*no answer within 10 seconds.*Nothing was started/);
       })),
     t.test("docker ps answers that none of the main containers runs: the Battlegroup is started", () =>
       withConsole("names redblink-dune-docker-console dune-orchestrator", {}, async (c) => {
-        assert.ok(await waitForLog(c.logs, /Boot auto-start completed\./, { timeoutMs: FIRST_QUESTION + 5 * SECOND }), c.logs());
+        assert.ok(await waitForLog(c.logs, /Boot auto-start completed\./, LOG_LIMIT), c.logs());
         assert.equal(c.started(), true);
       })),
     t.test("docker ps answers with one of the main containers: nothing is started", () =>
       withConsole("names redblink-dune-docker-console dune-postgres", {}, async (c) => {
-        await wait(FIRST_QUESTION + 3 * SECOND);
+        assert.ok(await waitForLog(c.logs, /Boot auto-start not needed/, LOG_LIMIT), c.logs());
+        await wait(SETTLE);
         nothingStarted(c);
       })),
     t.test("the first question fails, the next one is answered: the start follows the answer, not the failure", () =>
       withConsole("[ \"$asked\" -gt 1 ] || exit 1\nnames redblink-dune-docker-console", {}, async (c) => {
-        assert.ok(await waitForLog(c.logs, /Boot auto-start completed\./, { timeoutMs: 30 * SECOND }), c.logs());
+        assert.ok(await waitForLog(c.logs, /Boot auto-start completed\./, { timeoutMs: 40 * SECOND }), c.logs());
         assert.ok(c.questionsBeforeStart() >= 2, `started after ${c.questionsBeforeStart()} question(s)`);
       })),
     t.test("the Console is stopped between two attempts: nothing is started afterwards", () =>
       withConsole("[ \"$asked\" -gt 1 ] || exit 1\nnames redblink-dune-docker-console", {}, async (c) => {
-        assert.ok(await waitForLog(c.logs, /Boot auto-start/, { timeoutMs: FIRST_QUESTION + 5 * SECOND }), c.logs());
+        assert.ok(await waitForLog(c.logs, /Boot auto-start/, LOG_LIMIT), c.logs());
         await stopProcess(c.child);
         await wait(13 * SECOND);
         nothingStarted(c);
       })),
+    t.test("automatic startup is switched off between two attempts: the next answer starts nothing", () =>
+      withConsole("[ \"$asked\" -gt 1 ] || exit 1\nnames redblink-dune-docker-console", {}, async (c) => {
+        assert.ok(await waitForLog(c.logs, /Boot auto-start: .*Nothing was started/, LOG_LIMIT), c.logs());
+        c.switchOff();
+        assert.ok(await waitForLog(c.logs, /Boot auto-start skipped because automatic Battlegroup startup is disabled/, LOG_LIMIT), c.logs());
+        await wait(SETTLE);
+        nothingStarted(c);
+      })),
     t.test("an answer that does not even name the Console's own container is no answer", () =>
       withConsole("names", { DUNE_CONTAINER_REPO_ROOT: "/repo" }, async (c) => {
-        await wait(FIRST_QUESTION + 3 * SECOND);
+        assert.ok(await waitForLog(c.logs, /Boot auto-start/, LOG_LIMIT), c.logs());
+        await wait(SETTLE);
         nothingStarted(c);
         assert.match(c.logs(), /Boot auto-start: .*redblink-dune-docker-console.*Nothing was started/);
       }))

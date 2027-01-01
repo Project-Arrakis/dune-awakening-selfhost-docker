@@ -207,8 +207,8 @@ the Deep Desert warm-up publisher and the spice-field override reconciler
   when none of the main ones does (`services/bootAutoStart.js`; Settings →
   Server Startup turns it off). Only a complete answer counts, and in the
   shipped container it has to name the console itself. Without one the API
-  asks up to six times, about ten seconds apart, and then starts nothing; the
-  console log says so in lines that begin with `Boot auto-start`.
+  asks up to six times, with a ten-second pause in between, and then starts
+  nothing; the console log says so in lines that begin with `Boot auto-start`.
 
 ### 2.2 Web (`console/web/`)
 
