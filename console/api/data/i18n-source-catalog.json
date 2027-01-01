@@ -7500,7 +7500,7 @@
     "Action completed after creating a database backup.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1486,
+        "line": 1487,
         "nearby": [
           "Unset",
           "Action completed.",
@@ -7511,7 +7511,7 @@
     "Action completed.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1478,
+        "line": 1479,
         "nearby": [
           "Loading Settings",
           "Unset",
@@ -7520,7 +7520,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1487,
+        "line": 1488,
         "nearby": [
           "Action completed after creating a database backup.",
           "Not Installed"
@@ -8704,7 +8704,7 @@
     "Admin Password": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 850,
+        "line": 851,
         "nearby": [
           "Dune Docker Console logo",
           "Beyond the Dunes, Every Choice Shapes the Future",
@@ -13072,7 +13072,7 @@
     "Battlegroup Restarted Successfully": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 788,
+        "line": 789,
         "nearby": [
           "Documentation",
           "Battlegroup Stopped",
@@ -13118,7 +13118,7 @@
     "Battlegroup Started Successfully": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 794,
+        "line": 795,
         "nearby": [
           "Battlegroup Stopped",
           "Battlegroup Restarted Successfully",
@@ -13164,7 +13164,7 @@
     "Battlegroup Stopped": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 782,
+        "line": 783,
         "nearby": [
           "Base Builder",
           "Documentation",
@@ -13342,7 +13342,7 @@
     "Beyond the Dunes, Every Choice Shapes the Future": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 849,
+        "line": 850,
         "nearby": [
           "Dune Docker Console",
           "Dune Docker Console logo",
@@ -16876,7 +16876,7 @@
     "Claimed Listing": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1259,
+        "line": 1260,
         "nearby": [
           "Community links",
           "Open Public Server Listing",
@@ -17706,7 +17706,7 @@
     "Close navigation": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1190,
+        "line": 1191,
         "nearby": [
           "Open Home",
           "QA Preview",
@@ -18434,7 +18434,7 @@
     "Community links": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1252,
+        "line": 1253,
         "nearby": [
           "Report Issues",
           "Get Help",
@@ -19061,7 +19061,7 @@
     "Console Language": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1263,
+        "line": 1264,
         "nearby": [
           "Claimed Listing",
           "Unclaimed Listing",
@@ -19070,7 +19070,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1264,
+        "line": 1265,
         "nearby": [
           "Unclaimed Listing",
           "Loading Language",
@@ -24738,7 +24738,7 @@
     "Dune Docker Console": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 847,
+        "line": 848,
         "nearby": [
           "Battlegroup Restarted Successfully",
           "Battlegroup Started Successfully",
@@ -24748,7 +24748,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 864,
+        "line": 865,
         "nearby": [
           "Your browser login session expired.",
           "Sign in again to continue.",
@@ -24758,7 +24758,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 906,
+        "line": 907,
         "nearby": [
           "Update setup values and redeploy your Dune server.",
           "Run and manage your self-hosted Dune server from the browser.",
@@ -24780,7 +24780,7 @@
     "Dune Docker Console logo": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 848,
+        "line": 849,
         "nearby": [
           "Battlegroup Started Successfully",
           "Dune Docker Console",
@@ -29841,7 +29841,7 @@
     "Get Help": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1233,
+        "line": 1234,
         "nearby": [
           "Requests",
           "Report Issues",
@@ -34041,7 +34041,7 @@
     "Join Discord": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1279,
+        "line": 1280,
         "nearby": [
           "Console Language",
           "Loading Language",
@@ -35673,7 +35673,7 @@
     "Loading Addons": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1143,
+        "line": 1144,
         "nearby": [
           "Loading Maps",
           "Loading Care Package",
@@ -35683,7 +35683,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1323,
+        "line": 1324,
         "nearby": [
           "Loading Maps",
           "Loading Care Package",
@@ -35705,7 +35705,7 @@
     "Loading Admin Tools": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1024,
+        "line": 1025,
         "nearby": [
           "Dune Docker Console",
           "Loading Settings",
@@ -35715,7 +35715,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1315,
+        "line": 1316,
         "nearby": [
           "Loading Market Board",
           "Loading Landsraad",
@@ -35749,7 +35749,7 @@
     "Loading Backups": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1033,
+        "line": 1034,
         "nearby": [
           "Loading Settings",
           "Loading Admin Tools",
@@ -35759,7 +35759,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1326,
+        "line": 1327,
         "nearby": [
           "Loading Database",
           "Loading Storage",
@@ -35819,7 +35819,7 @@
     "Loading Bases": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1103,
+        "line": 1104,
         "nearby": [
           "Loading Player Details",
           "Loading Guilds",
@@ -35829,7 +35829,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1311,
+        "line": 1312,
         "nearby": [
           "Loading Player Details",
           "Loading Guilds",
@@ -35895,7 +35895,7 @@
     "Loading Care Package": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1140,
+        "line": 1141,
         "nearby": [
           "Loading Live Map",
           "Loading Maps",
@@ -35905,7 +35905,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1322,
+        "line": 1323,
         "nearby": [
           "Loading Live Map",
           "Loading Maps",
@@ -35917,7 +35917,7 @@
     "Loading Chat": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1149,
+        "line": 1150,
         "nearby": [
           "Loading Addons",
           "Loading Logs",
@@ -35927,7 +35927,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1346,
+        "line": 1347,
         "nearby": [
           "Loading Backups",
           "Loading Logs",
@@ -35997,7 +35997,7 @@
     "Loading Console": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 865,
+        "line": 866,
         "nearby": [
           "Sign in again to continue.",
           "Dune Docker Console",
@@ -36033,7 +36033,7 @@
     "Loading Database": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1064,
+        "line": 1065,
         "nearby": [
           "Loading Admin Tools",
           "Loading Backups",
@@ -36043,7 +36043,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1324,
+        "line": 1325,
         "nearby": [
           "Loading Care Package",
           "Loading Addons",
@@ -36141,7 +36141,7 @@
     "Loading Guilds": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1100,
+        "line": 1101,
         "nearby": [
           "Loading Players",
           "Loading Player Details",
@@ -36151,7 +36151,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1310,
+        "line": 1311,
         "nearby": [
           "Loading Players",
           "Loading Player Details",
@@ -36210,7 +36210,7 @@
     "Loading Landsraad": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1112,
+        "line": 1113,
         "nearby": [
           "Loading Vehicles",
           "Loading Market Board",
@@ -36220,7 +36220,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1314,
+        "line": 1315,
         "nearby": [
           "Loading Vehicles",
           "Loading Market Board",
@@ -36244,7 +36244,7 @@
     "Loading Language": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1273,
+        "line": 1274,
         "nearby": [
           "Console Language",
           "Join Discord"
@@ -36288,7 +36288,7 @@
     "Loading Live Map": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1116,
+        "line": 1117,
         "nearby": [
           "Loading Market Board",
           "Loading Landsraad",
@@ -36298,7 +36298,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1320,
+        "line": 1321,
         "nearby": [
           "Loading Admin Tools",
           "Loading Server Activity",
@@ -36310,7 +36310,7 @@
     "Loading Logs": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1146,
+        "line": 1147,
         "nearby": [
           "Loading Care Package",
           "Loading Addons",
@@ -36320,7 +36320,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1345,
+        "line": 1346,
         "nearby": [
           "Loading Storage",
           "Loading Backups",
@@ -36356,7 +36356,7 @@
     "Loading Maps": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1137,
+        "line": 1138,
         "nearby": [
           "Loading Landsraad",
           "Loading Live Map",
@@ -36366,7 +36366,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1321,
+        "line": 1322,
         "nearby": [
           "Loading Server Activity",
           "Loading Live Map",
@@ -36388,7 +36388,7 @@
     "Loading Market Board": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1109,
+        "line": 1110,
         "nearby": [
           "Loading Bases",
           "Loading Vehicles",
@@ -36398,7 +36398,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1313,
+        "line": 1314,
         "nearby": [
           "Loading Bases",
           "Loading Vehicles",
@@ -36487,7 +36487,7 @@
     "Loading Player Details": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1084,
+        "line": 1085,
         "nearby": [
           "Loading Database",
           "Loading Players",
@@ -36497,7 +36497,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1309,
+        "line": 1310,
         "nearby": [
           "Loading Services",
           "Loading Players",
@@ -36509,7 +36509,7 @@
     "Loading Players": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1072,
+        "line": 1073,
         "nearby": [
           "Loading Backups",
           "Loading Database",
@@ -36519,7 +36519,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1309,
+        "line": 1310,
         "nearby": [
           "Support Project",
           "Loading Services",
@@ -36591,7 +36591,7 @@
     "Loading Server Activity": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1316,
+        "line": 1317,
         "nearby": [
           "Loading Landsraad",
           "Loading Admin Tools",
@@ -36615,7 +36615,7 @@
     "Loading Services": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1308,
+        "line": 1309,
         "nearby": [
           "Support Project",
           "Loading Players",
@@ -36638,7 +36638,7 @@
     "Loading Settings": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1011,
+        "line": 1012,
         "nearby": [
           "Run and manage your self-hosted Dune server from the browser.",
           "Dune Docker Console",
@@ -36648,7 +36648,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1361,
+        "line": 1362,
         "nearby": [
           "Loading Chat",
           "Loading Updates",
@@ -36695,7 +36695,7 @@
     "Loading Storage": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1325,
+        "line": 1326,
         "nearby": [
           "Loading Addons",
           "Loading Database",
@@ -36764,7 +36764,7 @@
     "Loading Updates": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1153,
+        "line": 1154,
         "nearby": [
           "Loading Logs",
           "Loading Chat",
@@ -36774,7 +36774,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1347,
+        "line": 1348,
         "nearby": [
           "Loading Logs",
           "Loading Chat",
@@ -36786,7 +36786,7 @@
     "Loading Vehicles": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1106,
+        "line": 1107,
         "nearby": [
           "Loading Guilds",
           "Loading Bases",
@@ -36796,7 +36796,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1312,
+        "line": 1313,
         "nearby": [
           "Loading Guilds",
           "Loading Bases",
@@ -42542,7 +42542,7 @@
     "Not Installed": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1493,
+        "line": 1494,
         "nearby": [
           "Action completed after creating a database backup.",
           "Action completed."
@@ -44098,7 +44098,7 @@
     "Open Home": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1179,
+        "line": 1180,
         "nearby": [
           "Loading Chat",
           "Loading Updates",
@@ -44202,7 +44202,7 @@
     "Open navigation": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1190,
+        "line": 1191,
         "nearby": [
           "QA Preview",
           "Close navigation",
@@ -44226,7 +44226,7 @@
     "Open Public Server Listing": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1258,
+        "line": 1259,
         "nearby": [
           "Get Help",
           "Community links",
@@ -48762,7 +48762,7 @@
     "QA Preview": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1183,
+        "line": 1184,
         "nearby": [
           "Loading Updates",
           "Open Home",
@@ -50289,7 +50289,7 @@
     "Redeploy": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 900,
+        "line": 901,
         "nearby": [
           "Dune Docker Console",
           "Loading Console",
@@ -52372,7 +52372,7 @@
     "Report Issues": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1232,
+        "line": 1233,
         "nearby": [
           "Open navigation",
           "Requests",
@@ -52402,7 +52402,7 @@
     "Requests": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1231,
+        "line": 1232,
         "nearby": [
           "Close navigation",
           "Open navigation",
@@ -55208,7 +55208,7 @@
     "Run and manage your self-hosted Dune server from the browser.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 905,
+        "line": 906,
         "nearby": [
           "Redeploy",
           "Update setup values and redeploy your Dune server.",
@@ -61230,7 +61230,7 @@
     "Sign In": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 851,
+        "line": 852,
         "nearby": [
           "Beyond the Dunes, Every Choice Shapes the Future",
           "Admin Password",
@@ -61242,7 +61242,7 @@
     "Sign in again to continue.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 853,
+        "line": 854,
         "nearby": [
           "Sign In",
           "Your browser login session expired.",
@@ -63728,7 +63728,7 @@
     "Support Project": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1280,
+        "line": 1281,
         "nearby": [
           "Join Discord",
           "Loading Services"
@@ -69112,7 +69112,7 @@
     "Unclaimed Listing": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1259,
+        "line": 1260,
         "nearby": [
           "Open Public Server Listing",
           "Claimed Listing",
@@ -70001,7 +70001,7 @@
     "Unset": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1442,
+        "line": 1443,
         "nearby": [
           "Loading Updates",
           "Loading Settings",
@@ -70373,7 +70373,7 @@
     "Update setup values and redeploy your Dune server.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 902,
+        "line": 903,
         "nearby": [
           "Loading Console",
           "Redeploy",
@@ -73277,7 +73277,7 @@
     "Your browser login session expired.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 853,
+        "line": 854,
         "nearby": [
           "Admin Password",
           "Sign In",
