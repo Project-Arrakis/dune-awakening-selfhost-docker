@@ -161,6 +161,8 @@ Nothing here opens a port. The map's container calls the reader; the reader neve
 
 - The token travels in plain http between the container and the host, which does not leave the host. To another computer use https; its
   certificate must be one that is publicly trusted, because a certificate of your own cannot be given to the map here yet.
+- Plain http does not prove who answers. A program on this host that takes the reader's address while the reader is down would be sent the
+  token, and could show the map false data. Run nothing on the host that you would not trust with that.
 - The token is mounted read-only into the map's container alone. It is not in the container's settings, so `docker inspect` does not show it,
   and `enable` never prints it. The system backup contains it, as it does every file in `runtime/secrets`.
 - Whoever can open the Live Map sees what the reader sends, worm breaches at their exact place included.
