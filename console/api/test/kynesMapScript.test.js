@@ -227,7 +227,7 @@ test("enable says so when the map cannot use the places file, and leaves the map
   const cases = [
     ["{}", null, null],
     ['{"HaggaBasin": [', null, /is not valid JSON/],
-    ["[]", null, /is not valid JSON|is not a list of places/],
+    ["[]", null, /is not a list of places/],
     ["{}", (s) => truncateSync(file(s), 16_000_001), /larger than 16 MB/],
     ["{}", (s) => { rmSync(file(s)); symlinkSync("/nowhere/places.json", file(s)); }, /cannot be read/],
     ["{}", (s) => { rmSync(file(s)); mkdirSync(file(s)); }, /cannot be read/]

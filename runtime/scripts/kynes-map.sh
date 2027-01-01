@@ -105,6 +105,31 @@ check_console() {
   esac
 }
 
+# Says so when the map cannot use the places file. Asked inside the container, because a link
+# that works on the host can lead nowhere there. The map runs without the file, so this stops nothing.
+check_places() {
+  local rc=0 why
+  [ -n "$DUNE_KYNES_PLACES" ] || return 0
+  docker exec "$CONTAINER" node -e '
+    const fs = require("node:fs"), file = process.env.KYNES_PLACES_FILE;
+    let text;
+    try {
+      if (fs.statSync(file).size > 16_000_000) process.exit(3);
+      text = fs.readFileSync(file, "utf8");
+    } catch { process.exit(2); }
+    try { const places = JSON.parse(text); process.exit(places && typeof places === "object" && !Array.isArray(places) ? 0 : 5); } catch { process.exit(4); }
+  ' || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    2) why="it cannot be read. It must be a file in that folder, not a link to another place, and user ${DUNE_KYNES_USER%%:*} must be allowed to read it" ;;
+    3) why="it is larger than 16 MB" ;;
+    4) why="it is not valid JSON" ;;
+    5) why="it is not a list of places for each map" ;;
+    *) why="it could not be checked" ;;
+  esac
+  echo "Warning: the map cannot use $DATA_DIR/places.json: $why. The map runs without the hazard areas and places of this file." >&2
+}
+
 enable_map() {
   local owner secrets_owner
   DUNE_KYNES_IMAGE="$(env_value DUNE_KYNES_IMAGE)"
@@ -126,7 +151,8 @@ enable_map() {
   # file only when there is one, because it logs a missing one on every read.
   mkdir -p "$DATA_DIR"
   DUNE_KYNES_PLACES=""
-  [ ! -f "$DATA_DIR/places.json" ] || DUNE_KYNES_PLACES="/data/places.json"
+  # A link that leads nowhere counts as one, so that check_places can say what is wrong with it.
+  { [ ! -e "$DATA_DIR/places.json" ] && [ ! -L "$DATA_DIR/places.json" ]; } || DUNE_KYNES_PLACES="/data/places.json"
   export DUNE_KYNES_IMAGE DUNE_KYNES_IMAGE_SHA256 DUNE_KYNES_USER DUNE_KYNES_CONSOLE_ADDRESS DUNE_KYNES_PLACES
   PREVIOUS_ID="$(container_id)"
   # -p, because a COMPOSE_PROJECT_NAME in .env would win over the name in the file.
@@ -136,6 +162,7 @@ enable_map() {
     give_up "The map did not become healthy in time."
   fi
   check_console
+  check_places
   status_map
 }
 
