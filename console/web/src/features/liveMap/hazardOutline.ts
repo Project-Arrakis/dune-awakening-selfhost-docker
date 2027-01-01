@@ -3,13 +3,14 @@
  * game's area material: each shape is a signed distance, the distances are joined in the asset's order (circles,
  * then boxes) by a smooth union, and the area is where the result is under a margin. The edge is found by marching
  * squares and then simplified. The same method, and for one grid the same points, as Kynes's
- * scripts/hazard-outline.js, so that the two maps draw an area alike.
+ * scripts/hazard-outline.js, so that the two maps draw an area closely alike.
  */
 
 // Margin and roundness are the material's settings. The join's reach is a fit against the game's map, not read from its files.
 const GAME = { margin: 1000, roundness: 4000, smooth: 6000 };
-// World units (cm). A coarser grid than Kynes's 250: seven times faster, and still within 75 units of the true edge, under a pixel of the map's picture.
-const CELL = 1000;
+// World units (cm). Twice Kynes's grid of 250, for about half the time. On the shipped areas no edge is further than 94 units from
+// the one Kynes draws, measured both ways along every line (50 or less for all areas but one): a pixel of the map's picture.
+const CELL = 500;
 const TOLERANCE = 30; // how far the simplified edge may lie from the sampled one
 const ROUND = 10; // coordinates are rounded to this
 const BLOCK = 8; // cells a side of a block that is passed over when the edge cannot reach it
@@ -30,14 +31,15 @@ export function joinedDistance(circles: number[][], boxes: number[][]): Distance
     const a = (yaw * Math.PI) / 180;
     return [x, y, w / 2, h / 2, Math.cos(a), Math.sin(a)];
   });
+  // Plain square roots: Math.hypot takes about twice the time here, and this runs some hundred thousand times.
   return (px, py) => {
     let d = Infinity;
-    for (const [x, y, r] of circles) d = smoothUnion(d, Math.hypot(px - x, py - y) - r);
+    for (const [x, y, r] of circles) d = smoothUnion(d, Math.sqrt((px - x) ** 2 + (py - y) ** 2) - r);
     for (const [x, y, hw, hh, cos, sin] of turned) {
       // Yaw turns a box's own X toward world +Y.
       const qx = Math.abs((px - x) * cos + (py - y) * sin) - hw;
       const qy = Math.abs(-(px - x) * sin + (py - y) * cos) - hh;
-      d = smoothUnion(d, Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - GAME.roundness);
+      d = smoothUnion(d, Math.sqrt(Math.max(qx, 0) ** 2 + Math.max(qy, 0) ** 2) + Math.min(Math.max(qx, qy), 0) - GAME.roundness);
     }
     return d;
   };

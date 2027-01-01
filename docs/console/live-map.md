@@ -449,7 +449,9 @@ The picture carries no overlays; two layers draw them over it:
   radiation areas (28 more quicksand entries repeat another one), each made of
   circles and rotated boxes. `hazardOutline.ts` joins an area's shapes as the
   game's map does: a box rounded outward by 4,000 units, every shape grown by
-  1,000 and the shapes blended where they come near each other. Quicksand is
+  1,000 and the shapes blended where they come near each other. The blend depends on
+  the order of the shapes, so the file keeps the game's order and the one circle
+  the game lists twice. Quicksand is
   striped, drumsand filled with a dotted edge, radiation tinted yellow with a
   dashed edge. They replace the Hazard Zones markers on this map and follow the
   same legend row and sub-types (`Hazard_Quicksand`, `Hazard_Drumsand`,
