@@ -13429,7 +13429,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/liveMapNames.ts",
-        "line": 23,
+        "line": 20,
         "nearby": [
           "Transport Ornithopter",
           "Sandbike",
@@ -34773,7 +34773,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/liveMapNames.ts",
-        "line": 19,
+        "line": 16,
         "nearby": [
           "Medium Ornithopter",
           "Transport Ornithopter"
@@ -37959,7 +37959,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/liveMapNames.ts",
-        "line": 20,
+        "line": 17,
         "nearby": [
           "Light Ornithopter",
           "Transport Ornithopter",
@@ -54689,7 +54689,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/liveMapNames.ts",
-        "line": 22,
+        "line": 19,
         "nearby": [
           "Medium Ornithopter",
           "Transport Ornithopter",
@@ -54711,7 +54711,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/liveMapNames.ts",
-        "line": 25,
+        "line": 22,
         "nearby": [
           "Buggy",
           "Tank",
@@ -63066,7 +63066,7 @@
     "Tank": [
       {
         "file": "console/web/src/features/liveMap/liveMapNames.ts",
-        "line": 24,
+        "line": 21,
         "nearby": [
           "Sandbike",
           "Buggy",
@@ -67124,7 +67124,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/liveMapNames.ts",
-        "line": 21,
+        "line": 18,
         "nearby": [
           "Light Ornithopter",
           "Medium Ornithopter",
@@ -67158,7 +67158,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/liveMapNames.ts",
-        "line": 26,
+        "line": 23,
         "nearby": [
           "Tank",
           "Sandcrawler"
