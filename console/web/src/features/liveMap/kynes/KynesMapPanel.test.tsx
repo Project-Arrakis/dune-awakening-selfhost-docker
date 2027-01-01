@@ -97,9 +97,8 @@ it("takes everything off the map when a read fails", async () => {
   vi.mocked(api).mockImplementation((async (path: string) => { if (path.startsWith("/api/")) throw new Error("Your account does not have permission"); return { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] }; }) as typeof api);
   // The switch starts a read at once.
   fireEvent.click(screen.getByText("Auto-Refresh"));
-  await screen.findByText(/could not be loaded/);
+  expect(await screen.findByText(/could not be loaded/)).toHaveTextContent("Your account does not have permission");
   expect(layersSent().at(-1)!.layers).toEqual([]);
-  expect(props.onError).toHaveBeenCalled();
 });
 
 it("says so to the map when auto refresh is off", async () => {
@@ -163,10 +162,10 @@ it("ends the pick when the map ends it, and when the copy changes", async () => 
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   fireEvent.click(screen.getByText("Teleport"));
   fromMap({ type: "pick", on: false });
-  expect(screen.queryByText(/Click or tap the map/)).toBeNull();
+  expect(screen.queryByText(/Click where you want/)).toBeNull();
   fireEvent.click(screen.getByText("Teleport"));
   fromMap({ type: "view", map: "HaggaBasin", partition: 4 });
-  expect(screen.queryByText(/Click or tap the map/)).toBeNull();
+  expect(screen.queryByText(/Click where you want/)).toBeNull();
   expect(screen.queryByLabelText("Selected marker")).toBeNull();
 });
 
@@ -251,7 +250,7 @@ it("a pick the map refuses ends with the reason", async () => {
     fromMap({ type: "refused", reason });
     fromMap({ type: "pick", on: false });
     expect(screen.getByText(text)).toBeInTheDocument();
-    expect(screen.queryByText(/Click or tap the map/)).toBeNull();
+    expect(screen.queryByText(/Click where you want/)).toBeNull();
   }
 });
 
@@ -265,8 +264,11 @@ it("Escape on the page ends the pick", async () => {
 
 it("shows why the map refused the markers", async () => {
   await open();
-  fromMap({ type: "refused", reason: "too-many-points" });
-  expect(screen.getByText("too-many-points")).toBeInTheDocument();
+  for (const [reason, text] of [["too-many-points", /more markers than the map can show/], ["outside", /outside the area of this map/], ["color", /did not accept the last update/]] as const) {
+    fromMap({ type: "refused", reason });
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(`\\b${reason}$`))).toBeNull();
+  }
 });
 
 it("tries again after a failed first read, of each of the three reads", async () => {
@@ -287,8 +289,7 @@ it("tries again after a failed first read, of each of the three reads", async ()
     for (let i = 0; i < 6; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(2_500); });
     expect(failed.size).toBe(2);
     expect(layersSent().at(-1)!.layers).not.toEqual([]);
-    // Each outage is reported once at most.
-    expect(vi.mocked(props.onError).mock.calls.filter(([text]) => text).length).toBeLessThanOrEqual(3);
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
   } finally { vi.useRealTimers(); }
 });
 
@@ -327,11 +328,11 @@ it("nothing that comes and goes while the map is used stands above it, so the ma
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   afterMap(screen.getByLabelText("Selected marker"));
   fireEvent.click(screen.getByText("Teleport"));
-  afterMap(screen.getByText(/Click or tap the map/));
+  afterMap(screen.getByText(/Click where you want/));
   fromMap({ type: "pick", on: false });
   afterMap(screen.getByText(/Teleport of Chani cancelled/));
   fromMap({ type: "refused", reason: "outside" });
-  afterMap(screen.getByText("outside"));
+  afterMap(screen.getByText(/outside the area/));
   fireEvent.click(screen.getByText("Teleport"));
   fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 501, y: 1 });
   afterMap(await screen.findByText("Teleport Failed"));
@@ -341,7 +342,7 @@ it("while a place is picked only the question and Cancel are shown, so they cove
   await open();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   fireEvent.click(screen.getByText("Teleport"));
-  expect(screen.getByText(/Click or tap the map/)).toBeInTheDocument();
+  expect(screen.getByText(/Click where you want/)).toBeInTheDocument();
   expect(screen.queryByText("Bring a Player Here")).toBeNull();
   fireEvent.click(screen.getByText("Cancel"));
   expect(screen.getByText("Bring a Player Here")).toBeInTheDocument();
@@ -383,24 +384,99 @@ it("takes a good result off the map by itself, and leaves a failed one until it 
   } finally { vi.useRealTimers(); }
 });
 
-it("takes back the error it reported once the markers can be read again", async () => {
+// Answers of the Console's reads that can be switched off and on again.
+function failingReads() {
+  const now = { down: "" };
+  vi.mocked(api).mockImplementation((async (path: string) => {
+    if (now.down && path.startsWith(now.down)) throw new Error("The database is busy.");
+    return path.startsWith("/kynes/") ? { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] } : { rows: ROWS, overlays: {} };
+  }) as typeof api);
+  const wait = async () => { for (let i = 0; i < 12; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(2_500); }); };
+  return { now, wait };
+}
+
+it("says beside the map that a read failed and why, never in the page's shared banner, and stops saying it when the read works again", async () => {
+  await open();
   vi.useFakeTimers();
   try {
-    let down = false;
-    vi.mocked(api).mockImplementation((async (path: string) => { if (down && !path.startsWith("/kynes/")) throw new Error("busy"); return path.startsWith("/kynes/") ? { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] } : { rows: ROWS, overlays: {} }; }) as typeof api);
-    render(<LiveMapEntry {...props} />);
-    vi.spyOn(frame().contentWindow!, "postMessage").mockImplementation(((message: Sent) => { sent.push(message); }) as typeof window.postMessage);
-    fromMap({ type: "ready" });
-    fromMap({ type: "view", map: "HaggaBasin", partition: 3 });
-    const wait = async () => { for (let i = 0; i < 12; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(2_500); }); };
-    await wait();
-    // Another page part's error is not this one's to clear.
+    const { now, wait } = failingReads();
+    fireEvent.click(screen.getByText("Auto-Refresh"));
+    fireEvent.click(screen.getByText("Auto-Refresh"));
+    now.down = "/api/"; await wait();
+    expect(screen.getByText(/could not be loaded, so they were removed/)).toHaveTextContent("The database is busy.");
+    expect(frame().compareDocumentPosition(screen.getByText(/so they were removed/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    now.down = ""; await wait(); await wait();
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+    // The banner belongs to the whole page: putting an error there moves the map, and clearing it would take away another part's.
     expect(props.onError).not.toHaveBeenCalled();
-    down = true; await wait();
-    expect(vi.mocked(props.onError).mock.lastCall![0]).not.toBe("");
-    down = false; await wait(); await wait();
-    expect(vi.mocked(props.onError).mock.lastCall![0]).toBe("");
   } finally { vi.useRealTimers(); }
+});
+
+it("a failed read ends a pick and says so, and the click after the recovery moves nobody", async () => {
+  await open();
+  vi.useFakeTimers();
+  try {
+    const { now, wait } = failingReads();
+    fromMap({ type: "select", layer: "players-offline", id: "7" });
+    fireEvent.click(screen.getByText("Teleport"));
+    now.down = "/api/"; await wait();
+    expect(screen.queryByText(/Click where you want/)).toBeNull();
+    expect(sent.filter((message) => message.type === "pick").at(-1)).toMatchObject({ on: false });
+    now.down = ""; await wait(); await wait();
+    fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 1, y: 1 });
+    expect(props.confirmAction).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
+
+it("says why a pick ended when a read fails", async () => {
+  await open();
+  const { now } = failingReads();
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  fireEvent.click(screen.getByText("Teleport"));
+  now.down = "/api/";
+  fireEvent.click(screen.getByText("Auto-Refresh"));
+  expect(await screen.findByText(/Teleport of Chani cancelled\. The markers could not be loaded\./)).toBeInTheDocument();
+});
+
+it("shows the picked place on the map while the dialog asks, and takes it away after the answer", async () => {
+  let answer = (_: boolean) => {};
+  vi.mocked(props.confirmAction).mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+  await open();
+  const place = () => (layersSent().at(-1)!.layers as { id: string; points: unknown[] }[]).find((layer) => layer.id === "picked-place");
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  fireEvent.click(screen.getByText("Teleport"));
+  expect(place()).toBeUndefined();
+  fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 100, y: -200 });
+  await waitFor(() => expect(place()?.points).toEqual([{ id: "place", x: 100, y: -200, name: "Chani goes here" }]));
+  await act(async () => answer(false));
+  expect(place()).toBeUndefined();
+});
+
+it("reads the markers once after a teleport with Auto-Refresh off, so the next move uses the new position", async () => {
+  await open();
+  fireEvent.click(screen.getByText("Auto-Refresh"));
+  await waitFor(() => expect(layersSent().at(-1)!.paused).toBe(true));
+  const reads = () => vi.mocked(api).mock.calls.filter(([path]) => String(path).startsWith("/api/map/overlays")).length;
+  const before = reads();
+  vi.mocked(api).mockImplementation((async (path: string) => (path.startsWith("/kynes/") ? { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] } : { rows: ROWS.map((row) => (row.id === 7 ? { ...row, x: 300, y: 310 } : row)), overlays: {} })) as typeof api);
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  fireEvent.click(screen.getByText("Teleport"));
+  fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 300, y: 310 });
+  await screen.findByText("Respawn Location Saved");
+  await waitFor(() => expect(screen.getByLabelText("Selected marker")).toHaveTextContent("X 300, Y 310"));
+  expect(reads()).toBe(before + 1);
+});
+
+it("a marker the map was not sent is not asked of the map: the page says it is not drawn", async () => {
+  const many = Array.from({ length: 10_001 }, (_, i) => ({ id: 1000 + i, type: "storage", name: `Chest ${i}`, map: "HaggaBasin", partition_id: 3, x: 1, y: 1, z: 1 }));
+  vi.mocked(api).mockImplementation((async (path: string) => (path.startsWith("/kynes/") ? { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] } : { rows: many, overlays: {} })) as typeof api);
+  await open();
+  // Said below the map, where it cannot move the map when it comes.
+  expect(frame().compareDocumentPosition(screen.getByText(/10,000 markers at most/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Chest 10000" } });
+  fireEvent.click(screen.getByText(/Chest 10000/));
+  expect(screen.getByText("This marker is not drawn on the map.")).toBeInTheDocument();
+  expect(sent.some((message) => message.type === "focus")).toBe(false);
 });
 
 it("shows whether auto refresh is on", async () => {
@@ -426,7 +502,7 @@ it("the selection stands beside the map, never over it, in a place that is there
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   expect(screen.getByLabelText("Selected marker").closest(".kynes-map-selection")).toBe(bar);
   fireEvent.click(screen.getByText("Teleport"));
-  expect(screen.getByText(/Click or tap the map/).closest(".kynes-map-selection")).toBe(bar);
+  expect(screen.getByText(/Click where you want/).closest(".kynes-map-selection")).toBe(bar);
   fireEvent.click(screen.getByText("Cancel"));
   fireEvent.click(screen.getByLabelText("Clear selection"));
   expect(screen.getByText(/Select a marker/).closest(".kynes-map-selection")).toBe(bar);
@@ -468,5 +544,15 @@ it("fills what the rest of the page leaves of the window, and follows it", async
     top = 150;
     act(() => resized.forEach((callback) => callback()));
     expect(around()).toBe("244px");
+    // Something of the page pushed the map down: a place picked now would be another one than the admin aimed at.
+    fromMap({ type: "ready" });
+    fromMap({ type: "view", map: "HaggaBasin", partition: 3 });
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/api/map/overlays?map=HaggaBasin"));
+    await act(async () => { await Promise.resolve(); });
+    fromMap({ type: "select", layer: "players-offline", id: "7" });
+    fireEvent.click(screen.getByText("Teleport"));
+    top = 90;
+    act(() => resized.forEach((callback) => callback()));
+    expect(screen.getByText(/Teleport of Chani cancelled\. The page moved\./)).toBeInTheDocument();
   } finally { rect.mockRestore(); vi.unstubAllGlobals(); }
 });

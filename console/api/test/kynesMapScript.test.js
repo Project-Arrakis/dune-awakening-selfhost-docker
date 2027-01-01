@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import http from "node:http";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,9 +70,9 @@ esac
   const env2 = (extra) => ({ PATH: `${join(dir, "bin")}:${process.env.PATH}`, MOCK_CALLS: calls, MOCK_ID: join(dir, "id"), DUNE_KYNES_MAP_WAIT_SECONDS: "1", ...extra });
   const run = (command, extra = {}) => spawnSync("bash", args(command), { encoding: "utf8", env: env2(extra) });
   // Beside this process, so that a stand-in Console in it can answer.
-  const enableBeside = (url) => new Promise((resolve) => {
+  const enableBeside = (url, extra = {}) => new Promise((resolve) => {
     let output = "";
-    const child = spawn("bash", args("enable"), { env: env2({ KYNES_CONSOLE_URL: url, KYNES_API_KEY_FILE: join(dir, "runtime/secrets/kynes-map-api-key.txt") }) });
+    const child = spawn("bash", args("enable"), { env: env2({ KYNES_CONSOLE_URL: url, KYNES_API_KEY_FILE: join(dir, "runtime/secrets/kynes-map-api-key.txt"), ...extra }) });
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
     child.on("close", (status) => resolve({ status, output }));
   });
@@ -216,4 +216,35 @@ test("the operator's places file reaches the map only when there is one", { skip
   const withFile = sandbox(t, { env: good, places: "{}" });
   assert.equal(withFile.run("enable").status, 0);
   assert.match(withFile.calls(), /up -d.* places=\/data\/places\.json\n/);
+});
+
+test("enable says so when the map cannot use the places file, and leaves the map running", { skip: !posix }, async (t) => {
+  const server = http.createServer((req, res) => res.end("{}")).listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const file = (s) => join(s.dir, "runtime/generated/kynes-map/places.json");
+  const cases = [
+    ["{}", null, null],
+    ['{"HaggaBasin": [', null, /is not valid JSON/],
+    ["[]", null, /is not valid JSON|is not a list of places/],
+    ["{}", (s) => truncateSync(file(s), 16_000_001), /larger than 16 MB/],
+    ["{}", (s) => { rmSync(file(s)); symlinkSync("/nowhere/places.json", file(s)); }, /cannot be read/],
+    ["{}", (s) => { rmSync(file(s)); mkdirSync(file(s)); }, /cannot be read/]
+  ];
+  for (const [places, change, message] of cases) {
+    const s = sandbox(t, { env: good, places });
+    change?.(s);
+    const { status, output } = await s.enableBeside(url, { KYNES_PLACES_FILE: file(s) });
+    assert.equal(status, 0, output);
+    assert.match(output, /State: /);
+    assert.doesNotMatch(s.calls(), / rm -f /);
+    if (message) { assert.match(output, /Warning: /); assert.match(output, message); } else assert.doesNotMatch(output, /Warning/);
+  }
+});
+
+test("without a places file nothing is asked about it", { skip: !posix }, (t) => {
+  const s = sandbox(t, { env: good });
+  assert.equal(s.run("enable").status, 0);
+  assert.doesNotMatch(s.calls(), /KYNES_PLACES_FILE/);
 });
