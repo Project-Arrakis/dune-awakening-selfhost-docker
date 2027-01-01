@@ -284,7 +284,7 @@ it("tries again after a failed first read, of each of the three reads", async ()
     expect(failed.size).toBe(2);
     expect(layersSent().at(-1)!.layers).not.toEqual([]);
     // Each outage is reported once at most.
-    expect(vi.mocked(props.onError).mock.calls.length).toBeLessThanOrEqual(3);
+    expect(vi.mocked(props.onError).mock.calls.filter(([text]) => text).length).toBeLessThanOrEqual(3);
   } finally { vi.useRealTimers(); }
 });
 
@@ -357,6 +357,46 @@ it("the result of a move can be closed, and goes when another marker is selected
   await move();
   fromMap({ type: "select", layer: "bases", id: "4" });
   expect(screen.queryByText("Respawn Location Saved")).toBeNull();
+});
+
+it("takes a good result off the map by itself, and leaves a failed one until it is closed", async () => {
+  await open();
+  vi.useFakeTimers();
+  try {
+    const move = async (x: number) => {
+      fromMap({ type: "select", layer: "players-offline", id: "7" });
+      fireEvent.click(screen.getByText("Teleport"));
+      fromMap({ type: "point", map: "HaggaBasin", partition: 3, x, y: 1 });
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    };
+    await move(1);
+    expect(screen.getByText("Respawn Location Saved")).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(screen.queryByText("Respawn Location Saved")).toBeNull();
+    await move(501);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(screen.getByText("Teleport Failed")).toBeInTheDocument();
+  } finally { vi.useRealTimers(); }
+});
+
+it("takes back the error it reported once the markers can be read again", async () => {
+  vi.useFakeTimers();
+  try {
+    let down = false;
+    vi.mocked(api).mockImplementation((async (path: string) => { if (down && !path.startsWith("/kynes/")) throw new Error("busy"); return path.startsWith("/kynes/") ? { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] } : { rows: ROWS, overlays: {} }; }) as typeof api);
+    render(<LiveMapEntry {...props} />);
+    vi.spyOn(frame().contentWindow!, "postMessage").mockImplementation(((message: Sent) => { sent.push(message); }) as typeof window.postMessage);
+    fromMap({ type: "ready" });
+    fromMap({ type: "view", map: "HaggaBasin", partition: 3 });
+    const wait = async () => { for (let i = 0; i < 12; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(2_500); }); };
+    await wait();
+    // Another page part's error is not this one's to clear.
+    expect(props.onError).not.toHaveBeenCalled();
+    down = true; await wait();
+    expect(vi.mocked(props.onError).mock.lastCall![0]).not.toBe("");
+    down = false; await wait(); await wait();
+    expect(vi.mocked(props.onError).mock.lastCall![0]).toBe("");
+  } finally { vi.useRealTimers(); }
 });
 
 it("shows whether auto refresh is on", async () => {
