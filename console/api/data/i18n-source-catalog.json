@@ -7427,7 +7427,7 @@
     "Active Storm": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1137,
+        "line": 1138,
         "nearby": [
           "Coriolis Countdown",
           "Storm",
@@ -11036,7 +11036,7 @@
     "Auto-Refresh": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1110,
+        "line": 1111,
         "nearby": [
           "Live Map",
           "Live world markers, player teleport, partition filtering, zoom, pan, and coordinate selection.",
@@ -11046,12 +11046,12 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 306,
+        "line": 334,
         "nearby": [
           "Live Map",
           "The Kynes map with the players, vehicles, bases and storage of this server on it.",
-          "Open the Current Map",
-          "Search players, vehicles, bases and storage"
+          "ON",
+          "OFF"
         ]
       }
     ],
@@ -11395,7 +11395,7 @@
     "Awaiting Restart": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1143,
+        "line": 1144,
         "nearby": [
           "Active Storm",
           "Coriolis Seed",
@@ -11481,7 +11481,7 @@
     "Back to the Kynes Map": [
       {
         "file": "console/web/src/features/liveMap/kynes/LiveMapEntry.tsx",
-        "line": 13,
+        "line": 16,
         "nearby": []
       }
     ],
@@ -12486,7 +12486,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/kynesProtocol.ts",
-        "line": 27,
+        "line": 28,
         "nearby": [
           "Players online",
           "Players offline",
@@ -13406,16 +13406,6 @@
     ],
     "Buggy": [
       {
-        "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1843,
-        "nearby": [
-          "Transport Ornithopter",
-          "Sandbike",
-          "Tank",
-          "Sandcrawler"
-        ]
-      },
-      {
         "file": "console/web/src/features/players/playerAdminUtils.ts",
         "line": 123,
         "nearby": [
@@ -13423,6 +13413,16 @@
           "Unknown",
           "Container Vehicle",
           "Light Ornithopter"
+        ]
+      },
+      {
+        "file": "console/web/src/features/liveMap/liveMapNames.ts",
+        "line": 23,
+        "nearby": [
+          "Transport Ornithopter",
+          "Sandbike",
+          "Tank",
+          "Sandcrawler"
         ]
       }
     ],
@@ -13960,7 +13960,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1603,
+        "line": 1604,
         "nearby": [
           "Teleport destination player",
           "Confirm",
@@ -13970,7 +13970,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1686,
+        "line": 1687,
         "nearby": [
           "Teleport destination player",
           "Confirm",
@@ -13980,12 +13980,12 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 337,
+        "line": 361,
         "nearby": [
           "Close",
           "Click the place on the map to move this player to.",
-          "The map did not accept what this page sent:",
-          "Kynes map"
+          "Selected marker",
+          "Open in Bases"
         ]
       },
       {
@@ -16008,7 +16008,7 @@
     "Choose a player": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 329,
+        "line": 373,
         "nearby": [
           "Teleport",
           "Player to teleport here",
@@ -16169,7 +16169,7 @@
     "Choose which layers -- and sub-types -- are on when the map first loads.": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1172,
+        "line": 1173,
         "nearby": [
           "Default layer settings",
           "Default layers",
@@ -16679,12 +16679,12 @@
     "Click the place on the map to move this player to.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 337,
+        "line": 361,
         "nearby": [
-          "Teleport Player Here",
+          "Close the result",
           "Close",
           "Cancel",
-          "The map did not accept what this page sent:"
+          "Selected marker"
         ]
       }
     ],
@@ -16835,7 +16835,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1586,
+        "line": 1587,
         "nearby": [
           "Picked location",
           "Picked Location",
@@ -16845,7 +16845,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1663,
+        "line": 1664,
         "nearby": [
           "Confirm",
           "Cancel",
@@ -16855,12 +16855,20 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 334,
+        "line": 359,
         "nearby": [
-          "Choose a player",
-          "Teleport Player Here",
+          "The map did not accept what this page sent:",
+          "Close the result",
           "Click the place on the map to move this player to.",
           "Cancel"
+        ]
+      },
+      {
+        "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
+        "line": 378,
+        "nearby": [
+          "Choose a player",
+          "Teleport Player Here"
         ]
       },
       {
@@ -16879,16 +16887,6 @@
         "nearby": [
           "Force Despawn",
           "Partition",
-          "Edit",
-          "Memory"
-        ]
-      },
-      {
-        "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3436,
-        "nearby": [
-          "Sietch",
-          "Unallocated",
           "Edit",
           "Memory"
         ]
@@ -17012,6 +17010,18 @@
           "Approve & Open Preview",
           "Restore Previous Build",
           "Remove Test Builds"
+        ]
+      }
+    ],
+    "Close the result": [
+      {
+        "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
+        "line": 359,
+        "nearby": [
+          "The markers could not be read, so they were taken off the map.",
+          "The map did not accept what this page sent:",
+          "Close",
+          "Click the place on the map to move this player to."
         ]
       }
     ],
@@ -17147,7 +17157,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1425,
+        "line": 1426,
         "nearby": [
           "Expand Player",
           "Player",
@@ -17156,7 +17166,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1475,
+        "line": 1476,
         "nearby": [
           "Expand",
           "Zoom In"
@@ -17286,7 +17296,7 @@
     "Collapse Player": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1386,
+        "line": 1387,
         "nearby": [
           "Terrain",
           "Ice Shelf",
@@ -18064,7 +18074,7 @@
     "Confirm": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1602,
+        "line": 1603,
         "nearby": [
           "Teleport",
           "Teleport destination player",
@@ -18074,7 +18084,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1685,
+        "line": 1686,
         "nearby": [
           "Open in Vehicles",
           "Teleport destination player",
@@ -19405,7 +19415,7 @@
     "Coriolis Countdown": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1136,
+        "line": 1137,
         "nearby": [
           "Coriolis Seed",
           "Terrain",
@@ -19417,7 +19427,7 @@
     "Coriolis Seed": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1132,
+        "line": 1133,
         "nearby": [
           "Zoom",
           "Partition Status",
@@ -19427,7 +19437,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1143,
+        "line": 1144,
         "nearby": [
           "Storm",
           "Active Storm",
@@ -21127,7 +21137,7 @@
     "Default layer settings": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1167,
+        "line": 1168,
         "nearby": [
           "Searches player names and marker names, plus base and vehicle owners.",
           "Layers",
@@ -21139,7 +21149,7 @@
     "Default layers": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1171,
+        "line": 1172,
         "nearby": [
           "Layers",
           "Default layer settings",
@@ -22297,7 +22307,7 @@
     "Destination": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1048,
+        "line": 1049,
         "nearby": [
           "Teleport",
           "Player",
@@ -24148,7 +24158,7 @@
     "Drag to Pan. Mouse Wheel Zooms. Double-click to pick a location.": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1505,
+        "line": 1506,
         "nearby": [
           "Tilt",
           "Top-Down",
@@ -24954,7 +24964,7 @@
     "Elevation Lines": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1317,
+        "line": 1318,
         "nearby": [
           "Overlay",
           "Sector Grid",
@@ -24963,7 +24973,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1320,
+        "line": 1321,
         "nearby": [
           "Terrain",
           "Regions",
@@ -25838,14 +25848,14 @@
     "Error: No online players.": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1025,
+        "line": 1026,
         "nearby": [
           "Teleport Failed"
         ]
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1035,
+        "line": 1036,
         "nearby": [
           "Teleport Failed",
           "Teleport Player",
@@ -26396,7 +26406,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1425,
+        "line": 1426,
         "nearby": [
           "Player",
           "Collapse"
@@ -26404,7 +26414,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1475,
+        "line": 1476,
         "nearby": [
           "Collapse",
           "Zoom In",
@@ -26555,7 +26565,7 @@
     "Expand Player": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1386,
+        "line": 1387,
         "nearby": [
           "Ice Shelf",
           "Collapse Player",
@@ -28055,7 +28065,7 @@
     "Fit Map": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1501,
+        "line": 1502,
         "nearby": [
           "Zoom In",
           "Zoom Out",
@@ -28600,7 +28610,7 @@
     "Found here": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1667,
+        "line": 1668,
         "nearby": [
           "Cancel",
           "Close",
@@ -31353,7 +31363,7 @@
     "Ice Shelf": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1329,
+        "line": 1330,
         "nearby": [
           "Overlay",
           "Regions",
@@ -31362,7 +31372,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1332,
+        "line": 1333,
         "nearby": [
           "Terrain",
           "Collapse Player",
@@ -31969,7 +31979,7 @@
     "In Bounds": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1129,
+        "line": 1130,
         "nearby": [
           "Overview",
           "Visible",
@@ -33990,9 +34000,11 @@
     "Kynes map": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 344,
+        "line": 349,
         "nearby": [
-          "Cancel",
+          "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place.",
+          "Some markers are not shown: the map takes 10,000 at a time.",
+          "The markers could not be read, so they were taken off the map.",
           "The map did not accept what this page sent:"
         ]
       }
@@ -34493,7 +34505,7 @@
     "Layers": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1166,
+        "line": 1167,
         "nearby": [
           "Clear",
           "Searches player names and marker names, plus base and vehicle owners.",
@@ -34714,21 +34726,19 @@
     ],
     "Light Ornithopter": [
       {
-        "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1839,
-        "nearby": [
-          "Marker technical details",
-          "Loading map configuration...",
-          "Medium Ornithopter",
-          "Transport Ornithopter"
-        ]
-      },
-      {
         "file": "console/web/src/features/players/playerAdminUtils.ts",
         "line": 125,
         "nearby": [
           "Buggy",
           "Container Vehicle",
+          "Medium Ornithopter",
+          "Transport Ornithopter"
+        ]
+      },
+      {
+        "file": "console/web/src/features/liveMap/liveMapNames.ts",
+        "line": 19,
+        "nearby": [
           "Medium Ornithopter",
           "Transport Ornithopter"
         ]
@@ -34939,7 +34949,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1109,
+        "line": 1110,
         "nearby": [
           "Teleport Sent",
           "Teleport Failed",
@@ -34949,7 +34959,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 303,
+        "line": 331,
         "nearby": [
           "Respawn Location Saved",
           "Teleport Failed",
@@ -35020,7 +35030,7 @@
     "Live teleport is not supported by this database.": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1062,
+        "line": 1063,
         "nearby": [
           "Teleport Sent",
           "Teleport Not Available",
@@ -35055,7 +35065,7 @@
     "Live world markers, player teleport, partition filtering, zoom, pan, and coordinate selection.": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1109,
+        "line": 1110,
         "nearby": [
           "Teleport Failed",
           "Live Map",
@@ -35732,7 +35742,7 @@
     "Loading Map": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1546,
+        "line": 1547,
         "nearby": [
           "Drag to Pan. Mouse Wheel Zooms. Double-click to pick a location.",
           "Right-drag to tilt and rotate.",
@@ -35744,12 +35754,12 @@
     "Loading map configuration...": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1694,
+        "line": 1695,
         "nearby": [
           "Cancel",
           "Marker technical details",
-          "Light Ornithopter",
-          "Medium Ornithopter"
+          "Unknown",
+          "online"
         ]
       }
     ],
@@ -36592,7 +36602,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 965,
+        "line": 966,
         "nearby": [
           "Player",
           "Status",
@@ -36602,7 +36612,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 265,
+        "line": 293,
         "nearby": [
           "Status",
           "Map",
@@ -37096,7 +37106,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1117,
+        "line": 1118,
         "nearby": [
           "OFF",
           "Map View",
@@ -37106,7 +37116,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 264,
+        "line": 292,
         "nearby": [
           "Player",
           "Status",
@@ -37394,7 +37404,7 @@
     "Map View": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1113,
+        "line": 1114,
         "nearby": [
           "ON",
           "OFF",
@@ -37580,12 +37590,12 @@
     "Marker technical details": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1689,
+        "line": 1690,
         "nearby": [
           "Confirm",
           "Cancel",
           "Loading map configuration...",
-          "Light Ornithopter"
+          "Unknown"
         ]
       }
     ],
@@ -37890,20 +37900,19 @@
     ],
     "Medium Ornithopter": [
       {
-        "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1840,
+        "file": "console/web/src/features/players/playerAdminUtils.ts",
+        "line": 126,
         "nearby": [
-          "Loading map configuration...",
+          "Container Vehicle",
           "Light Ornithopter",
           "Transport Ornithopter",
           "Sandbike"
         ]
       },
       {
-        "file": "console/web/src/features/players/playerAdminUtils.ts",
-        "line": 126,
+        "file": "console/web/src/features/liveMap/liveMapNames.ts",
+        "line": 20,
         "nearby": [
-          "Container Vehicle",
           "Light Ornithopter",
           "Transport Ornithopter",
           "Sandbike"
@@ -40779,7 +40788,7 @@
     "No partitions available": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1122,
+        "line": 1123,
         "nearby": [
           "Map",
           "Partition",
@@ -41607,7 +41616,7 @@
     "none selected": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1592,
+        "line": 1593,
         "nearby": [
           "Close",
           "Partition",
@@ -42036,12 +42045,12 @@
     "Nothing on the map shown matches.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 316,
+        "line": 339,
         "nearby": [
-          "The markers could not be read, so they were taken off the map.",
-          "Some markers are not shown: the map takes 10,000 at a time.",
-          "Selected marker",
-          "Open in Bases"
+          "Search players, vehicles, bases and storage",
+          "Search players, vehicles, bases, storage",
+          "The Kynes map did not answer. Open the current map, or check that the map service runs Kynes v0.8.0 or later.",
+          "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place."
         ]
       }
     ],
@@ -42483,12 +42492,22 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1110,
+        "line": 1111,
         "nearby": [
           "Auto-Refresh",
           "ON",
           "Map View",
           "Map"
+        ]
+      },
+      {
+        "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
+        "line": 334,
+        "nearby": [
+          "Auto-Refresh",
+          "ON",
+          "Open the Current Map",
+          "Search players, vehicles, bases and storage"
         ]
       },
       {
@@ -42499,16 +42518,6 @@
           "ON",
           "About Memory Swap",
           "Memory Swap adds controlled per-map emergency swap limits and can create a Console-managed host swap file. Turning it off removes those custom controls and restores Docker's normal swap behavior without changing existing host swap."
-        ]
-      },
-      {
-        "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3143,
-        "nearby": [
-          "Host Memory Protection",
-          "ON",
-          "Physical RAM Reserve",
-          "Automatic ("
         ]
       }
     ],
@@ -42536,7 +42545,7 @@
     "offline": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1934,
+        "line": 1904,
         "nearby": [
           "Unknown",
           "online"
@@ -42546,7 +42555,7 @@
     "Offline": [
       {
         "file": "console/web/src/features/liveMap/kynes/kynesProtocol.ts",
-        "line": 73,
+        "line": 77,
         "nearby": [
           "storage",
           "Online"
@@ -42597,7 +42606,7 @@
     "Offline teleport is not supported by this database.": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 984,
+        "line": 985,
         "nearby": [
           "Teleport Sent",
           "Offline Teleport Not Available",
@@ -42607,7 +42616,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 276,
+        "line": 304,
         "nearby": [
           "Teleport Sent",
           "Offline Teleport Not Available",
@@ -42619,7 +42628,7 @@
     "Offline Teleport Not Available": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 984,
+        "line": 985,
         "nearby": [
           "Teleporting Player",
           "Teleport Sent",
@@ -42629,7 +42638,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 276,
+        "line": 304,
         "nearby": [
           "Teleporting Player",
           "Teleport Sent",
@@ -42777,12 +42786,22 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1110,
+        "line": 1111,
         "nearby": [
           "Live world markers, player teleport, partition filtering, zoom, pan, and coordinate selection.",
           "Auto-Refresh",
           "OFF",
           "Map View"
+        ]
+      },
+      {
+        "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
+        "line": 334,
+        "nearby": [
+          "The Kynes map with the players, vehicles, bases and storage of this server on it.",
+          "Auto-Refresh",
+          "OFF",
+          "Open the Current Map"
         ]
       },
       {
@@ -42793,16 +42812,6 @@
           "Memory Balancer",
           "OFF",
           "About Memory Swap"
-        ]
-      },
-      {
-        "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3143,
-        "nearby": [
-          "Prevents automatic Always-On map startup from consuming the physical RAM reserved for the host. Dynamic maps requested by player travel are not subject to this check.",
-          "Host Memory Protection",
-          "OFF",
-          "Physical RAM Reserve"
         ]
       }
     ],
@@ -42927,9 +42936,9 @@
     "online": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1934,
+        "line": 1904,
         "nearby": [
-          "Treadwheel",
+          "Loading map configuration...",
           "Unknown",
           "offline"
         ]
@@ -42938,7 +42947,7 @@
     "Online": [
       {
         "file": "console/web/src/features/liveMap/kynes/kynesProtocol.ts",
-        "line": 73,
+        "line": 77,
         "nearby": [
           "Storage",
           "storage",
@@ -43159,7 +43168,7 @@
     "Open in Bases": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1677,
+        "line": 1678,
         "nearby": [
           "Teleport is available only when an online player is already inside this running partition.",
           "Teleport",
@@ -43169,9 +43178,9 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 324,
+        "line": 368,
         "nearby": [
-          "Nothing on the map shown matches.",
+          "Cancel",
           "Selected marker",
           "Open in Vehicles",
           "Teleport"
@@ -43181,7 +43190,7 @@
     "Open in Vehicles": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1678,
+        "line": 1679,
         "nearby": [
           "Teleport",
           "Open in Bases",
@@ -43191,7 +43200,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 325,
+        "line": 369,
         "nearby": [
           "Selected marker",
           "Open in Bases",
@@ -43311,10 +43320,10 @@
     "Open the Current Map": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 307,
+        "line": 335,
         "nearby": [
-          "The Kynes map with the players, vehicles, bases and storage of this server on it.",
-          "Auto-Refresh",
+          "ON",
+          "OFF",
           "Search players, vehicles, bases and storage",
           "Search players, vehicles, bases, storage"
         ]
@@ -43543,7 +43552,7 @@
     "Ornithopter": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 128,
+        "line": 129,
         "nearby": [
           "Technical details",
           "Teleport Failed"
@@ -43712,7 +43721,7 @@
     "Overlay": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1310,
+        "line": 1311,
         "nearby": [
           "Reset",
           "Sector Grid",
@@ -43721,7 +43730,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1324,
+        "line": 1325,
         "nearby": [
           "Elevation Lines",
           "Regions",
@@ -43808,7 +43817,7 @@
     "Overview": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1126,
+        "line": 1127,
         "nearby": [
           "No partitions available",
           "Partition",
@@ -44473,7 +44482,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1121,
+        "line": 1122,
         "nearby": [
           "Map View",
           "Map",
@@ -44482,7 +44491,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1122,
+        "line": 1123,
         "nearby": [
           "No partitions available",
           "Overview",
@@ -44491,7 +44500,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1592,
+        "line": 1593,
         "nearby": [
           "Picked Location",
           "Close",
@@ -44551,7 +44560,7 @@
     "Partition Status": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1131,
+        "line": 1132,
         "nearby": [
           "In Bounds",
           "Zoom",
@@ -45429,7 +45438,7 @@
     "Picked location": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1581,
+        "line": 1582,
         "nearby": [
           "Right-drag to tilt and rotate.",
           "Loading Map",
@@ -45441,7 +45450,7 @@
     "Picked Location": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1585,
+        "line": 1586,
         "nearby": [
           "Loading Map",
           "Picked location",
@@ -46082,7 +46091,7 @@
     "Player to teleport here": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 328,
+        "line": 372,
         "nearby": [
           "Open in Vehicles",
           "Teleport",
@@ -46117,7 +46126,7 @@
     "Player, owner, base, vehicle...": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1158,
+        "line": 1159,
         "nearby": [
           "This dynamic partition is offline. Terrain, resources, bases, and vehicles remain visible from saved data. Teleport becomes available after normal in-game travel starts the partition.",
           "Search Map",
@@ -46274,7 +46283,7 @@
     "Players offline": [
       {
         "file": "console/web/src/features/liveMap/kynes/kynesProtocol.ts",
-        "line": 26,
+        "line": 27,
         "nearby": [
           "Players online",
           "Bases",
@@ -46295,7 +46304,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/kynesProtocol.ts",
-        "line": 25,
+        "line": 26,
         "nearby": [
           "Players offline",
           "Bases"
@@ -50173,7 +50182,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1323,
+        "line": 1324,
         "nearby": [
           "Terrain",
           "Elevation Lines",
@@ -50182,7 +50191,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1326,
+        "line": 1327,
         "nearby": [
           "Overlay",
           "Ice Shelf",
@@ -51682,7 +51691,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1284,
+        "line": 1285,
         "nearby": [
           "Player",
           "Save as Default",
@@ -51876,7 +51885,7 @@
     "Respawn Location Saved": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 987,
+        "line": 988,
         "nearby": [
           "Offline Teleport Not Available",
           "Offline teleport is not supported by this database.",
@@ -51885,7 +51894,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 278,
+        "line": 306,
         "nearby": [
           "Offline Teleport Not Available",
           "Offline teleport is not supported by this database.",
@@ -53786,7 +53795,7 @@
     "Right-drag to tilt and rotate.": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1505,
+        "line": 1506,
         "nearby": [
           "Top-Down",
           "Drag to Pan. Mouse Wheel Zooms. Double-click to pick a location.",
@@ -54595,16 +54604,6 @@
         ]
       },
       {
-        "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1842,
-        "nearby": [
-          "Medium Ornithopter",
-          "Transport Ornithopter",
-          "Buggy",
-          "Tank"
-        ]
-      },
-      {
         "file": "console/web/src/features/players/playerAdminUtils.ts",
         "line": 128,
         "nearby": [
@@ -54613,19 +54612,19 @@
           "Sandcrawler",
           "Regis Tank"
         ]
+      },
+      {
+        "file": "console/web/src/features/liveMap/liveMapNames.ts",
+        "line": 22,
+        "nearby": [
+          "Medium Ornithopter",
+          "Transport Ornithopter",
+          "Buggy",
+          "Tank"
+        ]
       }
     ],
     "Sandcrawler": [
-      {
-        "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1845,
-        "nearby": [
-          "Buggy",
-          "Tank",
-          "Treadwheel",
-          "Unknown"
-        ]
-      },
       {
         "file": "console/web/src/features/players/playerAdminUtils.ts",
         "line": 129,
@@ -54633,6 +54632,15 @@
           "Transport Ornithopter",
           "Sandbike",
           "Regis Tank",
+          "Treadwheel"
+        ]
+      },
+      {
+        "file": "console/web/src/features/liveMap/liveMapNames.ts",
+        "line": 25,
+        "nearby": [
+          "Buggy",
+          "Tank",
           "Treadwheel"
         ]
       }
@@ -54862,7 +54870,7 @@
     "Save as Default": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1283,
+        "line": 1284,
         "nearby": [
           "Choose which layers -- and sub-types -- are on when the map first loads.",
           "Player",
@@ -55553,7 +55561,7 @@
     "Saved Map Data": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1146,
+        "line": 1147,
         "nearby": [
           "Coriolis Seed",
           "Awaiting Restart",
@@ -56913,7 +56921,7 @@
     "Search Map": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1156,
+        "line": 1157,
         "nearby": [
           "Saved Map Data",
           "This dynamic partition is offline. Terrain, resources, bases, and vehicles remain visible from saved data. Teleport becomes available after normal in-game travel starts the partition.",
@@ -57031,24 +57039,24 @@
     "Search players, vehicles, bases and storage": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 308,
+        "line": 337,
         "nearby": [
-          "Auto-Refresh",
+          "OFF",
           "Open the Current Map",
           "Search players, vehicles, bases, storage",
-          "The Kynes map did not answer. Open the current map, or check that the map service runs a version with host layers."
+          "Nothing on the map shown matches."
         ]
       }
     ],
     "Search players, vehicles, bases, storage": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 308,
+        "line": 337,
         "nearby": [
           "Open the Current Map",
           "Search players, vehicles, bases and storage",
-          "The Kynes map did not answer. Open the current map, or check that the map service runs a version with host layers.",
-          "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place."
+          "Nothing on the map shown matches.",
+          "The Kynes map did not answer. Open the current map, or check that the map service runs Kynes v0.8.0 or later."
         ]
       }
     ],
@@ -57115,7 +57123,7 @@
     "Searches player names and marker names, plus base and vehicle owners.": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1162,
+        "line": 1163,
         "nearby": [
           "Player, owner, base, vehicle...",
           "Clear",
@@ -57186,7 +57194,7 @@
     "Sector Grid": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1309,
+        "line": 1310,
         "nearby": [
           "Save as Default",
           "Reset",
@@ -57195,7 +57203,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1312,
+        "line": 1313,
         "nearby": [
           "Overlay",
           "Elevation Lines",
@@ -57848,10 +57856,10 @@
     "Selected marker": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 320,
+        "line": 362,
         "nearby": [
-          "Some markers are not shown: the map takes 10,000 at a time.",
-          "Nothing on the map shown matches.",
+          "Click the place on the map to move this player to.",
+          "Cancel",
           "Open in Bases",
           "Open in Vehicles"
         ]
@@ -60765,12 +60773,12 @@
     "Some markers are not shown: the map takes 10,000 at a time.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 313,
+        "line": 347,
         "nearby": [
+          "The Kynes map did not answer. Open the current map, or check that the map service runs Kynes v0.8.0 or later.",
           "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place.",
-          "The markers could not be read, so they were taken off the map.",
-          "Nothing on the map shown matches.",
-          "Selected marker"
+          "Kynes map",
+          "The markers could not be read, so they were taken off the map."
         ]
       }
     ],
@@ -61700,7 +61708,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 964,
+        "line": 965,
         "nearby": [
           "Teleport",
           "Player",
@@ -61710,7 +61718,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 263,
+        "line": 291,
         "nearby": [
           "Teleport",
           "Player",
@@ -62067,7 +62075,7 @@
     "storage": [
       {
         "file": "console/web/src/features/liveMap/kynes/kynesProtocol.ts",
-        "line": 63,
+        "line": 64,
         "nearby": [
           "Vehicles",
           "Storage",
@@ -62119,7 +62127,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/kynesProtocol.ts",
-        "line": 30,
+        "line": 31,
         "nearby": [
           "Bases",
           "Vehicles",
@@ -62268,7 +62276,7 @@
     "Storm": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1137,
+        "line": 1138,
         "nearby": [
           "Terrain",
           "Coriolis Countdown",
@@ -62962,8 +62970,8 @@
     ],
     "Tank": [
       {
-        "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1844,
+        "file": "console/web/src/features/liveMap/liveMapNames.ts",
+        "line": 24,
         "nearby": [
           "Sandbike",
           "Buggy",
@@ -63082,7 +63090,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 205,
+        "line": 206,
         "nearby": [
           "Ornithopter",
           "Teleport Failed",
@@ -63123,7 +63131,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 961,
+        "line": 962,
         "nearby": [
           "Teleport Failed",
           "This player marker does not include a usable admin player ID.",
@@ -63133,7 +63141,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1045,
+        "line": 1046,
         "nearby": [
           "Error: No online players.",
           "Teleport Player",
@@ -63143,7 +63151,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1595,
+        "line": 1596,
         "nearby": [
           "none selected",
           "Teleport is available only when an online player is already inside this running partition.",
@@ -63153,7 +63161,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1676,
+        "line": 1677,
         "nearby": [
           "Found here",
           "Teleport is available only when an online player is already inside this running partition.",
@@ -63163,7 +63171,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 260,
+        "line": 288,
         "nearby": [
           "Teleport Failed",
           "That place is outside the area a player can be moved to.",
@@ -63173,7 +63181,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 326,
+        "line": 370,
         "nearby": [
           "Open in Bases",
           "Open in Vehicles",
@@ -63217,7 +63225,7 @@
     "Teleport destination player": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1598,
+        "line": 1599,
         "nearby": [
           "Teleport is available only when an online player is already inside this running partition.",
           "Teleport",
@@ -63227,7 +63235,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1681,
+        "line": 1682,
         "nearby": [
           "Open in Bases",
           "Open in Vehicles",
@@ -63251,7 +63259,7 @@
     "Teleport Failed": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 954,
+        "line": 955,
         "nearby": [
           "Ornithopter",
           "Technical details",
@@ -63261,7 +63269,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 998,
+        "line": 999,
         "nearby": [
           "Offline teleport is not supported by this database.",
           "Respawn Location Saved",
@@ -63270,7 +63278,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1025,
+        "line": 1026,
         "nearby": [
           "Respawn Location Saved",
           "Error: No online players."
@@ -63278,7 +63286,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1035,
+        "line": 1036,
         "nearby": [
           "Error: No online players.",
           "Teleport Player"
@@ -63286,7 +63294,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1071,
+        "line": 1072,
         "nearby": [
           "Live teleport is not supported by this database.",
           "Teleport Sent",
@@ -63296,14 +63304,14 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 249,
+        "line": 277,
         "nearby": [
           "This player marker does not include a usable admin player ID."
         ]
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 253,
+        "line": 281,
         "nearby": [
           "This player marker does not include a usable admin player ID.",
           "That place is outside the area a player can be moved to.",
@@ -63312,7 +63320,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 281,
+        "line": 309,
         "nearby": [
           "Offline teleport is not supported by this database.",
           "Respawn Location Saved",
@@ -63336,7 +63344,7 @@
     "Teleport is available only when an online player is already inside this running partition.": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1595,
+        "line": 1596,
         "nearby": [
           "Partition",
           "none selected",
@@ -63346,7 +63354,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1676,
+        "line": 1677,
         "nearby": [
           "Close",
           "Found here",
@@ -63358,7 +63366,7 @@
     "Teleport Not Available": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1062,
+        "line": 1063,
         "nearby": [
           "Teleporting Player",
           "Teleport Sent",
@@ -63379,7 +63387,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1044,
+        "line": 1045,
         "nearby": [
           "Teleport Failed",
           "Error: No online players.",
@@ -63400,19 +63408,18 @@
     "Teleport Player Here": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 332,
+        "line": 376,
         "nearby": [
           "Player to teleport here",
           "Choose a player",
-          "Close",
-          "Click the place on the map to move this player to."
+          "Close"
         ]
       }
     ],
     "Teleport Sent": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 980,
+        "line": 981,
         "nearby": [
           "Location",
           "Teleporting Player",
@@ -63422,7 +63429,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1060,
+        "line": 1061,
         "nearby": [
           "Destination",
           "Teleporting Player",
@@ -63432,7 +63439,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1065,
+        "line": 1066,
         "nearby": [
           "Teleport Not Available",
           "Live teleport is not supported by this database.",
@@ -63442,7 +63449,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 274,
+        "line": 302,
         "nearby": [
           "Location",
           "Teleporting Player",
@@ -63502,7 +63509,7 @@
     "Teleporting Player": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 973,
+        "line": 974,
         "nearby": [
           "Status",
           "Location",
@@ -63512,7 +63519,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1053,
+        "line": 1054,
         "nearby": [
           "Player",
           "Destination",
@@ -63522,7 +63529,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 269,
+        "line": 297,
         "nearby": [
           "Map",
           "Location",
@@ -63602,7 +63609,7 @@
     "Terrain": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1133,
+        "line": 1134,
         "nearby": [
           "Partition Status",
           "Coriolis Seed",
@@ -63612,7 +63619,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1318,
+        "line": 1319,
         "nearby": [
           "Sector Grid",
           "Elevation Lines",
@@ -63621,7 +63628,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1330,
+        "line": 1331,
         "nearby": [
           "Regions",
           "Ice Shelf",
@@ -63744,7 +63751,7 @@
     "That place is outside the area a player can be moved to.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 253,
+        "line": 281,
         "nearby": [
           "This player marker does not include a usable admin player ID.",
           "Teleport Failed",
@@ -64506,27 +64513,27 @@
         ]
       }
     ],
-    "The Kynes map did not answer. Open the current map, or check that the map service runs a version with host layers.": [
+    "The Kynes map did not answer. Open the current map, or check that the map service runs Kynes v0.8.0 or later.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 310,
+        "line": 345,
         "nearby": [
-          "Search players, vehicles, bases and storage",
           "Search players, vehicles, bases, storage",
+          "Nothing on the map shown matches.",
           "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place.",
-          "The markers could not be read, so they were taken off the map."
+          "Some markers are not shown: the map takes 10,000 at a time."
         ]
       }
     ],
     "The Kynes map with the players, vehicles, bases and storage of this server on it.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 303,
+        "line": 331,
         "nearby": [
           "Teleport Failed",
           "Live Map",
           "Auto-Refresh",
-          "Open the Current Map"
+          "ON"
         ]
       }
     ],
@@ -64580,11 +64587,12 @@
     "The map did not accept what this page sent:": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 339,
+        "line": 354,
         "nearby": [
-          "Click the place on the map to move this player to.",
-          "Cancel",
-          "Kynes map"
+          "Kynes map",
+          "The markers could not be read, so they were taken off the map.",
+          "Close the result",
+          "Close"
         ]
       }
     ],
@@ -64648,12 +64656,12 @@
     "The markers could not be read, so they were taken off the map.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 312,
+        "line": 353,
         "nearby": [
-          "The Kynes map did not answer. Open the current map, or check that the map service runs a version with host layers.",
-          "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place.",
           "Some markers are not shown: the map takes 10,000 at a time.",
-          "Nothing on the map shown matches."
+          "Kynes map",
+          "The map did not accept what this page sent:",
+          "Close the result"
         ]
       }
     ],
@@ -65729,7 +65737,7 @@
     "This dynamic partition is offline. Terrain, resources, bases, and vehicles remain visible from saved data. Teleport becomes available after normal in-game travel starts the partition.": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1147,
+        "line": 1148,
         "nearby": [
           "Awaiting Restart",
           "Saved Map Data",
@@ -66076,7 +66084,7 @@
     "This player marker does not include a usable admin player ID.": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 954,
+        "line": 955,
         "nearby": [
           "Technical details",
           "Teleport Failed",
@@ -66086,7 +66094,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 249,
+        "line": 277,
         "nearby": [
           "Teleport Failed",
           "That place is outside the area a player can be moved to."
@@ -66315,12 +66323,12 @@
     "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 311,
+        "line": 346,
         "nearby": [
-          "Search players, vehicles, bases, storage",
-          "The Kynes map did not answer. Open the current map, or check that the map service runs a version with host layers.",
-          "The markers could not be read, so they were taken off the map.",
-          "Some markers are not shown: the map takes 10,000 at a time."
+          "Nothing on the map shown matches.",
+          "The Kynes map did not answer. Open the current map, or check that the map service runs Kynes v0.8.0 or later.",
+          "Some markers are not shown: the map takes 10,000 at a time.",
+          "Kynes map"
         ]
       }
     ],
@@ -66350,7 +66358,7 @@
     "Tilt": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1503,
+        "line": 1504,
         "nearby": [
           "Fit Map",
           "Zoom",
@@ -66692,7 +66700,7 @@
     "Top-Down": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1504,
+        "line": 1505,
         "nearby": [
           "Zoom",
           "Tilt",
@@ -67038,16 +67046,6 @@
     ],
     "Transport Ornithopter": [
       {
-        "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1841,
-        "nearby": [
-          "Light Ornithopter",
-          "Medium Ornithopter",
-          "Sandbike",
-          "Buggy"
-        ]
-      },
-      {
         "file": "console/web/src/features/players/playerAdminUtils.ts",
         "line": 127,
         "nearby": [
@@ -67055,6 +67053,16 @@
           "Medium Ornithopter",
           "Sandbike",
           "Sandcrawler"
+        ]
+      },
+      {
+        "file": "console/web/src/features/liveMap/liveMapNames.ts",
+        "line": 21,
+        "nearby": [
+          "Light Ornithopter",
+          "Medium Ornithopter",
+          "Sandbike",
+          "Buggy"
         ]
       }
     ],
@@ -67072,16 +67080,6 @@
     ],
     "Treadwheel": [
       {
-        "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1846,
-        "nearby": [
-          "Tank",
-          "Sandcrawler",
-          "Unknown",
-          "online"
-        ]
-      },
-      {
         "file": "console/web/src/features/players/playerAdminUtils.ts",
         "line": 131,
         "nearby": [
@@ -67089,6 +67087,14 @@
           "Regis Tank",
           "Manual Template",
           "Container"
+        ]
+      },
+      {
+        "file": "console/web/src/features/liveMap/liveMapNames.ts",
+        "line": 26,
+        "nearby": [
+          "Tank",
+          "Sandcrawler"
         ]
       }
     ],
@@ -69657,7 +69663,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/kynesProtocol.ts",
-        "line": 28,
+        "line": 29,
         "nearby": [
           "Players offline",
           "Bases",
@@ -70101,7 +70107,7 @@
     "Visible": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1128,
+        "line": 1129,
         "nearby": [
           "Partition",
           "Overview",
@@ -71719,7 +71725,7 @@
     "Zoom": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1130,
+        "line": 1131,
         "nearby": [
           "Visible",
           "In Bounds",
@@ -71729,7 +71735,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1502,
+        "line": 1503,
         "nearby": [
           "Zoom Out",
           "Fit Map",
@@ -71741,7 +71747,7 @@
     "Zoom In": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1499,
+        "line": 1500,
         "nearby": [
           "Collapse",
           "Expand",
@@ -71753,7 +71759,7 @@
     "Zoom Out": [
       {
         "file": "console/web/src/features/liveMap/LiveMapPanel.tsx",
-        "line": 1500,
+        "line": 1501,
         "nearby": [
           "Expand",
           "Zoom In",
