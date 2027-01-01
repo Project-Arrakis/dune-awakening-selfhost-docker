@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import http from "node:http";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +29,7 @@ test("the container is on a network of its own with no published port, read-only
   for (const line of ["KYNES_BASE_PATH: /kynes", 'KYNES_FRAME_SELF: "1"', 'KYNES_HOST_LAYERS: "1"']) assert.ok(compose.includes(line), line);
 });
 
-function sandbox(t, { env = "", key = "dak_test" } = {}) {
+function sandbox(t, { env = "", key = "dak_test", places = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "kynes-script-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "runtime/scripts"), { recursive: true });
@@ -38,9 +38,13 @@ function sandbox(t, { env = "", key = "dak_test" } = {}) {
   copyFileSync(join(repoRoot, "runtime/scripts/kynes-map.sh"), join(dir, "runtime/scripts/kynes-map.sh"));
   copyFileSync(join(repoRoot, "docker-compose.kynes-map.yml"), join(dir, "docker-compose.kynes-map.yml"));
   writeFileSync(join(dir, ".env"), env);
+  if (places !== null) {
+    mkdirSync(join(dir, "runtime/generated/kynes-map"), { recursive: true });
+    writeFileSync(join(dir, "runtime/generated/kynes-map/places.json"), places);
+  }
   if (key !== null) writeFileSync(join(dir, "runtime/secrets/kynes-map-api-key.txt"), key, { mode: 0o600 });
   writeFileSync(join(dir, "bin/docker"), `#!/bin/sh
-echo "docker $* image=$DUNE_KYNES_IMAGE sha=$DUNE_KYNES_IMAGE_SHA256 user=$DUNE_KYNES_USER address=$DUNE_KYNES_CONSOLE_ADDRESS" >>"$MOCK_CALLS"
+echo "docker $* image=$DUNE_KYNES_IMAGE sha=$DUNE_KYNES_IMAGE_SHA256 user=$DUNE_KYNES_USER address=$DUNE_KYNES_CONSOLE_ADDRESS places=$DUNE_KYNES_PLACES" >>"$MOCK_CALLS"
 case "$1" in
   inspect)
     case "$*" in
@@ -72,7 +76,7 @@ esac
     for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
     child.on("close", (status) => resolve({ status, output }));
   });
-  return { run, enableBeside, calls: () => readFileSync(calls, "utf8") };
+  return { dir, run, enableBeside, calls: () => readFileSync(calls, "utf8") };
 }
 
 const good = `DUNE_KYNES_IMAGE=registry.example/kynes\nDUNE_KYNES_IMAGE_SHA256=${DIGEST}\n`;
@@ -124,7 +128,7 @@ test("the map is given the address the Console listens on", { skip: !posix }, (t
     const s = sandbox(t, { env: good + line });
     const result = s.run("enable");
     assert.equal(result.status, 0, result.stderr);
-    assert.match(s.calls(), new RegExp(`up -d.* address=${address}\\n`), line);
+    assert.match(s.calls(), new RegExp(`up -d.* address=${address} `), line);
   }
 });
 
@@ -200,4 +204,16 @@ test("a refused address is named before the container is gone", { skip: !posix }
   assert.match(result.stderr, /ADMIN_ALLOWED_IPS[^]*172\.30\.0\.2|172\.30\.0\.2[^]*ADMIN_ALLOWED_IPS/);
   // The network stays, so the next try gets an address of the same range.
   assert.doesNotMatch(s.calls(), /network rm/);
+});
+
+test("the operator's places file reaches the map only when there is one", { skip: !posix }, (t) => {
+  assert.match(compose, /^\s+KYNES_PLACES_FILE: "\$\{DUNE_KYNES_PLACES:-\}"$/m);
+  assert.match(compose, /^\s+- \.\/runtime\/generated\/kynes-map:\/data:ro,z$/m);
+  const without = sandbox(t, { env: `${good}DUNE_KYNES_PLACES=/etc/passwd\n` });
+  assert.equal(without.run("enable").status, 0);
+  assert.match(without.calls(), /up -d.* places=\n/, "a file that is not there would be logged on every read");
+  assert.ok(existsSync(join(without.dir, "runtime/generated/kynes-map")), "made here, or Docker makes it as root");
+  const withFile = sandbox(t, { env: good, places: "{}" });
+  assert.equal(withFile.run("enable").status, 0);
+  assert.match(withFile.calls(), /up -d.* places=\/data\/places\.json\n/);
 });
