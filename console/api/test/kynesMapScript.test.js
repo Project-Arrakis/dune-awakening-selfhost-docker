@@ -48,7 +48,7 @@ function sandbox(t, { env = "", key = "dak_test", places = null, feedToken = nul
   }
   if (key !== null) writeFileSync(join(dir, "runtime/secrets/kynes-map-api-key.txt"), key, { mode: 0o600 });
   writeFileSync(join(dir, "bin/docker"), `#!/bin/sh
-echo "docker $* image=$DUNE_KYNES_IMAGE sha=$DUNE_KYNES_IMAGE_SHA256 user=$DUNE_KYNES_USER address=$DUNE_KYNES_CONSOLE_ADDRESS places=$DUNE_KYNES_PLACES feed=$DUNE_KYNES_FEED_URL" >>"$MOCK_CALLS"
+echo "docker $* image=$DUNE_KYNES_IMAGE sha=$DUNE_KYNES_IMAGE_SHA256 user=$DUNE_KYNES_USER address=$DUNE_KYNES_CONSOLE_ADDRESS feed=$DUNE_KYNES_FEED_URL places=$DUNE_KYNES_PLACES" >>"$MOCK_CALLS"
 case "$1" in
   inspect)
     case "$*" in
@@ -281,7 +281,7 @@ test("with an address and a token file the map is started with the feed's file t
   const s = sandbox(t, { env: withFeed(`${FEED_URL}/`), feedToken: `${FEED_TOKEN}\n` });
   const result = s.run("enable");
   assert.equal(result.status, 0, result.stderr);
-  assert.match(s.calls(), /docker compose -p dune-kynes-map -f docker-compose\.kynes-map\.yml -f docker-compose\.kynes-map-feed\.yml up -d .* feed=http:\/\/172\.17\.0\.1:18088\n/);
+  assert.match(s.calls(), /docker compose -p dune-kynes-map -f docker-compose\.kynes-map\.yml -f docker-compose\.kynes-map-feed\.yml up -d .* feed=http:\/\/172\.17\.0\.1:18088 places=\n/);
   assert.doesNotMatch(s.calls() + result.stdout + result.stderr, new RegExp(FEED_TOKEN));
 });
 
