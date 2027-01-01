@@ -63,7 +63,7 @@ it("shows today's map, and no frame, unless the server switched the Kynes map on
 it("keeps today's map one button away", () => {
   render(<LiveMapEntry {...props} />);
   expect(frame().getAttribute("src")).toBe("/kynes/");
-  fireEvent.click(screen.getByText("Open the Current Map"));
+  fireEvent.click(screen.getByText("Open the Console Map"));
   expect(screen.getByText("today's map")).toBeInTheDocument();
   fireEvent.click(screen.getByText("Back to the Kynes Map"));
   expect(frame()).toBeInTheDocument();
@@ -97,7 +97,7 @@ it("takes everything off the map when a read fails", async () => {
   vi.mocked(api).mockImplementation((async (path: string) => { if (path.startsWith("/api/")) throw new Error("Your account does not have permission"); return { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] }; }) as typeof api);
   // The switch starts a read at once.
   fireEvent.click(screen.getByText("Auto-Refresh"));
-  await screen.findByText(/could not be read/);
+  await screen.findByText(/could not be loaded/);
   expect(layersSent().at(-1)!.layers).toEqual([]);
   expect(props.onError).toHaveBeenCalled();
 });
@@ -153,7 +153,7 @@ it("ignores a point nobody asked for, one of another copy, a second one, and one
   fromMap({ ...point, map: "DeepDesert" });
   expect(props.confirmAction).not.toHaveBeenCalled();
   fromMap({ ...point, x: 501 });
-  await screen.findByText(/outside the area/);
+  await screen.findByText(/cannot be teleported there/);
   fromMap(point);
   expect(props.confirmAction).not.toHaveBeenCalled();
 });
@@ -163,21 +163,24 @@ it("ends the pick when the map ends it, and when the copy changes", async () => 
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   fireEvent.click(screen.getByText("Teleport"));
   fromMap({ type: "pick", on: false });
-  expect(screen.queryByText(/Click the place/)).toBeNull();
+  expect(screen.queryByText(/Click or tap the map/)).toBeNull();
   fireEvent.click(screen.getByText("Teleport"));
   fromMap({ type: "view", map: "HaggaBasin", partition: 4 });
-  expect(screen.queryByText(/Click the place/)).toBeNull();
+  expect(screen.queryByText(/Click or tap the map/)).toBeNull();
   expect(screen.queryByLabelText("Selected marker")).toBeNull();
 });
 
 it("teleports an online player to a marker, at the marker's height", async () => {
   await open();
   fromMap({ type: "select", layer: "bases", id: "4" });
-  expect(screen.getByText("Teleport Player Here")).toBeDisabled();
+  // The list of players is there only when it is asked for.
+  expect(screen.queryByLabelText("Player to teleport here")).toBeNull();
+  fireEvent.click(screen.getByText("Bring a Player Here"));
+  expect(screen.getByText("Teleport Here")).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Player to teleport here"), { target: { value: "player:8" } });
-  fireEvent.click(screen.getByText("Teleport Player Here"));
+  fireEvent.click(screen.getByText("Teleport Here"));
   await waitFor(() => expect(liveMapApi.teleportPlayer).toHaveBeenCalledExactlyOnceWith({ playerId: "act-8", x: 40, y: 50, z: 60, yaw: 0, partitionId: 3, online: true }));
-  fireEvent.click(screen.getByText("Open in Bases"));
+  fireEvent.click(await screen.findByText("Open in Bases"));
   expect(props.onOpenBase).toHaveBeenCalledWith("4");
 });
 
@@ -187,13 +190,14 @@ it("a chosen player who leaves is not replaced by another", async () => {
   reads(rows);
   await open();
   fromMap({ type: "select", layer: "bases", id: "4" });
+  fireEvent.click(screen.getByText("Bring a Player Here"));
   const choice = () => screen.getByLabelText("Player to teleport here") as HTMLSelectElement;
   fireEvent.change(choice(), { target: { value: "player:9" } });
-  expect(screen.getByText("Teleport Player Here")).toBeEnabled();
+  expect(screen.getByText("Teleport Here")).toBeEnabled();
   reads(ROWS);
   fireEvent.click(screen.getByText("Auto-Refresh"));
   await waitFor(() => expect(choice().value).toBe(""));
-  expect(screen.getByText("Teleport Player Here")).toBeDisabled();
+  expect(screen.getByText("Teleport Here")).toBeDisabled();
   // Back again: still nobody until the admin chooses.
   reads(rows);
   fireEvent.click(screen.getByText("Auto-Refresh"));
@@ -207,12 +211,12 @@ it("another selection during a pick ends it, says so, and moves nobody", async (
   const others = [
     () => fromMap({ type: "select", layer: "players-online", id: "8" }),
     () => fromMap({ type: "select", layer: "bases", id: "4" }),
-    () => { fireEvent.change(screen.getByRole("searchbox"), { target: { value: "stilgar" } }); fireEvent.click(screen.getAllByText(/Stilgar · player/)[0]); }
+    () => { fireEvent.change(screen.getByRole("searchbox"), { target: { value: "stilgar" } }); fireEvent.click(screen.getAllByText(/Stilgar · Player/)[0]); }
   ];
   for (const other of others) {
     start();
     other();
-    expect(screen.getByText(/move of Chani was cancelled/)).toBeInTheDocument();
+    expect(screen.getByText(/Teleport of Chani cancelled\. You selected another marker/)).toBeInTheDocument();
     expect(sent.filter((message) => message.type === "pick").at(-1)).toMatchObject({ on: false });
     fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 1, y: 1 });
   }
@@ -242,12 +246,12 @@ it("two points in one go ask once", async () => {
 it("a pick the map refuses ends with the reason", async () => {
   await open();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
-  for (const [reason, text] of [["map", /cannot pick a place on this chart/], ["partition", /does not know which copy/]] as const) {
+  for (const [reason, text] of [["map", /cannot pick a place on this map/], ["partition", /could not tell which sietch/]] as const) {
     fireEvent.click(screen.getByText("Teleport"));
     fromMap({ type: "refused", reason });
     fromMap({ type: "pick", on: false });
     expect(screen.getByText(text)).toBeInTheDocument();
-    expect(screen.queryByText(/Click the place/)).toBeNull();
+    expect(screen.queryByText(/Click or tap the map/)).toBeNull();
   }
 });
 
@@ -300,7 +304,7 @@ it("finds a marker by its owner and shows it on the map", async () => {
 
 it("with a map that cannot pick: layers and search work, focus and pick are not sent again, and the page says what to use", async () => {
   await open({ picks: false });
-  expect(screen.getByText(/cannot pick a place/)).toBeInTheDocument();
+  expect(screen.getByText(/does not support picking a place/)).toBeInTheDocument();
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "chani" } });
   fireEvent.click(screen.getByText(/Chani/));
   expect(screen.getByLabelText("Selected marker")).toBeInTheDocument();
@@ -313,7 +317,7 @@ it("says so when the map does not answer", () => {
   try {
     render(<LiveMapEntry {...props} />);
     act(() => { vi.advanceTimersByTime(15001); });
-    expect(screen.getByRole("alert")).toHaveTextContent("did not answer");
+    expect(screen.getByRole("alert")).toHaveTextContent("is not responding");
   } finally { vi.useRealTimers(); }
 });
 
@@ -323,9 +327,9 @@ it("nothing that comes and goes while the map is used stands above it, so the ma
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   afterMap(screen.getByLabelText("Selected marker"));
   fireEvent.click(screen.getByText("Teleport"));
-  afterMap(screen.getByText(/Click the place/));
+  afterMap(screen.getByText(/Click or tap the map/));
   fromMap({ type: "pick", on: false });
-  afterMap(screen.getByText(/was cancelled/));
+  afterMap(screen.getByText(/Teleport of Chani cancelled/));
   fromMap({ type: "refused", reason: "outside" });
   afterMap(screen.getByText("outside"));
   fireEvent.click(screen.getByText("Teleport"));
@@ -337,10 +341,10 @@ it("while a place is picked only the question and Cancel are shown, so they cove
   await open();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   fireEvent.click(screen.getByText("Teleport"));
-  expect(screen.getByText(/Click the place/)).toBeInTheDocument();
-  expect(screen.queryByLabelText("Player to teleport here")).toBeNull();
+  expect(screen.getByText(/Click or tap the map/)).toBeInTheDocument();
+  expect(screen.queryByText("Bring a Player Here")).toBeNull();
   fireEvent.click(screen.getByText("Cancel"));
-  expect(screen.getByLabelText("Player to teleport here")).toBeInTheDocument();
+  expect(screen.getByText("Bring a Player Here")).toBeInTheDocument();
 });
 
 it("the result of a move can be closed, and goes when another marker is selected", async () => {
@@ -409,7 +413,60 @@ it("shows whether auto refresh is on", async () => {
 it("comes back from the current map to the map and copy it was on", async () => {
   await open();
   expect(frame().getAttribute("src")).toBe("/kynes/");
-  fireEvent.click(screen.getByText("Open the Current Map"));
+  fireEvent.click(screen.getByText("Open the Console Map"));
   fireEvent.click(screen.getByText("Back to the Kynes Map"));
   expect(frame().getAttribute("src")).toBe("/kynes/#map=HaggaBasin-3");
+});
+
+it("the selection stands beside the map, never over it, in a place that is there from the start", async () => {
+  await open();
+  const map = frame().parentElement!;
+  const bar = screen.getByText(/Select a marker/).closest(".kynes-map-selection")!;
+  expect(map).not.toContainElement(bar as HTMLElement);
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  expect(screen.getByLabelText("Selected marker").closest(".kynes-map-selection")).toBe(bar);
+  fireEvent.click(screen.getByText("Teleport"));
+  expect(screen.getByText(/Click or tap the map/).closest(".kynes-map-selection")).toBe(bar);
+  fireEvent.click(screen.getByText("Cancel"));
+  fireEvent.click(screen.getByLabelText("Clear selection"));
+  expect(screen.getByText(/Select a marker/).closest(".kynes-map-selection")).toBe(bar);
+});
+
+it("names the kind of a marker as a word of its own", async () => {
+  await open();
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  expect(screen.getByLabelText("Selected marker")).toHaveTextContent("Player · Offline");
+  fromMap({ type: "select", layer: "bases", id: "4" });
+  expect(screen.getByLabelText("Selected marker")).toHaveTextContent("Base · ");
+});
+
+it("asking to bring a player belongs to one marker: another selection, or Cancel, puts the list away", async () => {
+  await open();
+  fromMap({ type: "select", layer: "bases", id: "4" });
+  fireEvent.click(screen.getByText("Bring a Player Here"));
+  expect(screen.queryByText("Open in Bases")).toBeNull();
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(screen.getByText("Open in Bases")).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Bring a Player Here"));
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  expect(screen.queryByLabelText("Player to teleport here")).toBeNull();
+});
+
+it("fills what the rest of the page leaves of the window, and follows it", async () => {
+  const resized: (() => void)[] = [];
+  vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized.push(callback); } observe() {} disconnect() {} });
+  let top = 90;
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const [y, height] = this.tagName === "FOOTER" ? [top + 600, 50] : [top, 576];
+    return { top: y, bottom: y + height, height, left: 0, right: 0, width: 0, x: 0, y, toJSON: () => ({}) } as DOMRect;
+  });
+  try {
+    render(<main style={{ paddingBottom: "20px" }}><LiveMapEntry {...props} /><footer /></main>);
+    const around = () => (document.querySelector(".kynes-map-panel") as HTMLElement).style.getPropertyValue("--kynes-map-around");
+    // 90 above, 74 from the panel's lower edge to the footer's, 20 under it.
+    expect(around()).toBe("184px");
+    top = 150;
+    act(() => resized.forEach((callback) => callback()));
+    expect(around()).toBe("244px");
+  } finally { rect.mockRestore(); vi.unstubAllGlobals(); }
 });
