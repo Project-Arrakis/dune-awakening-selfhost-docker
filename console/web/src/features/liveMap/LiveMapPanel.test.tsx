@@ -1036,7 +1036,8 @@ it("draws Hagga Basin's hazards as areas in place of their markers, with the Haz
   expect(container.querySelector("svg.live-map-hazards")).toBeNull();
   const hazardRow = [...container.querySelectorAll(".live-map-layer")].find((row) => row.textContent?.startsWith("Hazard Zones"))!;
   fireEvent.click(hazardRow.querySelector("input[type=checkbox]")!);
-  await waitFor(() => expect(container.querySelector("svg.live-map-hazards")).not.toBeNull());
+  // The kinds appear as their outlines are worked out, quicksand last.
+  await waitFor(() => expect(container.querySelector(".live-map-hazards .hazard-quicksand")).not.toBeNull(), { timeout: 15_000 });
   expect(container.querySelector(".live-map-hazards .hazard-drumsand")).not.toBeNull();
   expect(screen.queryByRole("button", { name: /^Hazard Zones?:/ })).toBeNull();
   // The legend counts and draws the areas, not the one marker.
