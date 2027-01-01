@@ -150,6 +150,6 @@ while you work.
 - **To a marker:** select it, **Bring a Player Here**, choose an online player of the same sietch, **Teleport Here**, confirm.
 
 Both use the Console's own confirm dialog and `POST /api/map/teleport-player` (`maps:teleport`), as the Console's own map does. The
-game saves the place of an online player some seconds after a move. Until the database has another place than before the move, and for 20
-seconds at most, the page shows the player where you sent them. With Auto-Refresh off, the markers are read once after a teleport, and for
-an online player every 5 seconds in that time. A place outside the map's teleport area is refused by the page and by the API.
+game saves the place of an online player some seconds after a move, so the page reads the markers once more just before it sends one. Until
+the database has another place than before the move, and for 20 seconds at most, the page shows the player where you sent them. With
+Auto-Refresh off, the markers are read once after a teleport, and for an online player every 5 seconds in that time. A place outside the map's teleport area is refused by the page and by the API.

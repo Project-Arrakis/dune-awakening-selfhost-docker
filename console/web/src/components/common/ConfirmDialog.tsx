@@ -25,6 +25,9 @@ export type ConfirmDialogRequest = {
   resolve: (outcome: ConfirmDialogOutcome) => void;
 };
 
+// The click of a press comes with its end, on a touch screen up to a third of a second after it.
+const CLICK_AFTER_MS = 400;
+
 export function ConfirmDialog({ request, onClose }: { request: ConfirmDialogRequest | null; onClose: (outcome: ConfirmDialogOutcome) => void }) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -40,23 +43,34 @@ export function ConfirmDialog({ request, onClose }: { request: ConfirmDialogRequ
 
   const [waited, setWaited] = useState<ConfirmDialogRequest | null>(null);
   const waiting = Boolean(request?.confirmAfterMs) && waited !== request;
-  // Whether the press under way began while the button was still waiting.
+  // Whether the press under way, or the last one, began while the button was still waiting. The app keeps this component for every
+  // dialog, so each one starts without it.
   const early = useRef(false);
   useEffect(() => {
+    early.current = false;
     if (!request?.confirmAfterMs) return undefined;
     let open = false;
-    early.current = false;
+    let over = 0;
     const timer = window.setTimeout(() => { open = true; setWaited(request); }, request.confirmAfterMs);
     const press = (event: Event) => {
+      window.clearTimeout(over);
       if (!open) early.current = true;
       else if (!(event as KeyboardEvent).repeat) early.current = false;
     };
-    window.addEventListener("pointerdown", press, true);
-    window.addEventListener("keydown", press, true);
+    // Once its click must have come too, the button is free again: a screen reader may send a click without a press.
+    const release = () => {
+      window.clearTimeout(over);
+      over = window.setTimeout(() => { early.current = false; }, CLICK_AFTER_MS);
+    };
+    const presses = ["pointerdown", "keydown"];
+    const releases = ["pointerup", "pointercancel", "keyup"];
+    presses.forEach((name) => window.addEventListener(name, press, true));
+    releases.forEach((name) => window.addEventListener(name, release, true));
     return () => {
       window.clearTimeout(timer);
-      window.removeEventListener("pointerdown", press, true);
-      window.removeEventListener("keydown", press, true);
+      window.clearTimeout(over);
+      presses.forEach((name) => window.removeEventListener(name, press, true));
+      releases.forEach((name) => window.removeEventListener(name, release, true));
     };
   }, [request]);
   const confirm = () => { if (!waiting && !early.current) onClose("confirm"); };

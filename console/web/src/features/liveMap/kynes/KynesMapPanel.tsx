@@ -37,7 +37,13 @@ const REFUSED_MS = 15000;
 const HOLD_MS = 20000;
 // A double click on the map: its second click comes when the dialog is already there.
 const DOUBLE_CLICK_MS = 600;
+// A move waits this long at most for the read before it.
+const READ_BEFORE_MOVE_MS = 2000;
 const retryMs = (failures: number) => Math.min(60_000, 2000 * 2 ** Math.min(failures, 6));
+
+const readMarkers = (actorMap: string) => api<{ rows: LiveMapMarker[]; overlays?: Record<string, string> }>(`/api/map/overlays?map=${encodeURIComponent(actorMap)}`);
+
+const soon = <T,>(answer: Promise<T>, ms: number) => Promise.race([answer, new Promise<never>((_, reject) => { window.setTimeout(reject, ms); })]);
 
 const keyOf = (row: LiveMapMarker) => `${row.type}:${row.id}`;
 const playerIdOf = (row: LiveMapMarker) => String(firstDefined(row.action_player_id, row.fls_id, row.funcom_id, row.account_id, row.id) || "");
@@ -284,7 +290,7 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
     const load = async () => {
       let again = autoRefresh ? POLL_MS : 0;
       try {
-        const answer = await api<{ rows: LiveMapMarker[]; overlays?: Record<string, string> }>(`/api/map/overlays?map=${encodeURIComponent(actorMap)}`);
+        const answer = await readMarkers(actorMap);
         if (!live) return;
         setRead({ map: actorMap, partition, rows: answer.rows || [], readAt: Date.now() });
         setReasons(Object.values(answer.overlays || {}).filter(Boolean));
@@ -320,13 +326,15 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
 
   // The dialog stands over the map's side panel, in line with the map (kynesMap.css).
   const asking = place !== null;
+  // A class of the whole page, because the dialog is not inside this panel.
   useLayoutEffect(() => {
     if (!asking) return undefined;
     const page = document.documentElement;
     const measure = () => page.style.setProperty("--kynes-map-left", `${Math.round(frameRef.current?.getBoundingClientRect().left ?? 0)}px`);
     measure();
+    page.classList.add("kynes-map-asking");
     window.addEventListener("resize", measure);
-    return () => { window.removeEventListener("resize", measure); page.style.removeProperty("--kynes-map-left"); };
+    return () => { page.classList.remove("kynes-map-asking"); window.removeEventListener("resize", measure); page.style.removeProperty("--kynes-map-left"); };
   }, [asking]);
 
   // A button that goes away takes the keyboard's place with it. It is given back only then: a focus that is
@@ -383,7 +391,10 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
       setBringing(false);
       setDestinationPlayer("");
       setResult({ status: "running", title: "Teleporting Player" });
-      const before = online ? now.current.read?.rows.find((row) => keyOf(row) === keyOf(player)) : undefined;
+      // Where the database has an online player now: they may have walked on since the page last read. Without an answer the last
+      // read must do; the move itself is sent once, whatever becomes of this.
+      const fresh = online ? await soon(readMarkers(config.actorMap), READ_BEFORE_MOVE_MS).catch(() => now.current.read) : null;
+      const before = fresh?.rows?.find((row) => keyOf(row) === keyOf(player));
       const response = await liveMapApi.teleportPlayer({ playerId, ...position, partitionId: partition, yaw: 0, online });
       if (response.task) {
         const final = await waitForTask(response.task);
@@ -423,7 +434,7 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
   useEffect(() => { if (passengerGone) setDestinationPlayer(""); }, [passengerGone]);
   const selectedHeight = typeof selected?.z === "number" ? selected.z : PICK_HEIGHT;
 
-  return <section ref={panelRef} className={`panel kynes-map-panel${place ? " asking" : ""}`} style={around === null ? undefined : { "--kynes-map-around": `${around}px` } as CSSProperties}>
+  return <section ref={panelRef} className={`panel kynes-map-panel${result ? " with-result" : ""}`} style={around === null ? undefined : { "--kynes-map-around": `${around}px` } as CSSProperties}>
     <div className="kynes-map-toolbar">
       <h2>Live Map</h2>
       <button type="button" className={`switch-toggle live-map-auto-toggle ${autoRefresh ? "enabled" : "disabled"}`} aria-pressed={autoRefresh} onClick={() => setAutoRefresh((on) => !on)}><span className="switch-label">Auto-Refresh</span><strong className="switch-state">{autoRefresh ? "ON" : "OFF"}</strong></button>
