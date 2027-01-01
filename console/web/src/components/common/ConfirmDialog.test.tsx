@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConfirmDialog, type ConfirmDialogOutcome, type ConfirmDialogRequest } from "./ConfirmDialog";
 
@@ -123,6 +123,74 @@ describe("ConfirmDialog that opened under the pointer (confirmAfterMs)", () => {
     pass(600);
     fireEvent.mouseDown(document.querySelector(".modal-overlay")!);
     expect(onClose).toHaveBeenCalledTimes(4);
+  });
+
+  // The app keeps one dialog mounted and hands it one request after the other.
+  function openInTurn(next: Partial<ConfirmDialogRequest>) {
+    vi.useFakeTimers();
+    const onClose = vi.fn<(outcome: ConfirmDialogOutcome) => void>();
+    const first = baseRequest({ confirmAfterMs: 600 });
+    const second = baseRequest({ title: "Restart the server?", ...next });
+    const view = render(<ConfirmDialog request={first} onClose={(outcome) => { onClose(outcome); view.rerender(<ConfirmDialog request={null} onClose={onClose} />); }} />);
+    return { onClose, openNext: () => { onClose.mockClear(); view.rerender(<ConfirmDialog request={second} onClose={onClose} />); } };
+  }
+  const leave = {
+    "No": () => click(screen.getByRole("button", { name: "Cancel" })),
+    "the cross": () => click(screen.getByRole("button", { name: "Close dialog" })),
+    "Escape": () => { fireEvent.keyDown(window, { key: "Escape" }); }
+  };
+  it.each(Object.keys(leave) as (keyof typeof leave)[])("left by %s while it waited, it does not hold up the next dialog", (way) => {
+    for (const confirmAfterMs of [undefined, 600]) {
+      const { onClose, openNext } = openInTurn({ confirmAfterMs });
+      pass(200);
+      leave[way]();
+      expect(onClose).toHaveBeenCalledExactlyOnceWith("cancel");
+      openNext();
+      if (confirmAfterMs) pass(confirmAfterMs);
+      // A bare click: what a screen reader, or voice control, sends.
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      expect(onClose).toHaveBeenCalledExactlyOnceWith("confirm");
+      cleanup();
+    }
+  });
+
+  it("takes a bare click again once an early press is over", () => {
+    for (const early of [
+      (on: Element) => { fireEvent.pointerDown(on); fireEvent.pointerUp(on); },
+      (on: Element) => { fireEvent.pointerDown(on); fireEvent.pointerCancel(on); },
+      (on: Element) => { fireEvent.keyDown(on, { key: "Tab" }); fireEvent.keyUp(on, { key: "Tab" }); }
+    ]) {
+      const { onClose, confirm } = openLate();
+      pass(300);
+      early(confirm);
+      pass(700);
+      fireEvent.click(confirm);
+      expect(onClose).toHaveBeenCalledExactlyOnceWith("confirm");
+      cleanup();
+    }
+  });
+
+  it("does not count the click of a press that began too early, however late it is let go", () => {
+    for (const [down, up, wait] of [
+      [() => fireEvent.pointerDown(window), () => fireEvent.pointerUp(window), 0],
+      // On a touch screen the click can come some time after the finger has gone.
+      [() => fireEvent.pointerDown(window), () => fireEvent.pointerUp(window), 300],
+      // The space bar presses a button when it is let go.
+      [() => fireEvent.keyDown(window, { key: " " }), () => fireEvent.keyUp(window, { key: " " }), 0]
+    ] as const) {
+      const { onClose, confirm } = openLate();
+      pass(500);
+      down();
+      pass(2_000);
+      up();
+      pass(wait);
+      fireEvent.click(confirm);
+      expect(onClose).not.toHaveBeenCalled();
+      pass(500);
+      fireEvent.click(confirm);
+      expect(onClose).toHaveBeenCalledExactlyOnceWith("confirm");
+      cleanup();
+    }
   });
 
   it("leaves every other dialog as it is", () => {

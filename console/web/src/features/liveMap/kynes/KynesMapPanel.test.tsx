@@ -1,5 +1,5 @@
-import { act, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../../api/client";
 import { liveMapApi } from "../../../api/liveMap";
 import { LiveMapEntry } from "./LiveMapEntry";
@@ -43,6 +43,14 @@ async function open({ picks = true } = {}) {
   fromMap({ type: "view", map: "HaggaBasin", partition: 3 });
   await waitFor(() => expect(layersSent().length).toBeGreaterThan(0));
 }
+
+// The Kynes map is loaded when it is first shown. Loaded once here, it is there at once in every test.
+beforeAll(async () => {
+  setKynesMapEnabled(true);
+  const view = render(<LiveMapEntry confirmAction={async () => false} waitForTask={async (task) => task} taskTechnicalDetails={() => ""} onError={() => {}} onOpenBase={() => {}} onOpenVehicle={() => {}} />);
+  await screen.findByTitle("Kynes map");
+  view.unmount();
+});
 
 beforeEach(() => {
   sent = [];
@@ -463,11 +471,11 @@ it("shows the picked place on the map while the dialog asks, and takes it away a
   expect(sent.at(-1)).toEqual({ kynes: 1, type: "focus", layer: "picked-place", id: "place" });
   expect(sent.slice(0, -1).some((message) => message.type === "layers" && JSON.stringify(message).includes("Chani goes here"))).toBe(true);
   // The style sheet moves the dialog aside for this class, so that it does not cover the place.
-  expect(document.querySelector(".kynes-map-panel")).toHaveClass("asking");
+  expect(document.documentElement).toHaveClass("kynes-map-asking");
   await act(async () => answer(false));
   expect(place()).toBeUndefined();
   expect(sent.at(-1)).toEqual({ kynes: 1, type: "focus", layer: "players-offline", id: "7" });
-  expect(document.querySelector(".kynes-map-panel")).not.toHaveClass("asking");
+  expect(document.documentElement).not.toHaveClass("kynes-map-asking");
 });
 
 it("reads the markers once after a teleport with Auto-Refresh off, so the next move uses the new position", async () => {
@@ -655,6 +663,58 @@ it("holds each player for their own time, and an offline player not at all", asy
     expect(shown("9")).toEqual([400, 410]);
     await pass(12_000);
     expect(shown("9")).toEqual([60, 70]);
+  } finally { vi.useRealTimers(); }
+});
+
+it("knows a player who walked on since the last read: the hold starts from where they are when they are sent", async () => {
+  const { at, pass, move, shown } = await movingPlayers();
+  vi.useFakeTimers();
+  try {
+    // Auto-Refresh is off, so the page still has the place of its last read.
+    at[8] = { x: 77, y: 88 };
+    await move("8", 300, 310);
+    expect(shown("8")).toEqual([300, 310]);
+    fireEvent.click(screen.getByText("Bring a Player Here"));
+    fireEvent.change(screen.getByLabelText("Player to teleport here"), { target: { value: "player:9" } });
+    fireEvent.click(screen.getByText("Teleport Here"));
+    await pass(100);
+    expect(liveMapApi.teleportPlayer).toHaveBeenLastCalledWith(expect.objectContaining({ playerId: "act-9", x: 300, y: 310 }));
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([["fails", () => Promise.reject(new Error("busy"))], ["never comes back", () => new Promise(() => {})]])("a read before the move that %s neither stops the move nor repeats it, and takes nothing off the map", async (_, answer) => {
+  const { pass, move, shown } = await movingPlayers();
+  const working = vi.mocked(api).getMockImplementation()!;
+  vi.useFakeTimers();
+  try {
+    vi.mocked(api).mockImplementationOnce(answer as never);
+    await move("8", 300, 310);
+    await pass(3_000);
+    expect(liveMapApi.teleportPlayer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ playerId: "act-8", x: 300, y: 310 }));
+    expect(vi.mocked(api).getMockImplementation()).toBe(working);
+    expect(shown("8")).toEqual([300, 310]);
+    expect(layersSent().some((message) => (message.layers as unknown[]).length === 0)).toBe(false);
+  } finally { vi.useRealTimers(); }
+});
+
+it("stops the reads after a move when the page is left, and 20 seconds after it on another map", async () => {
+  const { reads, pass, move } = await movingPlayers();
+  vi.useFakeTimers();
+  try {
+    await move("8", 300, 310);
+    await pass(5_000);
+    fromMap({ type: "view", map: "HaggaBasin", partition: 4 });
+    await pass(20_000);
+    const after = reads();
+    await pass(60_000);
+    expect(reads()).toBe(after);
+    fromMap({ type: "view", map: "HaggaBasin", partition: 3 });
+    await pass(100);
+    await move("9", 400, 410);
+    cleanup();
+    const left = reads();
+    await pass(60_000);
+    expect(reads()).toBe(left);
   } finally { vi.useRealTimers(); }
 });
 
