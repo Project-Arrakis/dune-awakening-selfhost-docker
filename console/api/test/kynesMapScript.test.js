@@ -11,6 +11,8 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const compose = readFileSync(join(repoRoot, "docker-compose.kynes-map.yml"), "utf8");
+const feedFile = "docker-compose.kynes-map-feed.yml";
+const FEED_TOKEN = "invented-feed-token-0123456789";
 const DIGEST = "ab".repeat(32);
 const posix = process.platform !== "win32";
 
@@ -29,7 +31,7 @@ test("the container is on a network of its own with no published port, read-only
   for (const line of ["KYNES_BASE_PATH: /kynes", 'KYNES_FRAME_SELF: "1"', 'KYNES_HOST_LAYERS: "1"']) assert.ok(compose.includes(line), line);
 });
 
-function sandbox(t, { env = "", key = "dak_test", places = null } = {}) {
+function sandbox(t, { env = "", key = "dak_test", places = null, feedToken = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "kynes-script-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "runtime/scripts"), { recursive: true });
@@ -37,14 +39,16 @@ function sandbox(t, { env = "", key = "dak_test", places = null } = {}) {
   mkdirSync(join(dir, "bin"));
   copyFileSync(join(repoRoot, "runtime/scripts/kynes-map.sh"), join(dir, "runtime/scripts/kynes-map.sh"));
   copyFileSync(join(repoRoot, "docker-compose.kynes-map.yml"), join(dir, "docker-compose.kynes-map.yml"));
+  if (existsSync(join(repoRoot, feedFile))) copyFileSync(join(repoRoot, feedFile), join(dir, feedFile));
   writeFileSync(join(dir, ".env"), env);
+  if (feedToken !== null) writeFileSync(join(dir, "runtime/secrets/kynes-map-feed-token.txt"), feedToken, { mode: 0o600 });
   if (places !== null) {
     mkdirSync(join(dir, "runtime/generated/kynes-map"), { recursive: true });
     writeFileSync(join(dir, "runtime/generated/kynes-map/places.json"), places);
   }
   if (key !== null) writeFileSync(join(dir, "runtime/secrets/kynes-map-api-key.txt"), key, { mode: 0o600 });
   writeFileSync(join(dir, "bin/docker"), `#!/bin/sh
-echo "docker $* image=$DUNE_KYNES_IMAGE sha=$DUNE_KYNES_IMAGE_SHA256 user=$DUNE_KYNES_USER address=$DUNE_KYNES_CONSOLE_ADDRESS places=$DUNE_KYNES_PLACES" >>"$MOCK_CALLS"
+echo "docker $* image=$DUNE_KYNES_IMAGE sha=$DUNE_KYNES_IMAGE_SHA256 user=$DUNE_KYNES_USER address=$DUNE_KYNES_CONSOLE_ADDRESS places=$DUNE_KYNES_PLACES feed=$DUNE_KYNES_FEED_URL" >>"$MOCK_CALLS"
 case "$1" in
   inspect)
     case "$*" in
@@ -62,7 +66,7 @@ esac
   // What tls-front-config.py answers for ADMIN_BIND_HOST=auto.
   writeFileSync(join(dir, "bin/python3"), '#!/bin/sh\necho "http://${MOCK_AUTO:-192.0.2.10}:8088"\n');
   // The key's owner decides the container's user; the test may itself run as root.
-  writeFileSync(join(dir, "bin/stat"), '#!/bin/sh\ncase "$*" in *api-key*) echo "${MOCK_OWNER:-1000}" ;; *) echo "${MOCK_DIR_OWNER:-1000}" ;; esac\n');
+  writeFileSync(join(dir, "bin/stat"), '#!/bin/sh\ncase "$*" in *api-key*) echo "${MOCK_OWNER:-1000}" ;; *feed-token*) echo "${MOCK_FEED_OWNER:-${MOCK_OWNER:-1000}}" ;; *) echo "${MOCK_DIR_OWNER:-1000}" ;; esac\n');
   for (const name of ["docker", "stat", "python3"]) chmodSync(join(dir, "bin", name), 0o755);
   const calls = join(dir, "calls");
   writeFileSync(calls, "");
@@ -246,4 +250,107 @@ test("without a places file nothing is asked about it", { skip: !posix }, (t) =>
   const s = sandbox(t, { env: good });
   assert.equal(s.run("enable").status, 0);
   assert.doesNotMatch(s.calls(), /KYNES_PLACES_FILE/);
+});
+
+// ---- the feed reader (issue #1885) ----
+
+const withFeed = (url) => `${good}DUNE_KYNES_FEED_URL=${url}\n`;
+const FEED_URL = "http://172.17.0.1:18088";
+
+test("the feed settings are in a file of their own, with the token as a file, no port, and the sietches kept apart", () => {
+  const feed = readFileSync(join(repoRoot, feedFile), "utf8");
+  assert.match(feed, /KYNES_FEED_URL: "\$\{DUNE_KYNES_FEED_URL:\?[^}]+\}"/);
+  assert.match(feed, /KYNES_FEED_TOKEN_FILE: \/run\/secrets\/kynes_feed_token/);
+  assert.match(feed, /KYNES_FEED_SPLIT: "1"/);
+  assert.match(feed, /- \.\/runtime\/secrets\/kynes-map-feed-token\.txt:\/run\/secrets\/kynes_feed_token:ro,z/);
+  assert.doesNotMatch(feed, /ports:|network|privileged|cap_add|extra_hosts/);
+  assert.doesNotMatch(compose, /FEED|feed/, "without the settings the container is made from the same file as before");
+});
+
+test("without a feed address nothing changes, also with a token file lying there", { skip: !posix }, (t) => {
+  for (const s of [sandbox(t, { env: good }), sandbox(t, { env: good, feedToken: FEED_TOKEN }), sandbox(t, { env: withFeed("") })]) {
+    const result = s.run("enable");
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(s.calls(), /docker compose -p dune-kynes-map -f docker-compose\.kynes-map\.yml up -d --force-recreate /);
+    assert.doesNotMatch(s.calls(), /kynes-map-feed|KYNES_FEED_URL/);
+    assert.doesNotMatch(result.stdout + result.stderr, /feed/i);
+  }
+});
+
+test("with an address and a token file the map is started with the feed's file too", { skip: !posix }, (t) => {
+  const s = sandbox(t, { env: withFeed(`${FEED_URL}/`), feedToken: `${FEED_TOKEN}\n` });
+  const result = s.run("enable");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(s.calls(), /docker compose -p dune-kynes-map -f docker-compose\.kynes-map\.yml -f docker-compose\.kynes-map-feed\.yml up -d .* feed=http:\/\/172\.17\.0\.1:18088\n/);
+  assert.doesNotMatch(s.calls() + result.stdout + result.stderr, new RegExp(FEED_TOKEN));
+});
+
+test("enable refuses a feed address the map could not use, starts nothing, and does not repeat it", { skip: !posix }, (t) => {
+  for (const [url, message] of [
+    ["http://127.0.0.1:18088", /loopback/], ["http://localhost:18088", /loopback/], ["https://127.0.0.1:18088", /loopback/],
+    ["http://203.0.113.5:18088", /private/], ["http://feed.example:18088", /private/], ["http://172.32.0.1:18088", /private/],
+    ["http://someone:hidden-word@192.168.1.2:18088", /such as/], ["http://192.168.1.2:18088/feed?token=hidden-word", /such as/],
+    ["ftp://192.168.1.2", /such as/], ["192.168.1.2:18088", /such as/]
+  ]) {
+    const s = sandbox(t, { env: withFeed(url), feedToken: FEED_TOKEN });
+    const result = s.run("enable");
+    assert.notEqual(result.status, 0, url);
+    assert.match(result.stderr, message, url);
+    assert.match(result.stderr, /DUNE_KYNES_FEED_URL/);
+    assert.doesNotMatch(s.calls(), /compose/, url);
+    assert.doesNotMatch(result.stdout + result.stderr, /hidden-word/);
+  }
+});
+
+test("enable refuses a missing, empty, malformed or foreign token file, starts nothing, and never prints the token", { skip: !posix }, (t) => {
+  for (const [feedToken, extra, message] of [
+    [null, {}, /missing or empty/], ["", {}, /missing or empty/], ["short", {}, /16 to 256/],
+    [`${FEED_TOKEN} two words`, {}, /16 to 256/], [`${FEED_TOKEN}\n${FEED_TOKEN}\n`, {}, /16 to 256/],
+    [FEED_TOKEN, { MOCK_FEED_OWNER: "1001" }, /same owner/]
+  ]) {
+    const s = sandbox(t, { env: withFeed(FEED_URL), feedToken });
+    const result = s.run("enable", extra);
+    assert.notEqual(result.status, 0, String(feedToken));
+    assert.match(result.stderr, message);
+    assert.doesNotMatch(s.calls(), /compose/);
+    assert.doesNotMatch(result.stdout + result.stderr + s.calls(), new RegExp(FEED_TOKEN));
+  }
+});
+
+test("enable says plainly what is wrong with the reader, keeps the map, and never prints the token", { skip: !posix }, async (t) => {
+  let answer = [200, "text/event-stream"];
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    if (!req.url.startsWith("/feed/")) return res.end("{}"); // the Console
+    asked.push([req.url, req.headers.authorization]);
+    const [status, type] = answer;
+    res.writeHead(status, { "content-type": type });
+    // A stream stays open: the question must not wait for its end.
+    if (status === 200) res.write("retry: 3000\n\n"); else res.end("x");
+  }).listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const ask = async (feed) => {
+    const s = sandbox(t, { env: withFeed(FEED_URL), feedToken: `${FEED_TOKEN}\n` });
+    const { status, output } = await s.enableBeside(url, { KYNES_FEED_URL: feed, KYNES_FEED_TOKEN_FILE: join(s.dir, "runtime/secrets/kynes-map-feed-token.txt") });
+    assert.equal(status, 0, output);
+    assert.doesNotMatch(s.calls(), / rm -f /);
+    assert.doesNotMatch(output + s.calls(), new RegExp(FEED_TOKEN));
+    return output;
+  };
+  const good = await ask(url);
+  assert.match(good, /The feed reader answers/);
+  assert.doesNotMatch(good, /Warning/);
+  assert.deepEqual(asked, [["/feed/v1/stream?split=partition", `Bearer ${FEED_TOKEN}`]]);
+  for (const [next, message] of [
+    [[401, "text/plain"], /refused the token/], [[503, "text/plain"], /no fresh data/], [[429, "text/plain"], /as many readers as it takes/],
+    [[404, "text/plain"], /not a feed reader/], [[200, "text/html"], /not a feed reader/], [[302, "text/plain"], /not a feed reader/]
+  ]) {
+    answer = next;
+    const output = await ask(url);
+    assert.match(output, /Warning: /, String(next));
+    assert.match(output, message, String(next));
+  }
+  assert.match(await ask("http://127.0.0.1:9"), /Warning: [^]*could not be reached/);
 });

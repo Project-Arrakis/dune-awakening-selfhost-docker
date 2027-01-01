@@ -7,13 +7,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // The permission repair runs at every server start. On an installation of root's, the Kynes map's key belongs to another
-// user on purpose (the map does not run as root), and the repair must leave that one file as it is.
+// user on purpose (the map does not run as root), and the repair must leave that one file, and the feed reader's token beside it, as they are.
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const posix = process.platform !== "win32";
 // Only root can give a file away. CI may become root for this; elsewhere the test runs when the suite does as root.
 const root = !posix ? null : process.getuid() === 0 ? [] : process.env.CI && spawnSync("sudo", ["-n", "true"]).status === 0 ? ["sudo", "-n"] : null;
 const KEY = "runtime/secrets/kynes-map-api-key.txt";
+const FEED = "runtime/secrets/kynes-map-feed-token.txt";
 const OTHER = "runtime/secrets/other.txt";
 
 function fixture(t) {
@@ -38,6 +39,7 @@ env "\${envs[@]}" bash -c "$script"
 `);
   chmodSync(join(dir, "bin/docker"), 0o755);
   writeFileSync(join(dir, KEY), "dak_test", { mode: 0o600 });
+  writeFileSync(join(dir, FEED), "invented-feed-token", { mode: 0o600 });
   writeFileSync(join(dir, OTHER), "other", { mode: 0o600 });
   const repair = (owner, before = "true") => spawnSync(...command(["bash", "-c", `cd "$1" && ${before} && PATH="$1/bin:$PATH" DUNE_HOST_UID=${owner} DUNE_HOST_GID=${owner} DUNE_RUNTIME_HOST_REPO_ROOT="$1" bash runtime/scripts/repair-host-runtime-permissions.sh`, "repair", dir]), { encoding: "utf8" });
   const owner = (file) => execFileSync("stat", ["-c", "%u:%g", join(dir, file)], { encoding: "utf8" }).trim();
@@ -47,10 +49,12 @@ const command = (args) => { const all = [...(root || []), ...args]; return [all[
 
 test("on an installation of root's the map's key keeps its owner and mode, and the file beside it is repaired", { skip: !root }, (t) => {
   const s = fixture(t);
-  const result = s.repair(0, `chown -R 0:0 . && chown 10001:10001 ${KEY} && chown 4242:4242 ${OTHER} && chmod 400 ${KEY} ${OTHER}`);
+  const result = s.repair(0, `chown -R 0:0 . && chown 10001:10001 ${KEY} ${FEED} && chown 4242:4242 ${OTHER} && chmod 400 ${KEY} ${FEED} ${OTHER}`);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(s.owner(KEY), "10001:10001");
-  assert.equal(statSync(join(s.dir, KEY)).mode & 0o777, 0o400);
+  for (const file of [KEY, FEED]) {
+    assert.equal(s.owner(file), "10001:10001", file);
+    assert.equal(statSync(join(s.dir, file)).mode & 0o777, 0o400, file);
+  }
   assert.equal(s.owner(OTHER), "0:0");
   assert.equal(statSync(join(s.dir, OTHER)).mode & 0o777, 0o600);
 });
@@ -65,9 +69,10 @@ test("a link in the key's place, and a file of that name elsewhere, are repaired
 
 test("on any other installation the key is given to the owner, as before: the map runs as that user and the backup reads it", { skip: !root }, (t) => {
   const s = fixture(t);
-  const result = s.repair(1234, `chown -R 1234:1234 . && chown 0:0 ${KEY}`);
+  const result = s.repair(1234, `chown -R 1234:1234 . && chown 0:0 ${KEY} ${FEED}`);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(s.owner(KEY), "1234:1234");
+  assert.equal(s.owner(FEED), "1234:1234");
 });
 
 test("the key is left out by its exact path, for a repair to root only", { skip: !posix }, (t) => {
@@ -82,6 +87,6 @@ test("the key is left out by its exact path, for a repair to root only", { skip:
     const asked = readFileSync(join(s.dir, "asked"), "utf8").split("\n");
     if (me === 0 && target === 0) continue; // nothing to give away: the tests above cover root
     assert.ok(asked.includes(OTHER), `target ${target}`);
-    assert.equal(asked.includes(KEY), !left, `target ${target}`);
+    for (const file of [KEY, FEED]) assert.equal(asked.includes(file), !left, `target ${target}, ${file}`);
   }
 });
