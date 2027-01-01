@@ -137,15 +137,19 @@ map works, and those layers stay empty.
 2. Save the reader's token, one line, as `runtime/secrets/kynes-map-feed-token.txt`, mode `0600`, with the same owner as the map's key. The
    token is accepted only as a file, never in `.env`.
 3. In `.env`, `DUNE_KYNES_FEED_URL=http://172.17.0.1:18088` with your address and port.
-4. `runtime/scripts/kynes-map.sh enable`. It refuses an address the map could not use and a token file it cannot take. When the map runs, it
-   asks the reader from inside the container and says whether it answers. If it does not, `enable` says why and the map runs without those
-   layers; the map keeps trying, so nothing needs to be repeated once the reader is back.
+4. `runtime/scripts/kynes-map.sh enable`. It refuses an address the map could not use and a token file it cannot take, before it touches the
+   map that runs. When the map runs, `enable` says whether it is connected to the reader, and why if it is not. The map keeps trying, so
+   nothing needs to be repeated once the reader is back. If the map does not start with the reader at all, `enable` starts it without, and
+   says so.
+
+`runtime/scripts/kynes-map.sh status` says whether a reader is set and whether the running map uses it. To change the address, change it in
+`.env` and run `enable` again.
 
 On a server with two or more sietches of one map, the reader must name the sietch of each thing. What it does not name is shown on none of
 them, and the map says so.
 
-To stop using the reader, clear `DUNE_KYNES_FEED_URL`, run `enable` again and delete the token file. Change the token at the reader if it
-may have been seen.
+The map reads the token once, when it starts. To change it, for one if it may have been seen: change it at the reader, save the new one in
+the file, and run `enable` again. To stop using the reader, clear `DUNE_KYNES_FEED_URL`, run `enable` again and delete the token file.
 
 ### Who can reach the reader
 
@@ -157,10 +161,11 @@ Nothing here opens a port. The map's container calls the reader; the reader neve
 | Other programs and containers on this host | the address, but every answer needs the token | the map's own address has no login (see [below](#who-can-reach-the-map)) |
 | Another computer, reader on Docker's address | not by default; someone on the same local network could add a route to it by hand, and the token still stops them | only through the Console: a signed-in session with `maps:read` |
 | Another computer, reader on a private address of the host | that network can reach the address, as before this setting; let the host's firewall allow only the map's network | the same |
-| The internet | not through anything here: `enable` takes plain http to a private address only. Never forward the reader's port | the same |
+| The internet | not through anything here: nothing here publishes the reader. Never forward its port | the same |
 
-- The token travels in plain http between the container and the host, which does not leave the host. To another computer use https; its
-  certificate must be one that is publicly trusted, because a certificate of your own cannot be given to the map here yet.
+- With http the token is sent unencrypted. To a reader on this host it does not leave the host. To a reader on another computer anyone on the
+  way can read it, and with it the reader's data: `enable` warns, and https is the way. The certificate must be one that is publicly
+  trusted, because one of your own cannot be given to the map here yet.
 - Plain http does not prove who answers. A program on this host that takes the reader's address while the reader is down would be sent the
   token, and could show the map false data. Run nothing on the host that you would not trust with that.
 - The token is mounted read-only into the map's container alone. It is not in the container's settings, so `docker inspect` does not show it,

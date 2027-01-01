@@ -295,7 +295,8 @@ test("without a feed address nothing changes, also with a token file lying there
     assert.equal(result.status, 0, result.stderr);
     assert.match(s.calls(), /docker compose -p dune-kynes-map -f docker-compose\.kynes-map\.yml up -d --force-recreate /);
     assert.doesNotMatch(s.calls(), /kynes-map-feed|KYNES_FEED_URL/);
-    assert.doesNotMatch(result.stdout + result.stderr, /feed/i);
+    assert.match(result.stdout, /^Feed reader: not set$/m);
+    assert.doesNotMatch(result.stderr, /feed/i);
   }
 });
 

@@ -7,8 +7,15 @@ services:
       KYNES_FEED_URL: "${DUNE_KYNES_FEED_URL:?set DUNE_KYNES_FEED_URL to the address of the feed reader}"
       # A file, never a value: an environment value shows in docker inspect.
       KYNES_FEED_TOKEN_FILE: /run/secrets/kynes_feed_token
-      # Asks the reader to name the sietch of each thing. A reader that does not
-      # answers as it would without this.
+      # Asks the reader to say of each thing which sietch it is on. A reader that
+      # cannot do that ignores the question and sends its usual stream.
       KYNES_FEED_SPLIT: "1"
     volumes:
-      - ./runtime/secrets/kynes-map-feed-token.txt:/run/secrets/kynes_feed_token:ro,z
+      # The long form, because Docker makes a folder in the place of a missing file otherwise.
+      - type: bind
+        source: ./runtime/secrets/kynes-map-feed-token.txt
+        target: /run/secrets/kynes_feed_token
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: z
