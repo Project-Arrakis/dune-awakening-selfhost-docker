@@ -11,10 +11,8 @@ Map**): the 3D view of the Deep Desert and the table of locations are only there
 
 ## What it needs
 
-- **A Kynes image with host layers.** Host layers came after Kynes 0.7.9, and no release has them as of this writing. Picking
-  a place, selecting a marker on the map and moving the map to a marker need a second Kynes change that follows it.
-  With a map that has only the first, the markers and the page's own search work, and the page says to teleport to a
-  place on the current map.
+- **An image of Kynes v0.8.0 or later.** v0.8.0 is the first release that takes the Console's markers and that can pick a
+  place, report a selected marker and move to one. An older one shows its own map only, and the page says it did not answer.
 - **The image's digest.** Kynes publishes source, not images: build the image from a release tag, push it to a registry you
   control, and note the digest the push prints.
 - **A Console API key** with `maps:read` and `realtime:read`, saved as `runtime/secrets/kynes-map-api-key.txt`, mode `0600`,
@@ -62,6 +60,44 @@ The container reaches the Console over its own Docker network, at the address th
 `enable` also stops when `ADMIN_ALLOWED_IPS` does not have the container's address (it names the address to add) or a host firewall drops it. Both are protections, so open
 them for the map's network only, never for everyone.
 
+## Hazard areas and more places (optional)
+
+The Console's list of places does not carry the quicksand, drumsand and radiation areas, so the map draws them from a file of yours. Make
+`places.json` from your own copy of the game's files with Kynes's `scripts/places-from-export.js` (see "Hazard areas" in Kynes's
+`docs/map.md`), put it in `runtime/generated/kynes-map/`, readable by the owner of the key file, and run `enable` again. A later
+version of the file is read without a restart. Without the file the map has no hazard areas. The file is game data: keep it out of a public repository.
+
+## What the framed map adds
+
+Compared with the page's own map. "Comes" means it is in the frame as soon as the map is on; the rest says what it needs.
+
+| Kynes v0.8.0 shows | The Console's own map | With the framed map |
+|---|---|---|
+| Players, vehicles, bases, storage, with select, search and teleport | has it | comes, from the Console's own reads |
+| One entry per running sietch in one Map list | a map button and a partition list | comes |
+| Live sandworms, sandstorms (blizzards on the Polar Sink), the storm's area and path | no | comes where the Console's [Realtime Data](realtime.md) agent runs |
+| Coriolis storm | countdown and seed as text | countdown comes; the storm on the map needs Realtime Data |
+| Prescience card (what is coming, and when) | no | comes; spice and ship forecasts need the feed reader |
+| Spice fields: blooming and idle | has it | comes |
+| Ground that bubbles before a bloom, with the time | no | **missing:** needs the feed reader |
+| Worm breaches and roaming worms, fallen ships | no | **missing:** needs the feed reader |
+| Resource nodes with the spent ones marked, complete lists | the Console's own list | the Console's list comes; the rest is **missing:** needs the feed reader |
+| Hazard areas in the game's outline | its own areas on Hagga Basin, too small and with sharp corners | comes with `places.json` (above) |
+| Places the Console does not list, Trial of Aql, cave sizes | no | comes with `places.json` |
+| Plants of the whole map | as markers | comes, as far as the Console lists them |
+| Markers grouped where they crowd, hover cards, details card, keyboard steps, distance from a point | popups on click | comes |
+| Map styles (light, dark, radar), saved filters | Console skins, saved default layers | comes; kept in the browser, apart from the Console's |
+| Release notes panel | no | comes |
+| Overmap | no | **missing:** needs its picture and places |
+| Members' sub-fiefs with pictures, own bases after a Steam sign-in | no | **missing** on purpose: the Console shows every base itself |
+| Copy link to a place | no | **missing** on purpose: the map hides it in a frame |
+
+The other way round, only the page's own map has: the 3D view and this week's terrain of the Deep Desert, the sharp picture when zoomed in,
+region outlines and names, the "Found here" list of a place, the table of locations, the Coriolis seed and the partition's state, and the
+Console's languages (the framed map is in English).
+
+The feed reader is a program of its own on the game host. The container here has no setting for it yet.
+
 ## Who can reach the map
 
 The map has no login and no port on the host. It answers on its own Docker network, where a program on the host can read it; it holds
@@ -90,6 +126,8 @@ Funcom and FLS ids stay on the page. When a read fails, or the login ends, the m
 without news, unless Auto-Refresh is off. The map takes 10,000 markers; storage is left out first, and the page says so.
 
 ## Teleport
+
+What you select is shown in a bar at the lower edge of the window, so the map does not move while you work.
 
 - **To a place:** select a player on the map or in the search, **Teleport**, click the place, confirm. Selecting something else before
   the click ends the move and says so. This works for an offline

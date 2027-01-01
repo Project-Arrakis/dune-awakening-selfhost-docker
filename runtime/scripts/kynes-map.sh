@@ -5,6 +5,7 @@ cd "$(dirname "$0")/../.."
 
 COMPOSE_FILE="docker-compose.kynes-map.yml"
 KEY_FILE="runtime/secrets/kynes-map-api-key.txt"
+DATA_DIR="runtime/generated/kynes-map"
 CONTAINER="dune-kynes-map"
 PROJECT="dune-kynes-map"
 
@@ -121,7 +122,12 @@ enable_map() {
   fi
   resolve_console_address
   DUNE_KYNES_USER="$owner:$owner"
-  export DUNE_KYNES_IMAGE DUNE_KYNES_IMAGE_SHA256 DUNE_KYNES_USER DUNE_KYNES_CONSOLE_ADDRESS
+  # Made here: Docker would make a missing folder as root. The map is told of a places
+  # file only when there is one, because it logs a missing one on every read.
+  mkdir -p "$DATA_DIR"
+  DUNE_KYNES_PLACES=""
+  [ ! -f "$DATA_DIR/places.json" ] || DUNE_KYNES_PLACES="/data/places.json"
+  export DUNE_KYNES_IMAGE DUNE_KYNES_IMAGE_SHA256 DUNE_KYNES_USER DUNE_KYNES_CONSOLE_ADDRESS DUNE_KYNES_PLACES
   PREVIOUS_ID="$(container_id)"
   # -p, because a COMPOSE_PROJECT_NAME in .env would win over the name in the file.
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d --force-recreate || give_up "The map could not be started."

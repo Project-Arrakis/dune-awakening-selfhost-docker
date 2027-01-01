@@ -322,7 +322,7 @@ export function KynesMapPanel({ onError, confirmAction, waitForTask, taskTechnic
           </ul>}</div>}
       </div>
     </div>
-    {late && !ready && <p role="alert">The Kynes map did not answer. Open the current map, or check that the map service runs a version with host layers.</p>}
+    {late && !ready && <p role="alert">The Kynes map did not answer. Open the current map, or check that the map service runs Kynes v0.8.0 or later.</p>}
     {ready && !canPick && <p className="muted">This version of the Kynes map cannot pick a place. Use the current map to teleport to a place.</p>}
     {left > 0 && <p className="muted">Some markers are not shown: the map takes 10,000 at a time.</p>}
     {reasons.map((reason) => <p key={reason} className="muted">{reason}</p>)}

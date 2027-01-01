@@ -26,6 +26,9 @@ services:
       KYNES_BASE_PATH: /kynes
       KYNES_FRAME_SELF: "1"
       KYNES_HOST_LAYERS: "1"
+      # Hazard areas and more places, from the operator's own file. kynes-map.sh sets it
+      # when runtime/generated/kynes-map/places.json is there.
+      KYNES_PLACES_FILE: "${DUNE_KYNES_PLACES:-}"
       # The Console's proxy writes this header itself on every request and never
       # passes on a value the visitor sent.
       KYNES_CLIENT_IP_HEADER: x-dune-map-client
@@ -36,6 +39,8 @@ services:
     volumes:
       # The Console's own map pictures.
       - ./console/web/public/images/maps:/assets:ro,z
+      # The folder, not the file: a file mounted by itself would not change when it is replaced.
+      - ./runtime/generated/kynes-map:/data:ro,z
       - ./runtime/secrets/kynes-map-api-key.txt:/run/secrets/kynes_api_key:ro,z
     read_only: true
     tmpfs:

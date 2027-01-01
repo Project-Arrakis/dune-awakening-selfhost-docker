@@ -251,7 +251,7 @@
     "Some markers are not shown: the map takes 10,000 at a time.",
     "Teleport Player Here",
     "That place is outside the area a player can be moved to.",
-    "The Kynes map did not answer. Open the current map, or check that the map service runs a version with host layers.",
+    "The Kynes map did not answer. Open the current map, or check that the map service runs Kynes v0.8.0 or later.",
     "The Kynes map with the players, vehicles, bases and storage of this server on it.",
     "The markers could not be read, so they were taken off the map.",
     "This version of the Kynes map cannot pick a place. Use the current map to teleport to a place.",
