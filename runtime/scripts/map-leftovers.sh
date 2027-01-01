@@ -168,6 +168,7 @@ counted_sql() {
     parts+=("select 2, 'spawn points', map, dimension_index, count(*)
       from dune.actor_spawners group by map, dimension_index")
   fi
+  # An actor without a map belongs to no copy.
   if has_all actors.id actors.map actors.dimension_index; then
     kind="case"
     if has_all encrypted_player_state.player_pawn_id encrypted_player_state.player_controller_id encrypted_player_state.player_state_id; then
@@ -179,7 +180,7 @@ counted_sql() {
     ! has_all placeables.id || kind="$kind when a.id in (select id from dune.placeables) then 'placed objects (containers included)'"
     if [ "$kind" = "case" ]; then kind="'things in the world'"; else kind="$kind else 'other things' end"; fi
     parts+=("select 3, kind, map, dimension_index, count(*)
-      from (select $kind as kind, a.map, a.dimension_index from dune.actors a) things group by kind, map, dimension_index")
+      from (select $kind as kind, a.map, a.dimension_index from dune.actors a where a.map is not null) things group by kind, map, dimension_index")
   fi
   # Markers that belong to no copy in particular can have a number below 0.
   if has_all markers.map_name_id markers.dimension_index map_names.map_name_id map_names.map_name; then
@@ -281,8 +282,8 @@ existing_copies_of() {
   local wanted="$1" entry map_key copy rest numbers=""
   for entry in "${COPY_LINES[@]}"; do
     IFS='|' read -r map_key copy rest <<< "$entry"
-    [ "$map_key" = "$wanted" ] && [[ ", $numbers, " != *", $copy, "* ]] || continue
-    numbers="${numbers:+$numbers, }$copy"
+    [ "$map_key" = "$wanted" ] && [[ ", $numbers, " != *", copy $copy, "* ]] || continue
+    numbers="${numbers:+$numbers, }copy $copy"
   done
   printf '%s\n' "$numbers"
 }
@@ -308,7 +309,7 @@ EOF
     [ "$state" = "deleted" ] || continue
     found=1
     if [ "$map_key" != "$last_map" ]; then
-      printf '\n%s (copies that exist: %s)\n' "$(map_title "$shown")" "$(existing_copies_of "$map_key")"
+      printf '\n%s (still exists: %s)\n' "$(map_title "$shown")" "$(existing_copies_of "$map_key")"
       last_map="$map_key"; last_copy=""
     fi
     if [ "$copy" != "$last_copy" ]; then
