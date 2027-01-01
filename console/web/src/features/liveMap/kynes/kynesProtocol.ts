@@ -13,7 +13,7 @@ export type Bounds = { minX: number; maxX: number; minY: number; maxY: number };
 export type KynesView = { map: string; partition: number | null };
 export type KynesLayerId = "players-online" | "players-offline" | "vehicles" | "bases" | "storage";
 export type KynesPoint = { id: string; x: number; y: number; name: string; note?: string };
-export type KynesLayer = { id: KynesLayerId; group: string; label: string; color: string; icon: "player" | "vehicle" | "base" | "storage"; points: KynesPoint[] };
+export type KynesLayer = { id: KynesLayerId | "picked-place"; group: string; label: string; color: string; icon: "player" | "vehicle" | "base" | "storage"; points: KynesPoint[] };
 export type KynesMessage =
   | { type: "ready" }
   | { type: "view"; map: string; partition: number | null }
@@ -64,6 +64,9 @@ export function layerOf(row: LiveMapMarker): KynesLayerId | null {
   return row.type === "storage" ? "storage" : null;
 }
 
+const KINDS: Record<string, string> = { player: "Player", vehicle: "Vehicle", base: "Base", storage: "Storage" };
+export const markerKind = (row: LiveMapMarker) => KINDS[String(row.type)] || "";
+
 export function markerName(row: LiveMapMarker) {
   const raw = String(row.name || row.id);
   // A name a person chose is shown as it is: it is how the admin knows who or what is moved.
@@ -75,10 +78,21 @@ export function markerName(row: LiveMapMarker) {
 export function markerNote(row: LiveMapMarker) {
   const owner = row.owner_name ? `Owner: ${String(row.owner_name)}` : "";
   if (row.type === "player") return isOnline(row) ? "Online" : "Offline";
-  if (row.type === "base") return [row.base_type, owner].filter(Boolean).map(String).join(", ");
+  if (row.type === "base") return [row.base_type, owner].filter(Boolean).map(String).join(" · ");
   if (row.type === "storage") return row.item_count === undefined || row.item_count === null ? owner : `Items: ${Number(row.item_count) || 0}`;
   return owner;
 }
+
+// Why the map dropped a message (its fixed words), as the admin is told. A word without a sentence here is a fault of this page.
+const REFUSALS: Record<string, string> = {
+  outside: "A marker is outside the area of this map, so the markers were not updated.",
+  "too-many-points": "There are more markers than the map can show, so the markers were not updated.",
+  map: "The map does not know the area these markers belong to, so the markers were not updated.",
+  partition: "The map does not know the sietch these markers belong to, so the markers were not updated.",
+  readAt: "The time of the last update is not valid, so the markers were not updated.",
+  id: "The map could not find this marker."
+};
+export const refusalText = (reason: string) => (Object.hasOwn(REFUSALS, reason) ? REFUSALS[reason] : "The map did not accept the last update, so the markers were not updated.");
 
 const inside = (row: LiveMapMarker, bounds: Bounds) => {
   if (row.x === undefined || row.x === null || row.y === undefined || row.y === null) return false;
@@ -94,16 +108,21 @@ export function rowsOfCopy(rows: LiveMapMarker[], actorMap: string, partition: n
   return rows.filter((row) => row.map === actorMap && Number(row.partition_id) === partition && layerOf(row) !== null && inside(row, bounds));
 }
 
+// The place picked for a teleport, drawn while the Console asks whether to go on.
+export type PickedPlace = { x: number; y: number; name: string };
+const pickedLayer = ({ x, y, name }: PickedPlace): KynesLayer => ({ id: "picked-place", group: "Console", label: "Picked place", color: "#f472b6", icon: "player", points: [{ id: "place", x, y, name: name.slice(0, MAX_TEXT) }] });
+
 // The layers for those rows. Only the listed fields are copied: account, Funcom and FLS ids stay on this page.
-export function buildLayers(rows: LiveMapMarker[]): { layers: KynesLayer[]; left: number } {
-  const layers: KynesLayer[] = [];
+export function buildLayers(rows: LiveMapMarker[], place: PickedPlace | null = null): { layers: KynesLayer[]; left: number } {
+  const layers: KynesLayer[] = place ? [pickedLayer(place)] : [];
+  const most = MAX_POINTS - layers.length;
   let sent = 0;
   for (const layer of LAYERS) {
     const seen = new Set<string>();
     const points: KynesPoint[] = [];
     for (const row of rows) {
       const id = String(row.id ?? "");
-      if (layerOf(row) !== layer.id || !id || id.length > MAX_ID || seen.has(id) || sent >= MAX_POINTS) continue;
+      if (layerOf(row) !== layer.id || !id || id.length > MAX_ID || seen.has(id) || sent >= most) continue;
       seen.add(id);
       sent += 1;
       const note = markerNote(row).slice(0, MAX_TEXT);
