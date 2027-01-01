@@ -90,7 +90,7 @@ const REFUSALS: Record<string, string> = {
   map: "The map does not know the area these markers belong to, so the markers were not updated.",
   partition: "The map does not know the sietch these markers belong to, so the markers were not updated.",
   readAt: "The time of the last update is not valid, so the markers were not updated.",
-  id: "The map could not find this marker."
+  id: "The map could not find this marker. Wait for the next update, then select it again."
 };
 export const refusalText = (reason: string) => (Object.hasOwn(REFUSALS, reason) ? REFUSALS[reason] : "The map did not accept the last update, so the markers were not updated.");
 
@@ -110,7 +110,21 @@ export function rowsOfCopy(rows: LiveMapMarker[], actorMap: string, partition: n
 
 // The place picked for a teleport, drawn while the Console asks whether to go on.
 export type PickedPlace = { x: number; y: number; name: string };
-const pickedLayer = ({ x, y, name }: PickedPlace): KynesLayer => ({ id: "picked-place", group: "Console", label: "Picked place", color: "#f472b6", icon: "player", points: [{ id: "place", x, y, name: name.slice(0, MAX_TEXT) }] });
+export const PICKED_MARK = { layer: "picked-place", id: "place" };
+const pickedLayer = ({ x, y, name }: PickedPlace): KynesLayer => ({ id: "picked-place", group: "Console", label: "Picked place", color: "#f472b6", icon: "player", points: [{ id: PICKED_MARK.id, x, y, name: name.slice(0, MAX_TEXT) }] });
+
+// The base closest to a place, by name and distance: what an admin knows the place by. World units are centimetres.
+export function nearestBase(rows: LiveMapMarker[], place: { x: number; y: number }) {
+  let best: { name: string; distance: number } | null = null;
+  for (const row of rows) {
+    if (row.type !== "base") continue;
+    const distance = Math.hypot(Number(row.x) - place.x, Number(row.y) - place.y);
+    if (!best || distance < best.distance) best = { name: markerName(row), distance };
+  }
+  if (!best) return "";
+  const metres = Math.round(best.distance / 100);
+  return `${best.name}, ${metres < 1000 ? `${metres} m` : `${(metres / 1000).toFixed(1)} km`} away`;
+}
 
 // The layers for those rows. Only the listed fields are copied: account, Funcom and FLS ids stay on this page.
 export function buildLayers(rows: LiveMapMarker[], place: PickedPlace | null = null): { layers: KynesLayer[]; left: number } {

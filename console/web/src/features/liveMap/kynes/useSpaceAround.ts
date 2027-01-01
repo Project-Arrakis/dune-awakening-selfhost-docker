@@ -14,7 +14,9 @@ export function useSpaceAround(panel: RefObject<HTMLElement | null>): number | n
     const measure = () => {
       const box = own.getBoundingClientRect();
       const end = Math.max(box.bottom, page.lastElementChild?.getBoundingClientRect().bottom ?? 0);
-      setAround(Math.ceil(box.top + window.scrollY + end - box.bottom + (Number.parseFloat(getComputedStyle(page).paddingBottom) || 0)));
+      const next = Math.ceil(box.top + window.scrollY + end - box.bottom + (Number.parseFloat(getComputedStyle(page).paddingBottom) || 0));
+      // A fraction of a pixel, as zooming the page gives, is no change: a real one ends a pick.
+      setAround((now) => (now !== null && Math.abs(next - now) < 2 ? now : next));
     };
     measure();
     window.addEventListener("resize", measure);

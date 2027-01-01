@@ -15,7 +15,7 @@
 .kynes-map-stage { position: relative; flex: 1 1 0; min-height: 0; }
 .kynes-map-frame { display: block; width: 100%; height: 100%; border: 1px solid var(--line, #3a3a3a); border-radius: 8px; background: #111; }
 /* Right of the map's side panel, left of its zoom buttons and above its status bar. Left and right as the map has them, whatever the page's language. */
-.kynes-map-messages { position: absolute; z-index: 5; left: 372px; right: 200px; bottom: 40px; display: grid; gap: 8px; }
+.kynes-map-messages { position: absolute; z-index: 5; left: 372px; right: 200px; bottom: 40px; display: grid; gap: 8px; max-height: 50%; overflow-y: auto; }
 .kynes-map-messages > * { margin: 0; padding: 8px 12px; border: 1px solid var(--line, #3a3a3a); border-radius: 8px; background: var(--panel, #171a1d); box-shadow: 0 12px 32px rgba(0, 0, 0, .5); overflow-wrap: anywhere; }
 /* The Console's fade would leave an unseen box on the map: the page takes a result away itself. */
 .kynes-map-messages .home-task-result { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; animation: none; }
@@ -23,6 +23,7 @@
 .kynes-map-messages .home-task-result > button { margin-inline-start: auto; }
 .kynes-map-selection { flex: none; display: flex; align-items: center; gap: 12px; min-height: 44px; }
 .kynes-map-selection p { margin: 0; }
+.kynes-map-selection:focus { outline: none; }
 /* The bar keeps its height whatever it says, or the map above it would change its size. */
 .kynes-map-hints { display: flex; flex-wrap: wrap; gap: 0 16px; max-height: 44px; overflow-y: auto; }
 .kynes-map-selected { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 12px; }
@@ -31,12 +32,12 @@
 .kynes-map-actions { flex: none; display: flex; align-items: center; gap: 8px; }
 .kynes-map-actions button { white-space: nowrap; }
 .kynes-map-actions select { width: auto; max-width: 240px; }
-.kynes-map-clear { flex: none; width: 44px; padding: 0; font-size: 1.3rem; line-height: 1; }
+.kynes-map-clear { flex: none; width: 44px; height: 44px; min-height: 44px; padding: 0; font-size: 1.3rem; line-height: 1; }
 /* While the dialog asks about a picked place, the place stays in view: the page is hardly dimmed, and on a wide window the dialog
-   lies over the map's side panel instead of its middle. */
-body:has(.kynes-map-panel.asking) .modal-overlay { background: rgba(0, 0, 0, .25); backdrop-filter: none; }
+   lies over the map's side panel, in line with the map. The map has moved the place to the middle of what the side panel leaves. */
+body:has(.kynes-map-panel.asking) .modal-overlay { background: rgba(0, 0, 0, .12); backdrop-filter: none; }
 @media (min-width: 1101px) {
-  body:has(.kynes-map-panel.asking) .modal-overlay { justify-content: left; justify-items: left; padding-left: 12px; }
+  body:has(.kynes-map-panel.asking) .modal-overlay { justify-content: left; justify-items: left; padding-left: var(--kynes-map-left, 12px); }
 }
 @media (max-width: 1100px) {
   .kynes-map-messages { left: 12px; }
@@ -50,20 +51,19 @@ body:has(.kynes-map-panel.asking) .modal-overlay { background: rgba(0, 0, 0, .25
   .kynes-map-toolbar .switch-label { white-space: nowrap; }
   .kynes-map-search { flex-basis: 100%; }
   /* Under the map's own two rows of buttons. */
-  .kynes-map-messages { inset: 96px 8px auto; }
-  /* A result takes the bar's place, so that it covers nothing of the map: 84px of the bar and the 8px above it. */
-  .kynes-map-messages:has(.home-task-result) { inset: auto 0 -92px; }
-  .kynes-map-messages > .home-task-result { min-height: 84px; }
+  .kynes-map-messages { inset: 96px 8px auto; max-height: 40%; }
+  /* A result takes the bar's place, so that it covers nothing of the map: 92px of the bar and the 8px above it. */
+  .kynes-map-messages:has(.home-task-result) { inset: auto 0 -100px; }
+  .kynes-map-messages > .home-task-result { min-height: 92px; }
   .kynes-map-stage:has(.home-task-result) + .kynes-map-selection { visibility: hidden; }
   /* Two lines: who, and one row of buttons. */
-  .kynes-map-selection { min-height: 84px; }
-  .kynes-map-hints { max-height: 84px; }
+  .kynes-map-selection { min-height: 92px; }
+  .kynes-map-hints { max-height: 92px; }
   .kynes-map-selected { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
   .kynes-map-selected .kynes-map-actions { grid-row: 2; grid-column: 1 / -1; }
   .kynes-map-selected .kynes-map-actions > * { flex: 1 1 auto; min-width: 0; padding-inline: 6px; font-size: .875rem; }
   .kynes-map-selected .kynes-map-actions > select { flex: 1 1 0; font-size: 1rem; }
   .kynes-map-selected .kynes-map-actions > select ~ button { flex: none; }
-  .kynes-map-clear { height: 36px; min-height: 36px; }
   .kynes-map-position { display: none; }
-  p.kynes-map-who[role="status"] { white-space: normal; }
+  .kynes-map-who.picking { white-space: normal; }
 }

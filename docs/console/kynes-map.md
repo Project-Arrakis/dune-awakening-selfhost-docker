@@ -19,7 +19,8 @@ Map**): the 3D view of the Deep Desert and the table of locations are only there
 - **A Console API key** with `maps:read` and `realtime:read`, saved as `runtime/secrets/kynes-map-api-key.txt`, mode `0600`,
   owned by the owner of `runtime/secrets`. The map runs as that user and reads the public parts of the map with the key. If
   root owns the installation, give this one file another owner, for example `chown 10001`: the map does not run as root. The repair of
-  file owners at every server start leaves this file as it is then. On any other installation a key of another user is refused, because
+  file owners at every server start leaves this file as it is then. Where root owns the files but another user starts the servers, or
+  `DUNE_HOST_UID` is not root, that repair gives the key to that user: run `enable` again after it, so that the map runs as the new owner. On any other installation a key of another user is refused, because
   the system backup copies `runtime/secrets` whole and could not read it.
 
 ## Turning it on
@@ -75,6 +76,16 @@ The Console's list of places does not carry the quicksand, drumsand and radiatio
 `docs/map.md`), put it in `runtime/generated/kynes-map/`, readable by the owner of the key file, and run `enable` again. It must be a
 file in that folder, not a link to another place, and at most 16 MB. `enable` warns when the map cannot use it; the map runs all the same,
 without hazard areas. A later version of the file is read without a restart. The file is game data: keep it out of a public repository.
+
+## Moving a player
+
+Select a player, press **Teleport This Player** and click or tap the place. The map rings it and names it, and the Console asks before it
+moves anyone. The question names the nearest base with its distance, because on a phone it covers the map. Picking a place needs a mouse or
+a touch screen: the map has no way to do it with the keyboard. With the keyboard, select a marker and use **Bring a Player Here**, which
+moves an online player to it.
+
+The game saves the place of an online player some seconds after a move. Until then, and for 20 seconds at most, the page shows the player
+where you sent them.
 
 ## What the framed map adds
 
