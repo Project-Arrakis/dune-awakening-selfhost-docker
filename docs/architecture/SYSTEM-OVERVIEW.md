@@ -129,7 +129,9 @@ managed by `runtime/scripts/realtime-agent.sh` and Settings → API Keys; see
 `docker-compose.kynes-map.yml` runs `dune-kynes-map`, the optional Kynes map
 (its own Docker network, no published port, image pinned by digest,
 managed by `runtime/scripts/kynes-map.sh`). The Console serves it to signed-in
-admins under `/kynes/`; see
+admins under `/kynes/`. With `DUNE_KYNES_FEED_URL` set, the script adds
+`docker-compose.kynes-map-feed.yml`, and the map also reads the operator's feed
+reader on the host, outbound and with a token; no port is opened. See
 [`docs/console/kynes-map.md`](../console/kynes-map.md).
 
 ### 1.5 The gameplay containers (raw `docker run`, not Compose)
