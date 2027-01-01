@@ -48,9 +48,9 @@ const outlines = new Map<string, number[][]>(); // kinds that are finished
 // Kinds that are part done: the areas finished, their rings, and the area in hand.
 const begun = new Map<string, { next: number; rings: number[][]; steps?: ReturnType<typeof outlineSteps> }>();
 
-/** Whether a kind's outlines on a map are worked out. */
+/** Whether there is nothing left to work out for a kind on a map: it is done, or the map has no areas. */
 export function hazardReady(mapKey: string, kind: HazardKind): boolean {
-  return outlines.has(`${mapKey}/${kind}`);
+  return !hasLiveMapHazards(mapKey) || outlines.has(`${mapKey}/${kind}`);
 }
 
 /**
