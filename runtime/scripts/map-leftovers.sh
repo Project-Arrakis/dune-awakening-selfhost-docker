@@ -609,7 +609,7 @@ tell_about_removal() {
       fi
     elif [ "$((fields + spawns + things))" -gt 0 ]; then
       echo "$title copy $copy left this in the database: fields: $fields, spawn points: $spawns, things that may belong to players: $things."
-      echo "To look at them, and to clean the fields: dune db leftovers"
+      echo "To look at them, and to clean the fields: dune db leftovers --map $map --copy $copy"
     fi
   done
 }

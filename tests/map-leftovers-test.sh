@@ -474,7 +474,7 @@ second_deep_desert
 run_removal runtime/scripts/deepdesert.sh layout set 1 --yes --force
 says "Deep Desert copy 1 (the game counts from 0) holds things that may belong to players: buildings: 1, characters: 1, map markers (home markers included): 4, other things: 2, placed objects (containers included): 3, vehicles: 2."
 says "Deep Desert copy 1 left this in the database: fields: 7, spawn points: 6, things that may belong to players: 13."
-says "dune db leftovers"
+says "dune db leftovers --map DeepDesert_1 --copy 1"
 [ "$(deep_desert_copies)" = "1" ] || fail "the copy was not removed"
 
 begin "removing a Deep Desert by turning the dual layout off"
