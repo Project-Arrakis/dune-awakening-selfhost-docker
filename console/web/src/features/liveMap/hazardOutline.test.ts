@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { joinedDistance, outlineOf } from "./hazardOutline";
 
-// Invented shapes. The expected edges are what Kynes v0.8.0's converter (scripts/hazard-outline.js) writes for
-// them, so the two maps draw an area alike.
+// Invented shapes. The expected edges are what outlineOf of Kynes v0.8.1 (scripts/hazard-outline.js) gives for them on the
+// grid and tolerance each test names, so the two programs work an area out alike. (Kynes's converter writes Hagga Basin on 250 and 30.)
 const SHAPES = { circles: [[0, 0, 5000], [9000, 2000, 3000]], boxes: [[-4000, 9000, 9000, 4000, 30]] };
 const SHAPES_EDGE = [[-1710,-5750,0,-6000,1750,-5740,3250,-5080,6500,-3210,10500,-1800,11500,-1130,12310,-250,12800,750,13000,2000,12710,3500,11750,4900,10750,5610,8160,6750,7250,7560,5550,11500,2680,16250,1870,17000,1000,17520,0,17860,-1000,17980,-2250,17850,-3250,17500,-11750,12590,-12680,11750,-13250,10940,-13660,10000,-13890,8750,-13800,7500,-13370,6250,-11090,2250,-10360,1250,-4360,-4250,-3000,-5200]];
 const RING = [[14000,0,5000],[9899,9899,5000],[0,14000,5000],[-9899,9899,5000],[-14000,0,5000],[-9899,-9899,5000],[0,-14000,5000],[9899,-9899,5000]];
@@ -15,6 +15,25 @@ const reach = (circles: number[][], boxes: number[][], dx: number, dy: number) =
   while (f(dx * r, dy * r) < 1000) r += 10;
   return r;
 };
+
+/** How far the lines of one outline get from another, sampled every 100 units. */
+function furthest(from: number[][], to: number[][]): number {
+  const lines = (rings: number[][]) => rings.flatMap((r) => r.flatMap((_, i) => (i % 2 ? [] : [[r[i], r[i + 1], r[(i + 2) % r.length], r[(i + 3) % r.length]]])));
+  const targets = lines(to);
+  let worst = 0;
+  for (const [x, y, u, v] of lines(from)) {
+    const steps = Math.max(1, Math.ceil(Math.hypot(u - x, v - y) / 100));
+    for (let k = 0; k < steps; k += 1) {
+      const px = x + ((u - x) * k) / steps, py = y + ((v - y) * k) / steps;
+      worst = Math.max(worst, Math.min(...targets.map(([ax, ay, bx, by]) => {
+        const dx = bx - ax, dy = by - ay;
+        const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+      })));
+    }
+  }
+  return worst;
+}
 
 describe("outlineOf", () => {
   it("draws joined circles and a turned box exactly as Kynes does", () => {
@@ -39,11 +58,19 @@ describe("outlineOf", () => {
     expect(reach([], [[0, 0, 20000, 10000, 90]], 1, 0)).toBe(10000);
   });
 
-  it("stays within 75 units of the true edge on the grid the page uses", () => {
-    const f = joinedDistance(SHAPES.circles, SHAPES.boxes);
-    for (const ring of outlineOf(SHAPES.circles, SHAPES.boxes)) {
-      for (let i = 0; i < ring.length; i += 2) expect(Math.abs(f(ring[i], ring[i + 1]) - 1000)).toBeLessThan(75);
-    }
+  it("joins the shapes in the order they are given, and a shape given twice counts twice", () => {
+    const [a, b, c] = [[0, 0, 5000], [7000, 0, 5000], [3500, 6000, 5000]];
+    const edge = JSON.stringify(outlineOf([a, b, c], []));
+    expect(JSON.stringify(outlineOf([c, b, a], []))).not.toBe(edge);
+    expect(JSON.stringify(outlineOf([a, b, c, a], []))).not.toBe(edge);
+  });
+
+  it("stays close to the true edge on the grid the page uses, along every line and in every notch", () => {
+    // Two circles that only just meet, which leaves two notches, beside the shapes above.
+    const circles = [...SHAPES.circles, [30000, 0, 5000], [42500, 0, 5000]];
+    const drawn = outlineOf(circles, SHAPES.boxes), fine = outlineOf(circles, SHAPES.boxes, { cell: 50, tolerance: 1 });
+    expect(furthest(drawn, fine)).toBeLessThan(50);
+    expect(furthest(fine, drawn)).toBeLessThan(50);
   });
 
   it("has nothing to draw for an area without shapes, and refuses one too large to sample", () => {

@@ -1,6 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { LiveMapConfig } from "../../api/liveMap";
+import { outlineOf } from "./hazardOutline";
 import { LiveMapHazards } from "./LiveMapHazards";
 import { HAZARD_KINDS, hasLiveMapHazards, hazardAreaCounts, hazardPathFor, type HazardKind } from "./liveMapHazardSet";
 
@@ -9,6 +10,8 @@ vi.mock("./hazards/hagga-basin.json", () => ({
   default: {
     hazards: [
       { kind: "drumsand", circles: [[0, 0, 8000]], boxes: [] },
+      // The order matters, and the first circle is there twice.
+      { kind: "drumsand", circles: [[-50000, 0, 5000], [-43000, 0, 5000], [-46500, 6000, 5000], [-50000, 0, 5000]], boxes: [] },
       { kind: "quicksand", circles: [], boxes: [[100000, 0, 20000, 10000, 0]] },
       { kind: "quicksand", circles: [], boxes: [[100000, 0, 20000, 10000, 0]] },
       { kind: "quicksand", circles: [[-100000, 50000, 5000]], boxes: [] },
@@ -56,7 +59,13 @@ describe("hazardPathFor", () => {
 
   it("draws and counts an area once that the game lists twice", () => {
     expect(boxesOf(hazardPathFor(hagga, "quicksand"))).toHaveLength(2);
-    expect(hazardAreaCounts("HaggaBasin")).toEqual({ Hazard_Drumsand: 1, Hazard_Quicksand: 2, Hazard_Radiation: 2 });
+    expect(hazardAreaCounts("HaggaBasin")).toEqual({ Hazard_Drumsand: 2, Hazard_Quicksand: 2, Hazard_Radiation: 2 });
+  });
+
+  it("joins an area's circles in the file's order, repeats included", () => {
+    const [ring] = outlineOf([[-50000, 0, 5000], [-43000, 0, 5000], [-46500, 6000, 5000], [-50000, 0, 5000]], []);
+    const expected = ring.reduce((path, v, i) => path + (i % 2 ? " " : i ? "L" : "M") + px(v).toFixed(2), "");
+    expect(hazardPathFor(hagga, "drumsand").split("Z")[1]).toBe(expected);
   });
 
   it("turns the map over where the picture does", () => {
