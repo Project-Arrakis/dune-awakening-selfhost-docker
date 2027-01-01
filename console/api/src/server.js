@@ -154,7 +154,7 @@ import { createQaUpdates } from "./services/qaUpdates.js";
 import { SETUP_CONFIG_KEYS, validHostDatacenterId } from "./services/setupConfig.js";
 import { clearRestartHistory, readRestartHistory } from "./services/restartHistory.js";
 import { playerListSettingsView, resolvePlayerInactiveWeeks, savePlayerListSettings } from "./services/playerListSettings.js";
-import { askDockerWhatRuns, CONSOLE_CONTAINER, shouldStartBattlegroup } from "./services/bootAutoStart.js";
+import { askDockerWhatRuns, CONSOLE_CONTAINER, autoStartBattlegroup } from "./services/bootAutoStart.js";
 import { resolveAutoStartBattlegroup, saveServerStartupSettings, serverStartupSettingsView } from "./services/serverStartupSettings.js";
 
 const config = loadConfig();
@@ -1150,20 +1150,22 @@ async function editPlayerJourney(playerId, body, edit) {
 }
 
 async function maybeAutoStartStackOnBoot() {
-  const start = await shouldStartBattlegroup({
+  await autoStartBattlegroup({
     skipReason: () => {
       if (!resolveAutoStartBattlegroup(config.repoRoot)) return "automatic Battlegroup startup is disabled";
       return isSetupComplete() ? "" : "first-time setup is not complete";
     },
     ask: () => askDockerWhatRuns({ cwd: config.repoRoot }),
+    start: runStartAll,
     // docker-compose.web.yml sets this variable and the container's name.
     mustInclude: process.env.DUNE_CONTAINER_REPO_ROOT ? CONSOLE_CONTAINER : "",
     pause: (ms) => new Promise((resume) => setTimeout(resume, ms)),
     log: (line) => console.log(line),
     warn: (line) => console.error(redact(line))
   });
-  if (!start) return;
+}
 
+function runStartAll() {
   const child = spawn("runtime/scripts/start-all.sh", [], {
     cwd: config.repoRoot,
     shell: false,

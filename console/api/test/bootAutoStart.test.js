@@ -9,15 +9,16 @@ import {
   CONSOLE_CONTAINER,
   PAUSE_MS,
   runningContainers,
-  shouldStartBattlegroup
+  autoStartBattlegroup
 } from "../src/services/bootAutoStart.js";
 
 const list = (...names) => ["NAMES", ...names, ""].join("\n");
 
 // Runs the decision with the given answers, one per attempt; an Error is a failed question.
 async function decide(answers, overrides = {}) {
-  const seen = { asked: 0, pauses: [], lines: [] };
-  const start = await shouldStartBattlegroup({
+  const seen = { asked: 0, starts: 0, pauses: [], lines: [] };
+  const start = await autoStartBattlegroup({
+    start: async () => { seen.starts += 1; return 0; },
     skipReason: () => "",
     ask: async () => {
       const answer = answers[seen.asked];
@@ -31,6 +32,7 @@ async function decide(answers, overrides = {}) {
     warn: (line) => seen.lines.push(line),
     ...overrides
   });
+  assert.equal(seen.starts, start ? 1 : 0);
   return { start, ...seen };
 }
 

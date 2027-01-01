@@ -57,10 +57,10 @@ export function runningContainers(output, mustInclude = "") {
   return names;
 }
 
-// Resolves with true when the Battlegroup is to be started. `skipReason` returns why not to start at
+// Asks, and calls `start` when the Battlegroup is to be started. Resolves with whether it did. `skipReason` returns why not to start at
 // all (automatic startup is off, setup is not complete) or "". It is asked again after every wait,
 // because either can change meanwhile.
-export async function shouldStartBattlegroup({ skipReason, ask, mustInclude, pause, log, warn, attempts = ATTEMPTS, pauseMs = PAUSE_MS }) {
+export async function autoStartBattlegroup({ skipReason, ask, start, mustInclude, pause, log, warn, attempts = ATTEMPTS, pauseMs = PAUSE_MS }) {
   for (let attempt = 1; ; attempt += 1) {
     const before = skipReason();
     if (before) { log(`Boot auto-start skipped because ${before}.`); return false; }
@@ -70,6 +70,7 @@ export async function shouldStartBattlegroup({ skipReason, ask, mustInclude, pau
       if (running.length) { log("Boot auto-start not needed: Battlegroup containers are already running."); return false; }
       const now = skipReason();
       if (now) { log(`Boot auto-start skipped because ${now}.`); return false; }
+      await start();
       return true;
     } catch (error) {
       const fault = `Boot auto-start: Docker did not say which containers run (${error?.message || "unknown error"}), attempt ${attempt} of ${attempts}. Nothing was started.`;
