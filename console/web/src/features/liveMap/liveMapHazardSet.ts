@@ -1,11 +1,17 @@
 import type { LiveMapConfig } from "../../api/liveMap";
 import haggaBasin from "./hazards/hagga-basin.json";
+import { outlineOf } from "./hazardOutline";
 
 export type HazardKind = "quicksand" | "drumsand" | "radiation-low" | "radiation-high";
 type HazardArea = { kind: string; circles: number[][]; boxes: number[][] };
 
+/** The game lists some areas twice, with the same shapes: one area. */
+function distinct(areas: HazardArea[]): HazardArea[] {
+  return [...new Map(areas.map((area) => [JSON.stringify([area.kind, area.circles, area.boxes]), area])).values()];
+}
+
 /** Hazard areas as the game's own map draws them, by map key. */
-const HAZARD_SETS: Record<string, HazardArea[]> = { HaggaBasin: haggaBasin.hazards };
+const HAZARD_SETS: Record<string, HazardArea[]> = { HaggaBasin: distinct(haggaBasin.hazards) };
 
 /** The Hazard Zones sub-type (a dune.markers marker_type) each kind is toggled with. */
 export const HAZARD_SUBTYPE: Record<HazardKind, string> = {
@@ -17,12 +23,6 @@ export const HAZARD_SUBTYPE: Record<HazardKind, string> = {
 
 /** Bottom to top: the large radiation areas first, quicksand last. */
 export const HAZARD_KINDS: HazardKind[] = ["radiation-low", "radiation-high", "drumsand", "quicksand"];
-
-export type HazardShape =
-  // An ellipse only where a map's pixels are not square in world units.
-  | { type: "circle"; cx: number; cy: number; rx: number; ry: number }
-  // A box as its four corners: drawn with no transform, so the stripe pattern stays level.
-  | { type: "box"; points: [number, number][]; cx: number; cy: number };
 
 /** Areas per Hazard Zones sub-type, for the legend: on a map with areas they are what is drawn, not the markers. */
 export function hazardAreaCounts(mapKey: string | undefined): Record<string, number> {
@@ -44,28 +44,29 @@ export function hasLiveMapHazards(mapKey: string | undefined): boolean {
   return Boolean(mapKey && HAZARD_SETS[mapKey]);
 }
 
-/** Each kind's shapes in map pixels. A kind is drawn as the union of its shapes. */
-export function hazardShapesFor(config: LiveMapConfig): Record<HazardKind, HazardShape[]> {
-  const shapes: Record<HazardKind, HazardShape[]> = { quicksand: [], drumsand: [], "radiation-low": [], "radiation-high": [] };
-  const areas = HAZARD_SETS[config.key];
-  if (!areas) return shapes;
+const outlines = new Map<string, number[][]>();
+
+/** A kind's outlines on a map, in world units. Worked out when the kind is first shown, then kept: they never change. */
+function outlinesFor(mapKey: string, kind: HazardKind): number[][] {
+  const id = `${mapKey}/${kind}`;
+  let rings = outlines.get(id);
+  if (!rings) {
+    rings = (HAZARD_SETS[mapKey] || []).filter((area) => area.kind === kind).flatMap((area) => outlineOf(area.circles, area.boxes));
+    outlines.set(id, rings);
+  }
+  return rings;
+}
+
+/** A kind's areas as one SVG path in map pixels, to be filled nonzero; empty where the map has none. */
+export function hazardPathFor(config: LiveMapConfig, kind: HazardKind): string {
   const sx = config.width / (config.maxX - config.minX);
   const sy = config.height / (config.maxY - config.minY);
-  const px = (x: number) => (x - config.minX) * sx;
-  const py = (y: number) => (config.flipY ? config.maxY - y : y - config.minY) * sy;
-  for (const area of areas) {
-    const list = shapes[area.kind as HazardKind];
-    if (!list) continue;
-    for (const [x, y, r] of area.circles) list.push({ type: "circle", cx: px(x), cy: py(y), rx: r * sx, ry: r * sy });
-    // Yaw turns a box's own X toward world +Y.
-    for (const [x, y, w, h, yaw] of area.boxes) {
-      const a = (yaw * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
-      const points = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([u, v]): [number, number] => {
-        const lx = (u * w) / 2, ly = (v * h) / 2;
-        return [px(x + lx * cos - ly * sin), py(y + lx * sin + ly * cos)];
-      });
-      list.push({ type: "box", points, cx: px(x), cy: py(y) });
-    }
+  const px = (x: number) => ((x - config.minX) * sx).toFixed(2);
+  const py = (y: number) => ((config.flipY ? config.maxY - y : y - config.minY) * sy).toFixed(2);
+  let path = "";
+  for (const ring of outlinesFor(config.key, kind)) {
+    for (let i = 0; i < ring.length; i += 2) path += `${i ? "L" : "M"}${px(ring[i])} ${py(ring[i + 1])}`;
+    path += "Z";
   }
-  return shapes;
+  return path;
 }
