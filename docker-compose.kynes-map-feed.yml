@@ -1,0 +1,15 @@
+# Added to docker-compose.kynes-map.yml by runtime/scripts/kynes-map.sh when
+# DUNE_KYNES_FEED_URL is set: the map then reads the operator's feed reader too
+# (docs/console/kynes-map.md, "The feed reader"). Nothing else uses this file.
+services:
+  dune-kynes-map:
+    environment:
+      KYNES_FEED_URL: "${DUNE_KYNES_FEED_URL:?set DUNE_KYNES_FEED_URL to the address of the feed reader}"
+      # A file, never a value: an environment value shows in docker inspect.
+      KYNES_FEED_TOKEN_FILE: /run/secrets/kynes_feed_token
+      # Asks the reader to say of each thing which sietch it is on. A reader that
+      # cannot do that ignores the question and sends its usual stream.
+      KYNES_FEED_SPLIT: "1"
+    volumes:
+      # kynes-map.sh makes sure that the file is there: Docker would make a folder in its place.
+      - ./runtime/secrets/kynes-map-feed-token.txt:/run/secrets/kynes_feed_token:ro,z
