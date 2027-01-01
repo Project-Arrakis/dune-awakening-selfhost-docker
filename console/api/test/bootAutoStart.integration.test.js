@@ -18,7 +18,8 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // `answer` is the shell code of `docker ps`; $asked is the number of the question, from 1.
 // `names` prints the given containers in the format that was asked for.
-async function bootConsole(answer, extraEnv = {}) {
+// `beforeStart` is shell code at the top of start-all.sh.
+async function bootConsole(answer, { beforeStart = "", ...extraEnv } = {}) {
   const tempDir = mkdtempSync(join(tmpdir(), "boot-auto-start-"));
   const bin = join(tempDir, "bin");
   for (const dir of ["bin", "runtime/scripts", "runtime/secrets", "runtime/generated"]) mkdirSync(join(tempDir, dir), { recursive: true });
@@ -36,7 +37,7 @@ case "$*" in *table*) heading=1 ;; *) heading=0 ;; esac
 names() { [ "$heading" = 0 ] || echo NAMES; for name in "$@"; do echo "$name"; done; }
 ${answer}
 `);
-  writeFileSync(join(tempDir, "runtime/scripts/start-all.sh"), `#!/bin/sh\nwc -l < '${count}' | tr -d ' ' > '${started}'\n`);
+  writeFileSync(join(tempDir, "runtime/scripts/start-all.sh"), `#!/bin/sh\n${beforeStart}\nwc -l < '${count}' | tr -d ' ' > '${started}'\n`);
   chmodSync(join(bin, "docker"), 0o755);
   chmodSync(join(tempDir, "runtime/scripts/start-all.sh"), 0o755);
   const port = await getFreePort();
@@ -48,6 +49,7 @@ ${answer}
     logs: proc.logs,
     stop,
     switchOff: () => writeFileSync(join(tempDir, "runtime/generated/server-startup-settings.json"), JSON.stringify({ autoStartBattlegroup: false })),
+    stopByHand: () => writeFileSync(join(tempDir, "runtime/generated/manual-stop.env"), "DUNE_MANUAL_STOP=1\n"),
     started: () => existsSync(started),
     questionsBeforeStart: () => Number(readFileSync(started, "utf8"))
   };
@@ -107,6 +109,26 @@ test("the Console's automatic start of the Battlegroup (#1890)", { concurrency: 
         assert.ok(await waitForLog(c.logs, /Boot auto-start skipped because automatic Battlegroup startup is disabled/, LOG_LIMIT), c.logs());
         await wait(SETTLE);
         nothingStarted(c);
+      })),
+    t.test("a normal host boot of the shipped container: the Console is named, no main container runs, the Battlegroup is started", () =>
+      withConsole("names redblink-dune-docker-console", { DUNE_CONTAINER_REPO_ROOT: "/repo" }, async (c) => {
+        assert.ok(await waitForLog(c.logs, /Boot auto-start completed\./, LOG_LIMIT), c.logs());
+        assert.equal(c.questionsBeforeStart(), 1);
+      })),
+    t.test("the Battlegroup is stopped by hand between two attempts: the next answer starts nothing", () =>
+      withConsole("[ \"$asked\" -gt 1 ] || exit 1\nnames redblink-dune-docker-console", {}, async (c) => {
+        assert.ok(await waitForLog(c.logs, /Boot auto-start: .*Nothing was started/, LOG_LIMIT), c.logs());
+        c.stopByHand();
+        assert.ok(await waitForLog(c.logs, /Boot auto-start skipped because manual stop is active for this Linux boot/, LOG_LIMIT), c.logs());
+        await wait(SETTLE);
+        nothingStarted(c);
+      })),
+    t.test("another operation holds the lock at the first try: the second try starts, and the log names the cause once", () =>
+      withConsole("names redblink-dune-docker-console", { beforeStart: "[ \"$(wc -l < docker-ps-count | tr -d ' ')\" -gt 1 ] || { echo 'Another battlegroup lifecycle operation is already running.' >&2; exit 75; }" }, async (c) => {
+        assert.ok(await waitForLog(c.logs, /Boot auto-start completed\./, { timeoutMs: 40 * SECOND }), c.logs());
+        assert.equal(c.questionsBeforeStart(), 2);
+        assert.match(c.logs(), /Boot auto-start: another start, stop or update of the Battlegroup is running.*Nothing was started/);
+        assert.doesNotMatch(c.logs(), /Another battlegroup lifecycle operation/);
       })),
     t.test("an answer that does not even name the Console's own container is no answer", () =>
       withConsole("names", { DUNE_CONTAINER_REPO_ROOT: "/repo" }, async (c) => {

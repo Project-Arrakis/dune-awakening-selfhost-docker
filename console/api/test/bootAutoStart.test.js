@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   askDockerWhatRuns,
-  ATTEMPTS,
   CONSOLE_CONTAINER,
-  PAUSE_MS,
   runningContainers,
   autoStartBattlegroup
 } from "../src/services/bootAutoStart.js";
@@ -15,10 +15,11 @@ import {
 const list = (...names) => ["NAMES", ...names, ""].join("\n");
 
 // Runs the decision with the given answers, one per attempt; an Error is a failed question.
-async function decide(answers, overrides = {}) {
+// `codes` are the exit codes of start-all.sh.
+async function decide(answers, { codes = [0], ...overrides } = {}) {
   const seen = { asked: 0, starts: 0, pauses: [], lines: [] };
   const start = await autoStartBattlegroup({
-    start: async () => { seen.starts += 1; return 0; },
+    start: async () => codes[(seen.starts += 1) - 1],
     skipReason: () => "",
     ask: async () => {
       const answer = answers[seen.asked];
@@ -32,7 +33,6 @@ async function decide(answers, overrides = {}) {
     warn: (line) => seen.lines.push(line),
     ...overrides
   });
-  assert.equal(seen.starts, start ? 1 : 0);
   return { start, ...seen };
 }
 
@@ -52,18 +52,93 @@ test("each of the main containers alone prevents the start", async () => {
   }
 });
 
-test("when every attempt fails nothing is started, and each line says so", async () => {
-  const result = await decide(Array(ATTEMPTS).fill(new Error("Cannot connect")));
+// Six quick attempts, ten seconds apart, then once a minute for about half an hour.
+const busy = (count) => Array(count).fill(new Error("busy"));
+
+test("when every attempt fails nothing is started, and the log says so without filling up", async () => {
+  const result = await decide(Array(36).fill(new Error("Cannot connect")));
   assert.equal(result.start, false);
-  assert.equal(result.asked, ATTEMPTS);
-  assert.deepEqual(result.pauses, Array(ATTEMPTS - 1).fill(PAUSE_MS));
-  assert.equal(result.lines.length, ATTEMPTS);
-  for (const [index, line] of result.lines.entries()) {
-    assert.match(line, /\(Cannot connect\)/);
-    assert.ok(line.includes(`attempt ${index + 1} of ${ATTEMPTS}. Nothing was started.`), line);
-    assert.equal(/Trying again in 10 seconds/.test(line), index < ATTEMPTS - 1, line);
+  assert.equal(result.starts, 0);
+  assert.equal(result.asked, 36);
+  assert.deepEqual(result.pauses, [...Array(5).fill(10000), ...Array(30).fill(60000)]);
+  assert.deepEqual(result.lines.map((line) => Number(line.match(/attempt (\d+) of 36/)?.[1])), [1, 2, 3, 4, 5, 6, 16, 26, 36]);
+  for (const line of result.lines) {
+    assert.match(line, /Cannot connect/);
+    assert.match(line, /Nothing was started\./);
   }
-  assert.match(result.lines.at(-1), /No further attempt/);
+  for (const line of result.lines.slice(0, 5)) assert.match(line, /Trying again in 10 seconds\.$/);
+  for (const line of result.lines.slice(5, 8)) assert.match(line, /Trying again once a minute\.$/);
+  assert.match(result.lines.at(-1), /No further attempt.*dune start/);
+});
+
+test("seven failures, then an answer without a main container: the Battlegroup is started", async () => {
+  const result = await decide([...busy(7), list(CONSOLE_CONTAINER)]);
+  assert.equal(result.start, true);
+  assert.equal(result.starts, 1);
+  assert.equal(result.asked, 8);
+});
+
+test("seven failures, then an answer with a main container: nothing is started", async () => {
+  const result = await decide([...busy(7), list(CONSOLE_CONTAINER, "dune-postgres")]);
+  assert.equal(result.start, false);
+  assert.equal(result.starts, 0);
+  assert.equal(result.asked, 8);
+  assert.match(result.lines.at(-1), /not needed/);
+});
+
+test("a reason not to start that comes up in the slow attempts ends them before Docker is asked again", async () => {
+  for (const reason of ["automatic Battlegroup startup is disabled", "manual stop is active for this Linux boot", "first-time setup is not complete"]) {
+    let calls = 0;
+    const result = await decide([...busy(9), list(CONSOLE_CONTAINER)], { skipReason: () => { calls += 1; return calls > 9 ? reason : ""; } });
+    assert.equal(result.start, false, reason);
+    assert.equal(result.starts, 0, reason);
+    assert.equal(result.asked, 9, reason);
+    assert.equal(result.lines.at(-1), `Boot auto-start skipped because ${reason}.`);
+  }
+});
+
+test("another start, stop or update holds the lock: nothing was started, and Docker is asked again before the next try", async () => {
+  const freed = await decide([list(CONSOLE_CONTAINER), list(CONSOLE_CONTAINER)], { codes: [75, 0] });
+  assert.equal(freed.start, true);
+  assert.equal(freed.starts, 2);
+  assert.equal(freed.asked, 2);
+  assert.match(freed.lines[0], /another start, stop or update of the Battlegroup is running.*attempt 1 of 36\. Nothing was started\./);
+  const started = await decide([list(CONSOLE_CONTAINER), list(CONSOLE_CONTAINER, "dune-postgres")], { codes: [75, 0] });
+  assert.equal(started.start, false);
+  assert.equal(started.starts, 1);
+});
+
+test("a start that failed is not tried again", async () => {
+  for (const code of [1, 2, null]) {
+    const result = await decide([list(CONSOLE_CONTAINER), list(CONSOLE_CONTAINER)], { codes: [code] });
+    assert.equal(result.start, true);
+    assert.equal(result.starts, 1);
+    assert.equal(result.asked, 1);
+  }
+});
+
+test("the manual stop marker counts as start-all.sh counts it", async () => {
+  const { manualStopActive } = await import("../src/services/bootAutoStart.js");
+  const root = mkdtempSync(join(tmpdir(), "manual-stop-"));
+  try {
+    mkdirSync(join(root, "runtime/generated"), { recursive: true });
+    const marker = join(root, "runtime/generated/manual-stop.env");
+    const bootId = join(root, "boot_id");
+    writeFileSync(bootId, "this-boot\n");
+    assert.equal(manualStopActive(root, bootId), false);
+    for (const [text, expected] of [
+      ["DUNE_MANUAL_STOP=1\nDUNE_MANUAL_STOP_BOOT_ID=this-boot\n", true],
+      ["DUNE_MANUAL_STOP=1\nDUNE_MANUAL_STOP_BOOT_ID=an-older-boot\n", false],
+      ["DUNE_MANUAL_STOP=1\nDUNE_MANUAL_STOP_BOOT_ID=\n", true],
+      ["DUNE_MANUAL_STOP=1\n", true],
+      ["", true]
+    ]) {
+      writeFileSync(marker, text);
+      assert.equal(manualStopActive(root, bootId), expected, JSON.stringify(text));
+    }
+    writeFileSync(marker, "DUNE_MANUAL_STOP_BOOT_ID=an-older-boot\n");
+    assert.equal(manualStopActive(root, join(root, "no-such-file")), true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test("a later answer is judged like a first one", async () => {
@@ -84,9 +159,9 @@ test("an answer that is empty, cut off or from another Docker is a fault, not 'n
   };
   for (const [output, reason] of Object.entries(faults)) {
     assert.throws(() => runningContainers(output, CONSOLE_CONTAINER), reason, JSON.stringify(output));
-    const result = await decide(Array(ATTEMPTS).fill(output));
-    assert.equal(result.start, false, JSON.stringify(output));
-    assert.equal(result.asked, ATTEMPTS);
+    const result = await decide(Array(36).fill(output));
+    assert.equal(result.starts, 0, JSON.stringify(output));
+    assert.equal(result.asked, 36);
   }
 });
 
@@ -94,7 +169,7 @@ test("a Console that does not run in its container takes the bare heading as 'no
   assert.deepEqual(runningContainers("NAMES\n"), []);
   assert.deepEqual(runningContainers("NAMES\r\ndune-postgres\r\n"), ["dune-postgres"]);
   assert.equal((await decide(["NAMES\n"], { mustInclude: "" })).start, true);
-  assert.equal((await decide([""], { mustInclude: "", attempts: 1 })).start, false);
+  assert.equal((await decide(Array(36).fill(""), { mustInclude: "" })).starts, 0);
 });
 
 test("automatic startup switched off, or setup incomplete: Docker is not asked", async () => {
