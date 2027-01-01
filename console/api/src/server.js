@@ -154,6 +154,7 @@ import { createQaUpdates } from "./services/qaUpdates.js";
 import { SETUP_CONFIG_KEYS, validHostDatacenterId } from "./services/setupConfig.js";
 import { clearRestartHistory, readRestartHistory } from "./services/restartHistory.js";
 import { playerListSettingsView, resolvePlayerInactiveWeeks, savePlayerListSettings } from "./services/playerListSettings.js";
+import { askDockerWhatRuns, CONSOLE_CONTAINER, shouldStartBattlegroup } from "./services/bootAutoStart.js";
 import { resolveAutoStartBattlegroup, saveServerStartupSettings, serverStartupSettingsView } from "./services/serverStartupSettings.js";
 
 const config = loadConfig();
@@ -1130,7 +1131,9 @@ function serverActivityAccess(session) {
 function scheduleBootAutoStart() {
   if (config.mockMode) return;
   setTimeout(() => {
-    void maybeAutoStartStackOnBoot();
+    maybeAutoStartStackOnBoot().catch((error) => {
+      console.error(`Boot auto-start failed: ${redact(error?.message || "Unexpected error.")}`);
+    });
   }, 5000).unref?.();
 }
 
@@ -1147,29 +1150,19 @@ async function editPlayerJourney(playerId, body, edit) {
 }
 
 async function maybeAutoStartStackOnBoot() {
-  if (!resolveAutoStartBattlegroup(config.repoRoot)) {
-    console.log("Boot auto-start skipped because automatic Battlegroup startup is disabled.");
-    return;
-  }
-  if (!isSetupComplete()) {
-    console.log("Boot auto-start skipped because first-time setup is not complete.");
-    return;
-  }
-  const mainContainers = [
-    "dune-postgres",
-    "dune-rmq-admin",
-    "dune-rmq-game",
-    "dune-text-router",
-    "dune-director",
-    "dune-server-gateway",
-    "dune-server-survival-1",
-    "dune-server-overmap"
-  ];
-  const names = await dockerPsNames().catch((error) => {
-    console.error(`Boot auto-start skipped: ${redact(error?.message || "Unexpected error.")}`);
-    return [];
+  const start = await shouldStartBattlegroup({
+    skipReason: () => {
+      if (!resolveAutoStartBattlegroup(config.repoRoot)) return "automatic Battlegroup startup is disabled";
+      return isSetupComplete() ? "" : "first-time setup is not complete";
+    },
+    ask: () => askDockerWhatRuns({ cwd: config.repoRoot }),
+    // docker-compose.web.yml sets this variable and the container's name.
+    mustInclude: process.env.DUNE_CONTAINER_REPO_ROOT ? CONSOLE_CONTAINER : "",
+    pause: (ms) => new Promise((resume) => setTimeout(resume, ms)),
+    log: (line) => console.log(line),
+    warn: (line) => console.error(redact(line))
   });
-  if (mainContainers.some((name) => names.includes(name))) return;
+  if (!start) return;
 
   const child = spawn("runtime/scripts/start-all.sh", [], {
     cwd: config.repoRoot,
