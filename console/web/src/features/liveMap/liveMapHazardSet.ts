@@ -1,6 +1,6 @@
 import type { LiveMapConfig } from "../../api/liveMap";
 import haggaBasin from "./hazards/hagga-basin.json";
-import { outlineOf } from "./hazardOutline";
+import { outlineSteps } from "./hazardOutline";
 
 export type HazardKind = "quicksand" | "drumsand" | "radiation-low" | "radiation-high";
 type HazardArea = { kind: string; circles: number[][]; boxes: number[][] };
@@ -44,27 +44,64 @@ export function hasLiveMapHazards(mapKey: string | undefined): boolean {
   return Boolean(mapKey && HAZARD_SETS[mapKey]);
 }
 
-const outlines = new Map<string, number[][]>();
+const outlines = new Map<string, number[][]>(); // kinds that are finished
+// Kinds that are part done: the areas finished, their rings, and the area in hand.
+const begun = new Map<string, { next: number; rings: number[][]; steps?: ReturnType<typeof outlineSteps> }>();
 
-/** A kind's outlines on a map, in world units. Worked out when the kind is first shown, then kept: they never change. */
-function outlinesFor(mapKey: string, kind: HazardKind): number[][] {
-  const id = `${mapKey}/${kind}`;
-  let rings = outlines.get(id);
-  if (!rings) {
-    rings = (HAZARD_SETS[mapKey] || []).filter((area) => area.kind === kind).flatMap((area) => outlineOf(area.circles, area.boxes));
-    outlines.set(id, rings);
-  }
-  return rings;
+/** Whether a kind's outlines on a map are worked out. */
+export function hazardReady(mapKey: string, kind: HazardKind): boolean {
+  return outlines.has(`${mapKey}/${kind}`);
 }
 
-/** A kind's areas as one SVG path in map pixels, to be filled nonzero; empty where the map has none. */
+/**
+ * Works out a kind's outlines on a map, in world units, until about budgetMs have passed: one short step at least, and
+ * on from where it stopped the last time, if need be in the middle of an area. True when the kind is finished.
+ * Finished kinds are kept: they never change.
+ */
+export function workOutHazards(mapKey: string, kind: HazardKind, budgetMs = Infinity): boolean {
+  const id = `${mapKey}/${kind}`;
+  if (outlines.has(id)) return true;
+  const areas = (HAZARD_SETS[mapKey] || []).filter((area) => area.kind === kind);
+  const work = begun.get(id) || { next: 0, rings: [] };
+  const end = performance.now() + budgetMs;
+  while (work.next < areas.length) {
+    const area = areas[work.next];
+    work.steps ||= outlineSteps(area.circles, area.boxes);
+    try {
+      const step = work.steps.next();
+      if (step.done) {
+        for (const ring of step.value) work.rings.push(ring);
+        work.steps = undefined;
+        work.next += 1;
+      }
+    } catch (error) {
+      // Left out: one area must not keep the others off the map.
+      console.error("A hazard area could not be drawn.", error);
+      work.steps = undefined;
+      work.next += 1;
+    }
+    if (work.next < areas.length && performance.now() >= end) {
+      begun.set(id, work);
+      return false;
+    }
+  }
+  begun.delete(id);
+  outlines.set(id, work.rings);
+  return true;
+}
+
+/**
+ * A kind's areas as one SVG path in map pixels, to be filled nonzero; empty where the map has none. Works out what is
+ * not worked out yet, all at once: the page asks only for kinds that are ready.
+ */
 export function hazardPathFor(config: LiveMapConfig, kind: HazardKind): string {
   const sx = config.width / (config.maxX - config.minX);
   const sy = config.height / (config.maxY - config.minY);
   const px = (x: number) => ((x - config.minX) * sx).toFixed(2);
   const py = (y: number) => ((config.flipY ? config.maxY - y : y - config.minY) * sy).toFixed(2);
   let path = "";
-  for (const ring of outlinesFor(config.key, kind)) {
+  workOutHazards(config.key, kind);
+  for (const ring of outlines.get(`${config.key}/${kind}`)!) {
     for (let i = 0; i < ring.length; i += 2) path += `${i ? "L" : "M"}${px(ring[i])} ${py(ring[i + 1])}`;
     path += "Z";
   }

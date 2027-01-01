@@ -14,6 +14,7 @@ const CELL = 500;
 const TOLERANCE = 30; // how far the simplified edge may lie from the sampled one
 const ROUND = 10; // coordinates are rounded to this
 const BLOCK = 8; // cells a side of a block that is passed over when the edge cannot reach it
+const ROWS = 16; // rows of cells traced in one step
 const MAX_SAMPLES = 4_000_000;
 
 type Distance = (x: number, y: number) => number;
@@ -64,7 +65,7 @@ function boundsOf(circles: number[][], boxes: number[][], cell: number): [number
  * Distance less margin on the grid: negative inside. The distance changes no faster than the point moves, so a block
  * whose middle is further from the edge than its corners are from its middle has no edge in it, and is not sampled.
  */
-function sample(f: Distance, [minX, minY, maxX, maxY]: [number, number, number, number], cell: number): Grid {
+function* sample(f: Distance, [minX, minY, maxX, maxY]: [number, number, number, number], cell: number): Generator<void, Grid> {
   const nx = Math.round((maxX - minX) / cell) + 1, ny = Math.round((maxY - minY) / cell) + 1;
   if (!(nx * ny <= MAX_SAMPLES)) throw new RangeError("a hazard area is too large to outline");
   const values = new Float64Array(nx * ny).fill(NaN);
@@ -81,6 +82,7 @@ function sample(f: Distance, [minX, minY, maxX, maxY]: [number, number, number, 
       if (Math.abs(middle) > (Math.hypot(ei - bi, ej - bj) / 2) * cell + 1) passed.push([bi, bj, ei, ej, Math.sign(middle)]);
       else fill(bi, bj, ei, ej, (i, j) => f(minX + i * cell, minY + j * cell) - GAME.margin);
     }
+    yield; // a row of blocks
   }
   // After the sampled blocks, whose shared sides hold the true values.
   for (const [bi, bj, ei, ej, side] of passed) fill(bi, bj, ei, ej, () => side);
@@ -96,7 +98,7 @@ const SADDLES: Record<number, { inside: string[]; outside: string[] }> = {
 };
 
 /** The closed edges of the sampled area, as lists of points. */
-function march({ values, nx, ny }: Grid, f: Distance, minX: number, minY: number, cell: number): Point[][] {
+function* march({ values, nx, ny }: Grid, f: Distance, minX: number, minY: number, cell: number): Generator<void, Point[][]> {
   const next = new Map<number, number>(); // edge of the grid -> the edge the outline goes to from there
   const at = new Map<number, Point>(); // edge of the grid -> the point where the outline crosses it
   const cross = (i: number, j: number, upright: boolean) => {
@@ -119,6 +121,7 @@ function march({ values, nx, ny }: Grid, f: Distance, minX: number, minY: number
       const side = (s: string) => s === "B" ? cross(i, j, false) : s === "T" ? cross(i, j + 1, false) : s === "L" ? cross(i, j, true) : cross(i + 1, j, true);
       for (const [from, to] of segments) next.set(side(from), side(to));
     }
+    if (j % ROWS === ROWS - 1) yield;
   }
   const rings: Point[][] = [];
   for (const start of [...next.keys()]) {
@@ -173,15 +176,27 @@ function doubleArea(ring: Point[]): number {
  * The area's edges in world units: rings, each a flat list x, y, x, y, ... An outer edge goes one way round and the
  * edge of a hole the other, so a nonzero fill leaves the holes open and fills where two areas lie over one another.
  */
-export function outlineOf(circles: number[][], boxes: number[][], { cell = CELL, tolerance = TOLERANCE } = {}): number[][] {
+export function outlineOf(circles: number[][], boxes: number[][], options: { cell?: number; tolerance?: number } = {}): number[][] {
+  const steps = outlineSteps(circles, boxes, options);
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** outlineOf as a series of short steps, so that a page can do other things between them. */
+export function* outlineSteps(circles: number[][], boxes: number[][], { cell = CELL, tolerance = TOLERANCE } = {}): Generator<void, number[][]> {
   if (!circles.length && !boxes.length) return [];
   const f = joinedDistance(circles, boxes);
   const bounds = boundsOf(circles, boxes, cell);
   const rings: number[][] = [];
-  for (const raw of march(sample(f, bounds, cell), f, bounds[0], bounds[1], cell)) {
+  const grid = yield* sample(f, bounds, cell);
+  const traced = yield* march(grid, f, bounds[0], bounds[1], cell);
+  yield;
+  for (const raw of traced) {
     const points = simplify(raw, tolerance).map(([x, y]): Point => [Math.round(x / ROUND) * ROUND + 0, Math.round(y / ROUND) * ROUND + 0]); // + 0: no negative zero
     const ring = points.filter(([x, y], i) => { const [u, v] = points[(i + 1) % points.length]; return x !== u || y !== v; });
     if (ring.length >= 3 && Math.abs(doubleArea(ring)) >= 2 * cell * cell) rings.push(ring.flat()); // a speck smaller than a sample is dropped
+    yield;
   }
   return rings;
 }
