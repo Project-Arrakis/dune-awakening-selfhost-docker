@@ -817,6 +817,23 @@ where it was. `POST /api/map/teleport-player` refuses a position outside the
 bounds of the destination's map with a 400, so a request that skips the panel
 is refused too.
 
+## Performance test
+
+`console/web/browser-tests/live-map-perf.mjs` loads the built Console in a real
+Chrome with generated, fictional markers and prints what the Live Map costs: time
+to first draw, the clock tick, the 5 and 60 second reads, hovering, leaving the
+tab, DOM size, idle long tasks and a hidden browser tab. It reports numbers and
+never fails on slowness. The **Live Map performance** workflow runs it on a pull
+request that touches the Live Map, and on demand. It is meant for CI; the run has
+no GPU, and its times are that runner's, not an operator's browser.
+
+```sh
+npm run build && npm run perf:live-map   # in console/web
+```
+
+`CHROMIUM_PATH` selects the browser, `PERF_SAMPLES` the repeats (5) and
+`PERF_IDLE_MS` the idle window (30000).
+
 ## Related
 
 - [API-REFERENCE.md](API-REFERENCE.md#live-map) -- full HTTP API reference.
