@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { joinedDistance, outlineOf } from "./hazardOutline";
+import { joinedDistance, outlineOf, outlineSteps } from "./hazardOutline";
 
 // Invented shapes. The expected edges are what outlineOf of Kynes v0.8.1 (scripts/hazard-outline.js) gives for them on the
 // grid and tolerance each test names, so the two programs work an area out alike. (Kynes's converter writes Hagga Basin on 250 and 30.)
@@ -71,6 +71,23 @@ describe("outlineOf", () => {
     const drawn = outlineOf(circles, SHAPES.boxes), fine = outlineOf(circles, SHAPES.boxes, { cell: 50, tolerance: 1 });
     expect(furthest(drawn, fine)).toBeLessThan(50);
     expect(furthest(fine, drawn)).toBeLessThan(50);
+  });
+
+  it("can be worked out a step at a time, paused between any two, with the same points", () => {
+    // Large enough to take many steps, as the large radiation areas do.
+    const circles = [[0, 0, 60000], [90000, 20000, 40000]];
+    const first = outlineSteps(circles, []), second = outlineSteps(SHAPES.circles, SHAPES.boxes, { cell: 250, tolerance: 100 });
+    let steps = 0;
+    let a = first.next(), b = second.next();
+    // Turn and turn about: neither may lean on anything the other changes.
+    while (!a.done || !b.done) {
+      steps += 1;
+      if (!a.done) a = first.next();
+      if (!b.done) b = second.next();
+    }
+    expect(steps).toBeGreaterThan(20);
+    expect(a.value).toEqual(outlineOf(circles, []));
+    expect(b.value).toEqual(SHAPES_EDGE);
   });
 
   it("has nothing to draw for an area without shapes, and refuses one too large to sample", () => {

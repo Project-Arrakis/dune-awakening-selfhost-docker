@@ -6,9 +6,9 @@ import type { HazardKind } from "./liveMapHazardSet";
 
 // Working the outlines out on the first switch-on, a slice at a time (#1886).
 
-const AREA_MS = 4; // what one area "takes" on the fake clock
+const AREA_MS = 4; // what one step of the work "takes" on the fake clock: one step an area, unless a test says more
 
-const work = vi.hoisted(() => ({ now: 0, calls: [] as number[], fail: 0 }));
+const work = vi.hoisted(() => ({ now: 0, calls: [] as number[], fail: 0, big: 0 }));
 // Invented areas: 2 radiation-low, 1 radiation-high, 5 drumsand, 7 quicksand. Each circle's x tells them apart.
 const areas = vi.hoisted(() => {
   const of = (kind: string, count: number, from: number) => Array.from({ length: count }, (_, i) => ({ kind, circles: [[from + i * 30000, from, 5000]], boxes: [] as number[][] }));
@@ -19,11 +19,15 @@ vi.mock("./hazardOutline", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./hazardOutline")>();
   return {
     ...actual,
-    outlineOf: (circles: number[][], boxes: number[][]) => {
+    outlineSteps: function* (circles: number[][], boxes: number[][]) {
       work.calls.push(circles[0][0]);
+      for (let piece = circles[0][0] === work.big ? 20 : 1; piece > 1; piece -= 1) {
+        work.now += AREA_MS;
+        yield;
+      }
       work.now += AREA_MS;
       if (circles[0][0] === work.fail) throw new RangeError("invented failure");
-      return actual.outlineOf(circles, boxes);
+      return yield* actual.outlineSteps(circles, boxes);
     }
   };
 });
@@ -55,6 +59,7 @@ beforeEach(() => {
   work.now = 0;
   work.calls = [];
   work.fail = NaN;
+  work.big = NaN;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   vi.spyOn(performance, "now").mockImplementation(() => work.now);
 });
@@ -77,6 +82,19 @@ describe("hazard outlines worked out in turns", () => {
     render(<Hazards config={hagga} zoom={1} kinds={all} />);
     const slices = finish();
     expect(Math.max(...slices)).toBe(Math.ceil(10 / AREA_MS));
+    expect(work.calls).toHaveLength(areas.length);
+  });
+
+  it("gives the page its turns inside one large area too", async () => {
+    const Hazards = await load();
+    work.big = 0; // the first radiation-low area: 20 steps, 80 ms
+    const { container } = render(<Hazards config={hagga} zoom={1} kinds={all} />);
+    while (vi.getTimerCount()) {
+      const before = work.now;
+      turn();
+      expect(work.now - before).toBeLessThanOrEqual(10 + AREA_MS);
+    }
+    expect(drawn(container)).toEqual(KINDS);
     expect(work.calls).toHaveLength(areas.length);
   });
 
