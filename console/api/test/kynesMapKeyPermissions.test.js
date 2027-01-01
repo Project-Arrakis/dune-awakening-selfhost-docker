@@ -59,12 +59,14 @@ test("on an installation of root's the map's key keeps its owner and mode, and t
   assert.equal(statSync(join(s.dir, OTHER)).mode & 0o777, 0o600);
 });
 
-test("a link in the key's place, and a file of that name elsewhere, are repaired", { skip: !root }, (t) => {
-  const s = fixture(t);
-  const result = s.repair(0, `chown -R 0:0 . && rm ${KEY} && ln -s other.txt ${KEY} && mkdir -p runtime/secrets/runtime/secrets && echo x > runtime/secrets/${KEY} && chown -h 10001:10001 ${KEY} runtime/secrets/${KEY}`);
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(s.owner(KEY), "0:0");
-  assert.equal(s.owner(`runtime/secrets/${KEY}`), "0:0");
+test("a link in the key's or the token's place, and a file of that name elsewhere, are repaired", { skip: !root }, (t) => {
+  for (const file of [KEY, FEED]) {
+    const s = fixture(t);
+    const result = s.repair(0, `chown -R 0:0 . && rm ${file} && ln -s other.txt ${file} && mkdir -p runtime/secrets/runtime/secrets && echo x > runtime/secrets/${file} && chown -h 10001:10001 ${file} runtime/secrets/${file}`);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(s.owner(file), "0:0", file);
+    assert.equal(s.owner(`runtime/secrets/${file}`), "0:0", file);
+  }
 });
 
 test("on any other installation the key is given to the owner, as before: the map runs as that user and the backup reads it", { skip: !root }, (t) => {
