@@ -109,6 +109,9 @@ set role dune;
 create function dune.upgrade_map_name(in_map text) returns text language sql immutable as
   $$ select case in_map when 'Survival_1' then 'HaggaBasin' when 'DeepDesert_1' then 'DeepDesert' else in_map end $$;
 
+create function dune.determine_partition_label(text, int, text, boolean, bigint) returns text language sql immutable as
+  $$ select $1 || '-' || $5 $$;
+
 create table dune.farm_state (server_id text, farm_id text primary key, map text, connected_players int, ready boolean, alive boolean);
 create table dune.world_partition (partition_id bigint primary key, server_id text, map text not null,
   partition_definition jsonb not null default '{}', dimension_index int not null, blocked boolean not null default false, label text);
@@ -308,6 +311,14 @@ for transport in tcp exec; do
   SHIM_SQL_AFTER_BACKUP="insert into dune.world_partition (partition_id, map, dimension_index) values (40, 'DeepDesert_1', 1);" \
     refuses "a map copy was added or removed" --apply --yes
 
+  begin "nobody can add a copy during the delete"
+  SHIM_SQL_AFTER_BACKUP="create function dune.is_locked() returns trigger language plpgsql as
+      \$\$ begin if not exists (select 1 from pg_locks where pid = pg_backend_pid() and granted
+        and relation = 'dune.world_partition'::regclass and mode = 'ShareLock')
+        then raise exception 'the list of copies is not locked'; end if; return old; end \$\$;
+    create trigger is_locked before delete on dune.resourcefield_state for each row execute function dune.is_locked();" \
+    run 0 --apply --yes
+
   begin "a field disappears while the backup runs"
   SHIM_SQL_AFTER_BACKUP="delete from dune.resourcefield_state where map = 'DeepDesert' and dimension_index = 1 and field_id = 1;" \
     run 1 --apply --yes
@@ -423,6 +434,8 @@ for transport in tcp exec; do
   run 2 --map "x'; delete from dune.actors; --"
   run 2 --map DeepDesert_1 --copy -1
   run 2 --copy 1
+  run 2 --map DeepDesrt_1
+  says "This server has no map called DeepDesrt_1."
   run 2 --delete-everything
   run 0 --help
 done

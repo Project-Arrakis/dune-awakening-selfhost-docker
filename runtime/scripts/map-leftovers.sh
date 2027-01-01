@@ -222,7 +222,10 @@ judged as (
 copies_mark(n, mark) as ($(copies_mark_sql)),
 field_mark(n, mark) as ($field_mark),
 answer as (
-  select 1 as block, 'copies' as line, '' as map_key, 0 as copy, 0 as part, mark as text, n, '' as shown from copies_mark
+  select 0 as block, 'chosen' as line, '' as map_key, 0 as copy, 0 as part, '' as text, count(*) as n, '' as shown
+  from copies where true$(COPY_FILTER="" scope_sql server_map copy)
+  union all
+  select 1, 'copies', '', 0, 0, mark, n, '' from copies_mark
   union all
   select 2, 'fields', '', 0, 0, mark, n, '' from field_mark
   union all
@@ -236,6 +239,7 @@ select line, map_key, copy, part, text, n, shown from answer order by block, map
 SQL
 }
 
+CHOSEN_COPIES=0
 COPIES_COUNT=0
 COPIES_MARK=""
 FIELDS_COUNT=0
@@ -250,6 +254,7 @@ read_snapshot() {
   COPY_LINES=(); LEFT_LINES=()
   while IFS='|' read -r line map_key copy part text n shown; do
     case "$line" in
+      chosen) CHOSEN_COPIES="$n" ;;
       copies) COPIES_COUNT="$n"; COPIES_MARK="$text" ;;
       fields) FIELDS_COUNT="$n"; FIELDS_MARK="$text" ;;
       copy) COPY_LINES+=("$map_key|$copy|$text|$n") ;;
@@ -398,7 +403,7 @@ remove_backup_copy() {
 
 # db.sh checks the table of contents of its archive. That is not enough before
 # a delete: a file that was cut off still has one. So the whole file is read
-# back, and the rows that are about to go have to be in it.
+# back, and it has to hold at least as many fields as are about to go.
 make_checked_backup() {
   local output saved
   echo "Making a database backup first..."
@@ -516,6 +521,12 @@ run_leftovers() {
   read_snapshot 30 || refuse "the game database could not be read."
   # Without this list every copy would look deleted.
   [ "$COPIES_COUNT" -gt 0 ] || refuse "the list of map copies is empty, so nothing can be said about deleted copies."
+
+  # A mistyped name must not look like a map without leftovers.
+  if [ "$CHOSEN_COPIES" = "0" ]; then
+    echo "This server has no map called $MAP_FILTER. To see the names: dune maps list" >&2
+    exit 2
+  fi
 
   show_leftovers
   count="$FIELDS_COUNT"
