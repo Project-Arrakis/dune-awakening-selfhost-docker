@@ -97,7 +97,7 @@ it("takes everything off the map when a read fails", async () => {
   vi.mocked(api).mockImplementation((async (path: string) => { if (path.startsWith("/api/")) throw new Error("Your account does not have permission"); return { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] }; }) as typeof api);
   // The switch starts a read at once.
   fireEvent.click(screen.getByText("Auto-Refresh"));
-  expect(await screen.findByText(/could not be loaded/)).toHaveTextContent("Your account does not have permission");
+  expect((await screen.findByText(/could not be loaded/)).closest("p")).toHaveTextContent("Your account does not have permission");
   expect(layersSent().at(-1)!.layers).toEqual([]);
 });
 
@@ -403,7 +403,7 @@ it("says beside the map that a read failed and why, never in the page's shared b
     fireEvent.click(screen.getByText("Auto-Refresh"));
     fireEvent.click(screen.getByText("Auto-Refresh"));
     now.down = "/api/"; await wait();
-    expect(screen.getByText(/could not be loaded, so they were removed/)).toHaveTextContent("The database is busy.");
+    expect(screen.getByText(/could not be loaded, so they were removed/).closest("p")).toHaveTextContent("The database is busy.");
     expect(frame().compareDocumentPosition(screen.getByText(/so they were removed/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     now.down = ""; await wait(); await wait();
     expect(screen.queryByText(/could not be loaded/)).toBeNull();
@@ -417,6 +417,10 @@ it("a failed read ends a pick and says so, and the click after the recovery move
   vi.useFakeTimers();
   try {
     const { now, wait } = failingReads();
+    // Off and on, so that the next read waits on this test's clock.
+    fireEvent.click(screen.getByText("Auto-Refresh"));
+    fireEvent.click(screen.getByText("Auto-Refresh"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
     fromMap({ type: "select", layer: "players-offline", id: "7" });
     fireEvent.click(screen.getByText("Teleport"));
     now.down = "/api/"; await wait();
