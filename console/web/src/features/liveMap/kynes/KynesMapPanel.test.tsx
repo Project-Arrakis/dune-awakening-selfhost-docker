@@ -448,8 +448,11 @@ it("shows the picked place on the map while the dialog asks, and takes it away a
   expect(place()).toBeUndefined();
   fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 100, y: -200 });
   await waitFor(() => expect(place()?.points).toEqual([{ id: "place", x: 100, y: -200, name: "Chani goes here" }]));
+  // The style sheet moves the dialog aside for this class, so that it does not cover the place.
+  expect(document.querySelector(".kynes-map-panel")).toHaveClass("asking");
   await act(async () => answer(false));
   expect(place()).toBeUndefined();
+  expect(document.querySelector(".kynes-map-panel")).not.toHaveClass("asking");
 });
 
 it("reads the markers once after a teleport with Auto-Refresh off, so the next move uses the new position", async () => {

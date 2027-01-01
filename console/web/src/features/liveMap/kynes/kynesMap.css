@@ -32,6 +32,12 @@
 .kynes-map-actions button { white-space: nowrap; }
 .kynes-map-actions select { width: auto; max-width: 240px; }
 .kynes-map-clear { flex: none; width: 44px; padding: 0; font-size: 1.3rem; line-height: 1; }
+/* While the dialog asks about a picked place, the place stays in view: the page is hardly dimmed, and on a wide window the dialog
+   lies over the map's side panel instead of its middle. */
+body:has(.kynes-map-panel.asking) .modal-overlay { background: rgba(0, 0, 0, .25); backdrop-filter: none; }
+@media (min-width: 1101px) {
+  body:has(.kynes-map-panel.asking) .modal-overlay { justify-content: left; justify-items: left; padding-left: 12px; }
+}
 @media (max-width: 1100px) {
   .kynes-map-messages { left: 12px; }
 }
@@ -40,7 +46,8 @@
   .kynes-map-panel { height: max(520px, calc(100vh - 84px)); height: max(520px, calc(100svh - 84px)); padding: 8px; }
   .kynes-map-toolbar { flex-wrap: wrap; gap: 8px; }
   .kynes-map-toolbar h2 { display: none; }
-  .kynes-map-toolbar > button { flex: 1 1 0; padding-inline: 8px; }
+  .kynes-map-toolbar > button { flex: 1 1 auto; min-width: 0; padding-inline: 8px; font-size: .875rem; }
+  .kynes-map-toolbar .switch-label { white-space: nowrap; }
   .kynes-map-search { flex-basis: 100%; }
   /* Under the map's own two rows of buttons. */
   .kynes-map-messages { inset: 96px 8px auto; }
@@ -53,7 +60,9 @@
   .kynes-map-hints { max-height: 84px; }
   .kynes-map-selected { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
   .kynes-map-selected .kynes-map-actions { grid-row: 2; grid-column: 1 / -1; }
-  .kynes-map-selected .kynes-map-actions > * { flex: 1 1 0; min-width: 0; padding-inline: 8px; }
+  .kynes-map-selected .kynes-map-actions > * { flex: 1 1 auto; min-width: 0; padding-inline: 6px; font-size: .875rem; }
+  .kynes-map-selected .kynes-map-actions > select { flex: 1 1 0; font-size: 1rem; }
+  .kynes-map-selected .kynes-map-actions > select ~ button { flex: none; }
   .kynes-map-clear { height: 36px; min-height: 36px; }
   .kynes-map-position { display: none; }
   p.kynes-map-who[role="status"] { white-space: normal; }

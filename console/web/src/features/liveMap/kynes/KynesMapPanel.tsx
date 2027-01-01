@@ -352,7 +352,7 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
   useEffect(() => { if (passengerGone) setDestinationPlayer(""); }, [passengerGone]);
   const selectedHeight = typeof selected?.z === "number" ? selected.z : PICK_HEIGHT;
 
-  return <section ref={panelRef} className="panel kynes-map-panel" style={around === null ? undefined : { "--kynes-map-around": `${around}px` } as CSSProperties}>
+  return <section ref={panelRef} className={`panel kynes-map-panel${place ? " asking" : ""}`} style={around === null ? undefined : { "--kynes-map-around": `${around}px` } as CSSProperties}>
     <div className="kynes-map-toolbar">
       <h2>Live Map</h2>
       <button type="button" className={`switch-toggle live-map-auto-toggle ${autoRefresh ? "enabled" : "disabled"}`} aria-pressed={autoRefresh} onClick={() => setAutoRefresh((on) => !on)}><span className="switch-label">Auto-Refresh</span><strong className="switch-state">{autoRefresh ? "ON" : "OFF"}</strong></button>

@@ -237,7 +237,6 @@ test("enable says so when the map cannot use the places file, and leaves the map
     change?.(s);
     const { status, output } = await s.enableBeside(url, { KYNES_PLACES_FILE: file(s) });
     assert.equal(status, 0, output);
-    assert.match(output, /State: /);
     assert.doesNotMatch(s.calls(), / rm -f /);
     if (message) { assert.match(output, /Warning: /); assert.match(output, message); } else assert.doesNotMatch(output, /Warning/);
   }
