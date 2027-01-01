@@ -127,6 +127,8 @@ it("moves an offline player: select, Teleport, pick, confirm", async () => {
   await screen.findByText("Respawn Location Saved");
   expect(props.confirmAction).toHaveBeenCalledWith("Move this player to the selected map location?", expect.objectContaining({
     title: "Teleport Chani?",
+    // The second click of a double click on the map lands on the dialog.
+    confirmAfterMs: 600,
     details: [
       { label: "Player", value: "Chani", tone: "danger" }, { label: "Status", value: "Offline", tone: "danger" },
       { label: "Map", value: "Hagga Basin, Sietch Abbir" }, { label: "Location", value: "X 100, Y -201, Z 5000", tone: "accent" },
@@ -574,38 +576,103 @@ it("fills what the rest of the page leaves of the window, and follows it", async
     expect(screen.getByText(/Choose where you want/)).toBeInTheDocument();
     top = 90;
     act(() => resized.forEach((callback) => callback()));
-    expect(screen.getByText(/Teleport of Chani cancelled\. The map moved on the page\. Press Teleport to try again\./)).toBeInTheDocument();
+    expect(screen.getByText(/Teleport of Chani cancelled\. The map moved on the page\. Press Teleport This Player to try again\./)).toBeInTheDocument();
   } finally { rect.mockRestore(); vi.unstubAllGlobals(); }
 });
 
-it("holds the new place of an online player until the game has saved it, and reads once more with Auto-Refresh off", async () => {
-  let x = 11;
-  vi.mocked(api).mockImplementation((async (path: string) => (path.startsWith("/kynes/") ? { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] } : { rows: ROWS.map((row) => (row.id === 8 ? { ...row, x } : row)), overlays: {} })) as typeof api);
-  vi.mocked(liveMapApi.teleportPlayer).mockResolvedValue({ ok: true, task: { id: "t", status: "succeeded" } } as never);
+// Two online players whose places in the database the test changes, and a teleport that works at once.
+async function movingPlayers() {
+  const at: Record<number, { x: number; y: number }> = { 8: { x: 11, y: 21 }, 9: { x: 60, y: 70 } };
+  const rows = [...ROWS, { ...ROWS[1], id: 9, name: "Gurney", action_player_id: "act-9" }];
+  vi.mocked(api).mockImplementation((async (path: string) => (path.startsWith("/kynes/") ? { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] } : { rows: rows.map((row) => ({ ...row, ...at[Number(row.id)] })), overlays: {} })) as typeof api);
+  vi.mocked(liveMapApi.teleportPlayer).mockImplementation((async ({ online }: { online: boolean }) => (online ? { ok: true, task: { id: "t", status: "succeeded" } } : { ok: true, message: "Saved." })) as never);
   await open();
   fireEvent.click(screen.getByText("Auto-Refresh"));
   await waitFor(() => expect(layersSent().at(-1)!.paused).toBe(true));
   const reads = () => vi.mocked(api).mock.calls.filter(([path]) => String(path).startsWith("/api/map/overlays")).length;
+  const pass = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+  const move = async (id: string, x: number, y: number, layer = "players-online") => {
+    fromMap({ type: "select", layer, id });
+    fireEvent.click(screen.getByText("Teleport This Player"));
+    fromMap({ type: "point", map: "HaggaBasin", partition: 3, x, y });
+    await pass(100);
+  };
+  const shown = (id: string) => { const point = (layersSent().at(-1)!.layers as { points: { id: string; x: number; y: number }[] }[]).flatMap((layer) => layer.points).find((one) => one.id === id)!; return [point.x, point.y]; };
+  return { at, reads, pass, move, shown };
+}
+
+it("holds the new place of an online player for 20 seconds at most, and reads on until then with Auto-Refresh off", async () => {
+  const { reads, pass, move, shown } = await movingPlayers();
   vi.useFakeTimers();
   try {
-    const before = reads();
-    fromMap({ type: "select", layer: "players-online", id: "8" });
-    fireEvent.click(screen.getByText("Teleport This Player"));
-    fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 300, y: 310 });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    await move("8", 300, 310);
     expect(screen.getByText("Teleport Sent")).toBeInTheDocument();
-    // The first read still has the old place.
-    expect(reads()).toBe(before + 1);
+    // The database still has the old place.
+    expect(shown("8")).toEqual([300, 310]);
     expect(screen.getByLabelText("Selected marker")).toHaveTextContent("X 300, Y 310");
-    expect(JSON.stringify(layersSent().at(-1))).toContain('"x":300,"y":310,"name":"Stilgar"');
-    x = 290;
-    await act(async () => { await vi.advanceTimersByTimeAsync(25_000); });
-    expect(reads()).toBe(before + 2);
-    // From here on the database is believed, wherever the player went.
-    expect(screen.getByLabelText("Selected marker")).toHaveTextContent("X 290, Y 21");
-    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-    expect(reads()).toBe(before + 2);
+    await pass(19_000);
+    expect(shown("8")).toEqual([300, 310]);
+    await pass(1_500);
+    expect(shown("8")).toEqual([11, 21]);
+    const after = reads();
+    await pass(60_000);
+    expect(reads()).toBe(after);
   } finally { vi.useRealTimers(); }
+});
+
+it("ends the hold as soon as the database has another place, wherever that is, and brings a player there", async () => {
+  const { at, pass, move, shown } = await movingPlayers();
+  vi.useFakeTimers();
+  try {
+    await move("8", 300, 310);
+    at[8] = { x: 222, y: 233 };
+    await pass(5_000);
+    expect(shown("8")).toEqual([222, 233]);
+    fireEvent.click(screen.getByText("Bring a Player Here"));
+    fireEvent.change(screen.getByLabelText("Player to teleport here"), { target: { value: "player:9" } });
+    fireEvent.click(screen.getByText("Teleport Here"));
+    await pass(100);
+    expect(liveMapApi.teleportPlayer).toHaveBeenLastCalledWith(expect.objectContaining({ playerId: "act-9", x: 222, y: 233 }));
+    // Saved once more before the move was: with Auto-Refresh off the page still reads the place that comes after it.
+    at[8] = { x: 333, y: 344 };
+    await pass(5_000);
+    expect(shown("8")).toEqual([333, 344]);
+  } finally { vi.useRealTimers(); }
+});
+
+it("holds each player for their own time, and an offline player not at all", async () => {
+  const { pass, move, shown } = await movingPlayers();
+  vi.useFakeTimers();
+  try {
+    await move("7", 200, 210, "players-offline");
+    expect(screen.getByText("Respawn Location Saved")).toBeInTheDocument();
+    expect(shown("7")).toEqual([10, 20]);
+    await move("8", 300, 310);
+    await pass(12_000);
+    await move("9", 400, 410);
+    await pass(9_000);
+    expect(shown("8")).toEqual([11, 21]);
+    expect(shown("9")).toEqual([400, 410]);
+    await pass(12_000);
+    expect(shown("9")).toEqual([60, 70]);
+  } finally { vi.useRealTimers(); }
+});
+
+it("rings the second picked place too, when another player was selected while the first move ran", async () => {
+  let finish = (_: unknown) => {};
+  vi.mocked(liveMapApi.teleportPlayer).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve as typeof finish; }));
+  await open();
+  const rung = () => sent.filter((message) => message.type === "focus" && message.layer === "picked-place").length;
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  fireEvent.click(screen.getByText("Teleport This Player"));
+  fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 100, y: 100 });
+  await waitFor(() => expect(liveMapApi.teleportPlayer).toHaveBeenCalledTimes(1));
+  expect(rung()).toBe(1);
+  fromMap({ type: "select", layer: "players-online", id: "8" });
+  await act(async () => finish({ ok: true, message: "Saved." }));
+  fireEvent.click(screen.getByText("Teleport This Player"));
+  fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 200, y: 200 });
+  await waitFor(() => expect(rung()).toBe(2));
 });
 
 it("keeps the keyboard where the admin is: Cancel, the player list, and back to the button", async () => {
