@@ -64,23 +64,29 @@ container_id() {
   docker inspect "$CONTAINER" --format '{{.Id}}' 2>/dev/null || true
 }
 
-# Docker makes a folder in the place of a file that is missing when it mounts it.
-refuse_folder() {
-  [ ! -d "$1" ] || fail "$1 is a folder, not a file: Docker may have made it. Remove it with rmdir, then save the file."
+# Not while Docker starts it again and again: between two tries such a container "runs" too.
+runs() {
+  [ "$(docker inspect "$CONTAINER" --format '{{.State.Running}} {{.State.Restarting}}' 2>/dev/null || true)" = "true false" ]
 }
 
-# The container enable found, if any.
+# Docker makes a folder in the place of a file that is missing when it mounts it.
+refuse_folder() {
+  [ ! -d "$1" ] || fail "$1 is a folder, not a file: Docker may have made it. Remove it (sudo rmdir, when it belongs to root), then save the file."
+}
+
+# The container enable found, if any, and whether it ran.
 PREVIOUS_ID=""
+PREVIOUS_RAN=""
 
 # For a failure from the start on: a map that does not work is not left running. Only
 # a container this run made is removed: one that was there before may still work. The
 # network stays, so the next try gets an address of the same range.
 give_up() {
   local id next="No map runs now."
+  [ -z "$PREVIOUS_ID" ] || next="$next Put back what was changed in .env, or in the key file, and run enable again; until then the Console's own map still works."
   id="$(container_id)"
   if [ -n "$id" ] && [ "$id" != "$PREVIOUS_ID" ]; then
     docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-    [ -z "$PREVIOUS_ID" ] || next="$next Put back what was changed in .env, or in the key file, and run enable again; until then the Console's own map still works."
     fail "$1 The new container was removed. $next"
   fi
   [ -z "$id" ] || fail "$1 The container that was there before was left as it is."
@@ -88,9 +94,13 @@ give_up() {
 }
 
 # For a Console that does not answer: it may only be restarting. A map that ran before is
-# not given up for that; it goes on asking by itself.
+# not given up for that; it goes on asking by itself. A container that has stopped asks nobody.
 console_away() {
-  [ -n "$PREVIOUS_ID" ] || give_up "$1"
+  if ! runs; then
+    docker logs --tail 20 "$CONTAINER" >&2 || true
+    give_up "The map stopped after its start; what it said is above."
+  fi
+  [ -n "$PREVIOUS_RAN" ] || give_up "$1"
   fail "$1 The map is left running and goes on asking. If it still shows nothing in a few minutes, put back what was changed in .env and run enable again."
 }
 
@@ -273,7 +283,7 @@ start_map() {
 }
 
 enable_map() {
-  local owner secrets_owner image id
+  local owner secrets_owner image before id
   DUNE_KYNES_IMAGE="$(env_value DUNE_KYNES_IMAGE)"
   DUNE_KYNES_IMAGE_SHA256="$(env_value DUNE_KYNES_IMAGE_SHA256)"
   [[ "$DUNE_KYNES_IMAGE" =~ ^[a-z0-9][a-z0-9._:/-]*$ ]] || fail "DUNE_KYNES_IMAGE in .env must be the image's name, without a digest."
@@ -304,7 +314,15 @@ enable_map() {
   docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image" \
     || fail "The image could not be pulled. Check DUNE_KYNES_IMAGE and DUNE_KYNES_IMAGE_SHA256 in .env and the sign-in to its registry. Nothing was changed."
   PREVIOUS_ID="$(container_id)"
-  [ -z "$PREVIOUS_ID" ] || echo "The map that runs now: $(docker inspect "$CONTAINER" --format '{{.Config.Image}}' 2>/dev/null || true)"
+  if [ -n "$PREVIOUS_ID" ]; then
+    before="$(docker inspect "$CONTAINER" --format '{{.Config.Image}}' 2>/dev/null || true)"
+    if runs; then
+      PREVIOUS_RAN=1
+      echo "The map that runs now: $before"
+    else
+      echo "The container from before, which does not run: $before"
+    fi
+  fi
   if [ -n "$DUNE_KYNES_FEED_URL" ]; then
     export DUNE_KYNES_FEED_URL
     if ! start_map -f "$COMPOSE_FILE" -f "$FEED_COMPOSE_FILE"; then

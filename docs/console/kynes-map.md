@@ -34,7 +34,8 @@ Map**): the 3D view of the Deep Desert and the table of locations are only there
 
 2. `runtime/scripts/kynes-map.sh enable`. It refuses a tag, a digest that is not one, and a missing key. It waits for the
    container's health check, then asks the Console from inside the container, with the key, for the maps. When something
-   fails it says why and removes the container it made. A container from before that was not replaced yet stays.
+   fails it says why and removes the container it made, except when only the Console does not answer and a map ran before. A container
+   from before that was not replaced yet stays.
 3. In `.env`, `DUNE_KYNES_MAP=1`, then recreate the Console container.
 
 To change the image, change the digest, run `enable` again and recreate the Console container: it shows only a container of the
