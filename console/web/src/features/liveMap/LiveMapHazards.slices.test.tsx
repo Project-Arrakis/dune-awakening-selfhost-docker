@@ -15,6 +15,13 @@ const areas = vi.hoisted(() => {
   return [...of("quicksand", 7, -400000), ...of("drumsand", 5, -200000), ...of("radiation-low", 2, 0), ...of("radiation-high", 1, 100000)];
 });
 vi.mock("./hazards/hagga-basin.json", () => ({ default: { hazards: areas } }));
+// The page's turns, on the fake clock.
+vi.mock("./nextTurn", () => ({
+  nextTurn: (run: () => void) => {
+    const timer = setTimeout(run, 0);
+    return () => clearTimeout(timer);
+  }
+}));
 vi.mock("./hazardOutline", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./hazardOutline")>();
   return {
