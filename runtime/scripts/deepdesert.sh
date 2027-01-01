@@ -819,6 +819,21 @@ create_layout_safety_backup() {
   echo "Safety backup created."
 }
 
+# Says what players have in the copies that are about to go, and what stays in
+# the database after they are gone. Telling is all it does: a missing helper or
+# a database that does not answer never stops a removal.
+copies_from_dimension() {
+  [ -x runtime/scripts/map-leftovers.sh ] || return 0
+  psql_value "select dimension_index from dune.world_partition where map = 'DeepDesert_1' and dimension_index >= $1 order by 1;" || true
+}
+
+tell_about_removal() {
+  local when="$1"
+  shift
+  [ "$#" -gt 0 ] && [ -x runtime/scripts/map-leftovers.sh ] || return 0
+  runtime/scripts/map-leftovers.sh "$when" DeepDesert_1 "$@" || true
+}
+
 remove_layout_dimensions() {
   local target="$1" force="${2:-0}" rows partition_id dimension_index server_id connected_players assigned mode
   local removed_ids=()
@@ -865,6 +880,7 @@ remove_layout_dimensions() {
 
 set_layout() {
   local target="$1" force="${2:-0}" third_role="${3:-pve}" current current_third_role
+  local removed_copies=()
   [[ "$target" =~ ^[123]$ ]] || { echo "Deep Desert instance count must be 1, 2, or 3."; exit 2; }
   [[ "$third_role" =~ ^(pve|pvp)$ ]] || { echo "Third Deep Desert role must be pve or pvp."; exit 2; }
   require_postgres
@@ -873,6 +889,10 @@ set_layout() {
   if [ "$target" = "$current" ] && { [ "$target" = "1" ] || { [ "$(configured_instance_count)" = "$target" ] && { [ "$target" != "3" ] || [ "$third_role" = "$current_third_role" ]; }; }; }; then
     echo "Deep Desert layout already has $target instance(s)."
     return 0
+  fi
+  if [ "$target" -lt "$current" ]; then
+    mapfile -t removed_copies < <(copies_from_dimension "$target")
+    tell_about_removal before-removal "${removed_copies[@]}"
   fi
   if ! confirm "Change the Deep Desert layout from $current to $target instance(s)?"; then
     echo "Cancelled."
@@ -885,6 +905,7 @@ set_layout() {
   if [ "$target" -lt "$current" ]; then
     create_layout_safety_backup
     remove_layout_dimensions "$target" "$force"
+    tell_about_removal after-removal "${removed_copies[@]}"
   fi
   if [ "$target" = "1" ]; then
     local pvp pve primary original_display_name original_global_server_pve
@@ -915,6 +936,7 @@ disable_dual() {
   local force="${1:-0}" no_despawn="${2:-0}" pvp pve assigned mode
   local rows row partition_id dimension_index server_id connected_players
   local primary original_display_name original_global_server_pve
+  local removed_copies=()
 
   require_postgres
 
@@ -948,6 +970,8 @@ disable_dual() {
     restart_overmap_if_running
     return 0
   }
+  mapfile -t removed_copies < <(cut -d'|' -f2 <<< "$rows")
+  tell_about_removal before-removal "${removed_copies[@]}"
 
   while IFS='|' read -r partition_id dimension_index server_id connected_players; do
     [ -n "${partition_id:-}" ] || continue
@@ -1019,6 +1043,7 @@ disable_dual() {
     [ -n "${partition_id:-}" ] || continue
     dune_psql -v ON_ERROR_STOP=1 -c "delete from dune.world_partition where partition_id = $partition_id and map = 'DeepDesert_1'; drop table if exists dune.event_log_p${partition_id};" >/dev/null
   done <<< "$rows"
+  tell_about_removal after-removal "${removed_copies[@]}"
   primary="$(primary_partition_id)"
   original_display_name="$(managed_primary_display_name)"
   [ -n "$original_display_name" ] || original_display_name="$(primary_display_name)"

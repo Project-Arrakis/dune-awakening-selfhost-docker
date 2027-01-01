@@ -230,7 +230,7 @@ for transport in tcp exec; do
   run 0
   [ "$(fields_mark)" = "$before" ] || fail "fields changed"
   [ "$(backups)" = "0" ] || fail "made a backup"
-  if grep -q ' psql ' "$state/docker.log"; then used=exec; else used=tcp; fi
+  if grep -q ' psql ' "$state/docker.log"; then used="exec"; else used="tcp"; fi
   [ "$used" = "$transport" ] || fail "used $used"
   says "Deep Desert (copies that exist: 0)"
   says "Copy 1 was deleted. Left behind:"
@@ -348,7 +348,7 @@ for transport in tcp exec; do
   begin "the backup fails"
   SHIM_BACKUP=fail refuses "the database backup failed" --apply --yes
   begin "the backup is cut off"
-  SHIM_BACKUP=cut refuses "cannot be read back" --apply --yes
+  SHIM_BACKUP="cut" refuses "cannot be read back" --apply --yes
   begin "the backup does not hold the fields"
   SHIM_BACKUP=without-fields refuses "does not hold the fields" --apply --yes
 
@@ -431,7 +431,7 @@ done
 
 # The real deepdesert.sh and sietches.sh, with the parts that start or stop
 # servers replaced.
-transport=exec
+transport="exec"
 export DUNE_PSQL_TRANSPORT=exec
 for script in despawn-server.sh spawn-server.sh restart-director.sh start-director.sh start-server-overmap.sh \
   publish-sietch-overrides.sh publish-deepdesert-state.sh; do
