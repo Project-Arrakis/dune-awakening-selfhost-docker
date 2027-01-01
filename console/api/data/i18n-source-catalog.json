@@ -6614,7 +6614,7 @@
     "A system backup with that name is already stored on this host. Keep both by storing the upload under a new name, or replace the stored one.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 286,
+        "line": 287,
         "nearby": [
           "Backup",
           "Backup Already Exists",
@@ -6931,7 +6931,7 @@
     "Access Control": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 413,
+        "line": 414,
         "nearby": [
           "Server Control",
           "Server Activity",
@@ -7072,7 +7072,7 @@
     "Action completed after creating a database backup.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1739,
+        "line": 1740,
         "nearby": [
           "Unset",
           "Action completed.",
@@ -7083,7 +7083,7 @@
     "Action completed.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1731,
+        "line": 1732,
         "nearby": [
           "Loading Settings",
           "Unset",
@@ -7092,7 +7092,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1740,
+        "line": 1741,
         "nearby": [
           "Action completed after creating a database backup.",
           "Not Installed"
@@ -8054,7 +8054,7 @@
     "Addon Update Available": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 503,
+        "line": 504,
         "nearby": [
           "Community",
           "Addons",
@@ -8089,7 +8089,7 @@
     "Addons": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 441,
+        "line": 442,
         "nearby": [
           "Care Package",
           "Community",
@@ -8286,7 +8286,7 @@
     "Admin Password": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1055,
+        "line": 1056,
         "nearby": [
           "Use your authenticator instead",
           "Lost access to your authenticator?",
@@ -8338,7 +8338,7 @@
     "Admin Tools": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 434,
+        "line": 435,
         "nearby": [
           "Live Map",
           "Landsraad",
@@ -8392,7 +8392,7 @@
     "Adopt Backup History": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 260,
+        "line": 261,
         "nearby": [
           "Choose Admin Audit History",
           "This archive and this host each have their own admin audit history. Adopt the backup's history when moving the same server to new hardware. Keep this host's own history when restoring into a different server or rolling back a mistake.",
@@ -8404,7 +8404,7 @@
     "Adopt Backup ID": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 228,
+        "line": 229,
         "nearby": [
           "Choose Battlegroup Identity",
           "This backup belongs to a different Battlegroup. Adopt the backup identity when moving the same server to new hardware. Keep the current identity only when intentionally importing data into this different server.",
@@ -9254,7 +9254,7 @@
     "Already stored": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 292,
+        "line": 293,
         "nearby": [
           "Overwrite",
           "Overwriting destroys the only copy of the credentials inside the stored archive. There is no undo and no other copy on this host.",
@@ -10241,7 +10241,7 @@
     "Arrakis Management": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 423,
+        "line": 424,
         "nearby": [
           "Chat",
           "Settings",
@@ -10728,7 +10728,7 @@
     "Authenticator code": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1038,
+        "line": 1039,
         "nearby": [
           "Battlegroup Started Successfully",
           "Recovery code",
@@ -11046,7 +11046,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 434,
+        "line": 429,
         "nearby": [
           "Teleport Failed",
           "Live Map",
@@ -11580,7 +11580,7 @@
     "Backup": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 234,
+        "line": 235,
         "nearby": [
           "Keep Current ID",
           "Choosing the wrong identity can make restored characters unavailable in game. Adoption will be blocked unless the current Funcom token matches the backup Battlegroup.",
@@ -11590,7 +11590,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 266,
+        "line": 267,
         "nearby": [
           "Keep Current History",
           "Whichever history is not kept is still saved to the pre-restore safety copy, not deleted -- but it stops being the live record.",
@@ -11622,7 +11622,7 @@
     "Backup Already Exists": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 285,
+        "line": 286,
         "nearby": [
           "Whichever history is not kept is still saved to the pre-restore safety copy, not deleted -- but it stops being the live record.",
           "Backup",
@@ -11668,7 +11668,7 @@
     "Backup ID": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 236,
+        "line": 237,
         "nearby": [
           "Backup",
           "Current ID",
@@ -11852,7 +11852,7 @@
     "Backups": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 414,
+        "line": 415,
         "nearby": [
           "Server Activity",
           "Access Control",
@@ -12264,7 +12264,7 @@
     "Base Builder": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 565,
+        "line": 566,
         "nearby": [
           "Community Contributors",
           "Public Server Directory",
@@ -12379,7 +12379,7 @@
     "Bases": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 428,
+        "line": 429,
         "nearby": [
           "Players",
           "Guilds",
@@ -12702,7 +12702,7 @@
     "Battlegroup Restarted Successfully": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 963,
+        "line": 964,
         "nearby": [
           "Documentation",
           "Battlegroup Stopped",
@@ -12748,7 +12748,7 @@
     "Battlegroup Started Successfully": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 969,
+        "line": 970,
         "nearby": [
           "Battlegroup Stopped",
           "Battlegroup Restarted Successfully",
@@ -12794,7 +12794,7 @@
     "Battlegroup Stopped": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 957,
+        "line": 958,
         "nearby": [
           "Base Builder",
           "Documentation",
@@ -12902,7 +12902,7 @@
     "Beyond the Dunes, Every Choice Shapes the Future": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1065,
+        "line": 1066,
         "nearby": [
           "Dune Docker Console",
           "Dune Docker Console logo",
@@ -13323,7 +13323,7 @@
     "Bring a Player Here": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 488,
+        "line": 483,
         "nearby": [
           "Open in Vehicles",
           "Teleport This Player",
@@ -13992,7 +13992,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 472,
+        "line": 467,
         "nearby": [
           "Close",
           "Choose where you want to move this player.",
@@ -14002,7 +14002,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 483,
+        "line": 478,
         "nearby": [
           "Choose a player",
           "Teleport Here",
@@ -14341,7 +14341,7 @@
     "Care Package": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 435,
+        "line": 436,
         "nearby": [
           "Landsraad",
           "Admin Tools",
@@ -15265,7 +15265,7 @@
     "Chat": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 418,
+        "line": 419,
         "nearby": [
           "Updates",
           "Logs",
@@ -16020,7 +16020,7 @@
     "Choose a player": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 479,
+        "line": 474,
         "nearby": [
           "Selected marker",
           "Player to teleport here",
@@ -16056,7 +16056,7 @@
     "Choose Admin Audit History": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 258,
+        "line": 259,
         "nearby": [
           "Current ID",
           "Backup ID",
@@ -16078,7 +16078,7 @@
     "Choose Battlegroup Identity": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 226,
+        "line": 227,
         "nearby": [
           "Continue?",
           "Yes",
@@ -16181,7 +16181,7 @@
     "Choose where you want to move this player.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 449,
+        "line": 444,
         "nearby": [
           "The Kynes map is not responding. Open the Console map, or check that the map container is running Kynes v0.8.1 or later.",
           "This version of the Kynes map does not support picking a place. To teleport a player to a place, open the Console map.",
@@ -16191,7 +16191,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 471,
+        "line": 466,
         "nearby": [
           "Close the result",
           "Close",
@@ -16215,7 +16215,7 @@
     "Choosing the wrong identity can make restored characters unavailable in game. Adoption will be blocked unless the current Funcom token matches the backup Battlegroup.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 232,
+        "line": 233,
         "nearby": [
           "Adopt Backup ID",
           "Keep Current ID",
@@ -16227,7 +16227,7 @@
     "Claimed Listing": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1507,
+        "line": 1508,
         "nearby": [
           "Community links",
           "Open Public Server Listing",
@@ -16665,7 +16665,7 @@
     "Clear selection": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 490,
+        "line": 485,
         "nearby": [
           "Teleport This Player",
           "Bring a Player Here",
@@ -16889,7 +16889,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 464,
+        "line": 459,
         "nearby": [
           "Some details of the map could not be loaded. The Console keeps trying.",
           "Close the result",
@@ -16981,7 +16981,7 @@
       },
       {
         "file": "console/web/src/components/common/ConfirmDialog.tsx",
-        "line": 49,
+        "line": 75,
         "nearby": []
       },
       {
@@ -17028,7 +17028,7 @@
     "Close navigation": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1437,
+        "line": 1438,
         "nearby": [
           "Open Home",
           "QA Preview",
@@ -17052,7 +17052,7 @@
     "Close the result": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 464,
+        "line": 459,
         "nearby": [
           "The markers could not be loaded, so they were removed from the map. The Console keeps trying.",
           "Some details of the map could not be loaded. The Console keeps trying.",
@@ -17777,7 +17777,7 @@
     "Community": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 439,
+        "line": 440,
         "nearby": [
           "Admin Tools",
           "Care Package",
@@ -17845,7 +17845,7 @@
     "Community Contributors": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 559,
+        "line": 560,
         "nearby": [
           "Addon Update Available",
           "Created with love by RedBlink ·",
@@ -17857,7 +17857,7 @@
     "Community links": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1499,
+        "line": 1500,
         "nearby": [
           "Report Issues",
           "Get Help",
@@ -18245,7 +18245,7 @@
     "Confirm restart": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 328,
+        "line": 329,
         "nearby": [
           "Overwriting destroys the only copy of the credentials inside the stored archive. There is no undo and no other copy on this host.",
           "Already stored",
@@ -18496,7 +18496,7 @@
     "Console Language": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1511,
+        "line": 1512,
         "nearby": [
           "Claimed Listing",
           "Unclaimed Listing",
@@ -18505,7 +18505,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1512,
+        "line": 1513,
         "nearby": [
           "Unclaimed Listing",
           "Loading Language",
@@ -19882,7 +19882,7 @@
     "Created with love by RedBlink ·": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 558,
+        "line": 559,
         "nearby": [
           "Addon Update Available",
           "Community Contributors",
@@ -20094,7 +20094,7 @@
     "Current ID": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 235,
+        "line": 236,
         "nearby": [
           "Choosing the wrong identity can make restored characters unavailable in game. Adoption will be blocked unless the current Funcom token matches the backup Battlegroup.",
           "Backup",
@@ -20256,7 +20256,7 @@
     "Custom settings": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 385,
+        "line": 386,
         "nearby": [
           "Players online",
           "UserEngine settings",
@@ -20570,7 +20570,7 @@
     "Database": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 415,
+        "line": 416,
         "nearby": [
           "Access Control",
           "Backups",
@@ -23762,7 +23762,7 @@
     "Documentation": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 567,
+        "line": 568,
         "nearby": [
           "Public Server Directory",
           "Base Builder",
@@ -24274,7 +24274,7 @@
     "Dune Docker Console": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1063,
+        "line": 1064,
         "nearby": [
           "Admin Password",
           "Sign In",
@@ -24284,7 +24284,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1089,
+        "line": 1090,
         "nearby": [
           "Your browser login session expired.",
           "Sign in again to continue.",
@@ -24294,7 +24294,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1152,
+        "line": 1153,
         "nearby": [
           "Update setup values and redeploy your Dune server.",
           "Run and manage your self-hosted Dune server from the browser.",
@@ -24326,7 +24326,7 @@
     "Dune Docker Console logo": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1064,
+        "line": 1065,
         "nearby": [
           "Sign In",
           "Dune Docker Console",
@@ -26190,7 +26190,7 @@
     "Exchange": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 431,
+        "line": 432,
         "nearby": [
           "Vehicles",
           "Storage",
@@ -29540,7 +29540,7 @@
     "Get Help": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1480,
+        "line": 1481,
         "nearby": [
           "Requests",
           "Report Issues",
@@ -30613,7 +30613,7 @@
     "Guilds": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 427,
+        "line": 428,
         "nearby": [
           "Maps",
           "Players",
@@ -30837,7 +30837,7 @@
     "Hide password sign-in": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1072,
+        "line": 1073,
         "nearby": [
           "Beyond the Dunes, Every Choice Shapes the Future",
           "Sign in with Discord",
@@ -30928,7 +30928,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 410,
+        "line": 411,
         "nearby": [
           "Restart later leaves the servers running as-is; the change applies at the next battlegroup restart, manual or automatic.",
           "Server Operations",
@@ -33584,7 +33584,7 @@
     "Join Discord": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1527,
+        "line": 1528,
         "nearby": [
           "Console Language",
           "Loading Language",
@@ -33712,7 +33712,7 @@
     "Keep Both": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 287,
+        "line": 288,
         "nearby": [
           "Backup Already Exists",
           "A system backup with that name is already stored on this host. Keep both by storing the upload under a new name, or replace the stored one.",
@@ -33724,7 +33724,7 @@
     "Keep Current History": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 261,
+        "line": 262,
         "nearby": [
           "This archive and this host each have their own admin audit history. Adopt the backup's history when moving the same server to new hardware. Keep this host's own history when restoring into a different server or rolling back a mistake.",
           "Adopt Backup History",
@@ -33736,7 +33736,7 @@
     "Keep Current ID": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 229,
+        "line": 230,
         "nearby": [
           "This backup belongs to a different Battlegroup. Adopt the backup identity when moving the same server to new hardware. Keep the current identity only when intentionally importing data into this different server.",
           "Adopt Backup ID",
@@ -34036,7 +34036,7 @@
     "Kynes map": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 453,
+        "line": 448,
         "nearby": [
           "This version of the Kynes map does not support picking a place. To teleport a player to a place, open the Console map.",
           "Choose where you want to move this player.",
@@ -34071,7 +34071,7 @@
     "Landsraad": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 433,
+        "line": 434,
         "nearby": [
           "Exchange",
           "Live Map",
@@ -34955,7 +34955,7 @@
     "Live Map": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 432,
+        "line": 433,
         "nearby": [
           "Storage",
           "Exchange",
@@ -34995,7 +34995,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 433,
+        "line": 428,
         "nearby": [
           "Offline teleport is not supported by this database.",
           "Teleport Failed",
@@ -35163,7 +35163,7 @@
     "Loading Addons": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1390,
+        "line": 1391,
         "nearby": [
           "Loading Maps",
           "Loading Care Package",
@@ -35173,7 +35173,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1575,
+        "line": 1576,
         "nearby": [
           "Loading Maps",
           "Loading Care Package",
@@ -35185,7 +35185,7 @@
     "Loading Admin Tools": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1272,
+        "line": 1273,
         "nearby": [
           "Dune Docker Console",
           "Loading Settings",
@@ -35195,7 +35195,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1567,
+        "line": 1568,
         "nearby": [
           "Loading Market Board",
           "Loading Landsraad",
@@ -35219,7 +35219,7 @@
     "Loading Backups": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1281,
+        "line": 1282,
         "nearby": [
           "Loading Settings",
           "Loading Admin Tools",
@@ -35229,7 +35229,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1579,
+        "line": 1580,
         "nearby": [
           "Loading Database",
           "Loading Storage",
@@ -35289,7 +35289,7 @@
     "Loading Bases": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1350,
+        "line": 1351,
         "nearby": [
           "Loading Player Details",
           "Loading Guilds",
@@ -35299,7 +35299,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1562,
+        "line": 1563,
         "nearby": [
           "Loading Player Details",
           "Loading Guilds",
@@ -35365,7 +35365,7 @@
     "Loading Care Package": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1387,
+        "line": 1388,
         "nearby": [
           "Loading Live Map",
           "Loading Maps",
@@ -35375,7 +35375,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1574,
+        "line": 1575,
         "nearby": [
           "Loading Live Map",
           "Loading Maps",
@@ -35387,7 +35387,7 @@
     "Loading Chat": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1396,
+        "line": 1397,
         "nearby": [
           "Loading Addons",
           "Loading Logs",
@@ -35397,7 +35397,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1599,
+        "line": 1600,
         "nearby": [
           "Loading Backups",
           "Loading Logs",
@@ -35467,7 +35467,7 @@
     "Loading Console": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1090,
+        "line": 1091,
         "nearby": [
           "Sign in again to continue.",
           "Dune Docker Console",
@@ -35503,7 +35503,7 @@
     "Loading Database": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1312,
+        "line": 1313,
         "nearby": [
           "Loading Admin Tools",
           "Loading Backups",
@@ -35513,7 +35513,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1576,
+        "line": 1577,
         "nearby": [
           "Loading Care Package",
           "Loading Addons",
@@ -35611,7 +35611,7 @@
     "Loading Guilds": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1347,
+        "line": 1348,
         "nearby": [
           "Loading Players",
           "Loading Player Details",
@@ -35621,7 +35621,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1560,
+        "line": 1561,
         "nearby": [
           "Loading Players",
           "Loading Player Details",
@@ -35668,7 +35668,7 @@
     "Loading Landsraad": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1359,
+        "line": 1360,
         "nearby": [
           "Loading Vehicles",
           "Loading Market Board",
@@ -35678,7 +35678,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1566,
+        "line": 1567,
         "nearby": [
           "Loading Vehicles",
           "Loading Market Board",
@@ -35702,7 +35702,7 @@
     "Loading Language": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1521,
+        "line": 1522,
         "nearby": [
           "Console Language",
           "Join Discord"
@@ -35734,7 +35734,7 @@
     "Loading Live Map": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1363,
+        "line": 1364,
         "nearby": [
           "Loading Market Board",
           "Loading Landsraad",
@@ -35744,7 +35744,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1572,
+        "line": 1573,
         "nearby": [
           "Loading Admin Tools",
           "Loading Server Activity",
@@ -35756,7 +35756,7 @@
     "Loading Logs": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1393,
+        "line": 1394,
         "nearby": [
           "Loading Care Package",
           "Loading Addons",
@@ -35766,7 +35766,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1598,
+        "line": 1599,
         "nearby": [
           "Loading Storage",
           "Loading Backups",
@@ -35802,7 +35802,7 @@
     "Loading Maps": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1384,
+        "line": 1385,
         "nearby": [
           "Loading Landsraad",
           "Loading Live Map",
@@ -35812,7 +35812,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1573,
+        "line": 1574,
         "nearby": [
           "Loading Server Activity",
           "Loading Live Map",
@@ -35834,7 +35834,7 @@
     "Loading Market Board": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1356,
+        "line": 1357,
         "nearby": [
           "Loading Bases",
           "Loading Vehicles",
@@ -35844,7 +35844,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1565,
+        "line": 1566,
         "nearby": [
           "Loading Bases",
           "Loading Vehicles",
@@ -35933,7 +35933,7 @@
     "Loading Player Details": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1331,
+        "line": 1332,
         "nearby": [
           "Loading Database",
           "Loading Players",
@@ -35943,7 +35943,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1559,
+        "line": 1560,
         "nearby": [
           "Loading Services",
           "Loading Players",
@@ -35955,7 +35955,7 @@
     "Loading Players": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1320,
+        "line": 1321,
         "nearby": [
           "Loading Backups",
           "Loading Database",
@@ -35965,7 +35965,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1559,
+        "line": 1560,
         "nearby": [
           "Support Project",
           "Loading Services",
@@ -36037,7 +36037,7 @@
     "Loading Server Activity": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1568,
+        "line": 1569,
         "nearby": [
           "Loading Landsraad",
           "Loading Admin Tools",
@@ -36073,7 +36073,7 @@
     "Loading Services": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1558,
+        "line": 1559,
         "nearby": [
           "Support Project",
           "Loading Players",
@@ -36096,7 +36096,7 @@
     "Loading Settings": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1259,
+        "line": 1260,
         "nearby": [
           "Run and manage your self-hosted Dune server from the browser.",
           "Dune Docker Console",
@@ -36106,7 +36106,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1614,
+        "line": 1615,
         "nearby": [
           "Loading Chat",
           "Loading Updates",
@@ -36164,7 +36164,7 @@
     "Loading Storage": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1578,
+        "line": 1579,
         "nearby": [
           "Loading Addons",
           "Loading Database",
@@ -36257,7 +36257,7 @@
     "Loading Updates": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1400,
+        "line": 1401,
         "nearby": [
           "Loading Logs",
           "Loading Chat",
@@ -36267,7 +36267,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1600,
+        "line": 1601,
         "nearby": [
           "Loading Logs",
           "Loading Chat",
@@ -36279,7 +36279,7 @@
     "Loading Vehicles": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1353,
+        "line": 1354,
         "nearby": [
           "Loading Guilds",
           "Loading Bases",
@@ -36289,7 +36289,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1564,
+        "line": 1565,
         "nearby": [
           "Loading Guilds",
           "Loading Bases",
@@ -36648,7 +36648,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 383,
+        "line": 377,
         "nearby": [
           "Status",
           "Map",
@@ -36774,7 +36774,7 @@
     "Logs": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 417,
+        "line": 418,
         "nearby": [
           "Database",
           "Updates",
@@ -36844,7 +36844,7 @@
     "Lost access to your authenticator?": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1049,
+        "line": 1050,
         "nearby": [
           "Sign In",
           "Use your authenticator instead",
@@ -37152,7 +37152,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 382,
+        "line": 376,
         "nearby": [
           "Player",
           "Status",
@@ -37335,7 +37335,7 @@
     "Map messages": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 456,
+        "line": 451,
         "nearby": [
           "Choose where you want to move this player.",
           "Kynes map",
@@ -37508,7 +37508,7 @@
     "Maps": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 425,
+        "line": 426,
         "nearby": [
           "Settings",
           "Arrakis Management",
@@ -39130,7 +39130,7 @@
     "Nearest base": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 384,
+        "line": 378,
         "nearby": [
           "Map",
           "Location",
@@ -41828,7 +41828,7 @@
     "Not Installed": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1746,
+        "line": 1747,
         "nearby": [
           "Action completed after creating a database backup.",
           "Action completed."
@@ -42116,7 +42116,7 @@
     "Nothing on this map matches your search.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 439,
+        "line": 434,
         "nearby": [
           "Search players, vehicles, bases and storage",
           "Search players, vehicles, bases, storage",
@@ -42562,7 +42562,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 434,
+        "line": 429,
         "nearby": [
           "Auto-Refresh",
           "ON",
@@ -42677,7 +42677,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 398,
+        "line": 393,
         "nearby": [
           "Teleporting Player",
           "Offline Teleport Not Available",
@@ -42699,7 +42699,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 398,
+        "line": 393,
         "nearby": [
           "Nearest base",
           "Teleporting Player",
@@ -42857,7 +42857,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 434,
+        "line": 429,
         "nearby": [
           "Live Map",
           "Auto-Refresh",
@@ -43218,7 +43218,7 @@
     "Open Home": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1426,
+        "line": 1427,
         "nearby": [
           "Loading Chat",
           "Loading Updates",
@@ -43240,7 +43240,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 485,
+        "line": 480,
         "nearby": [
           "Teleport Here",
           "Cancel",
@@ -43262,7 +43262,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 486,
+        "line": 481,
         "nearby": [
           "Cancel",
           "Open in Bases",
@@ -43310,7 +43310,7 @@
     "Open navigation": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1437,
+        "line": 1438,
         "nearby": [
           "QA Preview",
           "Close navigation",
@@ -43334,7 +43334,7 @@
     "Open Public Server Listing": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1506,
+        "line": 1507,
         "nearby": [
           "Get Help",
           "Community links",
@@ -43370,7 +43370,7 @@
     "Open the Console Map": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 435,
+        "line": 430,
         "nearby": [
           "ON",
           "OFF",
@@ -43901,7 +43901,7 @@
     "Overwrite": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 288,
+        "line": 289,
         "nearby": [
           "A system backup with that name is already stored on this host. Keep both by storing the upload under a new name, or replace the stored one.",
           "Keep Both",
@@ -43913,7 +43913,7 @@
     "Overwriting destroys the only copy of the credentials inside the stored archive. There is no undo and no other copy on this host.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 291,
+        "line": 292,
         "nearby": [
           "Keep Both",
           "Overwrite",
@@ -46163,7 +46163,7 @@
     "Player to teleport here": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 478,
+        "line": 473,
         "nearby": [
           "Cancel",
           "Selected marker",
@@ -46210,7 +46210,7 @@
     "Players": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 426,
+        "line": 427,
         "nearby": [
           "Arrakis Management",
           "Maps",
@@ -46331,7 +46331,7 @@
     "Players are online": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 345,
+        "line": 346,
         "nearby": [
           "Confirm restart",
           "Restart Now",
@@ -46343,7 +46343,7 @@
     "Players cannot be teleported there. Pick a place closer to the middle of the map.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 367,
+        "line": 360,
         "nearby": [
           "This player has no usable ID, so they cannot be teleported.",
           "Teleport Failed",
@@ -46378,7 +46378,7 @@
     "Players online": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 355,
+        "line": 356,
         "nearby": [
           "Queue Restart ({count0} min)",
           "Restart Immediately",
@@ -47684,7 +47684,7 @@
     "Public Server Directory": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 563,
+        "line": 564,
         "nearby": [
           "Created with love by RedBlink ·",
           "Community Contributors",
@@ -47844,7 +47844,7 @@
     "QA Preview": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1430,
+        "line": 1431,
         "nearby": [
           "Loading Updates",
           "Open Home",
@@ -48143,7 +48143,7 @@
     "Queue Restart ({count0} min)": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 349,
+        "line": 350,
         "nearby": [
           "Restart Now",
           "Players are online",
@@ -49261,7 +49261,7 @@
     "Recovery code": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1029,
+        "line": 1030,
         "nearby": [
           "Battlegroup Restarted Successfully",
           "Battlegroup Started Successfully",
@@ -49317,7 +49317,7 @@
     "Redeploy": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1146,
+        "line": 1147,
         "nearby": [
           "Dune Docker Console",
           "Loading Console",
@@ -51425,7 +51425,7 @@
     "Report Issues": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1479,
+        "line": 1480,
         "nearby": [
           "Open navigation",
           "Requests",
@@ -51455,7 +51455,7 @@
     "Requests": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1478,
+        "line": 1479,
         "nearby": [
           "Close navigation",
           "Open navigation",
@@ -52150,7 +52150,7 @@
     "Restart Immediately": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 351,
+        "line": 352,
         "nearby": [
           "Players are online",
           "Queue Restart ({count0} min)",
@@ -52162,7 +52162,7 @@
     "Restart later": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 393,
+        "line": 394,
         "nearby": [
           "Custom settings",
           "UserGame settings",
@@ -52174,7 +52174,7 @@
     "Restart later leaves the servers running as-is; the change applies at the next battlegroup restart, manual or automatic.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 394,
+        "line": 395,
         "nearby": [
           "UserGame settings",
           "Restart later",
@@ -52197,7 +52197,7 @@
     "Restart Now": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 334,
+        "line": 335,
         "nearby": [
           "Already stored",
           "Confirm restart",
@@ -54172,7 +54172,7 @@
     "Run and manage your self-hosted Dune server from the browser.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1151,
+        "line": 1152,
         "nearby": [
           "Redeploy",
           "Update setup values and redeploy your Dune server.",
@@ -57113,7 +57113,7 @@
     "Search players, vehicles, bases and storage": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 437,
+        "line": 432,
         "nearby": [
           "OFF",
           "Open the Console Map",
@@ -57125,7 +57125,7 @@
     "Search players, vehicles, bases, storage": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 437,
+        "line": 432,
         "nearby": [
           "Open the Console Map",
           "Search players, vehicles, bases and storage",
@@ -57477,7 +57477,7 @@
     "Select a marker to see its details and actions.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 492,
+        "line": 487,
         "nearby": [
           "Bring a Player Here",
           "Clear selection",
@@ -57941,7 +57941,7 @@
     "Selected marker": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 473,
+        "line": 468,
         "nearby": [
           "Choose where you want to move this player.",
           "Cancel",
@@ -58234,7 +58234,7 @@
     "Server Activity": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 412,
+        "line": 413,
         "nearby": [
           "Home",
           "Server Control",
@@ -58298,7 +58298,7 @@
     "Server Control": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 411,
+        "line": 412,
         "nearby": [
           "Server Operations",
           "Home",
@@ -58541,7 +58541,7 @@
     "Server Operations": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 408,
+        "line": 409,
         "nearby": [
           "Restart later",
           "Restart later leaves the servers running as-is; the change applies at the next battlegroup restart, manual or automatic.",
@@ -59305,7 +59305,7 @@
     "Settings": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 419,
+        "line": 420,
         "nearby": [
           "Logs",
           "Chat",
@@ -60210,7 +60210,7 @@
     "Sign In": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1042,
+        "line": 1043,
         "nearby": [
           "Recovery code",
           "Authenticator code",
@@ -60220,7 +60220,7 @@
       },
       {
         "file": "console/web/src/App.tsx",
-        "line": 1056,
+        "line": 1057,
         "nearby": [
           "Lost access to your authenticator?",
           "Admin Password",
@@ -60232,7 +60232,7 @@
     "Sign in again to continue.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1078,
+        "line": 1079,
         "nearby": [
           "Sign in with password instead",
           "Your browser login session expired.",
@@ -60244,7 +60244,7 @@
     "Sign in with Discord": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1069,
+        "line": 1070,
         "nearby": [
           "Dune Docker Console logo",
           "Beyond the Dunes, Every Choice Shapes the Future",
@@ -60256,7 +60256,7 @@
     "Sign in with password instead": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1072,
+        "line": 1073,
         "nearby": [
           "Sign in with Discord",
           "Hide password sign-in",
@@ -60846,7 +60846,7 @@
     "Some details of the map are still loading. Try again in a moment.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 354,
+        "line": 350,
         "nearby": [
           "Teleport Failed",
           "This player has no usable ID, so they cannot be teleported."
@@ -60856,7 +60856,7 @@
     "Some details of the map could not be loaded. The Console keeps trying.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 458,
+        "line": 453,
         "nearby": [
           "Map messages",
           "The markers could not be loaded, so they were removed from the map. The Console keeps trying.",
@@ -61813,7 +61813,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 381,
+        "line": 375,
         "nearby": [
           "Teleport",
           "Player",
@@ -62182,7 +62182,7 @@
     "Storage": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 430,
+        "line": 431,
         "nearby": [
           "Bases",
           "Vehicles",
@@ -62605,7 +62605,7 @@
     "Support Project": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1528,
+        "line": 1529,
         "nearby": [
           "Join Discord",
           "Loading Services"
@@ -63266,7 +63266,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 378,
+        "line": 371,
         "nearby": [
           "Teleport Failed",
           "Players cannot be teleported there. Pick a place closer to the middle of the map.",
@@ -63389,7 +63389,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 354,
+        "line": 350,
         "nearby": [
           "Some details of the map are still loading. Try again in a moment.",
           "This player has no usable ID, so they cannot be teleported."
@@ -63397,7 +63397,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 367,
+        "line": 360,
         "nearby": [
           "Some details of the map are still loading. Try again in a moment.",
           "This player has no usable ID, so they cannot be teleported.",
@@ -63407,7 +63407,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 403,
+        "line": 398,
         "nearby": [
           "Offline Teleport Not Available",
           "Offline teleport is not supported by this database.",
@@ -63431,7 +63431,7 @@
     "Teleport Here": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 482,
+        "line": 477,
         "nearby": [
           "Player to teleport here",
           "Choose a player",
@@ -63539,7 +63539,7 @@
     "Teleport This Player": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 487,
+        "line": 482,
         "nearby": [
           "Open in Bases",
           "Open in Vehicles",
@@ -63619,7 +63619,7 @@
       },
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 391,
+        "line": 385,
         "nearby": [
           "Location",
           "Nearest base",
@@ -64594,7 +64594,7 @@
     "The Kynes map is not responding. Open the Console map, or check that the map container is running Kynes v0.8.1 or later.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 445,
+        "line": 440,
         "nearby": [
           "Search players, vehicles, bases, storage",
           "Nothing on this map matches your search.",
@@ -64653,7 +64653,7 @@
     "The map can show 10,000 markers at most, so some are missing.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 493,
+        "line": 488,
         "nearby": [
           "Clear selection",
           "Select a marker to see its details and actions."
@@ -64720,7 +64720,7 @@
     "The markers could not be loaded, so they were removed from the map. The Console keeps trying.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 457,
+        "line": 452,
         "nearby": [
           "Kynes map",
           "Map messages",
@@ -65580,7 +65580,7 @@
     "This archive and this host each have their own admin audit history. Adopt the backup's history when moving the same server to new hardware. Keep this host's own history when restoring into a different server or rolling back a mistake.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 259,
+        "line": 260,
         "nearby": [
           "Backup ID",
           "Choose Admin Audit History",
@@ -65604,7 +65604,7 @@
     "This backup belongs to a different Battlegroup. Adopt the backup identity when moving the same server to new hardware. Keep the current identity only when intentionally importing data into this different server.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 227,
+        "line": 228,
         "nearby": [
           "Yes",
           "Choose Battlegroup Identity",
@@ -66148,7 +66148,7 @@
     "This player has no usable ID, so they cannot be teleported.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 354,
+        "line": 350,
         "nearby": [
           "Teleport Failed",
           "Some details of the map are still loading. Try again in a moment.",
@@ -66390,7 +66390,7 @@
     "This version of the Kynes map does not support picking a place. To teleport a player to a place, open the Console map.": [
       {
         "file": "console/web/src/features/liveMap/kynes/KynesMapPanel.tsx",
-        "line": 446,
+        "line": 441,
         "nearby": [
           "Nothing on this map matches your search.",
           "The Kynes map is not responding. Open the Console map, or check that the map container is running Kynes v0.8.1 or later.",
@@ -67680,7 +67680,7 @@
     "Unclaimed Listing": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1507,
+        "line": 1508,
         "nearby": [
           "Open Public Server Listing",
           "Claimed Listing",
@@ -68469,7 +68469,7 @@
     "Unset": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1695,
+        "line": 1696,
         "nearby": [
           "Loading Updates",
           "Loading Settings",
@@ -68805,7 +68805,7 @@
     "Update setup values and redeploy your Dune server.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1148,
+        "line": 1149,
         "nearby": [
           "Loading Console",
           "Redeploy",
@@ -68886,7 +68886,7 @@
     "Updates": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 416,
+        "line": 417,
         "nearby": [
           "Backups",
           "Database",
@@ -69311,7 +69311,7 @@
     "Use your authenticator instead": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1049,
+        "line": 1050,
         "nearby": [
           "Authenticator code",
           "Sign In",
@@ -69366,7 +69366,7 @@
     "UserEngine settings": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 385,
+        "line": 386,
         "nearby": [
           "Restart Immediately",
           "Players online",
@@ -69433,7 +69433,7 @@
     "UserGame settings": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 385,
+        "line": 386,
         "nearby": [
           "UserEngine settings",
           "Custom settings",
@@ -69691,7 +69691,7 @@
     "Vehicles": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 429,
+        "line": 430,
         "nearby": [
           "Guilds",
           "Bases",
@@ -71118,7 +71118,7 @@
     "Whichever history is not kept is still saved to the pre-restore safety copy, not deleted -- but it stops being the live record.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 264,
+        "line": 265,
         "nearby": [
           "Adopt Backup History",
           "Keep Current History",
@@ -71574,7 +71574,7 @@
     "Your browser login session expired.": [
       {
         "file": "console/web/src/App.tsx",
-        "line": 1078,
+        "line": 1079,
         "nearby": [
           "Hide password sign-in",
           "Sign in with password instead",
