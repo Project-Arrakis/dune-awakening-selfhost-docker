@@ -460,7 +460,8 @@ The picture carries no overlays; two layers draw them over it:
   the database holds hazard markers. The outlines are worked out in the browser
   the first time a kind is switched on, a few milliseconds at a time so the page
   keeps answering, and then kept until the page is reloaded. Each kind appears
-  when it is ready, so quicksand, the largest set, comes last.
+  when it is ready, in the order they are drawn, so quicksand, which lies on top,
+  comes last.
 
 **How it was made.** The game ships no such picture. It is rendered from the
 map's own mesh diorama, with the sand from the landscape's heights, each

@@ -77,15 +77,16 @@ describe("outlineOf", () => {
     // Large enough to take many steps, as the large radiation areas do.
     const circles = [[0, 0, 60000], [90000, 20000, 40000]];
     const first = outlineSteps(circles, []), second = outlineSteps(SHAPES.circles, SHAPES.boxes, { cell: 250, tolerance: 100 });
-    let steps = 0;
+    const pauses = [0, 0];
     let a = first.next(), b = second.next();
     // Turn and turn about: neither may lean on anything the other changes.
     while (!a.done || !b.done) {
-      steps += 1;
-      if (!a.done) a = first.next();
-      if (!b.done) b = second.next();
+      if (!a.done) { pauses[0] += 1; a = first.next(); }
+      if (!b.done) { pauses[1] += 1; b = second.next(); }
     }
-    expect(steps).toBeGreaterThan(20);
+    // Every pause: after each row of samples, each stretch of the trace, the trace and each ring. One that goes
+    // missing makes a longer step and a smaller count. Set the numbers again when the grid or the pauses change.
+    expect(pauses).toEqual([52, 30]);
     expect(a.value).toEqual(outlineOf(circles, []));
     expect(b.value).toEqual(SHAPES_EDGE);
   });

@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import haggaBasin from "./hazards/hagga-basin.json";
+import { outlineOf } from "./hazardOutline";
 
 const areas = haggaBasin.hazards;
 
@@ -19,3 +20,9 @@ it("keeps the game's order of each area's circles, and the one it lists twice", 
   expect(repeats).toEqual([[35, 7]]);
   expect(fingerprint(JSON.stringify(areas.map((area) => [area.circles, area.boxes])))).toBe("5b45fad2");
 });
+
+// The page leaves out an area it cannot work out, and only says so in the browser's console: every shipped one must work out.
+it("has an outline for every shipped area", () => {
+  const without = areas.flatMap((area, index) => (outlineOf(area.circles, area.boxes).length ? [] : [index]));
+  expect(without).toEqual([]);
+}, 30_000);
