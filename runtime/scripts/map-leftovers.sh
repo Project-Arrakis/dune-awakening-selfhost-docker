@@ -158,7 +158,7 @@ copies_mark_sql() {
 }
 
 counted_sql() {
-  local kind="'other things'" parts=()
+  local kind parts=()
   local players="select unnest(array[player_pawn_id, player_controller_id, player_state_id]) from dune.encrypted_player_state"
   if has_all resourcefield_state.map resourcefield_state.dimension_index; then
     parts+=("select 1 as part, 'spice and flour sand fields' as kind, map, dimension_index as copy, count(*) as n
@@ -208,7 +208,7 @@ snapshot_sql() {
   fi
   cat <<SQL
 with $(copies_cte),
-counted as ($(counted_sql)),
+counted(part, kind, map, copy, n) as ($(counted_sql)),
 judged as (
   select counted.*, $(map_key_sql counted.map) as map_key,
     case

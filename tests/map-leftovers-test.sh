@@ -277,7 +277,7 @@ for transport in tcp exec; do
     echo "=== What dune db leftovers --apply --yes says (throw-away database)"
     cat "$state/out"
   fi
-  db "drop database if exists restored;" postgres
+  db "drop database if exists restored with (force);" postgres 2>/dev/null
   db "create database restored;" postgres
   "$real_docker" cp "$(find "$work/runtime/backups" -name '*.backup')" "$container:/tmp/restore.backup" >/dev/null
   "$real_docker" exec "$container" pg_restore -U postgres -d restored --exit-on-error /tmp/restore.backup
