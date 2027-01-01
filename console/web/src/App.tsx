@@ -693,10 +693,11 @@ export function App() {
   }
 
   async function login() {
-    const result = await post<{ authenticated: boolean; csrfToken: string; serverActivity?: boolean; config?: { ports?: Partial<ServerPorts>; port?: number } }>("/api/auth/login", { password });
+    const result = await post<{ authenticated: boolean; csrfToken: string; serverActivity?: boolean; config?: { ports?: Partial<ServerPorts>; port?: number; kynesMap?: boolean } }>("/api/auth/login", { password });
     if (result.config) {
       setServerPorts(result.config.ports);
       setAdminPort(result.config.port);
+      setKynesMapEnabled(result.config.kynesMap);
     }
     setCsrfToken(result.csrfToken);
     setServerActivityEnabled(result.serverActivity === true);
