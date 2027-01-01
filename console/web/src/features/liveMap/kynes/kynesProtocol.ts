@@ -1,4 +1,5 @@
 import type { LiveMapMarker } from "../../../api/liveMap";
+import { friendlyMarkerName } from "../liveMapNames";
 
 // The messages between this page and the Kynes map it shows in a frame (docs/embedding.md, "Messages", in the Kynes
 // repository). Pure functions: what may be sent is built here, and what arrives is checked here.
@@ -65,6 +66,9 @@ export function layerOf(row: LiveMapMarker): KynesLayerId | null {
 
 export function markerName(row: LiveMapMarker) {
   const raw = String(row.name || row.id);
+  // A name a person chose is shown as it is: it is how the admin knows who or what is moved.
+  if (row.type === "player" || row.type === "base") return raw;
+  if (row.type === "vehicle") return friendlyMarkerName(row);
   return raw.replace(/^\/Game\/.*\//, "").replace(/^BP_/, "").replace(/_C$/, "").replaceAll("_", " ");
 }
 
@@ -81,6 +85,9 @@ const inside = (row: LiveMapMarker, bounds: Bounds) => {
   const x = Number(row.x), y = Number(row.y);
   return Number.isFinite(x) && Number.isFinite(y) && x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY;
 };
+
+// The address that opens the map on that map and copy (its own page links), or on its default.
+export const kynesAddress = (view: KynesView | null) => (view ? `${KYNES_URL}#map=${encodeURIComponent(view.map)}${view.partition ? `-${view.partition}` : ""}` : KYNES_URL);
 
 // The rows of the copy shown that the map can draw. One point outside the map's bounds would refuse the whole message.
 export function rowsOfCopy(rows: LiveMapMarker[], actorMap: string, partition: number, bounds: Bounds) {
@@ -109,5 +116,5 @@ export function buildLayers(rows: LiveMapMarker[]): { layers: KynesLayer[]; left
 
 export function matchesSearch(row: LiveMapMarker, search: string) {
   const wanted = search.trim().toLowerCase();
-  return Boolean(wanted) && [markerName(row), row.owner_name, row.type, row.sector, row.id].some((value) => String(value ?? "").toLowerCase().includes(wanted));
+  return Boolean(wanted) && [markerName(row), row.name, row.owner_name, row.type, row.sector, row.id].some((value) => String(value ?? "").toLowerCase().includes(wanted));
 }

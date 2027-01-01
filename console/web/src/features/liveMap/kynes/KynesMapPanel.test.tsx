@@ -293,6 +293,8 @@ it("finds a marker by its owner and shows it on the map", async () => {
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "tabr" } });
   fireEvent.click(screen.getByText(/Sietch Tabr/));
   expect(screen.getByLabelText("Selected marker")).toHaveTextContent("Owner: Stilgar");
+  // The list lies over the map, so it goes once something was chosen.
+  expect(screen.queryByLabelText("Search results")).toBeNull();
   expect(sent.at(-1)).toEqual({ kynes: 1, type: "focus", layer: "bases", id: "4" });
 });
 
