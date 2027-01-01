@@ -64,12 +64,15 @@ case "$1" in
       *.Id*) cat "$MOCK_ID" ;;
       *Config.Env*) cat "$MOCK_ID.env" 2>/dev/null ;;
       "inspect dune-kynes-map --format {{.Config.Image}}") echo "registry.example/kynes-before@sha256:${"cd".repeat(32)}" ;;
+      *State.Running*) cat "$MOCK_ID.state" 2>/dev/null || echo "true false" ;;
       *State.Status*) echo "State: running, image registry.example/kynes" ;;
       *IPAddress*) echo 172.30.0.2 ;;
       *) if [ -e "$MOCK_ID.sick" ]; then echo starting; else echo "\${MOCK_HEALTH:-healthy}"; fi ;;
     esac ;;
   compose)
     [ -n "\${MOCK_RECREATED-1}" ] && echo new >"$MOCK_ID"
+    [ -n "\${MOCK_RECREATED-1}" ] && rm -f "$MOCK_ID.state"
+    [ -n "\${MOCK_GONE:-}" ] && : >"$MOCK_ID"
     rm -f "$MOCK_ID.sick" "$MOCK_ID.env"
     case "$*" in *map-feed.yml*)
       echo "KYNES_FEED_URL=$DUNE_KYNES_FEED_URL" >"$MOCK_ID.env"
@@ -80,7 +83,7 @@ case "$1" in
   pull) exit "\${MOCK_PULL:-0}" ;;
   ps) echo dune-kynes-map ;;
   # With a Console to ask, what the script runs in the container is run for real.
-  exec) [ -n "\${KYNES_CONSOLE_URL:-}" ] || exit "\${MOCK_REACH:-0}"; shift 2; exec "$@" ;;
+  exec) [ -z "\${MOCK_DIES:-}" ] || { echo "$MOCK_DIES" >"$MOCK_ID.state"; exit 1; }; [ -n "\${KYNES_CONSOLE_URL:-}" ] || exit "\${MOCK_REACH:-0}"; shift 2; exec "$@" ;;
 esac
 `);
   writeFileSync(join(dir, "id"), "old\n");
@@ -206,6 +209,35 @@ test("a Console that cannot be reached for a moment does not cost a map that ran
   assert.match(first.calls(), / rm -f dune-kynes-map/);
 });
 
+test("a container from before that does not run is no map to keep", { skip: !posix }, (t) => {
+  for (const state of ["false false", "true true"]) { // stopped, and one that Docker starts again and again
+    const s = sandbox(t, { env: good });
+    writeFileSync(join(s.dir, "id.state"), `${state}\n`);
+    const result = s.run("enable", { MOCK_REACH: "2" });
+    assert.notEqual(result.status, 0);
+    assert.doesNotMatch(result.stdout + result.stderr, /The map that runs now|left running/, state);
+    assert.match(result.stdout, /The container from before, which does not run: registry\.example\/kynes-before@sha256:/);
+    assert.match(result.stderr, /could not reach the Console[^]*The new container was removed\. No map runs now\. Put back/, state);
+  }
+});
+
+test("a new container that stops while it asks the Console is not called running", { skip: !posix }, (t) => {
+  for (const state of ["false false", "true true"]) {
+    const s = sandbox(t, { env: good });
+    const result = s.run("enable", { MOCK_DIES: state });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /The map stopped after its start[^]*The new container was removed\. No map runs now\. Put back/, state);
+    assert.doesNotMatch(result.stderr, /left running|did not answer/, state);
+    assert.match(s.calls(), /docker logs --tail 20 dune-kynes-map/);
+  }
+});
+
+test("a start that leaves no container at all says what to put back", { skip: !posix }, (t) => {
+  const result = sandbox(t, { env: good }).run("enable", { MOCK_UP: "1", MOCK_GONE: "1" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /could not be started\. No map runs now\. Put back what was changed in \.env/);
+});
+
 test("an image that is not here and cannot be pulled changes nothing", { skip: !posix }, (t) => {
   for (const env of [good, `${good}DUNE_KYNES_FEED_URL=http://172.17.0.1:18088\n`]) {
     const s = sandbox(t, { env, feedToken: FEED_TOKEN });
@@ -228,7 +260,7 @@ test("a folder in the place of the key or the token is named, before anything is
     mkdirSync(join(s.dir, "runtime/secrets", name));
     const result = s.run("enable");
     assert.notEqual(result.status, 0, name);
-    assert.match(result.stderr, new RegExp(`${name} is a folder[^\\n]*rmdir`));
+    assert.match(result.stderr, new RegExp(`${name} is a folder[^\\n]*sudo rmdir`));
     assert.doesNotMatch(s.calls(), /compose|docker pull/);
   }
 });
