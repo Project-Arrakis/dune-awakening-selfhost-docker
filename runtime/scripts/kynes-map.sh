@@ -64,6 +64,11 @@ container_id() {
   docker inspect "$CONTAINER" --format '{{.Id}}' 2>/dev/null || true
 }
 
+# Docker makes a folder in the place of a file that is missing when it mounts it.
+refuse_folder() {
+  [ ! -d "$1" ] || fail "$1 is a folder, not a file: Docker may have made it. Remove it with rmdir, then save the file."
+}
+
 # The container enable found, if any.
 PREVIOUS_ID=""
 
@@ -71,16 +76,25 @@ PREVIOUS_ID=""
 # a container this run made is removed: one that was there before may still work. The
 # network stays, so the next try gets an address of the same range.
 give_up() {
-  local id
+  local id next="No map runs now."
   id="$(container_id)"
   if [ -n "$id" ] && [ "$id" != "$PREVIOUS_ID" ]; then
     docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-    fail "$1 The new container was removed."
+    [ -z "$PREVIOUS_ID" ] || next="$next Put back what was changed in .env, or in the key file, and run enable again; until then the Console's own map still works."
+    fail "$1 The new container was removed. $next"
   fi
   [ -z "$id" ] || fail "$1 The container that was there before was left as it is."
-  fail "$1"
+  fail "$1 $next"
 }
 
+# For a Console that does not answer: it may only be restarting. A map that ran before is
+# not given up for that; it goes on asking by itself.
+console_away() {
+  [ -n "$PREVIOUS_ID" ] || give_up "$1"
+  fail "$1 The map is left running and goes on asking. If it still shows nothing in a few minutes, put back what was changed in .env and run enable again."
+}
+
+# After the start, because the Console judges the container's own address and key.
 # Asks the Console from inside the container: its health first, which needs no key, then
 # the maps with the map's key. The key is read in the container and never printed.
 check_console() {
@@ -102,10 +116,10 @@ check_console() {
       address="$(docker inspect "$CONTAINER" --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' 2>/dev/null || true)"
       give_up "The Console refused the map's address, ${address:-unknown}: ADMIN_ALLOWED_IPS does not have it."
       ;;
-    2) give_up "The map could not reach the Console. Check ADMIN_BIND_HOST and the host's firewall, or set DUNE_KYNES_CONSOLE_URL." ;;
+    2) console_away "The map could not reach the Console. Check ADMIN_BIND_HOST and the host's firewall, or set DUNE_KYNES_CONSOLE_URL." ;;
     5) give_up "The Console refused the key in $KEY_FILE. It may be revoked or incomplete." ;;
     6) give_up "The key in $KEY_FILE may not read the maps. It needs maps:read and realtime:read." ;;
-    *) give_up "The Console did not answer the map as expected. Check that the Console and its database are running." ;;
+    *) console_away "The Console did not answer the map as expected. Check that the Console and its database are running." ;;
   esac
 }
 
@@ -155,7 +169,8 @@ read_feed_settings() {
   host="${BASH_REMATCH[2],,}"
   port="${BASH_REMATCH[4]}"
   case "$host" in
-    0.*|127.*|localhost|*.localhost) fail "DUNE_KYNES_FEED_URL is a loopback address, where a container finds only itself. Let the feed reader listen on Docker's own address on this host (see \"The feed reader\" in docs/console/kynes-map.md)." ;;
+    0.0.0.0) fail "DUNE_KYNES_FEED_URL needs the address of the feed reader. 0.0.0.0 is where a program listens, not where it is found." ;;
+    127.*|localhost|*.localhost) fail "DUNE_KYNES_FEED_URL is a loopback address, where a container finds only itself. Let the feed reader listen on Docker's own address on this host (see \"The feed reader\" in docs/console/kynes-map.md)." ;;
   esac
   # A last part that starts with a digit is never a name: such an address must be a whole IPv4 one.
   if [[ "${host##*.}" =~ ^[0-9] ]]; then
@@ -175,6 +190,7 @@ read_feed_settings() {
       *[0-9]*) [[ " $addresses " == *" $host "* ]] || echo "Warning: DUNE_KYNES_FEED_URL is not an address of this host, and http sends the token unencrypted: anyone on the way can read it. Use https for a feed reader on another computer." >&2 ;;
     esac
   fi
+  refuse_folder "$FEED_TOKEN_FILE"
   [ ! -L "$FEED_TOKEN_FILE" ] || fail "$FEED_TOKEN_FILE must be a file, not a link to one."
   { [ -f "$FEED_TOKEN_FILE" ] && [ -s "$FEED_TOKEN_FILE" ]; } || fail "$FEED_TOKEN_FILE is missing or empty. Save the feed reader's token there, or clear DUNE_KYNES_FEED_URL."
   [ "$(stat -c '%u' "$FEED_TOKEN_FILE")" = "$owner" ] || fail "$FEED_TOKEN_FILE must have the same owner as $KEY_FILE (user $owner): the map runs as that user."
@@ -257,11 +273,12 @@ start_map() {
 }
 
 enable_map() {
-  local owner secrets_owner id
+  local owner secrets_owner image id
   DUNE_KYNES_IMAGE="$(env_value DUNE_KYNES_IMAGE)"
   DUNE_KYNES_IMAGE_SHA256="$(env_value DUNE_KYNES_IMAGE_SHA256)"
   [[ "$DUNE_KYNES_IMAGE" =~ ^[a-z0-9][a-z0-9._:/-]*$ ]] || fail "DUNE_KYNES_IMAGE in .env must be the image's name, without a digest."
   [[ "$DUNE_KYNES_IMAGE_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail "DUNE_KYNES_IMAGE_SHA256 in .env must be the 64 hex digits of the image's sha256 digest. A tag is not accepted."
+  refuse_folder "$KEY_FILE"
   [ -s "$KEY_FILE" ] || fail "$KEY_FILE is missing or empty. Create a Console API key with maps:read and realtime:read and save it there."
   owner="$(stat -c '%u' "$KEY_FILE")"
   [[ "$owner" =~ ^[1-9][0-9]*$ ]] || fail "$KEY_FILE must belong to a user other than root: the map runs as its owner."
@@ -281,7 +298,13 @@ enable_map() {
   # A link that leads nowhere counts as one, so that check_places can say what is wrong with it.
   { [ ! -e "$DATA_DIR/places.json" ] && [ ! -L "$DATA_DIR/places.json" ]; } || DUNE_KYNES_PLACES="/data/places.json"
   export DUNE_KYNES_IMAGE DUNE_KYNES_IMAGE_SHA256 DUNE_KYNES_USER DUNE_KYNES_CONSOLE_ADDRESS DUNE_KYNES_PLACES
+  # Before anything is replaced. An image that is here is used as it is: it may have been
+  # loaded from a file, and its digest says that it is the right one.
+  image="$DUNE_KYNES_IMAGE@sha256:$DUNE_KYNES_IMAGE_SHA256"
+  docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image" \
+    || fail "The image could not be pulled. Check DUNE_KYNES_IMAGE and DUNE_KYNES_IMAGE_SHA256 in .env and the sign-in to its registry. Nothing was changed."
   PREVIOUS_ID="$(container_id)"
+  [ -z "$PREVIOUS_ID" ] || echo "The map that runs now: $(docker inspect "$CONTAINER" --format '{{.Config.Image}}' 2>/dev/null || true)"
   if [ -n "$DUNE_KYNES_FEED_URL" ]; then
     export DUNE_KYNES_FEED_URL
     if ! start_map -f "$COMPOSE_FILE" -f "$FEED_COMPOSE_FILE"; then
@@ -289,9 +312,10 @@ enable_map() {
       # The old container was not replaced: it is left as it is.
       if [ -n "$id" ] && [ "$id" = "$PREVIOUS_ID" ]; then give_up "$START_PROBLEM"; fi
       # The reader is optional: whatever is wrong with it must not cost the map.
-      echo "Warning: the map did not start with the feed reader; what it said is above. It is started without it. Check DUNE_KYNES_FEED_URL and $FEED_TOKEN_FILE, then run enable again." >&2
+      echo "The map did not start. Trying once without the feed reader." >&2
       DUNE_KYNES_FEED_URL=""
       start_map -f "$COMPOSE_FILE" || give_up "$START_PROBLEM"
+      echo "Warning: the map did not start with the feed reader, and runs without it. What it said is above. Check DUNE_KYNES_FEED_URL and $FEED_TOKEN_FILE, then run enable again." >&2
     fi
   else
     start_map -f "$COMPOSE_FILE" || give_up "$START_PROBLEM"

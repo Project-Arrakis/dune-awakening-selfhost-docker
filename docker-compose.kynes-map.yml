@@ -41,14 +41,7 @@ services:
       - ./console/web/public/images/maps:/assets:ro,z
       # The folder, not the file: a file mounted by itself would not change when it is replaced.
       - ./runtime/generated/kynes-map:/data:ro,z
-      # The long form, because Docker makes a folder in the place of a missing file otherwise.
-      - type: bind
-        source: ./runtime/secrets/kynes-map-api-key.txt
-        target: /run/secrets/kynes_api_key
-        read_only: true
-        bind:
-          create_host_path: false
-          selinux: z
+      - ./runtime/secrets/kynes-map-api-key.txt:/run/secrets/kynes_api_key:ro,z
     read_only: true
     tmpfs:
       - /tmp

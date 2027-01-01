@@ -71,6 +71,10 @@ The container reaches the Console over its own Docker network, at the address th
 `enable` also stops when `ADMIN_ALLOWED_IPS` does not have the container's address (it names the address to add) or a host firewall drops it. Both are protections, so open
 them for the map's network only, never for everyone.
 
+`enable` pulls the image before it replaces anything, and prints the image of the map that runs until then. When the new container does not
+work it is removed and no map runs: put back what was changed in `.env` and run `enable` again. Until then the Console's own map still
+works. When only the Console does not answer, for example because it restarts, a map that ran before is left running.
+
 ## Hazard areas and more places (optional)
 
 The Console's list of places does not carry the quicksand, drumsand and radiation areas, so the map draws them from a file of yours. Make
@@ -136,7 +140,8 @@ map works, and those layers stay empty.
    listens on a private address of this host works as well. One on loopback (`127.0.0.1`) does not: in a container that is the container.
 2. Save the reader's token, one line, as `runtime/secrets/kynes-map-feed-token.txt`, mode `0600`, with the same owner as the map's key. The
    token is accepted only as a file, never in `.env`.
-3. In `.env`, `DUNE_KYNES_FEED_URL=http://172.17.0.1:18088` with your address and port.
+3. In `.env`, `DUNE_KYNES_FEED_URL=http://172.17.0.1:18088` with your address and port. With `http` it must be a private IPv4 address: every
+   host name is refused, `localhost` and names such as `feed.internal` included. With `https` a name works too. IPv6 is not supported here.
 4. `runtime/scripts/kynes-map.sh enable`. It refuses an address the map could not use and a token file it cannot take, before it touches the
    map that runs. When the map runs, `enable` says whether it is connected to the reader, and why if it is not. The map keeps trying, so
    nothing needs to be repeated once the reader is back. If the map does not start with the reader at all, `enable` starts it without, and
@@ -148,8 +153,8 @@ map works, and those layers stay empty.
 On a server with two or more sietches of one map, the reader must name the sietch of each thing. What it does not name is shown on none of
 them, and the map says so.
 
-The map reads the token once, when it starts. To change it, for one if it may have been seen: change it at the reader, save the new one in
-the file, and run `enable` again. To stop using the reader, clear `DUNE_KYNES_FEED_URL`, run `enable` again and delete the token file.
+The map reads the token once, when it starts. To change it, for example because someone may have seen it: change it at the reader, save
+the new one in the file, and run `enable` again. To stop using the reader, clear `DUNE_KYNES_FEED_URL`, run `enable` again and delete the token file.
 
 ### Who can reach the reader
 
