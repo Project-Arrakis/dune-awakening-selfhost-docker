@@ -80,6 +80,7 @@ CONTROL_PATHS=(
 )
 
 KYNES_KEY="runtime/secrets/kynes-map-api-key.txt"
+KYNES_FEED_TOKEN="runtime/secrets/kynes-map-feed-token.txt"
 path_list="$(printf '%s\n' "${CONTROL_PATHS[@]}")"
 
 docker run --rm \
@@ -89,6 +90,7 @@ docker run --rm \
   -e "TARGET_GID=$TARGET_GID" \
   -e "CONTROL_PATHS=$path_list" \
   -e "KYNES_KEY=$KYNES_KEY" \
+  -e "KYNES_FEED_TOKEN=$KYNES_FEED_TOKEN" \
   -v "$HOST_ROOT:/repo" \
   -w /repo \
   "$IMAGE" -lc '
@@ -97,10 +99,10 @@ docker run --rm \
     chown "$TARGET_UID:$TARGET_GID" runtime
     chmod u+rwx runtime
     # The Kynes map runs as the owner of its key and never as root. In a repair to
-    # root that one file keeps the owner and mode it was given (docs/console/kynes-map.md).
-    # A link in its place is no such file.
+    # root its key and the token of its feed reader keep the owner and mode they were
+    # given (docs/console/kynes-map.md). A link in their place is no such file.
     keep=()
-    [ "$TARGET_UID" != 0 ] || keep=(! \( -path "$KYNES_KEY" -type f \))
+    [ "$TARGET_UID" != 0 ] || keep=(! \( \( -path "$KYNES_KEY" -o -path "$KYNES_FEED_TOKEN" \) -type f \))
     while IFS= read -r path; do
       [ -n "$path" ] || continue
       [ -e "$path" ] || continue
@@ -167,7 +169,7 @@ docker run --rm \
 # that would otherwise make the repair appear to succeed against the wrong tree.
 ownership_mismatch=""
 keep=()
-[ "$TARGET_UID" != 0 ] || keep=(! \( -path "$KYNES_KEY" -type f \))
+[ "$TARGET_UID" != 0 ] || keep=(! \( \( -path "$KYNES_KEY" -o -path "$KYNES_FEED_TOKEN" \) -type f \))
 if [ "$(stat -c '%u:%g' runtime)" != "${TARGET_UID}:${TARGET_GID}" ]; then
   ownership_mismatch="runtime"
 fi

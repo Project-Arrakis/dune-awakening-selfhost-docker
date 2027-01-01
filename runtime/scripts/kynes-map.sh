@@ -5,6 +5,8 @@ cd "$(dirname "$0")/../.."
 
 COMPOSE_FILE="docker-compose.kynes-map.yml"
 KEY_FILE="runtime/secrets/kynes-map-api-key.txt"
+FEED_COMPOSE_FILE="docker-compose.kynes-map-feed.yml"
+FEED_TOKEN_FILE="runtime/secrets/kynes-map-feed-token.txt"
 DATA_DIR="runtime/generated/kynes-map"
 CONTAINER="dune-kynes-map"
 PROJECT="dune-kynes-map"
@@ -18,7 +20,9 @@ Usage:
 
 Needs DUNE_KYNES_IMAGE and DUNE_KYNES_IMAGE_SHA256 in .env and a Console API key in
 runtime/secrets/kynes-map-api-key.txt. The Live Map shows the map when
-DUNE_KYNES_MAP=1 is set as well. See docs/console/kynes-map.md.
+DUNE_KYNES_MAP=1 is set as well. A feed reader is optional: DUNE_KYNES_FEED_URL in
+.env and its token in runtime/secrets/kynes-map-feed-token.txt.
+See docs/console/kynes-map.md.
 EOF2
 }
 
@@ -130,8 +134,66 @@ check_places() {
   echo "Warning: the map cannot use $DATA_DIR/places.json: $why. The map runs without the hazard areas and places of this file." >&2
 }
 
+# The optional feed reader: its address from .env, its token only from a file. Sets
+# DUNE_KYNES_FEED_URL, empty without one. A value that is refused is not repeated, because
+# an address can carry a password.
+read_feed_settings() {
+  local owner="$1" host
+  DUNE_KYNES_FEED_URL="$(env_value DUNE_KYNES_FEED_URL)"
+  [ -n "$DUNE_KYNES_FEED_URL" ] || return 0
+  [[ "$DUNE_KYNES_FEED_URL" =~ ^(https?)://([A-Za-z0-9.-]+)(:[0-9]{1,5})?/?$ ]] \
+    || fail "DUNE_KYNES_FEED_URL must be an address such as http://172.17.0.1:18088, without a user name, a path or anything after it."
+  host="${BASH_REMATCH[2]}"
+  case "$host" in
+    127.*|localhost|*.localhost) fail "DUNE_KYNES_FEED_URL is a loopback address, where a container finds only itself. Let the feed reader listen on Docker's own address on this host (see \"The feed reader\" in docs/console/kynes-map.md)." ;;
+  esac
+  if [ "${BASH_REMATCH[1]}" = http ] && ! [[ "$host" =~ ^(10\.[0-9]+|192\.168|172\.(1[6-9]|2[0-9]|3[01]))\.[0-9]+\.[0-9]+$ ]]; then
+    fail "DUNE_KYNES_FEED_URL must be a private IPv4 address with http, because the token travels in it. Anything else needs https."
+  fi
+  DUNE_KYNES_FEED_URL="${DUNE_KYNES_FEED_URL%/}"
+  [ -f "$FEED_TOKEN_FILE" ] && [ -s "$FEED_TOKEN_FILE" ] || fail "$FEED_TOKEN_FILE is missing or empty. Save the feed reader's token there, or clear DUNE_KYNES_FEED_URL."
+  [ "$(stat -c '%u' "$FEED_TOKEN_FILE")" = "$owner" ] || fail "$FEED_TOKEN_FILE must have the same owner as $KEY_FILE (user $owner): the map runs as that user."
+  # One line, as the map takes it. Only looked at when this user may read it.
+  if [ -r "$FEED_TOKEN_FILE" ]; then
+    { [ "$(grep -c '' "$FEED_TOKEN_FILE")" -eq 1 ] && tr -d '\r' < "$FEED_TOKEN_FILE" | LC_ALL=C grep -Eqx '[A-Za-z0-9._~+/=-]{16,256}'; } \
+      || fail "$FEED_TOKEN_FILE must hold the token alone: one line of 16 to 256 letters, digits and . _ ~ + / = -"
+  fi
+}
+
+# Asks the feed reader from inside the container, with the token, and hangs up once it has
+# answered. The token is read in the container and never printed. The map runs without the
+# reader and keeps trying to reach it, so this stops nothing.
+check_feed() {
+  local rc=0 why
+  [ -n "$DUNE_KYNES_FEED_URL" ] || return 0
+  docker exec "$CONTAINER" node -e '
+    const end = new AbortController();
+    setTimeout(() => process.exit(2), 5000).unref();
+    (async () => {
+      const token = require("node:fs").readFileSync(process.env.KYNES_FEED_TOKEN_FILE, "utf8").trim();
+      let answer;
+      try {
+        answer = await fetch(process.env.KYNES_FEED_URL.replace(/\/+$/, "") + "/feed/v1/stream?split=partition", { headers: { authorization: "Bearer " + token }, redirect: "manual", signal: end.signal });
+      } catch (error) { process.exit(/CERT|SIGNATURE|SELF_SIGNED|ISSUER/.test(String(error?.cause?.code)) ? 7 : 2); }
+      const stream = String(answer.headers.get("content-type")).startsWith("text/event-stream");
+      end.abort();
+      process.exit(answer.status === 200 ? (stream ? 0 : 6) : ({ 401: 3, 503: 4, 429: 5 }[answer.status] ?? 6));
+    })().catch(() => process.exit(6));
+  ' || rc=$?
+  case "$rc" in
+    0) echo "The feed reader answers."; return 0 ;;
+    2) why="the feed reader could not be reached. Check that it runs, that it listens on the address in DUNE_KYNES_FEED_URL, and that the host's firewall lets the map's network reach it" ;;
+    3) why="the feed reader refused the token in $FEED_TOKEN_FILE" ;;
+    4) why="the feed reader answers, but it has no fresh data yet. The layers come by themselves once it has" ;;
+    5) why="the feed reader already serves as many readers as it takes" ;;
+    7) why="the certificate of the feed reader is not trusted. A certificate of your own is not supported here yet" ;;
+    *) why="what answers at DUNE_KYNES_FEED_URL is not a feed reader" ;;
+  esac
+  echo "Warning: the map does not show what the feed reader knows: $why." >&2
+}
+
 enable_map() {
-  local owner secrets_owner
+  local owner secrets_owner files
   DUNE_KYNES_IMAGE="$(env_value DUNE_KYNES_IMAGE)"
   DUNE_KYNES_IMAGE_SHA256="$(env_value DUNE_KYNES_IMAGE_SHA256)"
   [[ "$DUNE_KYNES_IMAGE" =~ ^[a-z0-9][a-z0-9._:/-]*$ ]] || fail "DUNE_KYNES_IMAGE in .env must be the image's name, without a digest."
@@ -145,6 +207,7 @@ enable_map() {
   if [ "$secrets_owner" != 0 ] && [ "$owner" != "$secrets_owner" ]; then
     fail "$KEY_FILE must belong to the owner of runtime/secrets (user $secrets_owner), or the system backup cannot read it."
   fi
+  read_feed_settings "$owner"
   resolve_console_address
   DUNE_KYNES_USER="$owner:$owner"
   # Made here: Docker would make a missing folder as root. The map is told of a places
@@ -154,15 +217,21 @@ enable_map() {
   # A link that leads nowhere counts as one, so that check_places can say what is wrong with it.
   { [ ! -e "$DATA_DIR/places.json" ] && [ ! -L "$DATA_DIR/places.json" ]; } || DUNE_KYNES_PLACES="/data/places.json"
   export DUNE_KYNES_IMAGE DUNE_KYNES_IMAGE_SHA256 DUNE_KYNES_USER DUNE_KYNES_CONSOLE_ADDRESS DUNE_KYNES_PLACES
+  files=(-f "$COMPOSE_FILE")
+  if [ -n "$DUNE_KYNES_FEED_URL" ]; then
+    export DUNE_KYNES_FEED_URL
+    files+=(-f "$FEED_COMPOSE_FILE")
+  fi
   PREVIOUS_ID="$(container_id)"
   # -p, because a COMPOSE_PROJECT_NAME in .env would win over the name in the file.
-  docker compose -p "$PROJECT" -f "$COMPOSE_FILE" up -d --force-recreate || give_up "The map could not be started."
+  docker compose -p "$PROJECT" "${files[@]}" up -d --force-recreate || give_up "The map could not be started."
   if ! wait_for_map; then
     docker logs --tail 20 "$CONTAINER" >&2 || true
     give_up "The map did not become healthy in time."
   fi
   check_console
   check_places
+  check_feed
   status_map
 }
 
