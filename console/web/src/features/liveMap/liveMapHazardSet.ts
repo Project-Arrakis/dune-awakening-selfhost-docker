@@ -1,11 +1,17 @@
 import type { LiveMapConfig } from "../../api/liveMap";
 import haggaBasin from "./hazards/hagga-basin.json";
+import { outlineSteps } from "./hazardOutline";
 
 export type HazardKind = "quicksand" | "drumsand" | "radiation-low" | "radiation-high";
 type HazardArea = { kind: string; circles: number[][]; boxes: number[][] };
 
+/** The game lists some areas twice, with the same shapes: one area. */
+function distinct(areas: HazardArea[]): HazardArea[] {
+  return [...new Map(areas.map((area) => [JSON.stringify([area.kind, area.circles, area.boxes]), area])).values()];
+}
+
 /** Hazard areas as the game's own map draws them, by map key. */
-const HAZARD_SETS: Record<string, HazardArea[]> = { HaggaBasin: haggaBasin.hazards };
+const HAZARD_SETS: Record<string, HazardArea[]> = { HaggaBasin: distinct(haggaBasin.hazards) };
 
 /** The Hazard Zones sub-type (a dune.markers marker_type) each kind is toggled with. */
 export const HAZARD_SUBTYPE: Record<HazardKind, string> = {
@@ -17,12 +23,6 @@ export const HAZARD_SUBTYPE: Record<HazardKind, string> = {
 
 /** Bottom to top: the large radiation areas first, quicksand last. */
 export const HAZARD_KINDS: HazardKind[] = ["radiation-low", "radiation-high", "drumsand", "quicksand"];
-
-export type HazardShape =
-  // An ellipse only where a map's pixels are not square in world units.
-  | { type: "circle"; cx: number; cy: number; rx: number; ry: number }
-  // A box as its four corners: drawn with no transform, so the stripe pattern stays level.
-  | { type: "box"; points: [number, number][]; cx: number; cy: number };
 
 /** Areas per Hazard Zones sub-type, for the legend: on a map with areas they are what is drawn, not the markers. */
 export function hazardAreaCounts(mapKey: string | undefined): Record<string, number> {
@@ -44,28 +44,66 @@ export function hasLiveMapHazards(mapKey: string | undefined): boolean {
   return Boolean(mapKey && HAZARD_SETS[mapKey]);
 }
 
-/** Each kind's shapes in map pixels. A kind is drawn as the union of its shapes. */
-export function hazardShapesFor(config: LiveMapConfig): Record<HazardKind, HazardShape[]> {
-  const shapes: Record<HazardKind, HazardShape[]> = { quicksand: [], drumsand: [], "radiation-low": [], "radiation-high": [] };
-  const areas = HAZARD_SETS[config.key];
-  if (!areas) return shapes;
-  const sx = config.width / (config.maxX - config.minX);
-  const sy = config.height / (config.maxY - config.minY);
-  const px = (x: number) => (x - config.minX) * sx;
-  const py = (y: number) => (config.flipY ? config.maxY - y : y - config.minY) * sy;
-  for (const area of areas) {
-    const list = shapes[area.kind as HazardKind];
-    if (!list) continue;
-    for (const [x, y, r] of area.circles) list.push({ type: "circle", cx: px(x), cy: py(y), rx: r * sx, ry: r * sy });
-    // Yaw turns a box's own X toward world +Y.
-    for (const [x, y, w, h, yaw] of area.boxes) {
-      const a = (yaw * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
-      const points = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([u, v]): [number, number] => {
-        const lx = (u * w) / 2, ly = (v * h) / 2;
-        return [px(x + lx * cos - ly * sin), py(y + lx * sin + ly * cos)];
-      });
-      list.push({ type: "box", points, cx: px(x), cy: py(y) });
+const outlines = new Map<string, number[][]>(); // kinds that are finished
+// Kinds that are part done: the areas finished, their rings, and the area in hand.
+const begun = new Map<string, { next: number; rings: number[][]; steps?: ReturnType<typeof outlineSteps> }>();
+
+/** Whether there is nothing left to work out for a kind on a map: it is done, or the map has no areas. */
+export function hazardReady(mapKey: string, kind: HazardKind): boolean {
+  return !hasLiveMapHazards(mapKey) || outlines.has(`${mapKey}/${kind}`);
+}
+
+/**
+ * Works out a kind's outlines on a map, in world units, until about budgetMs have passed: one short step at least, and
+ * on from where it stopped the last time, if need be in the middle of an area. True when the kind is finished.
+ * Finished kinds are kept: they never change.
+ */
+export function workOutHazards(mapKey: string, kind: HazardKind, budgetMs = Infinity): boolean {
+  const id = `${mapKey}/${kind}`;
+  if (outlines.has(id)) return true;
+  const areas = (HAZARD_SETS[mapKey] || []).filter((area) => area.kind === kind);
+  const work = begun.get(id) || { next: 0, rings: [] };
+  const end = performance.now() + budgetMs;
+  while (work.next < areas.length) {
+    const area = areas[work.next];
+    work.steps ||= outlineSteps(area.circles, area.boxes);
+    try {
+      const step = work.steps.next();
+      if (step.done) {
+        for (const ring of step.value) work.rings.push(ring);
+        work.steps = undefined;
+        work.next += 1;
+      }
+    } catch (error) {
+      // Left out: one area must not keep the others off the map.
+      console.error("A hazard area could not be drawn.", error);
+      work.steps = undefined;
+      work.next += 1;
+    }
+    if (work.next < areas.length && performance.now() >= end) {
+      begun.set(id, work);
+      return false;
     }
   }
-  return shapes;
+  begun.delete(id);
+  outlines.set(id, work.rings);
+  return true;
+}
+
+/**
+ * A kind's areas as one SVG path in map pixels, to be filled nonzero; empty where the map has none. Works out what is
+ * not worked out yet, all at once: the page asks only for kinds that are ready.
+ */
+export function hazardPathFor(config: LiveMapConfig, kind: HazardKind): string {
+  const sx = config.width / (config.maxX - config.minX);
+  const sy = config.height / (config.maxY - config.minY);
+  const px = (x: number) => ((x - config.minX) * sx).toFixed(2);
+  const py = (y: number) => ((config.flipY ? config.maxY - y : y - config.minY) * sy).toFixed(2);
+  let path = "";
+  workOutHazards(config.key, kind);
+  for (const ring of outlines.get(`${config.key}/${kind}`)!) {
+    for (let i = 0; i < ring.length; i += 2) path += `${i ? "L" : "M"}${px(ring[i])} ${py(ring[i + 1])}`;
+    path += "Z";
+  }
+  return path;
 }

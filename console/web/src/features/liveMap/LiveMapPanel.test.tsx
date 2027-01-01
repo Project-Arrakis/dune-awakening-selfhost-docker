@@ -1036,15 +1036,16 @@ it("draws Hagga Basin's hazards as areas in place of their markers, with the Haz
   expect(container.querySelector("svg.live-map-hazards")).toBeNull();
   const hazardRow = [...container.querySelectorAll(".live-map-layer")].find((row) => row.textContent?.startsWith("Hazard Zones"))!;
   fireEvent.click(hazardRow.querySelector("input[type=checkbox]")!);
-  await waitFor(() => expect(container.querySelector("svg.live-map-hazards")).not.toBeNull());
+  // The kinds appear as their outlines are worked out, quicksand last.
+  await waitFor(() => expect(container.querySelector(".live-map-hazards .hazard-quicksand")).not.toBeNull(), { timeout: 15_000 });
   expect(container.querySelector(".live-map-hazards .hazard-drumsand")).not.toBeNull();
   expect(screen.queryByRole("button", { name: /^Hazard Zones?:/ })).toBeNull();
   // The legend counts and draws the areas, not the one marker.
-  expect(hazardRow.querySelector(".muted")!.textContent).toBe("150");
+  expect(hazardRow.querySelector(".muted")!.textContent).toBe("122");
   fireEvent.click(hazardRow.querySelector("button.live-map-layer-expand")!);
   const subRow = (name: RegExp) => [...container.querySelectorAll(".live-map-layer-sub")].find((row) => name.test(row.textContent || ""))!;
   expect([/Drumsand/, /Quicksand/, /Radiation/].map((name) => [subRow(name).querySelector(".muted")!.textContent, subRow(name).querySelector(".live-map-legend-dot")!.className.match(/hazard-area-\w+/)?.[0]]))
-    .toEqual([["34", "hazard-area-drumsand"], ["113", "hazard-area-quicksand"], ["3", "hazard-area-radiation"]]);
+    .toEqual([["34", "hazard-area-drumsand"], ["85", "hazard-area-quicksand"], ["3", "hazard-area-radiation"]]);
   // A sub-type switches its own kind off.
   const drumRow = subRow(/Drumsand/);
   fireEvent.click(drumRow.querySelector("input[type=checkbox]")!);
