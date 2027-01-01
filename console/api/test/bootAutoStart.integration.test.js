@@ -16,7 +16,8 @@ const LOG_LIMIT = { timeoutMs: FIRST_QUESTION + 15 * SECOND };
 const SETTLE = 2 * SECOND; // a wrong start would have left its note by then
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// `answer` is the shell code of `docker ps`; $asked is the number of the question, from 1.
+// `answer` is the shell code of `docker ps`; $asked is the number of the question, from 1. Other parts of the
+// Console ask now and then too, so tests compare it with "at least".
 // `names` prints the given containers in the format that was asked for.
 // `beforeStart` is shell code at the top of start-all.sh.
 async function bootConsole(answer, { beforeStart = "", ...extraEnv } = {}) {
@@ -113,7 +114,7 @@ test("the Console's automatic start of the Battlegroup (#1890)", { concurrency: 
     t.test("a normal host boot of the shipped container: the Console is named, no main container runs, the Battlegroup is started", () =>
       withConsole("names redblink-dune-docker-console", { DUNE_CONTAINER_REPO_ROOT: "/repo" }, async (c) => {
         assert.ok(await waitForLog(c.logs, /Boot auto-start completed\./, LOG_LIMIT), c.logs());
-        assert.equal(c.questionsBeforeStart(), 1);
+        assert.equal(c.started(), true);
       })),
     t.test("the Battlegroup is stopped by hand between two attempts: the next answer starts nothing", () =>
       withConsole("[ \"$asked\" -gt 1 ] || exit 1\nnames redblink-dune-docker-console", {}, async (c) => {
@@ -126,7 +127,7 @@ test("the Console's automatic start of the Battlegroup (#1890)", { concurrency: 
     t.test("another operation holds the lock at the first try: the second try starts, and the log names the cause once", () =>
       withConsole("names redblink-dune-docker-console", { beforeStart: "[ \"$(wc -l < docker-ps-count | tr -d ' ')\" -gt 1 ] || { echo 'Another battlegroup lifecycle operation is already running.' >&2; exit 75; }" }, async (c) => {
         assert.ok(await waitForLog(c.logs, /Boot auto-start completed\./, { timeoutMs: 40 * SECOND }), c.logs());
-        assert.equal(c.questionsBeforeStart(), 2);
+        assert.ok(c.questionsBeforeStart() >= 2, `started after ${c.questionsBeforeStart()} question(s)`);
         assert.match(c.logs(), /Boot auto-start: another start, stop or update of the Battlegroup is running.*Nothing was started/);
         assert.doesNotMatch(c.logs(), /Another battlegroup lifecycle operation/);
       })),
