@@ -474,14 +474,14 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
         <p className="kynes-map-who" data-no-translate>
           <strong>{markerName(selected)}</strong> <span className="muted">{[markerKind(selected), markerNote(selected), selected.sector].filter(Boolean).join(" · ")}</span> <span className="muted kynes-map-position">{`X ${Math.round(Number(selected.x))}, Y ${Math.round(Number(selected.y))}`}</span>
         </p>
-        {bringing && passengers.length > 0 && running ? <div className="kynes-map-actions">
+        {bringing && passengers.length > 0 && running ? <div key="bring" className="kynes-map-actions">
           <select ref={passengerRef} aria-label="Player to teleport here" value={passenger ? keyOf(passenger) : ""} onChange={(event) => setDestinationPlayer(event.target.value)}>
             <option value="">Choose a player</option>
             {passengers.map((row) => <option key={keyOf(row)} value={keyOf(row)} data-no-translate>{markerName(row)}</option>)}
           </select>
           <button type="button" disabled={busy || !passenger} onClick={() => passenger && void teleport(passenger, { x: Number(selected.x), y: Number(selected.y), z: selectedHeight }, markerName(selected))}>Teleport Here</button>
           <button type="button" onClick={() => { setBringing(false); setDestinationPlayer(""); }}>Cancel</button>
-        </div> : <div className="kynes-map-actions">
+        </div> : <div key="actions" className="kynes-map-actions">
           {selected.type === "base" && <button type="button" onClick={() => onOpenBase(String(selected.id))}>Open in Bases</button>}
           {selected.type === "vehicle" && <button type="button" onClick={() => onOpenVehicle(String(selected.id))}>Open in Vehicles</button>}
           {selected.type === "player" && canPick && <button ref={teleportRef} type="button" disabled={busy} onClick={() => startPick(selected)}>Teleport This Player</button>}
