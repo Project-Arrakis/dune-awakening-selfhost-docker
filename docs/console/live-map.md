@@ -447,14 +447,23 @@ The picture carries no overlays; two layers draw them over it:
   `hagga-regions.json`, which labels vehicles.
 - **Hazard Zones:** the areas the game's own map draws
   (`features/liveMap/hazards/hagga-basin.json`, from
-  `DA_WorldMap_AreasData_Survival_1`): 113 quicksand, 34 drumsand and 3
-  radiation areas, each the union of circles and rotated boxes. Quicksand is
+  `DA_WorldMap_AreasData_Survival_1`): 85 quicksand, 34 drumsand and 3
+  radiation areas (28 more quicksand entries repeat another one), each made of
+  circles and rotated boxes. `hazardOutline.ts` joins an area's shapes as the
+  game's map does: a box rounded outward by 4,000 units, every shape grown by
+  1,000 and the shapes blended where they come near each other. The blend depends on
+  the order of the shapes, so the file keeps the game's order and the one circle
+  the game lists twice. Quicksand is
   striped, drumsand filled with a dotted edge, radiation tinted yellow with a
   dashed edge. They replace the Hazard Zones markers on this map and follow the
   same legend row and sub-types (`Hazard_Quicksand`, `Hazard_Drumsand`,
   `Hazard_Radiation`), off by default. On this map the legend shows each
   sub-type's area style and counts areas, not markers. The row only shows when
-  the database holds hazard markers.
+  the database holds hazard markers. The outlines are worked out in the browser
+  the first time a kind is switched on, a few milliseconds at a time so the page
+  keeps answering, and then kept until the page is reloaded. Each kind appears
+  when it is ready, in the order they are drawn, so quicksand, which lies on top,
+  comes last.
 
 **How it was made.** The game ships no such picture. It is rendered from the
 map's own mesh diorama, with the sand from the landscape's heights, each
