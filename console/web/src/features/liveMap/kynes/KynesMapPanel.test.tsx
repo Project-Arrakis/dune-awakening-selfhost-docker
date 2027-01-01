@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../../api/client";
 import { liveMapApi } from "../../../api/liveMap";
@@ -8,6 +8,10 @@ import { setKynesMapEnabled } from "./kynesSetting";
 vi.mock("../../../api/client", async (original) => ({ ...(await original<typeof import("../../../api/client")>()), api: vi.fn() }));
 vi.mock("../../../api/liveMap", () => ({ liveMapApi: { markers: vi.fn(), teleportPlayer: vi.fn() } }));
 vi.mock("../LiveMapPanel", () => ({ LiveMapPanel: () => <p>today's map</p> }));
+
+// What a screen reader is told stands on the page a second time, unseen: the tests look at what is seen.
+configure({ defaultIgnore: "script, style, .sr-only, .sr-only *" });
+const told = () => document.querySelector(".kynes-map-panel .sr-only")!;
 
 const BOUNDS = { minX: -1000, maxX: 1000, minY: -1000, maxY: 1000 };
 const HAGGA = { key: "HaggaBasin", label: "Hagga Basin", actorMap: "HaggaBasin", teleportBounds: { minX: -500, maxX: 500, minY: -500, maxY: 500 }, ...BOUNDS };
@@ -117,7 +121,7 @@ it("sends the layers again to a frame that loaded again", async () => {
 it("moves an offline player: select, Teleport, pick, confirm", async () => {
   await open();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
-  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.click(screen.getByText("Teleport This Player"));
   expect(sent.at(-1)).toEqual({ kynes: 1, type: "pick", on: true });
   fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 100.4, y: -200.6 });
   await screen.findByText("Respawn Location Saved");
@@ -125,7 +129,8 @@ it("moves an offline player: select, Teleport, pick, confirm", async () => {
     title: "Teleport Chani?",
     details: [
       { label: "Player", value: "Chani", tone: "danger" }, { label: "Status", value: "Offline", tone: "danger" },
-      { label: "Map", value: "Hagga Basin, Sietch Abbir" }, { label: "Location", value: "X 100, Y -201, Z 5000", tone: "accent" }
+      { label: "Map", value: "Hagga Basin, Sietch Abbir" }, { label: "Location", value: "X 100, Y -201, Z 5000", tone: "accent" },
+      { label: "Nearest base", value: "Sietch Tabr, 3 m away" }
     ]
   }));
   expect(liveMapApi.teleportPlayer).toHaveBeenCalledExactlyOnceWith({ playerId: "act-7", x: 100, y: -201, z: 5000, yaw: 0, partitionId: 3, online: false });
@@ -135,7 +140,7 @@ it("moves nobody without the dialog's yes", async () => {
   vi.mocked(props.confirmAction).mockResolvedValue(false);
   await open();
   fromMap({ type: "select", layer: "players-online", id: "8" });
-  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.click(screen.getByText("Teleport This Player"));
   fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 1, y: 1 });
   await waitFor(() => expect(props.confirmAction).toHaveBeenCalledTimes(1));
   await act(async () => { await Promise.resolve(); });
@@ -147,7 +152,7 @@ it("ignores a point nobody asked for, one of another copy, a second one, and one
   const point = { type: "point", map: "HaggaBasin", partition: 3, x: 1, y: 1 };
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   fromMap(point);
-  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.click(screen.getByText("Teleport This Player"));
   fromMap({ ...point, partition: 4 });
   fromMap({ ...point, map: "DeepDesert" });
   expect(props.confirmAction).not.toHaveBeenCalled();
@@ -160,12 +165,12 @@ it("ignores a point nobody asked for, one of another copy, a second one, and one
 it("ends the pick when the map ends it, and when the copy changes", async () => {
   await open();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
-  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.click(screen.getByText("Teleport This Player"));
   fromMap({ type: "pick", on: false });
-  expect(screen.queryByText(/Click where you want/)).toBeNull();
-  fireEvent.click(screen.getByText("Teleport"));
+  expect(screen.queryByText(/Choose where you want/)).toBeNull();
+  fireEvent.click(screen.getByText("Teleport This Player"));
   fromMap({ type: "view", map: "HaggaBasin", partition: 4 });
-  expect(screen.queryByText(/Click where you want/)).toBeNull();
+  expect(screen.queryByText(/Choose where you want/)).toBeNull();
   expect(screen.queryByLabelText("Selected marker")).toBeNull();
 });
 
@@ -206,7 +211,7 @@ it("a chosen player who leaves is not replaced by another", async () => {
 
 it("another selection during a pick ends it, says so, and moves nobody", async () => {
   await open();
-  const start = () => { fromMap({ type: "select", layer: "players-offline", id: "7" }); fireEvent.click(screen.getByText("Teleport")); };
+  const start = () => { fromMap({ type: "select", layer: "players-offline", id: "7" }); fireEvent.click(screen.getByText("Teleport This Player")); };
   const others = [
     () => fromMap({ type: "select", layer: "players-online", id: "8" }),
     () => fromMap({ type: "select", layer: "bases", id: "4" }),
@@ -225,7 +230,7 @@ it("another selection during a pick ends it, says so, and moves nobody", async (
 it("selecting the same player again keeps the pick", async () => {
   await open();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
-  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.click(screen.getByText("Teleport This Player"));
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 1, y: 1 });
   await waitFor(() => expect(props.confirmAction).toHaveBeenCalledTimes(1));
@@ -234,7 +239,7 @@ it("selecting the same player again keeps the pick", async () => {
 it("two points in one go ask once", async () => {
   await open();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
-  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.click(screen.getByText("Teleport This Player"));
   act(() => {
     for (const x of [1, 2]) window.dispatchEvent(new MessageEvent("message", { data: { kynes: 1, type: "point", map: "HaggaBasin", partition: 3, x, y: 1 }, origin: window.location.origin, source: frame().contentWindow }));
   });
@@ -246,18 +251,18 @@ it("a pick the map refuses ends with the reason", async () => {
   await open();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   for (const [reason, text] of [["map", /cannot pick a place on this map/], ["partition", /could not tell which sietch/]] as const) {
-    fireEvent.click(screen.getByText("Teleport"));
+    fireEvent.click(screen.getByText("Teleport This Player"));
     fromMap({ type: "refused", reason });
     fromMap({ type: "pick", on: false });
     expect(screen.getByText(text)).toBeInTheDocument();
-    expect(screen.queryByText(/Click where you want/)).toBeNull();
+    expect(screen.queryByText(/Choose where you want/)).toBeNull();
   }
 });
 
 it("Escape on the page ends the pick", async () => {
   await open();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
-  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.click(screen.getByText("Teleport This Player"));
   fireEvent.keyDown(window, { key: "Escape" });
   expect(sent.at(-1)).toEqual({ kynes: 1, type: "pick", on: false });
 });
@@ -327,13 +332,13 @@ it("nothing that comes and goes while the map is used stands above it, so the ma
   const afterMap = (element: Element) => expect(frame().compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   afterMap(screen.getByLabelText("Selected marker"));
-  fireEvent.click(screen.getByText("Teleport"));
-  afterMap(screen.getByText(/Click where you want/));
+  fireEvent.click(screen.getByText("Teleport This Player"));
+  afterMap(screen.getByText(/Choose where you want/));
   fromMap({ type: "pick", on: false });
   afterMap(screen.getByText(/Teleport of Chani cancelled/));
   fromMap({ type: "refused", reason: "outside" });
   afterMap(screen.getByText(/outside the area/));
-  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.click(screen.getByText("Teleport This Player"));
   fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 501, y: 1 });
   afterMap(await screen.findByText("Teleport Failed"));
 });
@@ -341,8 +346,8 @@ it("nothing that comes and goes while the map is used stands above it, so the ma
 it("while a place is picked only the question and Cancel are shown, so they cover little of the map", async () => {
   await open();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
-  fireEvent.click(screen.getByText("Teleport"));
-  expect(screen.getByText(/Click where you want/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText("Teleport This Player"));
+  expect(screen.getByText(/Choose where you want/)).toBeInTheDocument();
   expect(screen.queryByText("Bring a Player Here")).toBeNull();
   fireEvent.click(screen.getByText("Cancel"));
   expect(screen.getByText("Bring a Player Here")).toBeInTheDocument();
@@ -352,7 +357,7 @@ it("the result of a move can be closed, and goes when another marker is selected
   await open();
   const move = async () => {
     fromMap({ type: "select", layer: "players-offline", id: "7" });
-    fireEvent.click(screen.getByText("Teleport"));
+    fireEvent.click(screen.getByText("Teleport This Player"));
     fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 1, y: 1 });
     await screen.findByText("Respawn Location Saved");
   };
@@ -370,7 +375,7 @@ it("takes a good result off the map by itself, and leaves a failed one until it 
   try {
     const move = async (x: number) => {
       fromMap({ type: "select", layer: "players-offline", id: "7" });
-      fireEvent.click(screen.getByText("Teleport"));
+      fireEvent.click(screen.getByText("Teleport This Player"));
       fromMap({ type: "point", map: "HaggaBasin", partition: 3, x, y: 1 });
       await act(async () => { await vi.advanceTimersByTimeAsync(10); });
     };
@@ -422,9 +427,9 @@ it("a failed read ends a pick and says so, and the click after the recovery move
     fireEvent.click(screen.getByText("Auto-Refresh"));
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
     fromMap({ type: "select", layer: "players-offline", id: "7" });
-    fireEvent.click(screen.getByText("Teleport"));
+    fireEvent.click(screen.getByText("Teleport This Player"));
     now.down = "/api/"; await wait();
-    expect(screen.queryByText(/Click where you want/)).toBeNull();
+    expect(screen.queryByText(/Choose where you want/)).toBeNull();
     expect(sent.filter((message) => message.type === "pick").at(-1)).toMatchObject({ on: false });
     now.down = ""; await wait(); await wait();
     fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 1, y: 1 });
@@ -436,7 +441,7 @@ it("says why a pick ended when a read fails", async () => {
   await open();
   const { now } = failingReads();
   fromMap({ type: "select", layer: "players-offline", id: "7" });
-  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.click(screen.getByText("Teleport This Player"));
   now.down = "/api/";
   fireEvent.click(screen.getByText("Auto-Refresh"));
   expect(await screen.findByText(/Teleport of Chani cancelled\. The markers could not be loaded\./)).toBeInTheDocument();
@@ -448,14 +453,19 @@ it("shows the picked place on the map while the dialog asks, and takes it away a
   await open();
   const place = () => (layersSent().at(-1)!.layers as { id: string; points: unknown[] }[]).find((layer) => layer.id === "picked-place");
   fromMap({ type: "select", layer: "players-offline", id: "7" });
-  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.click(screen.getByText("Teleport This Player"));
   expect(place()).toBeUndefined();
   fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 100, y: -200 });
   await waitFor(() => expect(place()?.points).toEqual([{ id: "place", x: 100, y: -200, name: "Chani goes here" }]));
+  // The map always draws, rings and names the mark it is asked for, whatever its own search or switches hide; it has the mark by then.
+  const at = (type: string, text: string) => sent.findLastIndex((message) => message.type === type && JSON.stringify(message).includes(text));
+  expect(sent.at(-1)).toEqual({ kynes: 1, type: "focus", layer: "picked-place", id: "place" });
+  expect(at("focus", "picked-place")).toBeGreaterThan(sent.findIndex((message) => JSON.stringify(message).includes("Chani goes here")));
   // The style sheet moves the dialog aside for this class, so that it does not cover the place.
   expect(document.querySelector(".kynes-map-panel")).toHaveClass("asking");
   await act(async () => answer(false));
   expect(place()).toBeUndefined();
+  expect(sent.at(-1)).toEqual({ kynes: 1, type: "focus", layer: "players-offline", id: "7" });
   expect(document.querySelector(".kynes-map-panel")).not.toHaveClass("asking");
 });
 
@@ -467,7 +477,7 @@ it("reads the markers once after a teleport with Auto-Refresh off, so the next m
   const before = reads();
   vi.mocked(api).mockImplementation((async (path: string) => (path.startsWith("/kynes/") ? { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] } : { rows: ROWS.map((row) => (row.id === 7 ? { ...row, x: 300, y: 310 } : row)), overlays: {} })) as typeof api);
   fromMap({ type: "select", layer: "players-offline", id: "7" });
-  fireEvent.click(screen.getByText("Teleport"));
+  fireEvent.click(screen.getByText("Teleport This Player"));
   fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 300, y: 310 });
   await screen.findByText("Respawn Location Saved");
   await waitFor(() => expect(screen.getByLabelText("Selected marker")).toHaveTextContent("X 300, Y 310"));
@@ -482,7 +492,7 @@ it("a marker the map was not sent is not asked of the map: the page says it is n
   expect(frame().compareDocumentPosition(screen.getByText(/10,000 markers at most/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Chest 10000" } });
   fireEvent.click(screen.getByText(/Chest 10000/));
-  expect(screen.getByText("This marker is not drawn on the map.")).toBeInTheDocument();
+  expect(screen.getByText("This marker is not drawn on the map. The map shows 10,000 markers at most.")).toBeInTheDocument();
   expect(sent.some((message) => message.type === "focus")).toBe(false);
 });
 
@@ -508,8 +518,8 @@ it("the selection stands beside the map, never over it, in a place that is there
   expect(map).not.toContainElement(bar as HTMLElement);
   fromMap({ type: "select", layer: "players-offline", id: "7" });
   expect(screen.getByLabelText("Selected marker").closest(".kynes-map-selection")).toBe(bar);
-  fireEvent.click(screen.getByText("Teleport"));
-  expect(screen.getByText(/Click where you want/).closest(".kynes-map-selection")).toBe(bar);
+  fireEvent.click(screen.getByText("Teleport This Player"));
+  expect(screen.getByText(/Choose where you want/).closest(".kynes-map-selection")).toBe(bar);
   fireEvent.click(screen.getByText("Cancel"));
   fireEvent.click(screen.getByLabelText("Clear selection"));
   expect(screen.getByText(/Select a marker/).closest(".kynes-map-selection")).toBe(bar);
@@ -557,9 +567,90 @@ it("fills what the rest of the page leaves of the window, and follows it", async
     await waitFor(() => expect(api).toHaveBeenCalledWith("/api/map/overlays?map=HaggaBasin"));
     await act(async () => { await Promise.resolve(); });
     fromMap({ type: "select", layer: "players-offline", id: "7" });
-    fireEvent.click(screen.getByText("Teleport"));
+    fireEvent.click(screen.getByText("Teleport This Player"));
+    // A fraction of a pixel is no move.
+    top = 151;
+    act(() => resized.forEach((callback) => callback()));
+    expect(around()).toBe("244px");
+    expect(screen.getByText(/Choose where you want/)).toBeInTheDocument();
     top = 90;
     act(() => resized.forEach((callback) => callback()));
-    expect(screen.getByText(/Teleport of Chani cancelled\. The page moved\./)).toBeInTheDocument();
+    expect(screen.getByText(/Teleport of Chani cancelled\. The map moved on the page\. Press Teleport to try again\./)).toBeInTheDocument();
   } finally { rect.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it("holds the new place of an online player until the game has saved it, and reads once more with Auto-Refresh off", async () => {
+  let x = 11;
+  vi.mocked(api).mockImplementation((async (path: string) => (path.startsWith("/kynes/") ? { maps: [{ key: "HaggaBasin", bounds: BOUNDS }] } : { rows: ROWS.map((row) => (row.id === 8 ? { ...row, x } : row)), overlays: {} })) as typeof api);
+  vi.mocked(liveMapApi.teleportPlayer).mockResolvedValue({ ok: true, task: { id: "t", status: "succeeded" } } as never);
+  await open();
+  fireEvent.click(screen.getByText("Auto-Refresh"));
+  await waitFor(() => expect(layersSent().at(-1)!.paused).toBe(true));
+  const reads = () => vi.mocked(api).mock.calls.filter(([path]) => String(path).startsWith("/api/map/overlays")).length;
+  vi.useFakeTimers();
+  try {
+    const before = reads();
+    fromMap({ type: "select", layer: "players-online", id: "8" });
+    fireEvent.click(screen.getByText("Teleport This Player"));
+    fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 300, y: 310 });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(screen.getByText("Teleport Sent")).toBeInTheDocument();
+    // The first read still has the old place.
+    expect(reads()).toBe(before + 1);
+    expect(screen.getByLabelText("Selected marker")).toHaveTextContent("X 300, Y 310");
+    expect(JSON.stringify(layersSent().at(-1))).toContain('"x":300,"y":310,"name":"Stilgar"');
+    x = 290;
+    await act(async () => { await vi.advanceTimersByTimeAsync(25_000); });
+    expect(reads()).toBe(before + 2);
+    // From here on the database is believed, wherever the player went.
+    expect(screen.getByLabelText("Selected marker")).toHaveTextContent("X 290, Y 21");
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(reads()).toBe(before + 2);
+  } finally { vi.useRealTimers(); }
+});
+
+it("keeps the keyboard where the admin is: Cancel, the player list, and back to the button", async () => {
+  await open();
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  const press = (name: string) => { const button = screen.getByRole("button", { name }); button.focus(); fireEvent.click(button); };
+  press("Teleport This Player");
+  expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  press("Cancel");
+  expect(screen.getByRole("button", { name: "Teleport This Player" })).toHaveFocus();
+  press("Bring a Player Here");
+  expect(screen.getByLabelText("Player to teleport here")).toHaveFocus();
+  press("Cancel");
+  expect(screen.getByRole("button", { name: "Bring a Player Here" })).toHaveFocus();
+  // A focus that is somewhere else by then is left alone.
+  press("Teleport This Player");
+  screen.getByRole("searchbox").focus();
+  fromMap({ type: "pick", on: false });
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+  press("Clear selection");
+  expect(document.activeElement).toBe(document.querySelector(".kynes-map-selection"));
+});
+
+it("tells a screen reader from one place that is always there", async () => {
+  await open();
+  const place = told();
+  expect(place).toHaveAttribute("role", "status");
+  expect(place).toBeEmptyDOMElement();
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  fireEvent.click(screen.getByText("Teleport This Player"));
+  expect(place).toHaveTextContent("Chani Choose where you want to move this player.");
+  fromMap({ type: "pick", on: false });
+  expect(place).toHaveTextContent("Teleport of Chani cancelled.");
+  fireEvent.click(screen.getByText("Teleport This Player"));
+  fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 1, y: 1 });
+  await screen.findByText("Respawn Location Saved");
+  expect(place).toHaveTextContent("Respawn Location Saved Saved.");
+  expect(told()).toBe(place);
+  expect(document.querySelectorAll('.kynes-map-panel [role="status"], .kynes-map-panel [aria-live]')).toHaveLength(1);
+});
+
+it("the messages on the map can be scrolled with the keyboard", async () => {
+  await open();
+  fromMap({ type: "refused", reason: "id" });
+  expect(screen.getByText("The map could not find this marker. Wait for the next update, then select it again.").closest(".kynes-map-messages")).toHaveAttribute("tabindex", "0");
+  expect(screen.getByRole("group", { name: "Map messages" })).toBeInTheDocument();
 });
