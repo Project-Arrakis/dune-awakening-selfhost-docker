@@ -1158,6 +1158,10 @@ Layers legend's default-settings mechanism, and what `coriolisLayout`
 drives: the WebGL renderer that draws the Deep Desert's own cartography
 meshes, and the conditions under which it falls back to the flat image.
 
+With `DUNE_KYNES_MAP=1` the Console also serves the optional Kynes map under
+`/kynes/` (outside `/api/`; `GET` and `HEAD`, a signed-in browser session with
+`maps:read`, no API keys, not the player tier); see [kynes-map.md](kynes-map.md).
+
 Coordinate-bearing Deep Desert marker rows include a `sector` field such as
 `"F6"`. It is `null` when a coordinate lies outside the A1–I9 grid. This applies
 to the combined marker response and the dedicated player, base, storage, spice,

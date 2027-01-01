@@ -1,0 +1,63 @@
+name: dune-kynes-map
+
+# Optional Kynes map for the Live Map page (docs/console/kynes-map.md). Started and
+# stopped by runtime/scripts/kynes-map.sh; nothing else starts it.
+#
+# The page it serves is shown in a frame on the Console's own address, so its
+# scripts run with the Console's origin. That is why the image is named by its
+# exact digest and never by a tag: a moved tag cannot change what is run.
+services:
+  dune-kynes-map:
+    image: "${DUNE_KYNES_IMAGE:?set DUNE_KYNES_IMAGE to the image name}@sha256:${DUNE_KYNES_IMAGE_SHA256:?set DUNE_KYNES_IMAGE_SHA256 to its digest}"
+    container_name: dune-kynes-map
+    restart: unless-stopped
+    # The owner of the key file, set by kynes-map.sh, so the key can stay 0600.
+    user: "${DUNE_KYNES_USER:-10001:10001}"
+    # No published port: the map has no login, and a port on the host could be taken
+    # by another program while the container is down. The Console asks Docker for the
+    # container's own address, and its proxy asks for a login.
+    #
+    # Where the Console listens, worked out by kynes-map.sh from ADMIN_BIND_HOST.
+    extra_hosts:
+      - "dune-console.internal:${DUNE_KYNES_CONSOLE_ADDRESS:-host-gateway}"
+    environment:
+      KYNES_CONSOLE_URL: "${DUNE_KYNES_CONSOLE_URL:-http://dune-console.internal:${ADMIN_WEB_PORT:-${ADMIN_BIND_PORT:-8088}}}"
+      KYNES_API_KEY_FILE: /run/secrets/kynes_api_key
+      KYNES_BASE_PATH: /kynes
+      KYNES_FRAME_SELF: "1"
+      KYNES_HOST_LAYERS: "1"
+      # Hazard areas and more places, from the operator's own file. kynes-map.sh sets it
+      # when runtime/generated/kynes-map/places.json is there.
+      KYNES_PLACES_FILE: "${DUNE_KYNES_PLACES:-}"
+      # The Console's proxy writes this header itself on every request and never
+      # passes on a value the visitor sent.
+      KYNES_CLIENT_IP_HEADER: x-dune-map-client
+      KYNES_CLIENT_IP_HEADER_OVERWRITTEN: "1"
+      # Admins behind one address or one TLS front share these.
+      KYNES_MAX_VIEWERS_PER_IP: "16"
+      KYNES_STATIC_RATE: "3000"
+    volumes:
+      # The Console's own map pictures.
+      - ./console/web/public/images/maps:/assets:ro,z
+      # The folder, not the file: a file mounted by itself would not change when it is replaced.
+      - ./runtime/generated/kynes-map:/data:ro,z
+      - ./runtime/secrets/kynes-map-api-key.txt:/run/secrets/kynes_api_key:ro,z
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: "1.0"
+    mem_limit: 512m
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options:
+        max-size: "${DUNE_DOCKER_LOG_MAX_SIZE:-10m}"
+        max-file: "${DUNE_DOCKER_LOG_MAX_FILES:-3}"
+
+networks:
+  default:
+    name: dune-kynes-map

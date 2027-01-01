@@ -48,6 +48,10 @@ services:
       # Realtime Data: where the optional MapViewer3D position agent listens
       # (plain HTTP on loopback only). Empty = http://127.0.0.1:8796.
       DUNE_REALTIME_AGENT_URL: "${DUNE_REALTIME_AGENT_URL:-}"
+      # Optional Kynes map in the Live Map (docs/console/kynes-map.md): 1 = on, and the image its container must run.
+      DUNE_KYNES_MAP: "${DUNE_KYNES_MAP:-0}"
+      DUNE_KYNES_IMAGE: "${DUNE_KYNES_IMAGE:-}"
+      DUNE_KYNES_IMAGE_SHA256: "${DUNE_KYNES_IMAGE_SHA256:-}"
       ADMIN_SECURE_COOKIES: "${ADMIN_SECURE_COOKIES:-0}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
       ADMIN_TASK_RETENTION: "${ADMIN_TASK_RETENTION:-200}"

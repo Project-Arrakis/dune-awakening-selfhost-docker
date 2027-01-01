@@ -2,6 +2,7 @@ import { Fragment, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { Activity, Archive, Bug, Building2, Car, CircleHelp, Database, Download, ExternalLink, FileText, Gift, Globe, Heart, Home, Landmark, LayoutDashboard, Map as MapIcon, Menu, MessageCircle, PackagePlus, RefreshCw, Server, Settings, Shield, Sparkles, Store, Users, X } from "lucide-react";
 import { api, AUTH_SESSION_EXPIRED_EVENT, AUTH_SESSION_EXPIRED_MESSAGE, post, setCsrfToken } from "./api/client";
 import { setServerPorts, setAdminPort, type ServerPorts } from "./api/serverPorts";
+import { setKynesMapEnabled } from "./features/liveMap/kynes/kynesSetting";
 import { serverApi, type RestartQueueTarget } from "./api/server";
 import { updatesApi } from "./api/updates";
 import { addonsApi } from "./api/addons";
@@ -113,7 +114,7 @@ const DatabasePanel = lazy(() => import("./features/database/DatabasePanel").the
 const GuildsPanel = lazy(() => import("./features/guilds/GuildsPanel").then((module) => ({ default: module.GuildsPanel })));
 const LogsPanel = lazy(() => import("./features/logs/LogsPanel").then((module) => ({ default: module.LogsPanel })));
 const ChatPanel = lazy(() => import("./features/chat/ChatPanel").then((module) => ({ default: module.ChatPanel })));
-const LiveMapPanel = lazy(() => import("./features/liveMap/LiveMapPanel").then((module) => ({ default: module.LiveMapPanel })));
+const LiveMapPanel = lazy(() => import("./features/liveMap/kynes/LiveMapEntry").then((module) => ({ default: module.LiveMapEntry })));
 const LandsraadPanel = lazy(() => import("./features/landsraad/LandsraadPanel").then((module) => ({ default: module.LandsraadPanel })));
 const MapsPanel = lazy(() => import("./features/maps/MapsPanel").then((module) => ({ default: module.MapsPanel })));
 const CharacterAdminUI = lazy(() => import("./features/players/CharacterAdminUI").then((module) => ({ default: module.CharacterAdminUI })));
@@ -140,6 +141,7 @@ function confirmDialog(message: string, options: Partial<Omit<ConfirmDialogReque
       danger,
       details: options.details,
       warning: options.warning,
+      confirmAfterMs: options.confirmAfterMs,
       resolve: (outcome) => resolve(outcome === "confirm")
     });
   });
@@ -596,12 +598,13 @@ export function App() {
   }, [pinnedAddons]);
 
   useEffect(() => {
-    api<{ authenticated: boolean; csrfToken: string | null; serverActivity?: boolean; config?: { ports?: Partial<ServerPorts>; port?: number; version?: string; qaPreviewSha?: string } }>("/api/auth/state").then((state) => {
+    api<{ authenticated: boolean; csrfToken: string | null; serverActivity?: boolean; config?: { ports?: Partial<ServerPorts>; port?: number; version?: string; qaPreviewSha?: string; kynesMap?: boolean } }>("/api/auth/state").then((state) => {
       setServerActivityEnabled(state.serverActivity === true);
       setAuth(state.authenticated);
       setCsrfToken(state.csrfToken);
       setServerPorts(state.config?.ports);
       setAdminPort(state.config?.port);
+      setKynesMapEnabled(state.config?.kynesMap);
       setInstalledBuild({ version: String(state.config?.version || ""), qaPreviewSha: state.config?.qaPreviewSha || "" });
     }).catch(() => undefined);
   }, []);

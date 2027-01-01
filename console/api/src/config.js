@@ -493,6 +493,8 @@ export function publicConfig(config) {
     secureCookies: config.secureCookies,
     allowHostBootstrap: config.allowHostBootstrap,
     mockMode: config.mockMode,
-    consoleAccessReviewRequired: Boolean(config.consoleAccessReviewRequired)
+    consoleAccessReviewRequired: Boolean(config.consoleAccessReviewRequired),
+    // The Live Map shows the optional Kynes map (docs/console/kynes-map.md).
+    kynesMap: process.env.DUNE_KYNES_MAP === "1"
   };
 }

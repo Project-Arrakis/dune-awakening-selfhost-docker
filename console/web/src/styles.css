@@ -259,6 +259,7 @@ h1, h2, h3, h4, h5 { color: var(--title); line-height: 1.2; letter-spacing: 0; }
   flex-wrap: wrap;
 }
 .confirm-modal-actions button { width: auto; min-width: 84px; }
+.confirm-modal-actions button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
 /* A 4-button dialog (Cancel/Restart Later vs Restart Immediately/Queue
    Restart) groups into two clusters with a divider between them, instead of
    four equal-weight buttons in one row. Each cluster wraps as its own unit at
