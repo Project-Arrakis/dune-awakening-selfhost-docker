@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LiveMapMarker } from "../../../api/liveMap";
-import { MAX_POINTS, buildLayers, matchesSearch, readKynesMessage, rowsOfCopy } from "./kynesProtocol";
+import { MAX_POINTS, buildLayers, markerName, matchesSearch, readKynesMessage, rowsOfCopy } from "./kynesProtocol";
 
 const bounds = { minX: -100, maxX: 100, minY: -100, maxY: 100 };
 const row = (more: Partial<LiveMapMarker>): LiveMapMarker => ({ id: 1, type: "base", name: "Base", map: "HaggaBasin", partition_id: 3, x: 1, y: 2, ...more });
@@ -52,4 +52,15 @@ it("searches the name, owner, type, sector and id", () => {
   const base = row({ id: 4711, name: "Sietch Tabr", owner_name: "Stilgar", sector: "C4" });
   for (const text of ["tabr", "STILGAR", "base", "c4", "4711"]) expect(matchesSearch(base, text)).toBe(true);
   for (const text of ["", "  ", "harkonnen"]) expect(matchesSearch(base, text)).toBe(false);
+});
+
+it("names a vehicle as the current map does, and keeps the names people chose as they are", () => {
+  const thopter = row({ type: "vehicle", name: "/Game/Dune/Vehicles/BP_LightOrnithopter_CHOAM.BP_LightOrnithopter_CHOAM_C" });
+  expect(markerName(thopter)).toBe("Light Ornithopter");
+  for (const text of ["light ornithopter", "lightornithopter"]) expect(matchesSearch(thopter, text)).toBe(true);
+  expect(buildLayers([thopter]).layers[0].points[0].name).toBe("Light Ornithopter");
+  for (const name of ["Tank_Girl", "BP_Fan_C", "Buggy"]) {
+    expect(markerName(row({ type: "player", name }))).toBe(name);
+    expect(markerName(row({ type: "base", name }))).toBe(name);
+  }
 });

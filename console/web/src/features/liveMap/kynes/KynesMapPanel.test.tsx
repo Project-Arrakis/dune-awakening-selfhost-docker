@@ -314,3 +314,60 @@ it("says so when the map does not answer", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("did not answer");
   } finally { vi.useRealTimers(); }
 });
+
+it("nothing that comes and goes while the map is used stands above it, so the map never moves under the pointer", async () => {
+  await open();
+  const afterMap = (element: Element) => expect(frame().compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  afterMap(screen.getByLabelText("Selected marker"));
+  fireEvent.click(screen.getByText("Teleport"));
+  afterMap(screen.getByText(/Click the place/));
+  fromMap({ type: "pick", on: false });
+  afterMap(screen.getByText(/was cancelled/));
+  fromMap({ type: "refused", reason: "outside" });
+  afterMap(screen.getByText("outside"));
+  fireEvent.click(screen.getByText("Teleport"));
+  fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 501, y: 1 });
+  afterMap(await screen.findByText("Teleport Failed"));
+});
+
+it("while a place is picked only the question and Cancel are shown, so they cover little of the map", async () => {
+  await open();
+  fromMap({ type: "select", layer: "players-offline", id: "7" });
+  fireEvent.click(screen.getByText("Teleport"));
+  expect(screen.getByText(/Click the place/)).toBeInTheDocument();
+  expect(screen.queryByLabelText("Player to teleport here")).toBeNull();
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(screen.getByLabelText("Player to teleport here")).toBeInTheDocument();
+});
+
+it("the result of a move can be closed, and goes when another marker is selected", async () => {
+  await open();
+  const move = async () => {
+    fromMap({ type: "select", layer: "players-offline", id: "7" });
+    fireEvent.click(screen.getByText("Teleport"));
+    fromMap({ type: "point", map: "HaggaBasin", partition: 3, x: 1, y: 1 });
+    await screen.findByText("Respawn Location Saved");
+  };
+  await move();
+  fireEvent.click(screen.getByLabelText("Close the result"));
+  expect(screen.queryByText("Respawn Location Saved")).toBeNull();
+  await move();
+  fromMap({ type: "select", layer: "bases", id: "4" });
+  expect(screen.queryByText("Respawn Location Saved")).toBeNull();
+});
+
+it("shows whether auto refresh is on", async () => {
+  await open();
+  expect(screen.getByRole("button", { name: /Auto-Refresh/ })).toHaveTextContent("ON");
+  fireEvent.click(screen.getByText("Auto-Refresh"));
+  expect(screen.getByRole("button", { name: /Auto-Refresh/ })).toHaveTextContent("OFF");
+});
+
+it("comes back from the current map to the map and copy it was on", async () => {
+  await open();
+  expect(frame().getAttribute("src")).toBe("/kynes/");
+  fireEvent.click(screen.getByText("Open the Current Map"));
+  fireEvent.click(screen.getByText("Back to the Kynes Map"));
+  expect(frame().getAttribute("src")).toBe("/kynes/#map=HaggaBasin-3");
+});
