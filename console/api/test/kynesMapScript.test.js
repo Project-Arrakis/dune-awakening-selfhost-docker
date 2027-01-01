@@ -63,6 +63,7 @@ case "$1" in
     case "$*" in
       *.Id*) cat "$MOCK_ID" ;;
       *Config.Env*) cat "$MOCK_ID.env" 2>/dev/null ;;
+      "inspect dune-kynes-map --format {{.Config.Image}}") echo "registry.example/kynes-before@sha256:${"cd".repeat(32)}" ;;
       *State.Status*) echo "State: running, image registry.example/kynes" ;;
       *IPAddress*) echo 172.30.0.2 ;;
       *) if [ -e "$MOCK_ID.sick" ]; then echo starting; else echo "\${MOCK_HEALTH:-healthy}"; fi ;;
@@ -75,6 +76,8 @@ case "$1" in
       { [ -z "\${MOCK_FEED_SICK:-}" ] && node "$(dirname "$0")/kynes-start.js" "$DUNE_KYNES_FEED_URL" 2>/dev/null; } || : >"$MOCK_ID.sick" ;;
     esac
     exit "\${MOCK_UP:-0}" ;;
+  image) exit "\${MOCK_IMAGE_HERE:-0}" ;;
+  pull) exit "\${MOCK_PULL:-0}" ;;
   ps) echo dune-kynes-map ;;
   # With a Console to ask, what the script runs in the container is run for real.
   exec) [ -n "\${KYNES_CONSOLE_URL:-}" ] || exit "\${MOCK_REACH:-0}"; shift 2; exec "$@" ;;
@@ -169,12 +172,64 @@ test("a Console the map cannot reach by design is refused before anything starts
 });
 
 test("a failed enable says why and leaves no container behind", { skip: !posix }, (t) => {
-  for (const [extra, message] of [[{ MOCK_HEALTH: "starting" }, /healthy/], [{ MOCK_REACH: "3" }, /ADMIN_ALLOWED_IPS/], [{ MOCK_REACH: "2" }, /could not reach the Console/]]) {
+  for (const [extra, message] of [[{ MOCK_HEALTH: "starting" }, /healthy/], [{ MOCK_REACH: "3" }, /ADMIN_ALLOWED_IPS/]]) {
     const s = sandbox(t, { env: good });
     const result = s.run("enable", extra);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, message);
     assert.match(s.calls().trim().split("\n").filter((line) => / rm -f /.test(line)).at(-1) || "", /docker rm -f dune-kynes-map/);
+  }
+});
+
+test("a failure that leaves no map says so, what ran before, and what to do", { skip: !posix }, (t) => {
+  const result = sandbox(t, { env: good }).run("enable", { MOCK_HEALTH: "starting" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, new RegExp(`The map that runs now: registry\\.example/kynes-before@sha256:${"cd".repeat(32)}`), "said before it is replaced");
+  assert.match(result.stderr, /No map runs now\. Put back what was changed in \.env[^\n]*run enable again[^\n]*Console's own map still works/);
+  // The first try of all has nothing to put back.
+  const first = sandbox(t, { env: good });
+  writeFileSync(join(first.dir, "id"), "");
+  const none = first.run("enable", { MOCK_HEALTH: "starting" });
+  assert.match(none.stderr, /No map runs now/);
+  assert.doesNotMatch(none.stdout + none.stderr, /The map that runs now|Put back/);
+});
+
+test("a Console that cannot be reached for a moment does not cost a map that ran before", { skip: !posix }, (t) => {
+  const before = sandbox(t, { env: good });
+  const result = before.run("enable", { MOCK_REACH: "2" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /could not reach the Console[^\n]*left running/);
+  assert.doesNotMatch(before.calls(), / rm -f /);
+  const first = sandbox(t, { env: good });
+  writeFileSync(join(first.dir, "id"), "");
+  assert.match(first.run("enable", { MOCK_REACH: "2" }).stderr, /could not reach the Console[^]*removed/);
+  assert.match(first.calls(), / rm -f dune-kynes-map/);
+});
+
+test("an image that is not here and cannot be pulled changes nothing", { skip: !posix }, (t) => {
+  for (const env of [good, `${good}DUNE_KYNES_FEED_URL=http://172.17.0.1:18088\n`]) {
+    const s = sandbox(t, { env, feedToken: FEED_TOKEN });
+    const result = s.run("enable", { MOCK_IMAGE_HERE: "1", MOCK_PULL: "1" });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /image could not be pulled[^\n]*Nothing was changed/);
+    assert.equal(s.calls().split("\n").filter((line) => line.startsWith("docker pull ")).length, 1);
+    assert.doesNotMatch(s.calls(), /compose| rm -f /);
+  }
+  // One that is here is not asked of the registry: it may have been loaded from a file.
+  const here = sandbox(t, { env: good });
+  assert.equal(here.run("enable", { MOCK_PULL: "1" }).status, 0);
+  assert.match(here.calls(), new RegExp(`docker image inspect registry\\.example/kynes@sha256:${DIGEST}`));
+  assert.doesNotMatch(here.calls(), /docker pull/);
+});
+
+test("a folder in the place of the key or the token is named, before anything is touched", { skip: !posix }, (t) => {
+  for (const name of ["kynes-map-api-key.txt", "kynes-map-feed-token.txt"]) {
+    const s = sandbox(t, { env: `${good}DUNE_KYNES_FEED_URL=http://172.17.0.1:18088\n`, ...(name.includes("api") ? { key: null, feedToken: FEED_TOKEN } : {}) });
+    mkdirSync(join(s.dir, "runtime/secrets", name));
+    const result = s.run("enable");
+    assert.notEqual(result.status, 0, name);
+    assert.match(result.stderr, new RegExp(`${name} is a folder[^\\n]*rmdir`));
+    assert.doesNotMatch(s.calls(), /compose|docker pull/);
   }
 });
 
@@ -199,12 +254,14 @@ test("enable asks the Console with the map's own key, and never shows it", { ski
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   t.after(() => server.close());
   const url = `http://127.0.0.1:${server.address().port}/`;
-  const cases = [[200, 200, null], [200, 401, /key/], [200, 403, /maps:read/], [200, 500, /expected/], [403, 200, /ADMIN_ALLOWED_IPS/]];
-  for (const [h, p, message] of cases) {
+  // The last says whether the map is left running: the Console may only be restarting, and a map that ran before was good.
+  const cases = [[200, 200, null, true], [200, 401, /key/, false], [200, 403, /maps:read/, false], [200, 500, /expected/, true], [403, 200, /ADMIN_ALLOWED_IPS/, false]];
+  for (const [h, p, message, left] of cases) {
     [health, partitions] = [h, p];
     const s = sandbox(t, { env: good, key: "dak_test_secret\n" });
     const { status, output } = await s.enableBeside(url);
     if (message) { assert.notEqual(status, 0, `${h} ${p}`); assert.match(output, message); } else assert.equal(status, 0, output);
+    assert.equal(/ rm -f /.test(s.calls()), !left, `${h} ${p}`);
     assert.doesNotMatch(output + s.calls(), /dak_test_secret/);
   }
   assert.deepEqual(seen.slice(0, 2), [["/api/health", undefined], ["/api/map/partitions", "Bearer dak_test_secret"]]);
@@ -282,9 +339,9 @@ test("the feed settings are in a file of their own, with the token as a file, no
   assert.match(feed, /KYNES_FEED_URL: "\$\{DUNE_KYNES_FEED_URL:\?[^}]+\}"/);
   assert.match(feed, /KYNES_FEED_TOKEN_FILE: \/run\/secrets\/kynes_feed_token/);
   assert.match(feed, /KYNES_FEED_SPLIT: "1"/);
-  // Docker makes a folder in the place of a missing file unless it is told not to.
-  assert.match(feed, /source: \.\/runtime\/secrets\/kynes-map-feed-token\.txt\n\s+target: \/run\/secrets\/kynes_feed_token\n\s+read_only: true\n\s+bind:\n\s+create_host_path: false\n\s+selinux: z/);
-  assert.match(compose, /source: \.\/runtime\/secrets\/kynes-map-api-key\.txt\n\s+target: \/run\/secrets\/kynes_api_key\n\s+read_only: true\n\s+bind:\n\s+create_host_path: false\n\s+selinux: z/);
+  // The short form, because Compose carries its z (the SELinux label) out; enable makes sure that the file is there.
+  assert.match(feed, /- \.\/runtime\/secrets\/kynes-map-feed-token\.txt:\/run\/secrets\/kynes_feed_token:ro,z/);
+  assert.match(compose, /- \.\/runtime\/secrets\/kynes-map-api-key\.txt:\/run\/secrets\/kynes_api_key:ro,z/);
   assert.doesNotMatch(feed, /ports:|network|privileged|cap_add|extra_hosts/);
   assert.doesNotMatch(compose, /FEED|feed/, "without the settings the container is made from the same file as before");
 });
@@ -314,7 +371,7 @@ test("enable refuses a feed address the map could not use, starts nothing, and d
     ["http://203.0.113.5:18088", /private/], ["http://feed.example:18088", /private/], ["http://172.32.0.1:18088", /private/],
     ["http://10.0.0.999:18088", /0 to 255/], ["http://10.08.0.1:18088", /0 to 255/], ["http://10.0.0.01:18088", /0 to 255/], ["http://10.1.2:18088", /such as|0 to 255/],
     ["http://192.168.1.2:99999", /1 to 65535/], ["http://192.168.1.2:0", /1 to 65535/], ["http://192.168.1.2:08088", /1 to 65535/], ["https://feed.example:65536", /1 to 65535/],
-    ["https://300.1.1.1", /0 to 255/], ["https://1.2.3", /0 to 255/], ["https://0.0.0.0", /loopback/], ["https://LOCALHOST", /loopback/],
+    ["https://300.1.1.1", /0 to 255/], ["https://1.2.3", /0 to 255/], ["https://0.0.0.0", /0\.0\.0\.0 is where a program listens/], ["http://0.0.0.0:18088", /0\.0\.0\.0 is where a program listens/], ["http://[fd00::1]:18088", /such as/], ["http://feed.internal:18088", /private IPv4/], ["https://LOCALHOST", /loopback/],
     ["https://feed..example", /such as/], ["https://-feed.example", /such as/], ["https://feed.example.", /such as/], [`https://${"a".repeat(64)}.example`, /such as/],
     ["http://someone:hidden-word@192.168.1.2:18088", /such as/], ["http://192.168.1.2:18088/feed?token=hidden-word", /such as/],
     ["ftp://192.168.1.2", /such as/], ["192.168.1.2:18088", /such as/]
@@ -335,7 +392,7 @@ test("enable takes the addresses the map can use", { skip: !posix }, (t) => {
     const result = s.run("enable");
     assert.equal(result.status, 0, result.stderr);
     assert.match(s.calls(), /map-feed\.yml up -d/, url);
-    assert.doesNotMatch(result.stderr, /started without it/, url);
+    assert.doesNotMatch(result.stderr, /without the feed reader/, url);
   }
 });
 
@@ -358,7 +415,7 @@ test("a feed reader the map does not start with never leaves the operator withou
   const s = sandbox(t, { env: withFeed(FEED_URL), feedToken: FEED_TOKEN });
   const result = s.run("enable", { MOCK_FEED_SICK: "1" });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /Warning: the map did not start with the feed reader[^]*started without it/);
+  assert.match(result.stderr, /The map did not start\. Trying once without the feed reader\.[^]*Warning: the map did not start with the feed reader, and runs without it/);
   const starts = s.calls().split("\n").filter((line) => / up -d /.test(line));
   assert.equal(starts.length, 2);
   assert.match(starts[0], /map-feed\.yml/);
@@ -370,6 +427,7 @@ test("a feed reader the map does not start with never leaves the operator withou
   const failed = broken.run("enable", { MOCK_HEALTH: "starting" });
   assert.notEqual(failed.status, 0);
   assert.match(failed.stderr, /did not become healthy/);
+  assert.doesNotMatch(failed.stderr, /Warning: the map did not start with the feed reader/, "the reader is not blamed for what fails without it too");
   assert.match(broken.calls(), / rm -f dune-kynes-map/);
   // When the old container was never replaced, it is left alone.
   const kept = sandbox(t, { env: withFeed(FEED_URL), feedToken: FEED_TOKEN });
@@ -424,7 +482,7 @@ test("enable refuses a missing, empty, malformed or foreign token file, starts n
 async function feedStage(t) {
   const stage = { answer: [200, { "content-type": "text/event-stream" }], own: undefined, asked: [] };
   const server = http.createServer((req, res) => {
-    if (req.url === "/kynes/api/map/status") return stage.own ? res.end(JSON.stringify({ feed: stage.own })) : res.writeHead(404).end();
+    if (req.url === "/kynes/api/map/status") return stage.own ? res.end(JSON.stringify({ feed: Array.isArray(stage.own) ? stage.own.length > 1 ? stage.own.shift() : stage.own[0] : stage.own })) : res.writeHead(404).end();
     if (!req.url.startsWith("/feed/")) return res.end("{}"); // the Console
     stage.asked.push([req.url, req.headers.authorization]);
     const [status, headers] = stage.answer;
@@ -463,6 +521,19 @@ test("the map's own word comes first: a reader with every place taken by this ve
   // A map that does not say: it may be one of them itself.
   stage.own = undefined;
   assert.match(await stage.ask(), /as many readers as it takes[^]*may be one of them/);
+});
+
+test("a map that is still connecting is waited for, and the reader is not asked beside it", { skip: !posix }, async (t) => {
+  const stage = await feedStage(t);
+  const starting = { enabled: true, connected: false, reason: "starting" };
+  stage.own = [starting, starting, { enabled: true, connected: true, reason: "ok" }];
+  assert.match(await stage.ask(), /The map is connected to the feed reader/);
+  assert.equal(stage.own.length, 1, "asked three times");
+  assert.deepEqual(stage.asked, []);
+  // Not for ever: after 5 seconds the reader is asked for the reason.
+  stage.own = starting;
+  stage.answer = [401, {}];
+  assert.match(await stage.ask(), /refused the token/);
 });
 
 test("enable says plainly what is wrong with the reader, keeps the map, and never prints the token", { skip: !posix }, async (t) => {
@@ -550,7 +621,6 @@ test("Docker Compose takes both files together", { skip: !composeThere && "docke
   for (const target of ["/run/secrets/kynes_api_key", "/run/secrets/kynes_feed_token"]) {
     const mount = service.volumes.find((volume) => volume.target === target);
     assert.equal(mount?.read_only, true, target);
-    assert.notEqual(mount.bind?.create_host_path, true, target);
     assert.equal(mount.bind?.selinux, "z", target);
   }
   assert.equal(service.ports, undefined);
