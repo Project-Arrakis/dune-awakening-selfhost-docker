@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { joinedDistance, outlineOf } from "./hazardOutline";
+
+// Invented shapes. The expected edges are what Kynes v0.8.0's converter (scripts/hazard-outline.js) writes for
+// them, so the two maps draw an area alike.
+const SHAPES = { circles: [[0, 0, 5000], [9000, 2000, 3000]], boxes: [[-4000, 9000, 9000, 4000, 30]] };
+const SHAPES_EDGE = [[-1710,-5750,0,-6000,1750,-5740,3250,-5080,6500,-3210,10500,-1800,11500,-1130,12310,-250,12800,750,13000,2000,12710,3500,11750,4900,10750,5610,8160,6750,7250,7560,5550,11500,2680,16250,1870,17000,1000,17520,0,17860,-1000,17980,-2250,17850,-3250,17500,-11750,12590,-12680,11750,-13250,10940,-13660,10000,-13890,8750,-13800,7500,-13370,6250,-11090,2250,-10360,1250,-4360,-4250,-3000,-5200]];
+const RING = [[14000,0,5000],[9899,9899,5000],[0,14000,5000],[-9899,9899,5000],[-14000,0,5000],[-9899,-9899,5000],[0,-14000,5000],[9899,-9899,5000]];
+const RING_EDGE = [[-2390,-19500,0,-20000,2000,-19660,7000,-16780,11500,-15690,13750,-14500,15300,-12500,16780,-7000,19450,-2500,19980,-500,19660,2000,16780,7000,15520,12000,14280,14000,12500,15300,7000,16780,2500,19450,500,19980,-2000,19660,-7000,16780,-12000,15520,-14000,14280,-15300,12500,-16780,7000,-19450,2500,-19980,500,-19660,-2000,-16780,-7000,-15690,-11500,-14500,-13750,-12500,-15300,-7000,-16780],[-1500,-7510,-4000,-6510,-6550,-4000,-7490,-1500,-7520,1500,-6520,4000,-4000,6550,-1500,7490,1500,7530,4000,6520,6560,4000,7530,1500,7490,-1500,6770,-3500,3500,-6640,1500,-7430]];
+
+/** The edge's reach along +x from the origin: where a ray leaves the area. */
+const reach = (circles: number[][], boxes: number[][], dx: number, dy: number) => {
+  const f = joinedDistance(circles, boxes);
+  let r = 0;
+  while (f(dx * r, dy * r) < 1000) r += 10;
+  return r;
+};
+
+describe("outlineOf", () => {
+  it("draws joined circles and a turned box exactly as Kynes does", () => {
+    expect(outlineOf(SHAPES.circles, SHAPES.boxes, { cell: 250, tolerance: 100 })).toEqual(SHAPES_EDGE);
+  });
+
+  it("leaves the hole of a ring of circles open", () => {
+    expect(outlineOf(RING, [], { cell: 500, tolerance: 300 })).toEqual(RING_EDGE);
+  });
+
+  it("grows a box by its rounding and the margin, and a circle by the margin only", () => {
+    // A box's values are its whole sides: 20000 by 10000 reaches 10000 + 4000 + 1000 along x.
+    expect(reach([], [[0, 0, 20000, 10000, 0]], 1, 0)).toBe(15000);
+    expect(reach([], [[0, 0, 20000, 10000, 0]], 0, 1)).toBe(10000);
+    expect(reach([[0, 0, 8000]], [], 1, 0)).toBe(9000);
+    // Round corners: the corner of the grown rectangle is outside the area.
+    expect(joinedDistance([], [[0, 0, 20000, 10000, 0]])(14900, 9900)).toBeGreaterThan(1000);
+  });
+
+  it("turns a box by its yaw, its own X toward world +Y", () => {
+    expect(reach([], [[0, 0, 20000, 10000, 90]], 0, 1)).toBe(15000);
+    expect(reach([], [[0, 0, 20000, 10000, 90]], 1, 0)).toBe(10000);
+  });
+
+  it("stays within 75 units of the true edge on the grid the page uses", () => {
+    const f = joinedDistance(SHAPES.circles, SHAPES.boxes);
+    for (const ring of outlineOf(SHAPES.circles, SHAPES.boxes)) {
+      for (let i = 0; i < ring.length; i += 2) expect(Math.abs(f(ring[i], ring[i + 1]) - 1000)).toBeLessThan(75);
+    }
+  });
+
+  it("has nothing to draw for an area without shapes, and refuses one too large to sample", () => {
+    expect(outlineOf([], [])).toEqual([]);
+    expect(() => outlineOf([[0, 0, 1e9]], [])).toThrow(RangeError);
+  });
+});
