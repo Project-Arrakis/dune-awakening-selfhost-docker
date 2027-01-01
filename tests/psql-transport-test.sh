@@ -282,6 +282,7 @@ shell_converted=(
   runtime/scripts/despawn-server.sh
   runtime/scripts/farm-readiness.sh
   runtime/scripts/landsraad-instance-cleanup.sh
+  runtime/scripts/map-leftovers.sh
   runtime/scripts/map-modes.sh
   runtime/scripts/publish-network-server-state-overrides.sh
   runtime/scripts/publish-sietch-overrides.sh

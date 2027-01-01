@@ -259,6 +259,7 @@ jobs:
           tests/coriolis-coordinator-test.sh
           bash tests/console-restart-isolation-test.sh
           tests/db-backup-validation-test.sh
+          tests/map-leftovers-test.sh
           tests/battlegroup-identity-test.sh
           tests/db-system-backup-test.sh
       - name: Test Compose project-name portability
