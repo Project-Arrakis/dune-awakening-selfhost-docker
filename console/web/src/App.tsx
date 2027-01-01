@@ -209,6 +209,7 @@ function confirmDialog(message: string, options: Partial<Omit<ConfirmDialogReque
       danger,
       details: options.details,
       warning: options.warning,
+      confirmAfterMs: options.confirmAfterMs,
       resolve: (outcome) => resolve(outcome === "confirm")
     });
   });

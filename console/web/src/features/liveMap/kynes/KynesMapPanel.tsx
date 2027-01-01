@@ -9,7 +9,7 @@ import { KYNES_URL, PICKED_MARK, buildLayers, isOnline, layerOf, markerKind, mar
 import { useSpaceAround } from "./useSpaceAround";
 import "./kynesMap.css";
 
-type ConfirmAction = (message: string, options?: { title?: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean; details?: { label: string; value: string; tone?: "danger" | "success" | "accent" }[] }) => Promise<boolean>;
+type ConfirmAction = (message: string, options?: { title?: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean; confirmAfterMs?: number; details?: { label: string; value: string; tone?: "danger" | "success" | "accent" }[] }) => Promise<boolean>;
 export type KynesMapPanelProps = {
   onError: (error: string) => void;
   confirmAction: ConfirmAction;
@@ -21,8 +21,8 @@ export type KynesMapPanelProps = {
 type World = { maps: Record<string, LiveMapConfig>; partitions: LiveMapPartition[] };
 type Result = { status: "running" | "succeeded" | "failed"; title: string; message?: string };
 type ArmedPick = { key: string; name: string };
-// Where a player was moved to, until the database has it: an online player's place is saved some seconds later.
-type Held = { x: number; y: number; z: number; partition: number; until: number };
+// Where an online player was moved to, and where the database had them before: their place is saved some seconds later.
+type Held = { x: number; y: number; z: number; partition: number; until: number; from: { x: number; y: number } };
 type Read = { map: string; partition: number; rows: LiveMapMarker[]; readAt: number };
 
 const POLL_MS = 5000;
@@ -35,18 +35,26 @@ const MAX_RESULTS = 50;
 const REFUSED_MS = 15000;
 // As long as the Console's own map holds a new place.
 const HOLD_MS = 20000;
+// A double click on the map: its second click comes when the dialog is already there.
+const DOUBLE_CLICK_MS = 600;
+// A move waits this long at most for the read before it.
+const READ_BEFORE_MOVE_MS = 2000;
 const retryMs = (failures: number) => Math.min(60_000, 2000 * 2 ** Math.min(failures, 6));
+
+const readMarkers = (actorMap: string) => api<{ rows: LiveMapMarker[]; overlays?: Record<string, string> }>(`/api/map/overlays?map=${encodeURIComponent(actorMap)}`);
+
+const soon = <T,>(answer: Promise<T>, ms: number) => Promise.race([answer, new Promise<never>((_, reject) => { window.setTimeout(reject, ms); })]);
 
 const keyOf = (row: LiveMapMarker) => `${row.type}:${row.id}`;
 const playerIdOf = (row: LiveMapMarker) => String(firstDefined(row.action_player_id, row.fls_id, row.funcom_id, row.account_id, row.id) || "");
 
-// The rows with the players who were just moved where they went. A hold ends when the database has the new place, or with its time.
-function withHeld(rows: LiveMapMarker[], held: Record<string, Held>) {
+// The rows with the players who were just moved where they went. A hold ends with its time, or when the database has any other
+// place than before the move: the new one, or wherever the player went since.
+function withHeld({ rows, readAt }: Read, held: Record<string, Held>) {
   return rows.map((row) => {
     const hold = row.type === "player" ? held[playerIdOf(row)] : undefined;
-    if (!hold || Number(row.partition_id) !== hold.partition) return row;
-    if (hold.until <= Date.now() || Math.hypot(Number(row.x) - hold.x, Number(row.y) - hold.y) < 100) { delete held[playerIdOf(row)]; return row; }
-    return { ...row, x: hold.x, y: hold.y, z: hold.z };
+    if (!hold || readAt >= hold.until || Number(row.partition_id) !== hold.partition) return row;
+    return Number(row.x) === hold.from.x && Number(row.y) === hold.from.y ? { ...row, x: hold.x, y: hold.y, z: hold.z } : row;
   });
 }
 
@@ -104,8 +112,7 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
   const [place, setPlace] = useState<(PickedPlace & { of: KynesView }) | null>(null);
   // The mark the map is asked to move to and ring, once it has it. It then draws and names it whatever its own search and switches hide.
   const [shown, setShown] = useState<{ layer: string; id: string } | null>(null);
-  const held = useRef<Record<string, Held>>({});
-  const [heldUntil, setHeldUntil] = useState(0);
+  const [held, setHeld] = useState<Record<string, Held>>({});
   const barRef = useRef<HTMLDivElement | null>(null);
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const passengerRef = useRef<HTMLSelectElement | null>(null);
@@ -127,8 +134,8 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
   const mapBounds = view ? bounds[view.map] : undefined;
   const partition = view?.partition ?? null;
   const rows = useMemo(
-    () => (read && config && mapBounds && partition && read.map === config.actorMap && read.partition === partition ? rowsOfCopy(read.rows, config.actorMap, partition, mapBounds) : []),
-    [read, config, mapBounds, partition]
+    () => (read && config && mapBounds && partition && read.map === config.actorMap && read.partition === partition ? rowsOfCopy(withHeld(read, held), config.actorMap, partition, mapBounds) : []),
+    [read, held, config, mapBounds, partition]
   );
   const { layers, left } = useMemo(() => buildLayers(rows, place && place.of === view ? place : null), [rows, place, view]);
   const selected = rows.find((row) => keyOf(row) === selectedKey) || null;
@@ -137,8 +144,8 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
   const onlinePlayers = rows.filter((row) => row.type === "player" && isOnline(row));
   const drawn = (row: LiveMapMarker) => layers.some((layer) => layer.id === layerOf(row) && layer.points.some((point) => point.id === String(row.id)));
   // What a teleport reads when it ends: the page as it is then, not as it was when the admin started it.
-  const now = useRef({ rows, selectedKey, drawn, view });
-  now.current = { rows, selectedKey, drawn, view };
+  const now = useRef({ rows, selectedKey, drawn, view, read, held });
+  now.current = { rows, selectedKey, drawn, view, read, held };
 
   function startPick(row: LiveMapMarker) {
     openedBy.current = teleportRef;
@@ -221,7 +228,7 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
   }), []);
 
   // A banner that came or went moved the map: a place picked now is not the one the admin aimed at.
-  useEffect(() => { endPick("The map moved on the page. Press Teleport to try again."); }, [around, endPick]);
+  useEffect(() => { endPick("The map moved on the page. Press Teleport This Player to try again."); }, [around, endPick]);
 
   // The Console's own maps: the teleport bounds and the partitions' names.
   useEffect(() => readUntilDone(
@@ -272,9 +279,8 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
     return () => window.removeEventListener("keydown", cancel);
   }, [picking, endPick]);
 
-  // Reads the copy shown, and again every few seconds. With auto refresh off, one read per copy that works, and two after a teleport: at once, and when
-  // the game has saved where the player is. A failed read
-  // (a 401 or 403 too) takes everything off the map at once, and is tried again later and later.
+  // Reads the copy shown, and again every few seconds. With auto refresh off, one read per copy that works and one after a teleport;
+  // for an online player it reads on until the game must have saved where they are. A failed read (a 401 or 403 too) takes everything off the map at once, and is tried again later and later.
   const actorMap = config?.actorMap || "";
   useEffect(() => {
     if (!ready || !actorMap || !partition) return undefined;
@@ -284,12 +290,14 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
     const load = async () => {
       let again = autoRefresh ? POLL_MS : 0;
       try {
-        const answer = await api<{ rows: LiveMapMarker[]; overlays?: Record<string, string> }>(`/api/map/overlays?map=${encodeURIComponent(actorMap)}`);
+        const answer = await readMarkers(actorMap);
         if (!live) return;
-        setRead({ map: actorMap, partition, rows: withHeld(answer.rows || [], held.current), readAt: Date.now() });
+        setRead({ map: actorMap, partition, rows: answer.rows || [], readAt: Date.now() });
         setReasons(Object.values(answer.overlays || {}).filter(Boolean));
         recovered("markers");
         failures = 0;
+        const ends = Object.values(now.current.held).map((hold) => hold.until - Date.now()).filter((left) => left > 0);
+        if (ends.length) again = Math.min(POLL_MS, ...ends);
       } catch (error) {
         if (!live) return;
         clearLayers();
@@ -316,21 +324,17 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
   // After the layers above, so the map has the mark.
   useEffect(() => { if (shown) send({ type: "focus", ...shown }); }, [shown, send]);
 
-  useEffect(() => {
-    if (!heldUntil) return undefined;
-    const timer = window.setTimeout(() => setReadAsked((count) => count + 1), heldUntil - Date.now());
-    return () => window.clearTimeout(timer);
-  }, [heldUntil]);
-
   // The dialog stands over the map's side panel, in line with the map (kynesMap.css).
   const asking = place !== null;
+  // A class of the whole page, because the dialog is not inside this panel.
   useLayoutEffect(() => {
     if (!asking) return undefined;
     const page = document.documentElement;
     const measure = () => page.style.setProperty("--kynes-map-left", `${Math.round(frameRef.current?.getBoundingClientRect().left ?? 0)}px`);
     measure();
+    page.classList.add("kynes-map-asking");
     window.addEventListener("resize", measure);
-    return () => { window.removeEventListener("resize", measure); page.style.removeProperty("--kynes-map-left"); };
+    return () => { page.classList.remove("kynes-map-asking"); window.removeEventListener("resize", measure); page.style.removeProperty("--kynes-map-left"); };
   }, [asking]);
 
   // A button that goes away takes the keyboard's place with it. It is given back only then: a focus that is
@@ -355,11 +359,8 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
       return;
     }
     const near = destination ? "" : nearestBase(rows, position);
-    const done = (title: string, message: string) => {
-      const until = Date.now() + HOLD_MS;
-      held.current[playerId] = { ...position, partition, until };
-      setHeldUntil(until);
-      setRead((last) => last && { ...last, rows: withHeld(last.rows, held.current) });
+    const done = (title: string, message: string, before?: LiveMapMarker) => {
+      if (before) setHeld((others) => ({ ...others, [playerId]: { ...position, partition, until: Date.now() + HOLD_MS, from: { x: Number(before.x), y: Number(before.y) } } }));
       setResult({ status: "succeeded", title, message });
       setReadAsked((count) => count + 1);
     };
@@ -370,12 +371,13 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
     setBusy(true);
     if (!destination) {
       setPlace({ x: position.x, y: position.y, name: `${playerName} goes here`, of: view });
-      setShown(PICKED_MARK);
+      setShown({ ...PICKED_MARK });
     }
     try {
       const confirmed = await confirmAction(destination ? `Teleport ${playerName} to ${destination}?` : "Move this player to the selected map location?", {
         title: `Teleport ${playerName}?`,
         confirmLabel: "Teleport",
+        ...(destination ? {} : { confirmAfterMs: DOUBLE_CLICK_MS }),
         details: [
           { label: "Player", value: playerName, tone: online ? "success" : "danger" },
           { label: "Status", value: online ? "Online" : "Offline", tone: online ? "success" : "danger" },
@@ -389,11 +391,15 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
       setBringing(false);
       setDestinationPlayer("");
       setResult({ status: "running", title: "Teleporting Player" });
+      // Where the database has an online player now: they may have walked on since the page last read. Without an answer the last
+      // read must do; the move itself is sent once, whatever becomes of this.
+      const fresh = online ? await soon(readMarkers(config.actorMap), READ_BEFORE_MOVE_MS).catch(() => now.current.read) : null;
+      const before = fresh?.rows?.find((row) => keyOf(row) === keyOf(player));
       const response = await liveMapApi.teleportPlayer({ playerId, ...position, partitionId: partition, yaw: 0, online });
       if (response.task) {
         const final = await waitForTask(response.task);
         if (final.status !== "succeeded") throw new Error(taskTechnicalDetails(final) || final.errorMessage || final.progressMessage || "Teleport failed.");
-        done("Teleport Sent", `${playerName} was teleported to the selected location.`);
+        done("Teleport Sent", `${playerName} was teleported to the selected location.`, before);
       } else if (response.supported === false) {
         setResult({ status: "failed", title: "Offline Teleport Not Available", message: response.reason || "Offline teleport is not supported by this database." });
       } else {
@@ -428,7 +434,7 @@ export function KynesMapPanel({ confirmAction, waitForTask, taskTechnicalDetails
   useEffect(() => { if (passengerGone) setDestinationPlayer(""); }, [passengerGone]);
   const selectedHeight = typeof selected?.z === "number" ? selected.z : PICK_HEIGHT;
 
-  return <section ref={panelRef} className={`panel kynes-map-panel${place ? " asking" : ""}`} style={around === null ? undefined : { "--kynes-map-around": `${around}px` } as CSSProperties}>
+  return <section ref={panelRef} className={`panel kynes-map-panel${result ? " with-result" : ""}`} style={around === null ? undefined : { "--kynes-map-around": `${around}px` } as CSSProperties}>
     <div className="kynes-map-toolbar">
       <h2>Live Map</h2>
       <button type="button" className={`switch-toggle live-map-auto-toggle ${autoRefresh ? "enabled" : "disabled"}`} aria-pressed={autoRefresh} onClick={() => setAutoRefresh((on) => !on)}><span className="switch-label">Auto-Refresh</span><strong className="switch-state">{autoRefresh ? "ON" : "OFF"}</strong></button>

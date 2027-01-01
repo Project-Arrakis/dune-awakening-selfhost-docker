@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { lazy, useState } from "react";
 import { LiveMapPanel } from "../LiveMapPanel";
-import { KynesMapPanel, type KynesMapPanelProps } from "./KynesMapPanel";
+import type { KynesMapPanelProps } from "./KynesMapPanel";
 import { kynesAddress } from "./kynesProtocol";
 import { kynesMapEnabled } from "./kynesSetting";
+
+// With its style sheet: without the setting the page loads neither.
+const KynesMapPanel = lazy(() => import("./KynesMapPanel").then((module) => ({ default: module.KynesMapPanel })));
 
 // What the Live Map tab opens: today's map, unless the server has the Kynes map switched on (issue #1870). Today's map stays
 // one button away, because the 3D view and the table are only there.

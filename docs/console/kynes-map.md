@@ -83,16 +83,6 @@ The Console's list of places does not carry the quicksand, drumsand and radiatio
 file in that folder, not a link to another place, and at most 16 MB. `enable` warns when the map cannot use it; the map runs all the same,
 without hazard areas. A later version of the file is read without a restart. The file is game data: keep it out of a public repository.
 
-## Moving a player
-
-Select a player, press **Teleport This Player** and click or tap the place. The map rings it and names it, and the Console asks before it
-moves anyone. The question names the nearest base with its distance, because on a phone it covers the map. Picking a place needs a mouse or
-a touch screen: the map has no way to do it with the keyboard. With the keyboard, select a marker and use **Bring a Player Here**, which
-moves an online player to it.
-
-The game saves the place of an online player some seconds after a move. Until then, and for 20 seconds at most, the page shows the player
-where you sent them.
-
 ## What the framed map adds
 
 Compared with the page's own map. "Comes" means it is in the frame as soon as the map is on; the rest says what it needs.
@@ -108,7 +98,7 @@ Compared with the page's own map. "Comes" means it is in the frame as soon as th
 | Ground that bubbles before a bloom, with the time when the reader sends it | no | comes with the feed reader |
 | Worm breaches and roaming worms, fallen ships | no | comes with the feed reader |
 | Resource nodes with the spent ones marked, complete lists | the Console's own list | the Console's list comes; the rest comes with the feed reader, when it offers the lists |
-| Hazard areas in the game's outline | its own areas on Hagga Basin, too small and with sharp corners | comes with `places.json` (above) |
+| Hazard areas in the game's outline | has it on Hagga Basin, worked out in the browser one kind after the other, off by default (see [live-map.md](live-map.md)) | comes with `places.json` (above); the map draws them itself |
 | Places the Console does not list, Trial of Aql, cave sizes | no | comes with `places.json` |
 | Plants of the whole map | as markers | comes, as far as the Console lists them |
 | Markers grouped where they crowd, hover cards, details card, keyboard steps, distance from a point | popups on click | comes |
@@ -212,12 +202,15 @@ that was left out is still found by the search; the page says that it is not dra
 What you select is shown in a bar below the map. The bar is always there, and messages lie on the map's lower edge, so the map does not move
 while you work.
 
-- **To a place:** select a player on the map or in the search, **Teleport**, click the place, confirm. The place is
-  marked on the map while the dialog asks. Selecting something else before the click ends the move and says so; a failed read of the markers
-  does too, or anything else that moves the map on the page. This works for an offline
-  player too (their respawn location is saved). Dragging a marker is not offered here.
+- **To a place:** select a player on the map or in the search, press **Teleport This Player** and click or tap the place. The map rings the
+  place and names it, and the Console asks before it moves anyone. **Teleport** in that dialog waits for about half a second, so a double
+  click on the map confirms nothing. The dialog names the nearest base with its distance, because on a phone it covers the map. Selecting
+  something else before the click ends the move and says so; a failed read of the markers does too, or anything else that moves the map on
+  the page. This works for an offline player too (their respawn location is saved). Dragging a marker is not offered here, and picking a
+  place needs a mouse or a touch screen: the map has no way to do it with the keyboard.
 - **To a marker:** select it, **Bring a Player Here**, choose an online player of the same sietch, **Teleport Here**, confirm.
 
-Both use the Console's own confirm dialog and `POST /api/map/teleport-player` (`maps:teleport`), as the Console's own map does. With
-Auto-Refresh off, the markers are read once after a teleport. A
-place outside the map's teleport area is refused by the page and by the API.
+Both use the Console's own confirm dialog and `POST /api/map/teleport-player` (`maps:teleport`), as the Console's own map does. The
+game saves the place of an online player some seconds after a move, so the page reads the markers once more just before it sends one. Until
+the database has another place than before the move, and for 20 seconds at most, the page shows the player where you sent them. With
+Auto-Refresh off, the markers are read once after a teleport, and for an online player every 5 seconds in that time. A place outside the map's teleport area is refused by the page and by the API.
