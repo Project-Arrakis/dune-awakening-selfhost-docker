@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { modalFocus } from "./accessibility";
 export type ConfirmDialogDetail = { label: string; value: string; tone?: "accent" | "success" | "danger" };
 
@@ -19,8 +19,14 @@ export type ConfirmDialogRequest = {
   danger: boolean;
   details?: ConfirmDialogDetail[];
   warning?: string;
+  // For a dialog that opens under the pointer: the confirm button counts only a press that begins this long after it opened, so
+  // the second click of a double click confirms nothing unread.
+  confirmAfterMs?: number;
   resolve: (outcome: ConfirmDialogOutcome) => void;
 };
+
+// The click of a press comes with its end, on a touch screen up to a third of a second after it.
+const CLICK_AFTER_MS = 400;
 
 export function ConfirmDialog({ request, onClose }: { request: ConfirmDialogRequest | null; onClose: (outcome: ConfirmDialogOutcome) => void }) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -35,6 +41,40 @@ export function ConfirmDialog({ request, onClose }: { request: ConfirmDialogRequ
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [request, onClose]);
 
+  const [waited, setWaited] = useState<ConfirmDialogRequest | null>(null);
+  const waiting = Boolean(request?.confirmAfterMs) && waited !== request;
+  // Whether the press under way, or the last one, began while the button was still waiting. The app keeps this component for every
+  // dialog, so each one starts without it.
+  const early = useRef(false);
+  useEffect(() => {
+    early.current = false;
+    if (!request?.confirmAfterMs) return undefined;
+    let open = false;
+    let over = 0;
+    const timer = window.setTimeout(() => { open = true; setWaited(request); }, request.confirmAfterMs);
+    const press = (event: Event) => {
+      window.clearTimeout(over);
+      if (!open) early.current = true;
+      else if (!(event as KeyboardEvent).repeat) early.current = false;
+    };
+    // Once its click must have come too, the button is free again: a screen reader may send a click without a press.
+    const release = () => {
+      window.clearTimeout(over);
+      over = window.setTimeout(() => { early.current = false; }, CLICK_AFTER_MS);
+    };
+    const presses = ["pointerdown", "keydown"];
+    const releases = ["pointerup", "pointercancel", "keyup"];
+    presses.forEach((name) => window.addEventListener(name, press, true));
+    releases.forEach((name) => window.addEventListener(name, release, true));
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(over);
+      presses.forEach((name) => window.removeEventListener(name, press, true));
+      releases.forEach((name) => window.removeEventListener(name, release, true));
+    };
+  }, [request]);
+  const confirm = () => { if (!waiting && !early.current) onClose("confirm"); };
+
   if (!request) return null;
   // A tertiary or quaternary button makes this a 3- or 4-button row (Cancel /
   // Restart Later / Restart Immediately / Queue Restart, etc.) that doesn't
@@ -42,7 +82,7 @@ export function ConfirmDialog({ request, onClose }: { request: ConfirmDialogRequ
   // RestartMessagesModal's action row does, for every dialog that ever adds
   // a third or fourth choice, not just this one caller.
   const modalClassName = ["confirm-modal", request.danger ? "danger" : "", (request.tertiaryLabel || request.quaternaryLabel) ? "confirm-modal-wide" : ""].filter(Boolean).join(" ");
-  return <div ref={modalFocus} className="modal-overlay" role="presentation" onMouseDown={() => onClose("cancel")}>
+  return <div ref={modalFocus} className="modal-overlay" role="presentation" onMouseDown={() => { if (!waiting) onClose("cancel"); }}>
     <section className={modalClassName} role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-message" onMouseDown={(event) => event.stopPropagation()}>
       <div className="confirm-modal-title">
         <h3 id="confirm-modal-title">{request.title}</h3>
@@ -68,14 +108,14 @@ export function ConfirmDialog({ request, onClose }: { request: ConfirmDialogRequ
           <div className="confirm-modal-action-divider" aria-hidden="true" />
           <div className="confirm-modal-action-group">
             {request.tertiaryLabel && <button onClick={() => onClose("tertiary")}>{request.tertiaryLabel}</button>}
-            <button className={request.danger ? "danger" : "success"} onClick={() => onClose("confirm")}>{request.confirmLabel}</button>
+            <button className={request.danger ? "danger" : "success"} aria-disabled={waiting || undefined} onClick={confirm}>{request.confirmLabel}</button>
           </div>
         </div>
       ) : (
         <div className="confirm-modal-actions">
           <button onClick={() => onClose("cancel")}>{request.cancelLabel}</button>
           {request.tertiaryLabel && <button onClick={() => onClose("tertiary")}>{request.tertiaryLabel}</button>}
-          <button className={request.danger ? "danger" : "success"} onClick={() => onClose("confirm")}>{request.confirmLabel}</button>
+          <button className={request.danger ? "danger" : "success"} aria-disabled={waiting || undefined} onClick={confirm}>{request.confirmLabel}</button>
         </div>
       )}
     </section>

@@ -606,6 +606,8 @@ export function publicConfig(config) {
     mockMode: config.mockMode,
     discordOAuthConfigured: config.discordOAuthConfigured,
     consoleTotpEnabled: config.consoleTotpEnabled,
-    consoleAccessReviewRequired: Boolean(config.consoleAccessReviewRequired)
+    consoleAccessReviewRequired: Boolean(config.consoleAccessReviewRequired),
+    // The Live Map shows the optional Kynes map (docs/console/kynes-map.md).
+    kynesMap: process.env.DUNE_KYNES_MAP === "1"
   };
 }

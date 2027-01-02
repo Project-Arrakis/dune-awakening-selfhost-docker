@@ -17,6 +17,8 @@ turned. See [Rendered terrain](#rendered-terrain-deep-desert). Hagga Basin is a
 picture. See [The Hagga Basin picture](#the-hagga-basin-picture).
 
 See [API-REFERENCE.md](API-REFERENCE.md#live-map) for the endpoint contract.
+A server can show the Kynes map on this page instead; see
+[kynes-map.md](kynes-map.md).
 
 ## Map and partition selection
 

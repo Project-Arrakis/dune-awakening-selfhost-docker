@@ -37,6 +37,7 @@ by shell scripts under `runtime/scripts/`:
                     │        ├─► docker-compose.public-probe*.yml → public-probe (opt-in, started by the console)
                     │        ├─► docker-compose.tls-front.yml   → encrypted API front (opt-in)
                     │        ├─► docker-compose.realtime-agent.yml → position agent (opt-in)
+                    │        ├─► docker-compose.kynes-map.yml   → Kynes map (opt-in)
                     │        └─► raw `docker run` for: Postgres, RabbitMQ, TextRouter,
                     │             BattlegroupDirector, the always-on world servers
                     │             (Survival_1, Overmap), ServerGateway, each
@@ -125,6 +126,11 @@ console at it instead of mounting the Docker socket directly.
 Realtime Data position agent (host networking, serves `127.0.0.1:8796`,
 managed by `runtime/scripts/realtime-agent.sh` and Settings → API Keys; see
 [`docs/console/realtime.md`](../console/realtime.md)).
+`docker-compose.kynes-map.yml` runs `dune-kynes-map`, the optional Kynes map
+(its own Docker network, no published port, image pinned by digest,
+managed by `runtime/scripts/kynes-map.sh`). The Console serves it to signed-in
+admins under `/kynes/`; see
+[`docs/console/kynes-map.md`](../console/kynes-map.md).
 
 ### 1.5 The gameplay containers (raw `docker run`, not Compose)
 
