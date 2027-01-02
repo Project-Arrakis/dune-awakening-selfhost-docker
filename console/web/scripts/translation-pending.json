@@ -266,6 +266,7 @@
     "Characters are not deleted either. What the game does with a character who was last there has not been checked.",
     "I understand that players lose access to what is listed here.",
     "If the database backup fails, nothing is removed.",
+    "If nobody is there, a crashed server may have left this number behind. Then run this on the command line. If that server is not running, the answer shows how to clear the number:",
     "Nothing can be removed now.",
     "Nothing was changed. This page shows an older state. Reload it to see what is there now.",
     "Players online there:",
