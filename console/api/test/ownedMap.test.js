@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { ownedMapPoints, ownedMapBody, ownedAccountHashFrom } from "../src/playerOwnedScope.js";
+import { ownedMapPoints, ownedMapBody, ownedAccountHashFrom, ownedMapAccessFrom } from "../src/playerOwnedScope.js";
 import { pawnForAccountHash } from "../src/duneDb.js";
 import { ROUTE_ACTIONS } from "../src/actions.js";
 
@@ -90,4 +90,45 @@ test("the account hash is read from the x-account-hash header only; a hash in th
   assert.match(ownedAccountHashFrom({}, new URLSearchParams()).error, /64 hex/);
   assert.match(ownedAccountHashFrom({ "x-account-hash": "short" }, new URLSearchParams()).error, /64 hex/);
   assert.match(ownedAccountHashFrom({}, new URLSearchParams({ accountHash: h })).error, /not the URL/, "a query-only client is refused, not served");
+});
+
+test("the access a caller may ask for is owner (also when nothing is said) or all; anything else is refused", () => {
+  const from = (query) => ownedMapAccessFrom(new URLSearchParams(query));
+  assert.deepEqual(from(""), { access: "owner" });
+  assert.deepEqual(from("access=owner"), { access: "owner" });
+  assert.deepEqual(from("access=all"), { access: "all" });
+  for (const bad of ["access=", "access=ALL", "access=public", "access=coowner", "access=all&access=owner", "access=owner&access=all"]) {
+    assert.match(from(bad).error, /access must be owner or all/, bad);
+  }
+});
+
+test("a base row whose access is not known is dropped, never sent as owned", async () => {
+  const row = (base_id, access) => ({ base_id, name: "B", map: "HaggaBasin", x: 1, y: 2, z: 3, ...(access === undefined ? {} : { access }) });
+  const duneDb = {
+    pawnForAccountHash: async () => ({ player_controller_id: "2", player_pawn_id: "22" }),
+    listBases: async () => assert.fail("access=all has its own list"),
+    listMapBases: async (_db, pawn) => { assert.equal(pawn, 22); return { rows: [row(1, "owner"), row(2), row(3, "public"), row(4, null), row(5, "shared"), row(6, "constructor")] }; },
+    listVehicles: async () => ({ rows: [] }),
+  };
+  const body = await ownedMapBody({ duneDb, db: {}, accountHash: sha("76561198000000001"), access: "all" });
+  assert.deepEqual(body.points.map((p) => [p.id, p.access]), [["1", "owner"], ["5", "shared"]]);
+});
+
+test("partition_id is a positive whole number or null, never 0 or text", () => {
+  const copy = (partition_id) => ownedMapPoints("vehicle", [{ id: 1, type: "Buggy", map: "DeepDesert", x: 1, y: 2, z: 3, partition_id }], () => "owner")[0].partition_id;
+  assert.equal(copy(8), 8);
+  assert.equal(copy("8"), 8, "PostgreSQL sends a bigint as text");
+  for (const none of [0, -1, 1.5, null, undefined, "", "x"]) assert.equal(copy(none), null, String(none));
+});
+
+test("access=all says when vehicles were cut, and the default answer never does", async () => {
+  const answer = (totalCount, access) => ownedMapBody({ db: {}, accountHash: sha("76561198000000001"), access, duneDb: {
+    pawnForAccountHash: async () => ({ player_controller_id: "2", player_pawn_id: "22" }),
+    listBases: async () => ({ rows: [] }),
+    listMapBases: async () => ({ rows: [], truncated: false }),
+    listVehicles: async () => ({ rows: [], totalCount }),
+  } });
+  assert.equal((await answer(200, "all")).truncated, false);
+  assert.equal((await answer(201, "all")).truncated, true);
+  assert.deepEqual(await answer(201, "owner"), { found: true, points: [] });
 });

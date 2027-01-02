@@ -87,7 +87,7 @@ import { resolvePlayerScope } from "./playerScope.js";
 import { evaluate, isExplicitlyDenied, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
 import { AppearanceError, appearanceCacheMs, createAppearanceGate, createBaseAppearanceReader, isDatabaseUnavailable, isStatementTimeout, parseEntityId, playerAppearance, vehicleAppearance } from "./appearance.js";
-import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, ownedAccountHashFrom, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
+import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, ownedAccountHashFrom, ownedMapAccessFrom, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
 import { createPlatformLookupRoute } from "./playerPlatformLookup.js";
 import { discordAdapterEnabled, discordWritesEnabled } from "./integrations/discord/adapter.js";
 // [Layer 3 integration audit fix, LOW, issue #1043] The 5 header constants
@@ -2472,9 +2472,13 @@ async function handleApi(req, res, path) {
   if (path === "/api/map/spice") return dbJson(res, () => liveMapSpice(db, config, url.searchParams.get("map") || "", { partitionId: url.searchParams.get("partitionId") || "" }));
   if (path === "/api/map/poi") return dbJson(res, () => liveMapPoi(db, url.searchParams.get("map") || "", { repoRoot: config.repoRoot }));
   if (path === "/api/map/owned") {
+    // One URL for every player, told apart by a header: nothing may store the answer.
+    const headers = { "cache-control": "private, no-store" };
     const asked = ownedAccountHashFrom(req.headers, url.searchParams);
-    if (asked.error) return json(res, 400, { error: asked.error });
-    return dbJson(res, () => ownedMapBody({ duneDb, db, accountHash: asked.hash }));
+    if (asked.error) return json(res, 400, { error: asked.error }, headers);
+    const scope = ownedMapAccessFrom(url.searchParams);
+    if (scope.error) return json(res, 400, { error: scope.error }, headers);
+    return dbJson(res, () => ownedMapBody({ duneDb, db, accountHash: asked.hash, access: scope.access }), headers);
   }
   if (path === "/api/map/overlays") return dbJson(res, () => duneDb.liveMapMarkers(db, url.searchParams.get("map") || ""));
   if (path === "/api/maps/mode" && req.method === "POST") return confirmedTask(req, res, "maps", "mapsSetMode", {}, "SET MAP MODE");
