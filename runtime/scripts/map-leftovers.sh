@@ -470,7 +470,7 @@ make_checked_backup() {
   # Another run may have deleted them since the list was shown, and then the
   # backup rightly holds fewer.
   now="$(read_snapshot 30 && printf '%s|%s|%s' "$FIELDS_COUNT" "$FIELDS_MARK" "$COPIES_MARK")" \
-    || refuse "the game database could not be read again after the backup."
+    || refuse "the game database could not be read again after the backup. It may be busy. Try again in a minute."
   if [ "${now%%|*}" = "0" ]; then
     # None left can also mean that the copy exists again.
     [ "${now##*|}" = "$COPIES_MARK" ] || refuse "$COPIES_CHANGED_TEXT"

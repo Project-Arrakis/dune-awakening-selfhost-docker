@@ -101,7 +101,7 @@ if [ "$1" = "cp" ] && [[ "$2" == dune-postgres:* ]]; then
   fi
   if [ -n "${SHIM_LOCK_AFTER_BACKUP:-}" ]; then
     "$SHIM_REAL_DOCKER" exec -d "$SHIM_CONTAINER" psql -U postgres -d dune \
-      -c "begin; lock table dune.world_partition in access exclusive mode; select pg_sleep(30);"
+      -c "begin; lock table dune.world_partition in $SHIM_LOCK_AFTER_BACKUP mode; select pg_sleep(30);"
     sleep 2
   fi
 fi
@@ -508,8 +508,11 @@ PY
   says_not "Nothing was deleted."
   [ "$(fields_mark)" = "$before" ] || fail "fields changed"
 
-  begin "the game holds the list of copies"
-  SHIM_LOCK_AFTER_BACKUP=1 refuses "the database was busy" --apply --yes
+  begin "a server that starts holds the list of copies"
+  SHIM_LOCK_AFTER_BACKUP="share row exclusive" refuses "the database was busy" --apply --yes
+  begin "the list cannot even be read after the backup"
+  SHIM_LOCK_AFTER_BACKUP="access exclusive" \
+    refuses "could not be read again after the backup. It may be busy. Try again in a minute." --apply --yes
 
   begin "the backup fails"
   SHIM_BACKUP=fail refuses "the database backup failed" --apply --yes
