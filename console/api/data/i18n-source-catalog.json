@@ -5115,7 +5115,7 @@
     ". Dune Docker keeps": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3529,
+        "line": 3574,
         "nearby": [
           "Files these settings are saved to",
           "Custom Settings are official Patch 1.5 settings stored in",
@@ -5139,7 +5139,7 @@
     ". Leave empty to use inherited or game defaults.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4170,
+        "line": 4215,
         "nearby": [
           "Allowed:",
           "(whole numbers)",
@@ -5199,7 +5199,7 @@
     ". Saving is available once they have loaded.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3519,
+        "line": 3564,
         "nearby": [
           "Overmap doesn't host spice fields, so Spice Field settings are not shown for this target.",
           "Loading modifier values for",
@@ -5557,7 +5557,7 @@
     "(whole numbers)": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4170,
+        "line": 4215,
         "nearby": [
           "Use inherited or game defaults",
           "Allowed:",
@@ -5672,7 +5672,7 @@
     "{count0} fields": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 661,
+        "line": 672,
         "nearby": [
           "Unknown",
           "{count0} rows",
@@ -5801,7 +5801,7 @@
     "{count0} players online": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 568,
+        "line": 579,
         "nearby": [
           "Not allocated",
           "1 player online",
@@ -5813,7 +5813,7 @@
     "{count0} rows": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 661,
+        "line": 672,
         "nearby": [
           "Ready",
           "Unknown",
@@ -5825,7 +5825,7 @@
     "{count0} run mode changes are not saved yet.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3104,
+        "line": 3148,
         "nearby": [
           "Unsaved",
           "1 run mode change is not saved yet.",
@@ -5858,7 +5858,7 @@
     "{count0} unsaved mode changes": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 521,
+        "line": 532,
         "nearby": [
           "Run mode changes",
           "1 unsaved mode change",
@@ -6033,7 +6033,7 @@
     "+X": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3792,
+        "line": 3837,
         "nearby": [
           "Install",
           "Direction the terminal faces, in degrees",
@@ -6045,7 +6045,7 @@
     "+Y": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3793,
+        "line": 3838,
         "nearby": [
           "Direction the terminal faces, in degrees",
           "+X",
@@ -6079,9 +6079,9 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 241,
+        "line": 252,
         "nearby": [
-          "Technical details",
+          "Dismiss",
           "Queued",
           "Loading...",
           "Not Recorded Yet"
@@ -6126,7 +6126,7 @@
     "1 player online": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 568,
+        "line": 579,
         "nearby": [
           "Waiting for Sample",
           "Not allocated",
@@ -6138,7 +6138,7 @@
     "1 run mode change is not saved yet.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3104,
+        "line": 3148,
         "nearby": [
           "Open Modifiers",
           "Unsaved",
@@ -6150,7 +6150,7 @@
     "1 unsaved mode change": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 521,
+        "line": 532,
         "nearby": [
           "Stays Dynamic or Disabled so each visit starts fresh.",
           "Run mode changes",
@@ -6210,7 +6210,7 @@
     "16.00 GB (Default)": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4825,
+        "line": 4870,
         "nearby": [
           "Unallocated",
           "maps",
@@ -6281,7 +6281,7 @@
     "3.00 GB (Default)": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4826,
+        "line": 4871,
         "nearby": [
           "maps",
           "16.00 GB (Default)",
@@ -6290,7 +6290,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4827,
+        "line": 4872,
         "nearby": [
           "16.00 GB (Default)",
           "Ready",
@@ -6340,6 +6340,18 @@
           "Downloading...",
           "Download Base Backup",
           "Cancel"
+        ]
+      }
+    ],
+    "A database backup is made first. If it fails, nothing is removed.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 118,
+        "nearby": [
+          "Players may have more here than this list shows.",
+          "After the removal, players cannot reach what they have there. It stays in the database.",
+          "I understand that players lose access to all of this.",
+          "Close"
         ]
       }
     ],
@@ -6566,7 +6578,7 @@
     "A server is assigned, but it has not reported alive yet.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4305,
+        "line": 4350,
         "nearby": [
           "Travel-ready: the map has a server ID, endpoint, and farm readiness.",
           "The container/server is up, but travel should wait until farm readiness is true.",
@@ -6638,7 +6650,7 @@
     "About Always On Worlds": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3273,
+        "line": 3318,
         "nearby": [
           "Maximum Worlds",
           "Always On Worlds",
@@ -6650,7 +6662,7 @@
     "About Always-On host memory protection": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3143,
+        "line": 3187,
         "nearby": [
           "GB RAM.",
           "Parallel Starts",
@@ -6696,7 +6708,7 @@
     "About Client Configuration Downloads": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3488,
+        "line": 3533,
         "nearby": [
           "Active Spice Fields",
           "CHOAM Terminals",
@@ -6755,7 +6767,7 @@
     "About host swappiness": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3126,
+        "line": 3170,
         "nearby": [
           "GB",
           "Swappiness",
@@ -6767,7 +6779,7 @@
     "About Idle Unload Delay": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3255,
+        "line": 3300,
         "nearby": [
           "GB",
           "Idle Unload Delay",
@@ -6779,7 +6791,7 @@
     "About managed swap": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3125,
+        "line": 3169,
         "nearby": [
           "GB",
           "Managed Swap",
@@ -6802,7 +6814,7 @@
     "About Memory Balancer": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3109,
+        "line": 3153,
         "nearby": [
           "Review in Overview",
           "Memory & Startup",
@@ -6814,7 +6826,7 @@
     "About Memory Swap": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3109,
+        "line": 3153,
         "nearby": [
           "ON",
           "OFF",
@@ -6861,7 +6873,7 @@
     "About the per-running-map allowance": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3124,
+        "line": 3168,
         "nearby": [
           "Custom",
           "Per Running Map",
@@ -6885,7 +6897,7 @@
     "Above Funcom's recommended range. Higher values may increase server and client load.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4172,
+        "line": 4217,
         "nearby": [
           ". Leave empty to use inherited or game defaults.",
           "Recommended:",
@@ -6997,7 +7009,7 @@
     "across": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 580,
+        "line": 591,
         "nearby": [
           "Maps summary",
           "Server Instances Running",
@@ -7009,7 +7021,7 @@
     "across all maps": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 584,
+        "line": 595,
         "nearby": [
           "Players Online",
           "player list unavailable",
@@ -7051,7 +7063,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3176,
+        "line": 3221,
         "nearby": [
           "Map list could not be loaded.",
           "Retry",
@@ -7061,7 +7073,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4242,
+        "line": 4287,
         "nearby": [
           "World",
           "Combat Mode",
@@ -7179,7 +7191,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3645,
+        "line": 3690,
         "nearby": [
           "Position",
           "Status",
@@ -7347,7 +7359,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3343,
+        "line": 3388,
         "nearby": [
           "Deep Desert Layout",
           "Choose how many independent Deep Desert instances this battlegroup provides.",
@@ -7391,7 +7403,7 @@
     "Active Sietches": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3264,
+        "line": 3309,
         "nearby": [
           "Leave blank to use the server default.",
           "Seconds",
@@ -7403,7 +7415,7 @@
     "Active Spice Fields": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3484,
+        "line": 3529,
         "nearby": [
           "Modifier editor",
           "Gameplay Modifiers",
@@ -7415,7 +7427,7 @@
     "Active Spice Fields reported by the current game database. Patch 1.5 removed the old per-type caps and weights; supported resource settings are available below this table.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3599,
+        "line": 3644,
         "nearby": [
           "Filter by map, size, or dimension",
           "Refresh",
@@ -7916,7 +7928,7 @@
     "Additional Managed Swap": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1530,
+        "line": 1551,
         "nearby": [
           "Disable Memory Swap",
           "Existing Host Swap",
@@ -8416,7 +8428,7 @@
     "Advanced": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3574,
+        "line": 3619,
         "nearby": [
           "Spice Field settings are under Gameplay Modifiers.",
           "Open Resources, Spice & Loot",
@@ -8588,6 +8600,18 @@
         ]
       }
     ],
+    "After the removal, players cannot reach what they have there. It stays in the database.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 117,
+        "nearby": [
+          "Not everything here could be read.",
+          "Players may have more here than this list shows.",
+          "A database backup is made first. If it fails, nothing is removed.",
+          "I understand that players lose access to all of this."
+        ]
+      }
+    ],
     "Alert Threshold": [
       {
         "file": "console/web/src/features/serverActivity/ServerActivityPanel.tsx",
@@ -8645,7 +8669,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 336,
+        "line": 347,
         "nearby": [
           "Overview",
           "Modifiers",
@@ -8893,7 +8917,7 @@
     "All matching groups are shown while filtering": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 636,
+        "line": 647,
         "nearby": [
           "Search name or map ID",
           "Memory & Startup",
@@ -8905,7 +8929,7 @@
     "All Modifiers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3507,
+        "line": 3552,
         "nearby": [
           "List view",
           "Modifier topics",
@@ -8941,16 +8965,16 @@
     "All Polar Sink Worlds": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2788,
+        "line": 2832,
         "nearby": [
-          "Safety",
+          "Third Instance",
           "Impact",
           "Force Spawn"
         ]
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2812,
+        "line": 2856,
         "nearby": [
           "Force Spawn",
           "Each running Polar Sink world will restart in order. The next world waits until the previous one is ready.",
@@ -9078,7 +9102,7 @@
     "All sleeping": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 555,
+        "line": 566,
         "nearby": [
           "Save Mode Changes",
           "Stays open while a filter, a search or an open editor shows its maps",
@@ -9194,7 +9218,7 @@
     "Allowed:": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4170,
+        "line": 4215,
         "nearby": [
           "The slider covers common values. You can type a value beyond it.",
           "Use inherited or game defaults",
@@ -9360,7 +9384,7 @@
     "Always On": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3371,
+        "line": 3416,
         "nearby": [
           "The first two instances keep the standard PvE/PvP pair. Triple layouts let you choose the third instance role. A safety backup is created before removing instances.",
           "Partition",
@@ -9370,7 +9394,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 5005,
+        "line": 5050,
         "nearby": [
           "Not Running",
           "Dynamic",
@@ -9392,7 +9416,7 @@
     "Always On Worlds": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3272,
+        "line": 3317,
         "nearby": [
           "Active Sietches",
           "Maximum Worlds",
@@ -9404,7 +9428,7 @@
     "Always On Worlds stay running. Extra worlds start on demand and stop when idle.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3273,
+        "line": 3318,
         "nearby": [
           "Always On Worlds",
           "About Always On Worlds",
@@ -9416,7 +9440,7 @@
     "Always-On Startup": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3133,
+        "line": 3177,
         "nearby": [
           "Collapse Always-On Startup",
           "Expand Always-On Startup",
@@ -9594,7 +9618,7 @@
     "and preserves unmanaged file values.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3529,
+        "line": 3574,
         "nearby": [
           "Custom Settings are official Patch 1.5 settings stored in",
           ". Dune Docker keeps",
@@ -9770,7 +9794,7 @@
     "Applies To": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3495,
+        "line": 3540,
         "nearby": [
           "Download client Game.ini for the selected target",
           "Download client Game.ini for global values",
@@ -9782,7 +9806,7 @@
     "Applies to Always-On map startup only. Dynamic maps remain available on demand.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1592,
+        "line": 1613,
         "nearby": [
           "Dynamic Maps",
           "Startup Settings Saved",
@@ -9978,9 +10002,9 @@
     "Apply Layout": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2720,
+        "line": 2766,
         "nearby": [
-          "Restart Queued",
+          "Remove and Apply Layout",
           "Deep Desert Layout",
           "Instances",
           "Third Instance"
@@ -9988,7 +10012,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3350,
+        "line": 3395,
         "nearby": [
           "PvP",
           "Applying...",
@@ -10024,7 +10048,7 @@
     "Apply Swap Settings": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3128,
+        "line": 3172,
         "nearby": [
           "Controls how readily Linux considers swapping. This is a host-wide kernel setting, not a per-container value. The default is 10.",
           "Applying...",
@@ -10106,7 +10130,7 @@
     "Applying Map Changes": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1630,
+        "line": 1651,
         "nearby": [
           "Applies to Always-On map startup only. Dynamic maps remain available on demand.",
           "Startup Setting Failed",
@@ -10118,7 +10142,7 @@
     "Applying Polar Sink Combat Modes": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2398,
+        "line": 2420,
         "nearby": [
           "Polar Sink",
           "Registering Polar Sink Worlds",
@@ -10142,7 +10166,7 @@
     "Applying...": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3128,
+        "line": 3172,
         "nearby": [
           "About host swappiness",
           "Controls how readily Linux considers swapping. This is a host-wide kernel setting, not a per-container value. The default is 10.",
@@ -10152,7 +10176,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3350,
+        "line": 3395,
         "nearby": [
           "PvE",
           "PvP",
@@ -10461,7 +10485,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 646,
+        "line": 657,
         "nearby": [
           "Unknown",
           "Failed",
@@ -11070,7 +11094,7 @@
     "Automatic (": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3148,
+        "line": 3192,
         "nearby": [
           "OFF",
           "Physical RAM Reserve",
@@ -11082,7 +11106,7 @@
     "Automatic (2 GB/Server)": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3122,
+        "line": 3166,
         "nearby": [
           "Host Swappiness",
           "Mode",
@@ -11209,7 +11233,7 @@
     "Automatic protection preserves 15% of physical RAM, with a 4 GB minimum. Swap remains emergency headroom rather than normal startup capacity.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3138,
+        "line": 3182,
         "nearby": [
           "Parallel Map Warmup",
           "Controls Always-On map warmup only. Dynamic maps requested by player travel are not blocked by this protection.",
@@ -11337,7 +11361,7 @@
     "Available once the running save has finished.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3545,
+        "line": 3590,
         "nearby": [
           "Save Custom Settings",
           "Save Spice Fields",
@@ -12543,7 +12567,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2311,
+        "line": 2333,
         "nearby": [
           "Discard Unsaved Changes?",
           "Discard And Switch",
@@ -12673,7 +12697,7 @@
     "Battlegroup restart queued — see the Restart Queue panel in Admin Tools.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2315,
+        "line": 2337,
         "nearby": [
           "battlegroup",
           "Restart Queued",
@@ -12825,7 +12849,7 @@
     "Below Funcom's recommended range. Lower values may produce unsupported gameplay behavior.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4173,
+        "line": 4218,
         "nearby": [
           "Recommended:",
           "Above Funcom's recommended range. Higher values may increase server and client load.",
@@ -13619,6 +13643,16 @@
           "Clothing",
           "Components"
         ]
+      },
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 37,
+        "nearby": [
+          "Character Data Records",
+          "Vehicles",
+          "Placed Objects, Containers Included",
+          "Map Markers, Home Markers Included"
+        ]
       }
     ],
     "Built-In": [
@@ -13963,7 +13997,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3998,
+        "line": 4043,
         "nearby": [
           "Working...",
           "Reset to Default",
@@ -13972,13 +14006,13 @@
         ]
       },
       {
-        "file": "console/web/src/features/adminTools/ScheduledMapMessages.tsx",
-        "line": 182,
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 125,
         "nearby": [
-          "Saving...",
-          "Save Schedule",
-          "Loading scheduled messages...",
-          "No scheduled messages yet"
+          "I understand that players lose access to all of this.",
+          "Close",
+          "Check Again",
+          "Nothing was removed. What players have there has changed since you looked. Try again to see the new list."
         ]
       }
     ],
@@ -15026,7 +15060,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3937,
+        "line": 3982,
         "nearby": [
           "+Y",
           "Edit the position directly, or stand where the terminal should go facing the way it should face and capture it from a character.",
@@ -15052,6 +15086,17 @@
           "A database safety backup was created before the import.",
           "item(s) transferred",
           ", {count0} skipped"
+        ]
+      }
+    ],
+    "Character Data Records": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 35,
+        "nearby": [
+          "Characters",
+          "Vehicles",
+          "Buildings"
         ]
       }
     ],
@@ -15206,6 +15251,14 @@
           "Character",
           "Base",
           "Bases"
+        ]
+      },
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 34,
+        "nearby": [
+          "Character Data Records",
+          "Vehicles"
         ]
       }
     ],
@@ -15375,6 +15428,18 @@
           "No cheat flags match these filters.",
           "Recorded",
           "Character"
+        ]
+      }
+    ],
+    "Check Again": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 126,
+        "nearby": [
+          "Close",
+          "Cancel",
+          "Nothing was removed. What players have there has changed since you looked. Try again to see the new list.",
+          "Nothing was removed, because the database backup failed. Check the free disk space, then try again."
         ]
       }
     ],
@@ -15751,6 +15816,18 @@
         ]
       }
     ],
+    "Checking what players have there": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 94,
+        "nearby": [
+          "Close dialog",
+          "What players have there",
+          "The Console is still being updated.",
+          "What players have there cannot be checked yet, so nothing can be removed. Wait until the update is done, reload this page, and try again."
+        ]
+      }
+    ],
     "Checking...": [
       {
         "file": "console/web/src/features/updates/UpdatesPanel.tsx",
@@ -15800,7 +15877,7 @@
     "CHOAM Terminal Installation Failed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1410,
+        "line": 1431,
         "nearby": [
           "CHOAM Terminals Already Installed",
           "Every active sietch already has this trade-center terminal.",
@@ -15812,7 +15889,7 @@
     "CHOAM terminal placement is unavailable.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3643,
+        "line": 3688,
         "nearby": [
           "Restart the map after installing, moving or removing terminals for the changes to appear in-game.",
           "CHOAM terminal state is loading.",
@@ -15824,7 +15901,7 @@
     "CHOAM Terminal Position Reset": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1485,
+        "line": 1506,
         "nearby": [
           "CHOAM Terminal Position Save Failed",
           "Reset Position",
@@ -15836,7 +15913,7 @@
     "CHOAM Terminal Position Reset Failed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1489,
+        "line": 1510,
         "nearby": [
           "Reset Position",
           "CHOAM Terminal Position Reset",
@@ -15848,7 +15925,7 @@
     "CHOAM Terminal Position Save Failed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1467,
+        "line": 1488,
         "nearby": [
           "The existing terminals are removed and reinstalled at the new position in a single step.",
           "CHOAM Terminal Position Saved",
@@ -15860,7 +15937,7 @@
     "CHOAM Terminal Position Saved": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1465,
+        "line": 1486,
         "nearby": [
           "Save And Move",
           "The existing terminals are removed and reinstalled at the new position in a single step.",
@@ -15872,7 +15949,7 @@
     "CHOAM Terminal Removal Failed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1435,
+        "line": 1456,
         "nearby": [
           "CHOAM Terminals Removed",
           "No console-managed terminals were installed at this trade post.",
@@ -15884,7 +15961,7 @@
     "CHOAM terminal state is loading.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3642,
+        "line": 3687,
         "nearby": [
           "Field ID",
           "Restart the map after installing, moving or removing terminals for the changes to appear in-game.",
@@ -15896,7 +15973,7 @@
     "CHOAM Terminals": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3485,
+        "line": 3530,
         "nearby": [
           "Gameplay Modifiers",
           "Active Spice Fields",
@@ -15908,7 +15985,7 @@
     "CHOAM Terminals Already Installed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1406,
+        "line": 1427,
         "nearby": [
           "Install Terminals",
           "CHOAM Terminals Installed",
@@ -15920,7 +15997,7 @@
     "CHOAM Terminals Installed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1406,
+        "line": 1427,
         "nearby": [
           "This database schema does not support CHOAM terminal placement.",
           "Install Terminals",
@@ -15932,7 +16009,7 @@
     "CHOAM Terminals Removed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1433,
+        "line": 1454,
         "nearby": [
           "CHOAM Terminal Installation Failed",
           "Remove Terminals",
@@ -15944,7 +16021,7 @@
     "CHOAM Terminals Unavailable": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1389,
+        "line": 1410,
         "nearby": [
           "Map Change Failed",
           "Spice Fields Unavailable",
@@ -16071,7 +16148,7 @@
     "Choose how many independent Deep Desert instances this battlegroup provides.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3342,
+        "line": 3387,
         "nearby": [
           "Force Spawn",
           "Deep Desert Layout",
@@ -16650,7 +16727,7 @@
     "Client \"": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4029,
+        "line": 4074,
         "nearby": [
           "Setting Key",
           "Value",
@@ -16660,7 +16737,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4096,
+        "line": 4141,
         "nearby": [
           "empty",
           "Modified",
@@ -16814,7 +16891,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3238,
+        "line": 3283,
         "nearby": [
           "Retry",
           "Action",
@@ -16824,7 +16901,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3398,
+        "line": 3443,
         "nearby": [
           "Force Despawn",
           "Partition",
@@ -16834,7 +16911,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3436,
+        "line": 3481,
         "nearby": [
           "Sietch",
           "Unallocated",
@@ -16844,7 +16921,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3674,
+        "line": 3719,
         "nearby": [
           "Install",
           "Install or remove this trade post's terminal in one partition",
@@ -16892,6 +16969,16 @@
           "Exchange Activity in Interval",
           "Server Total",
           "Hourly Solari Credit wallet snapshots cover seven days. A change measures the net difference between samples."
+        ]
+      },
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 89,
+        "nearby": [
+          "Map Markers, Home Markers Included",
+          "Other Things",
+          "What players have there",
+          "Checking what players have there"
         ]
       },
       {
@@ -17125,7 +17212,7 @@
     "Collapse All": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 636,
+        "line": 647,
         "nearby": [
           "Memory & Startup",
           "All matching groups are shown while filtering",
@@ -17137,7 +17224,7 @@
     "Collapse Always-On Startup": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3133,
+        "line": 3177,
         "nearby": [
           "Applying...",
           "Apply Swap Settings",
@@ -17221,7 +17308,7 @@
     "Collapse Interactive Modifiers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3479,
+        "line": 3524,
         "nearby": [
           "Restart Battlegroup",
           "Modifier settings are loading independently of live map status.",
@@ -17493,7 +17580,7 @@
     "Combat Mode": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4242,
+        "line": 4287,
         "nearby": [
           "Combat Modes",
           "World",
@@ -17503,7 +17590,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4249,
+        "line": 4294,
         "nearby": [
           "Action",
           "Polar Sink",
@@ -17515,7 +17602,7 @@
     "Combat Modes": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4239,
+        "line": 4284,
         "nearby": [
           "Sietch Abbir",
           "Sietch Alraab",
@@ -17524,7 +17611,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4240,
+        "line": 4285,
         "nearby": [
           "Sietch Alraab",
           "World",
@@ -17568,7 +17655,7 @@
     "Combined RAM and swap usage": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4196,
+        "line": 4241,
         "nearby": [
           "Above Funcom's recommended range. Higher values may increase server and client load.",
           "Below Funcom's recommended range. Lower values may produce unsupported gameplay behavior.",
@@ -18170,7 +18257,7 @@
     "Confirming the character held still across that save": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3961,
+        "line": 4006,
         "nearby": [
           "Waiting for the game to save the character position",
           "That save caught the character moving. Waiting for the next one.",
@@ -18182,7 +18269,7 @@
     "Conflict": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4253,
+        "line": 4298,
         "nearby": [
           "Polar Sink",
           "Combat Mode",
@@ -18192,7 +18279,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4280,
+        "line": 4325,
         "nearby": [
           "PvP",
           "PvE",
@@ -19047,7 +19134,7 @@
     "Controls Always-On map warmup only. Dynamic maps requested by player travel are not blocked by this protection.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3137,
+        "line": 3181,
         "nearby": [
           "Always-On Startup",
           "Parallel Map Warmup",
@@ -19059,7 +19146,7 @@
     "Controls how readily Linux considers swapping. This is a host-wide kernel setting, not a per-container value. The default is 10.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3126,
+        "line": 3170,
         "nearby": [
           "Swappiness",
           "About host swappiness",
@@ -19294,7 +19381,7 @@
     "Core Map": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 304,
+        "line": 315,
         "nearby": [
           "Map Command Result",
           "Map, autoscaler, memory, Sietch, or Deep Desert state is loading or unavailable.",
@@ -19304,7 +19391,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 418,
+        "line": 429,
         "nearby": [
           "Modifiers",
           "All",
@@ -19314,7 +19401,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 5008,
+        "line": 5053,
         "nearby": [
           "Overmap Active",
           "Disabled",
@@ -19519,7 +19606,7 @@
     "Coverage": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3645,
+        "line": 3690,
         "nearby": [
           "CHOAM terminal placement is unavailable.",
           "Trade Post",
@@ -20115,7 +20202,7 @@
     "Custom": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3122,
+        "line": 3166,
         "nearby": [
           "Automatic (2 GB/Server)",
           "Low (1 GB/Server)",
@@ -20125,7 +20212,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3148,
+        "line": 3192,
         "nearby": [
           "Automatic (",
           "GB)",
@@ -20135,7 +20222,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3663,
+        "line": 3708,
         "nearby": [
           "Actions",
           "Sietches",
@@ -20181,7 +20268,7 @@
     "Custom Settings": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2125,
+        "line": 2147,
         "nearby": [
           "UserEngine",
           "UserGame",
@@ -20191,7 +20278,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3552,
+        "line": 3597,
         "nearby": [
           "UserGame",
           "Set every Custom Setting back to its default value",
@@ -20215,7 +20302,7 @@
     "Custom Settings are official Patch 1.5 settings stored in": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3529,
+        "line": 3574,
         "nearby": [
           "setting",
           "Files these settings are saved to",
@@ -20227,7 +20314,7 @@
     "Custom swap limits were removed and Docker's default swap behavior was restored. Existing administrator-managed swap was not changed.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1545,
+        "line": 1566,
         "nearby": [
           "Memory Swap Disabled",
           "Running, newly started, and rebalanced game servers now preserve the configured emergency swap allowance.",
@@ -20924,7 +21011,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4637,
+        "line": 4682,
         "nearby": [
           "Queued",
           "Loading",
@@ -20948,7 +21035,7 @@
     "Deep Desert instances": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3346,
+        "line": 3391,
         "nearby": [
           "Choose how many independent Deep Desert instances this battlegroup provides.",
           "Active",
@@ -20960,17 +21047,17 @@
     "Deep Desert Layout": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2719,
+        "line": 2765,
         "nearby": [
-          "Partition",
-          "Restart Queued",
+          "Remove Deep Desert Instances?",
+          "Remove and Apply Layout",
           "Apply Layout",
           "Instances"
         ]
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3342,
+        "line": 3387,
         "nearby": [
           "Force Despawn",
           "Force Spawn",
@@ -21029,7 +21116,7 @@
     "Default": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3663,
+        "line": 3708,
         "nearby": [
           "Sietches",
           "Custom",
@@ -21110,7 +21197,7 @@
     "Default name": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3278,
+        "line": 3323,
         "nearby": [
           "Always On Worlds stay running. Extra worlds start on demand and stop when idle.",
           "Name",
@@ -21120,7 +21207,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3442,
+        "line": 3487,
         "nearby": [
           "GB",
           "Name",
@@ -22406,7 +22493,7 @@
     "Detecting Third Role...": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3349,
+        "line": 3394,
         "nearby": [
           "Dual",
           "Triple",
@@ -22514,7 +22601,7 @@
     "Dimension": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3605,
+        "line": 3650,
         "nearby": [
           "Map",
           "Size",
@@ -22537,7 +22624,7 @@
     "Direction the terminal faces, in degrees": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3767,
+        "line": 3812,
         "nearby": [
           "Working...",
           "Install",
@@ -22665,7 +22752,7 @@
     "Disable Memory Swap": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1525,
+        "line": 1546,
         "nearby": [
           "Memory Swap Not Saved",
           "Enable Memory Swap"
@@ -22673,7 +22760,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1526,
+        "line": 1547,
         "nearby": [
           "Enable Memory Swap",
           "Existing Host Swap",
@@ -22730,7 +22817,7 @@
     "disabled": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 599,
+        "line": 610,
         "nearby": [
           "map",
           "maps",
@@ -22857,7 +22944,7 @@
     "Disabled maps stay offline and do not start for travel demand. Players on a running map that is disabled are disconnected when it stops.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2529,
+        "line": 2564,
         "nearby": [
           "Save Mode Changes",
           "Restart Required",
@@ -22868,7 +22955,7 @@
     "Disabling Memory Swap...": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1538,
+        "line": 1559,
         "nearby": [
           "Disk Safety Reserve",
           "Enabling Memory Swap..."
@@ -22876,7 +22963,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1541,
+        "line": 1562,
         "nearby": [
           "Enabling Memory Swap...",
           "Memory Swap Enabled",
@@ -22979,7 +23066,7 @@
     "Discard And Switch": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2274,
+        "line": 2296,
         "nearby": [
           "Spice Fields",
           "Discard Unsaved Changes?",
@@ -22991,7 +23078,7 @@
     "Discard Changes": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 528,
+        "line": 539,
         "nearby": [
           "1 unsaved mode change",
           "{count0} unsaved mode changes",
@@ -23001,7 +23088,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3545,
+        "line": 3590,
         "nearby": [
           "Save Spice Fields",
           "Available once the running save has finished.",
@@ -23011,7 +23098,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3576,
+        "line": 3621,
         "nearby": [
           "Import",
           "Save",
@@ -23021,7 +23108,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3577,
+        "line": 3622,
         "nearby": [
           "Import",
           "Save",
@@ -23107,7 +23194,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2273,
+        "line": 2295,
         "nearby": [
           "Custom Settings",
           "Spice Fields",
@@ -23404,7 +23491,7 @@
     "Disk Safety Reserve": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1533,
+        "line": 1554,
         "nearby": [
           "Per Running Map",
           "Host Swappiness",
@@ -23478,6 +23565,16 @@
           "Open Reseed",
           "Seed Plans",
           "Named seed plans are CSV-backed lists the Market Bot can stock. The bundled catalog stays read-only. Set one plan as active to use it for reseeds and buyback price caps. Download CSV exports the selected plan with your Items edits (prices, listings, on/off switches, added items) applied; Upload CSV imports a UTF-8 CSV of names and numbers only (no extra columns, SQL, JSON, or formulas). Save as New Plan stores the selected plan with your Items edits under the name you enter."
+        ]
+      },
+      {
+        "file": "console/web/src/features/maps/MapsPanel.tsx",
+        "line": 178,
+        "nearby": [
+          "pending",
+          "Technical details",
+          "Queued",
+          "0 B"
         ]
       },
       {
@@ -23754,7 +23851,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3576,
+        "line": 3621,
         "nearby": [
           "Open Resources, Spice & Loot",
           "Advanced",
@@ -23764,7 +23861,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3577,
+        "line": 3622,
         "nearby": [
           "Discard Changes",
           "Restore Defaults",
@@ -23864,7 +23961,7 @@
     "Download client Engine.ini for global values": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3489,
+        "line": 3534,
         "nearby": [
           "Some modifiers must match on the server and each player's client. Save changes first, then close Dune: Awakening and back up the existing files. Merge the generated Game.ini and Engine.ini sections into their matching files under Saved/Config/Windows. Only non-default settings known to require client configuration are included.",
           "Download client Engine.ini for the selected target",
@@ -23876,7 +23973,7 @@
     "Download client Engine.ini for the selected target": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3489,
+        "line": 3534,
         "nearby": [
           "About Client Configuration Downloads",
           "Some modifiers must match on the server and each player's client. Save changes first, then close Dune: Awakening and back up the existing files. Merge the generated Game.ini and Engine.ini sections into their matching files under Saved/Config/Windows. Only non-default settings known to require client configuration are included.",
@@ -23888,7 +23985,7 @@
     "Download client Game.ini for global values": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3490,
+        "line": 3535,
         "nearby": [
           "Download client Engine.ini for global values",
           "Download client Game.ini for the selected target",
@@ -23900,7 +23997,7 @@
     "Download client Game.ini for the selected target": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3490,
+        "line": 3535,
         "nearby": [
           "Download client Engine.ini for the selected target",
           "Download client Engine.ini for global values",
@@ -24095,7 +24192,7 @@
     "Drag the dial or type a heading. Arrow keys nudge by 1 degree, shift-arrow by 15.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3982,
+        "line": 4027,
         "nearby": [
           "Facing",
           "Facing in degrees",
@@ -24131,7 +24228,7 @@
     "Dual": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3347,
+        "line": 3392,
         "nearby": [
           "Deep Desert instances",
           "Single",
@@ -24501,7 +24598,7 @@
     "dynamic": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 598,
+        "line": 609,
         "nearby": [
           "Limits exceed host RAM by",
           "Sleeping Until Needed",
@@ -24513,7 +24610,7 @@
     "Dynamic": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3371,
+        "line": 3416,
         "nearby": [
           "Partition",
           "Always On",
@@ -24522,7 +24619,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 5004,
+        "line": 5049,
         "nearby": [
           "Loading",
           "Not Running",
@@ -24556,7 +24653,7 @@
     "Dynamic Maps": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1576,
+        "line": 1597,
         "nearby": [
           "Protection",
           "Physical RAM Reserve",
@@ -24580,7 +24677,7 @@
     "Each active map or Sietch runs in its own game-server container. This is the maximum emergency swap each one may use; it is not a limit for the whole physical server.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3124,
+        "line": 3168,
         "nearby": [
           "Per Running Map",
           "About the per-running-map allowance",
@@ -24604,7 +24701,7 @@
     "Each running Polar Sink world will restart in order. The next world waits until the previous one is ready.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2817,
+        "line": 2861,
         "nearby": [
           "Force Spawn",
           "All Polar Sink Worlds",
@@ -24715,7 +24812,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3238,
+        "line": 3283,
         "nearby": [
           "Action",
           "Close",
@@ -24725,7 +24822,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3398,
+        "line": 3443,
         "nearby": [
           "Partition",
           "Close",
@@ -24735,7 +24832,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3436,
+        "line": 3481,
         "nearby": [
           "Unallocated",
           "Close",
@@ -24889,7 +24986,7 @@
     "Edit the position directly, or stand where the terminal should go facing the way it should face and capture it from a character.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3935,
+        "line": 3980,
         "nearby": [
           "+X",
           "+Y",
@@ -24957,7 +25054,7 @@
     "Emergency Swap Settings": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3113,
+        "line": 3157,
         "nearby": [
           "OFF",
           "Memory Balancer is monitoring running maps",
@@ -24980,7 +25077,7 @@
     "empty": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4077,
+        "line": 4122,
         "nearby": [
           "Client \"",
           "Match Region",
@@ -25003,7 +25100,7 @@
     "Empty for none": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4313,
+        "line": 4358,
         "nearby": [
           "Map configuration is being updated.",
           "Runtime state from map registration and readiness checks.",
@@ -25235,7 +25332,7 @@
     "Enable Memory Swap": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1525,
+        "line": 1546,
         "nearby": [
           "Use 1-16 GB per running map, a 0-32 GB managed swap file, and swappiness from 0-100.",
           "Memory Swap Not Saved",
@@ -25244,7 +25341,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1526,
+        "line": 1547,
         "nearby": [
           "Disable Memory Swap",
           "Existing Host Swap"
@@ -25426,7 +25523,7 @@
     "Enabling Memory Swap...": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1538,
+        "line": 1559,
         "nearby": [
           "Host Swappiness",
           "Disk Safety Reserve",
@@ -25435,7 +25532,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1541,
+        "line": 1562,
         "nearby": [
           "Disabling Memory Swap...",
           "Memory Swap Enabled"
@@ -25593,7 +25690,7 @@
     "Enter a supported value within the displayed range before saving.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3539,
+        "line": 3584,
         "nearby": [
           "unsaved change",
           "for",
@@ -25973,7 +26070,7 @@
     "Every active sietch already has this trade-center terminal.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1407,
+        "line": 1428,
         "nearby": [
           "CHOAM Terminals Installed",
           "CHOAM Terminals Already Installed",
@@ -26021,7 +26118,7 @@
     "Every setting here is at its default value.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3522,
+        "line": 3567,
         "nearby": [
           "Settings schema is loading.",
           "No modifiers available for this target.",
@@ -26033,7 +26130,7 @@
     "Every setting is at its default value.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4333,
+        "line": 4378,
         "nearby": [
           "No modifiers available for this target.",
           "No modifiers match your filter.",
@@ -26045,7 +26142,7 @@
     "Every value must be a number.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3983,
+        "line": 4028,
         "nearby": [
           "Facing in degrees",
           "Drag the dial or type a heading. Arrow keys nudge by 1 degree, shift-arrow by 15.",
@@ -26301,7 +26398,7 @@
     "Existing Host Swap": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1529,
+        "line": 1550,
         "nearby": [
           "Enable Memory Swap",
           "Disable Memory Swap",
@@ -26313,7 +26410,7 @@
     "Existing Swap": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3114,
+        "line": 3158,
         "nearby": [
           "GB",
           "Safe Disk Available"
@@ -26394,7 +26491,7 @@
     "Expand All": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 636,
+        "line": 647,
         "nearby": [
           "All matching groups are shown while filtering",
           "Collapse All",
@@ -26406,7 +26503,7 @@
     "Expand Always-On Startup": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3133,
+        "line": 3177,
         "nearby": [
           "Apply Swap Settings",
           "Collapse Always-On Startup",
@@ -26490,7 +26587,7 @@
     "Expand Interactive Modifiers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3479,
+        "line": 3524,
         "nearby": [
           "Modifier settings are loading independently of live map status.",
           "Collapse Interactive Modifiers",
@@ -26814,7 +26911,7 @@
     "Facing": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3977,
+        "line": 4022,
         "nearby": [
           "No characters are online right now.",
           "Position",
@@ -26826,7 +26923,7 @@
     "Facing in degrees": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3979,
+        "line": 4024,
         "nearby": [
           "Position",
           "Facing",
@@ -26993,7 +27090,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 645,
+        "line": 656,
         "nearby": [
           "Refresh Maps",
           "Unknown",
@@ -27068,7 +27165,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4349,
+        "line": 4394,
         "nearby": [
           "Select a modifier category.",
           "True",
@@ -27104,7 +27201,7 @@
     "Field ID": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3605,
+        "line": 3650,
         "nearby": [
           "Dimension",
           "Spice Remaining",
@@ -27152,7 +27249,7 @@
     "Files these settings are saved to": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3527,
+        "line": 3572,
         "nearby": [
           "Show All Modifiers",
           "setting",
@@ -27304,7 +27401,7 @@
     "Filter": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3596,
+        "line": 3641,
         "nearby": [
           "Restore Defaults",
           "Restore All UserGame Defaults",
@@ -27382,7 +27479,7 @@
     "Filter by map, size, or dimension": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3596,
+        "line": 3641,
         "nearby": [
           "Restore All UserGame Defaults",
           "Filter",
@@ -27582,7 +27679,7 @@
     "Filter maps by mode": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 622,
+        "line": 633,
         "nearby": [
           "disabled",
           "Maps Overview",
@@ -28202,7 +28299,7 @@
     "Follows Always On": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 323,
+        "line": 334,
         "nearby": [
           "Survival_1 and Overmap stay online because login, travel, server browser state, and the main world route depend on them.",
           "Map mode guide",
@@ -28214,7 +28311,7 @@
     "Follows Disabled": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 325,
+        "line": 336,
         "nearby": [
           "Follows Always On",
           "Follows Overmap Active",
@@ -28226,7 +28323,7 @@
     "Follows Dynamic": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 326,
+        "line": 337,
         "nearby": [
           "Follows Overmap Active",
           "Follows Disabled",
@@ -28238,7 +28335,7 @@
     "Follows Overmap Active": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 324,
+        "line": 335,
         "nearby": [
           "Map mode guide",
           "Follows Always On",
@@ -28250,7 +28347,7 @@
     "for": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3538,
+        "line": 3583,
         "nearby": [
           "Unsaved modifier changes",
           "unsaved change",
@@ -28346,7 +28443,7 @@
     "for running servers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 593,
+        "line": 604,
         "nearby": [
           "host RAM",
           "Memory Limits Set",
@@ -28370,7 +28467,7 @@
     "Force Despawn": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3294,
+        "line": 3339,
         "nearby": [
           "Force despawn this running map",
           "Force Despawn All Worlds",
@@ -28380,7 +28477,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3375,
+        "line": 3420,
         "nearby": [
           "Always On",
           "Dynamic",
@@ -28390,7 +28487,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3406,
+        "line": 3451,
         "nearby": [
           "Force Spawn",
           "Force despawn this running Deep Desert instance",
@@ -28402,7 +28499,7 @@
     "Force Despawn All Worlds": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3294,
+        "line": 3339,
         "nearby": [
           "Force Spawn",
           "Force despawn this running map",
@@ -28413,7 +28510,7 @@
     "Force despawn this running Deep Desert instance": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3406,
+        "line": 3451,
         "nearby": [
           "Force spawn this stopped Deep Desert instance",
           "Force Spawn",
@@ -28425,7 +28522,7 @@
     "Force despawn this running map": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3294,
+        "line": 3339,
         "nearby": [
           "Force spawn this stopped map",
           "Force Spawn",
@@ -28437,7 +28534,7 @@
     "Force Spawn": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2795,
+        "line": 2839,
         "nearby": [
           "Impact",
           "All Polar Sink Worlds",
@@ -28446,7 +28543,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2845,
+        "line": 2889,
         "nearby": [
           "Each running Polar Sink world will restart in order. The next world waits until the previous one is ready.",
           "Restart Queued",
@@ -28456,7 +28553,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3293,
+        "line": 3338,
         "nearby": [
           "Restart this map by despawning and respawning its partition",
           "Force spawn this stopped map",
@@ -28466,7 +28563,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3326,
+        "line": 3371,
         "nearby": [
           "Force Despawn All Worlds",
           "Force Despawn",
@@ -28476,7 +28573,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3405,
+        "line": 3450,
         "nearby": [
           "GB",
           "Force spawn this stopped Deep Desert instance",
@@ -28488,7 +28585,7 @@
     "Force spawn this stopped Deep Desert instance": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3405,
+        "line": 3450,
         "nearby": [
           "Memory",
           "GB",
@@ -28500,7 +28597,7 @@
     "Force spawn this stopped map": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3293,
+        "line": 3338,
         "nearby": [
           "Restart only this Sietch",
           "Restart this map by despawning and respawning its partition",
@@ -29119,7 +29216,7 @@
     "Gameplay modifiers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3480,
+        "line": 3525,
         "nearby": [
           "Expand Interactive Modifiers",
           "Interactive Modifiers",
@@ -29131,7 +29228,7 @@
     "Gameplay Modifiers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3483,
+        "line": 3528,
         "nearby": [
           "Gameplay modifiers",
           "Modifier editor",
@@ -29197,7 +29294,7 @@
     "GB": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3114,
+        "line": 3158,
         "nearby": [
           "Memory Balancer is monitoring running maps",
           "Emergency Swap Settings",
@@ -29206,7 +29303,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3124,
+        "line": 3168,
         "nearby": [
           "About the per-running-map allowance",
           "Each active map or Sietch runs in its own game-server container. This is the maximum emergency swap each one may use; it is not a limit for the whole physical server.",
@@ -29216,7 +29313,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3125,
+        "line": 3169,
         "nearby": [
           "About managed swap",
           "This is the additional host swap file created and managed by the Console. Existing host swap is counted first, so this can be 0 GB when the host already has enough swap.",
@@ -29226,7 +29323,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3149,
+        "line": 3193,
         "nearby": [
           "Custom",
           "Reserve",
@@ -29236,7 +29333,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3251,
+        "line": 3296,
         "nearby": [
           "Memory per World",
           "Memory",
@@ -29246,7 +29343,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3403,
+        "line": 3448,
         "nearby": [
           "Edit",
           "Memory",
@@ -29256,7 +29353,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3441,
+        "line": 3486,
         "nearby": [
           "Edit",
           "Memory",
@@ -29268,7 +29365,7 @@
     "GB of its": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3139,
+        "line": 3183,
         "nearby": [
           "parallel start",
           "to preserve",
@@ -29280,7 +29377,7 @@
     "GB RAM.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3139,
+        "line": 3183,
         "nearby": [
           "to preserve",
           "GB of its",
@@ -29292,7 +29389,7 @@
     "GB)": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3148,
+        "line": 3192,
         "nearby": [
           "Physical RAM Reserve",
           "Automatic (",
@@ -29740,7 +29837,7 @@
     "Global": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2072,
+        "line": 2094,
         "nearby": [
           "Map Changes Applied",
           "Map Change Failed"
@@ -29748,7 +29845,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2118,
+        "line": 2140,
         "nearby": [
           "UserEngine",
           "UserGame"
@@ -29756,7 +29853,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3031,
+        "line": 3075,
         "nearby": [
           "UserEngine",
           "UserGame",
@@ -29765,7 +29862,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3032,
+        "line": 3076,
         "nearby": [
           "UserGame",
           "Restore Defaults",
@@ -30428,7 +30525,7 @@
     "Grid view": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3500,
+        "line": 3545,
         "nearby": [
           "Search all modifiers",
           "Modifier view",
@@ -30982,7 +31079,7 @@
     "Host Memory Protection": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3143,
+        "line": 3187,
         "nearby": [
           "About Always-On host memory protection",
           "Prevents automatic Always-On map startup from consuming the physical RAM reserved for the host. Dynamic maps requested by player travel are not subject to this check.",
@@ -31006,7 +31103,7 @@
     "host RAM": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 588,
+        "line": 599,
         "nearby": [
           "Memory In Use",
           "of",
@@ -31018,7 +31115,7 @@
     "Host Swappiness": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1532,
+        "line": 1553,
         "nearby": [
           "Additional Managed Swap",
           "Per Running Map",
@@ -31028,7 +31125,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3114,
+        "line": 3158,
         "nearby": [
           "GB",
           "Safe Disk Available",
@@ -31273,6 +31370,18 @@
         "nearby": []
       }
     ],
+    "I understand that players lose access to all of this.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 122,
+        "nearby": [
+          "After the removal, players cannot reach what they have there. It stays in the database.",
+          "A database backup is made first. If it fails, nothing is removed.",
+          "Close",
+          "Cancel"
+        ]
+      }
+    ],
     "I've invited the bot to this Discord server": [
       {
         "file": "console/web/src/features/settings/DiscordBotSection.tsx",
@@ -31376,7 +31485,7 @@
     "Idle Unload Delay": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3254,
+        "line": 3299,
         "nearby": [
           "Memory",
           "GB",
@@ -31388,7 +31497,7 @@
     "Idle unload delay saved.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2475,
+        "line": 2510,
         "nearby": [
           "Sietch changes saved successfully. The sietch is starting and may take a few minutes to appear in-game after it is running.",
           "Sietch settings saved successfully. Changes may take a short time to appear in-game.",
@@ -31527,7 +31636,7 @@
     "Impact": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2657,
+        "line": 2692,
         "nearby": [
           "Save And Restart",
           "Sietch",
@@ -31537,18 +31646,10 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2725,
+        "line": 2771,
         "nearby": [
           "Instances",
           "Third Instance",
-          "Safety"
-        ]
-      },
-      {
-        "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2727,
-        "nearby": [
-          "Safety",
           "All Polar Sink Worlds",
           "Force Spawn"
         ]
@@ -31608,7 +31709,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3576,
+        "line": 3621,
         "nearby": [
           "Advanced",
           "Download",
@@ -31618,7 +31719,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3577,
+        "line": 3622,
         "nearby": [
           "Restore Defaults",
           "Download",
@@ -32249,7 +32350,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3673,
+        "line": 3718,
         "nearby": [
           "Remove",
           "Working...",
@@ -32259,7 +32360,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3687,
+        "line": 3732,
         "nearby": [
           "Remove",
           "Working...",
@@ -32352,7 +32453,7 @@
     "Install or remove this trade post's terminal in one partition": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3674,
+        "line": 3719,
         "nearby": [
           "Working...",
           "Install",
@@ -32364,7 +32465,7 @@
     "Install Terminals": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1395,
+        "line": 1416,
         "nearby": [
           "CHOAM Terminals Unavailable",
           "This database schema does not support CHOAM terminal placement.",
@@ -32388,7 +32489,7 @@
     "Installed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3667,
+        "line": 3712,
         "nearby": [
           "Custom",
           "Default",
@@ -32398,7 +32499,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3684,
+        "line": 3729,
         "nearby": [
           "Close",
           "Set Position",
@@ -32524,7 +32625,7 @@
     "Instances": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2723,
+        "line": 2769,
         "nearby": [
           "Deep Desert Layout",
           "Apply Layout",
@@ -32560,7 +32661,7 @@
     "Interactive Modifiers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3479,
+        "line": 3524,
         "nearby": [
           "Collapse Interactive Modifiers",
           "Expand Interactive Modifiers",
@@ -34529,7 +34630,7 @@
     "Leave blank to use the server default.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3256,
+        "line": 3301,
         "nearby": [
           "Idle Unload Delay",
           "About Idle Unload Delay",
@@ -34686,7 +34787,7 @@
     "limit": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3986,
+        "line": 4031,
         "nearby": [
           "Every value must be a number.",
           "m from the trade post",
@@ -34698,7 +34799,7 @@
     "Limits exceed host RAM by": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 594,
+        "line": 605,
         "nearby": [
           "Memory Limits Set",
           "for running servers",
@@ -34732,7 +34833,7 @@
     "List view": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3501,
+        "line": 3546,
         "nearby": [
           "Grid view",
           "Modifier topics"
@@ -34923,7 +35024,7 @@
     "Live memory could not be read:": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3465,
+        "line": 3510,
         "nearby": [
           "No maps match this filter.",
           "Some map data could not be refreshed:",
@@ -35006,7 +35107,7 @@
     "Loading": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4550,
+        "line": 4595,
         "nearby": [
           "True",
           "False",
@@ -35015,7 +35116,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4554,
+        "line": 4599,
         "nearby": [
           "Queued",
           "Deep Desert",
@@ -35024,7 +35125,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4976,
+        "line": 5021,
         "nearby": [
           "3.00 GB (Default)",
           "Ready",
@@ -35033,7 +35134,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4977,
+        "line": 5022,
         "nearby": [
           "Ready",
           "Not Running",
@@ -35044,7 +35145,7 @@
     "Loading active Spice Fields...": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3601,
+        "line": 3646,
         "nearby": [
           "Refresh",
           "Active Spice Fields reported by the current game database. Patch 1.5 removed the old per-type caps and weights; supported resource settings are available below this table.",
@@ -35715,7 +35816,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3167,
+        "line": 3212,
         "nearby": [
           "Saving...",
           "Save Settings",
@@ -35781,7 +35882,7 @@
     "Loading modifier values for": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3519,
+        "line": 3564,
         "nearby": [
           "Modifier filter",
           "Overmap doesn't host spice fields, so Spice Field settings are not shown for this target.",
@@ -36315,7 +36416,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 268,
+        "line": 279,
         "nearby": [
           "Queued",
           "0 B",
@@ -36738,7 +36839,7 @@
     "Low (1 GB/Server)": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3122,
+        "line": 3166,
         "nearby": [
           "Mode",
           "Automatic (2 GB/Server)",
@@ -36810,7 +36911,7 @@
     "m from the trade post": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3985,
+        "line": 4030,
         "nearby": [
           "Drag the dial or type a heading. Arrow keys nudge by 1 degree, shift-arrow by 15.",
           "Every value must be a number.",
@@ -36830,6 +36931,16 @@
         ]
       }
     ],
+    "Making a database backup. This can take from a few seconds to some minutes. Nothing is removed until it is done.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 155,
+        "nearby": [
+          "Nothing was removed. The reason is in the technical details.",
+          "The database backup is made. Now the removal is running."
+        ]
+      }
+    ],
     "Manage": [
       {
         "file": "console/web/src/features/server/ServerPanels.tsx",
@@ -36845,7 +36956,7 @@
     "Managed Swap": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3125,
+        "line": 3169,
         "nearby": [
           "Each active map or Sietch runs in its own game-server container. This is the maximum emergency swap each one may use; it is not a limit for the whole physical server.",
           "GB",
@@ -36945,7 +37056,7 @@
     "map": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 580,
+        "line": 591,
         "nearby": [
           "Server Instances Running",
           "across",
@@ -36955,7 +37066,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 598,
+        "line": 609,
         "nearby": [
           "Sleeping Until Needed",
           "dynamic",
@@ -37035,7 +37146,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3605,
+        "line": 3650,
         "nearby": [
           "No Spice Fields are active right now.",
           "No Spice Fields match this filter.",
@@ -37079,7 +37190,7 @@
     "Map Change Failed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 992,
+        "line": 1010,
         "nearby": [
           "{count0} rows",
           "{count0} fields",
@@ -37088,7 +37199,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1028,
+        "line": 1047,
         "nearby": [
           "Restart queued. These changes apply when the countdown completes — manage it under Admin Tools → Restart Queue.",
           "Restart queued. The remaining changes apply when the countdown completes — manage it under Admin Tools → Restart Queue."
@@ -37096,7 +37207,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1073,
+        "line": 1093,
         "nearby": [
           "Restart queued. These changes apply when the countdown completes — manage it under Admin Tools → Restart Queue.",
           "Restart queued. The remaining changes apply when the countdown completes — manage it under Admin Tools → Restart Queue."
@@ -37104,7 +37215,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1097,
+        "line": 1118,
         "nearby": [
           "Restart queued. The remaining changes apply when the countdown completes — manage it under Admin Tools → Restart Queue.",
           "Spice Fields Unavailable",
@@ -37113,7 +37224,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1657,
+        "line": 1678,
         "nearby": [
           "Applying Map Changes",
           "Map Changes Applied",
@@ -37124,7 +37235,7 @@
     "Map Changes Applied": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1631,
+        "line": 1652,
         "nearby": [
           "Startup Setting Failed",
           "Applying Map Changes",
@@ -37148,7 +37259,7 @@
     "Map Command Result": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 296,
+        "line": 307,
         "nearby": [
           "Unknown",
           "Map Status Summary",
@@ -37160,7 +37271,7 @@
     "Map configuration is being updated.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4308,
+        "line": 4353,
         "nearby": [
           "This map is configured Always On and is waiting for the autoscaler to start it.",
           "No active server is assigned for this map.",
@@ -37196,7 +37307,7 @@
     "Map list could not be loaded.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3168,
+        "line": 3213,
         "nearby": [
           "Save Settings",
           "Loading Maps",
@@ -37205,10 +37316,22 @@
         ]
       }
     ],
+    "Map Markers, Home Markers Included": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 39,
+        "nearby": [
+          "Buildings",
+          "Placed Objects, Containers Included",
+          "Other Things",
+          "Close dialog"
+        ]
+      }
+    ],
     "Map mode guide": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 311,
+        "line": 322,
         "nearby": [
           "Core Map",
           "Survival_1 and Overmap stay online because login, travel, server browser state, and the main world route depend on them.",
@@ -37220,7 +37343,7 @@
     "Map mode saved successfully.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2479,
+        "line": 2514,
         "nearby": [
           "Idle unload delay saved.",
           "Mode and memory settings saved successfully.",
@@ -37277,7 +37400,7 @@
     "Map Status Summary": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 290,
+        "line": 301,
         "nearby": [
           "Not Recorded Yet",
           "Unknown",
@@ -37325,7 +37448,7 @@
     "Map, autoscaler, memory, Sietch, or Deep Desert state is loading or unavailable.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 297,
+        "line": 308,
         "nearby": [
           "Map Status Summary",
           "Map Command Result",
@@ -37337,7 +37460,7 @@
     "maps": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 580,
+        "line": 591,
         "nearby": [
           "across",
           "map",
@@ -37347,7 +37470,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 598,
+        "line": 609,
         "nearby": [
           "dynamic",
           "map",
@@ -37357,7 +37480,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4721,
+        "line": 4766,
         "nearby": [
           "Waiting for Sample",
           "Unallocated",
@@ -37439,7 +37562,7 @@
     "Maps & Sietches": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3092,
+        "line": 3136,
         "nearby": [
           "Target",
           "Nothing is written yet. Press Save to apply, or Discard Changes to undo.",
@@ -37463,7 +37586,7 @@
     "Maps Overview": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 621,
+        "line": 632,
         "nearby": [
           "maps",
           "disabled",
@@ -37475,7 +37598,7 @@
     "Maps sections": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3093,
+        "line": 3137,
         "nearby": [
           "Nothing is written yet. Press Save to apply, or Discard Changes to undo.",
           "Maps & Sietches",
@@ -37487,7 +37610,7 @@
     "Maps summary": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 577,
+        "line": 588,
         "nearby": [
           "1 player online",
           "{count0} players online",
@@ -37627,7 +37750,7 @@
     "Match Region": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4055,
+        "line": 4100,
         "nearby": [
           "Value",
           "Client \"",
@@ -37798,7 +37921,7 @@
     "Maximum Worlds": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3267,
+        "line": 3312,
         "nearby": [
           "Seconds",
           "Active Sietches",
@@ -37888,7 +38011,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3250,
+        "line": 3295,
         "nearby": [
           "Vehicle-deploy Overland maps use Overmap Active instead of Always On by default to avoid vehicle ownership restore races during startup.",
           "Memory per World",
@@ -37898,7 +38021,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3402,
+        "line": 3447,
         "nearby": [
           "Close",
           "Edit",
@@ -37908,7 +38031,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3440,
+        "line": 3485,
         "nearby": [
           "Close",
           "Edit",
@@ -37920,7 +38043,7 @@
     "Memory & Startup": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 635,
+        "line": 646,
         "nearby": [
           "Search maps",
           "Search name or map ID",
@@ -37930,7 +38053,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3108,
+        "line": 3152,
         "nearby": [
           "{count0} run mode changes are not saved yet.",
           "Review in Overview",
@@ -37942,7 +38065,7 @@
     "Memory Balancer": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3109,
+        "line": 3153,
         "nearby": [
           "About Memory Balancer",
           "Memory Balancer redistributes existing physical RAM limits between running map containers. It does not create additional memory.",
@@ -37954,7 +38077,7 @@
     "Memory Balancer error:": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3096,
+        "line": 3140,
         "nearby": [
           "Maps & Sietches",
           "Maps sections",
@@ -37966,7 +38089,7 @@
     "Memory Balancer is monitoring running maps": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3110,
+        "line": 3154,
         "nearby": [
           "ON",
           "OFF",
@@ -37978,7 +38101,7 @@
     "Memory Balancer redistributes existing physical RAM limits between running map containers. It does not create additional memory.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3109,
+        "line": 3153,
         "nearby": [
           "Memory & Startup",
           "About Memory Balancer",
@@ -37990,7 +38113,7 @@
     "Memory In Use": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 587,
+        "line": 598,
         "nearby": [
           "player list unavailable",
           "across all maps",
@@ -38002,7 +38125,7 @@
     "Memory Limits Set": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 592,
+        "line": 603,
         "nearby": [
           "of",
           "host RAM",
@@ -38014,7 +38137,7 @@
     "Memory per World": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3250,
+        "line": 3295,
         "nearby": [
           "This story map stays Dynamic so its completed instance is retired and the next visit starts in a fresh server process.",
           "Vehicle-deploy Overland maps use Overmap Active instead of Always On by default to avoid vehicle ownership restore races during startup.",
@@ -38026,7 +38149,7 @@
     "Memory settings saved successfully.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2480,
+        "line": 2515,
         "nearby": [
           "Mode and memory settings saved successfully.",
           "Map mode saved successfully.",
@@ -38035,7 +38158,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2664,
+        "line": 2699,
         "nearby": [
           "Impact",
           "Sietch settings saved successfully. Changes may take a short time to appear in-game.",
@@ -38047,7 +38170,7 @@
     "Memory Swap": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3109,
+        "line": 3153,
         "nearby": [
           "About Memory Swap",
           "Memory Swap adds controlled per-map emergency swap limits and can create a Console-managed host swap file. Turning it off removes those custom controls and restores Docker's normal swap behavior without changing existing host swap.",
@@ -38059,7 +38182,7 @@
     "Memory Swap adds controlled per-map emergency swap limits and can create a Console-managed host swap file. Turning it off removes those custom controls and restores Docker's normal swap behavior without changing existing host swap.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3109,
+        "line": 3153,
         "nearby": [
           "OFF",
           "About Memory Swap",
@@ -38071,7 +38194,7 @@
     "Memory Swap Change Failed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1547,
+        "line": 1568,
         "nearby": [
           "Running, newly started, and rebalanced game servers now preserve the configured emergency swap allowance.",
           "Custom swap limits were removed and Docker's default swap behavior was restored. Existing administrator-managed swap was not changed.",
@@ -38082,7 +38205,7 @@
     "Memory Swap Disabled": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1545,
+        "line": 1566,
         "nearby": [
           "Disabling Memory Swap...",
           "Memory Swap Enabled",
@@ -38094,7 +38217,7 @@
     "Memory Swap Enabled": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1545,
+        "line": 1566,
         "nearby": [
           "Enabling Memory Swap...",
           "Disabling Memory Swap...",
@@ -38106,7 +38229,7 @@
     "Memory Swap Not Saved": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1513,
+        "line": 1534,
         "nearby": [
           "CHOAM Terminal Position Reset",
           "CHOAM Terminal Position Reset Failed",
@@ -38115,7 +38238,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1517,
+        "line": 1538,
         "nearby": [
           "Use 1-16 GB per running map, a 0-32 GB managed swap file, and swappiness from 0-100.",
           "Enable Memory Swap",
@@ -38478,7 +38601,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3117,
+        "line": 3161,
         "nearby": [
           "Safe Disk Available",
           "Host Swappiness",
@@ -38500,7 +38623,7 @@
     "Mode and memory settings saved successfully.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2477,
+        "line": 2512,
         "nearby": [
           "Sietch settings saved successfully. Changes may take a short time to appear in-game.",
           "Idle unload delay saved.",
@@ -38564,7 +38687,7 @@
     "Modified": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4079,
+        "line": 4124,
         "nearby": [
           "Match Region",
           "empty",
@@ -38576,7 +38699,7 @@
     "Modifier": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4023,
+        "line": 4068,
         "nearby": [
           "Reset to Default",
           "Cancel",
@@ -38588,7 +38711,7 @@
     "Modifier editor": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3482,
+        "line": 3527,
         "nearby": [
           "Interactive Modifiers",
           "Gameplay modifiers",
@@ -38600,7 +38723,7 @@
     "Modifier filter": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3515,
+        "line": 3560,
         "nearby": [
           "Modifier topics",
           "All Modifiers",
@@ -38612,7 +38735,7 @@
     "Modifier settings are loading independently of live map status.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3479,
+        "line": 3524,
         "nearby": [
           "saved — apply at the next battlegroup restart.",
           "Restart Battlegroup",
@@ -38624,7 +38747,7 @@
     "Modifier topics": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3506,
+        "line": 3551,
         "nearby": [
           "List view",
           "All Modifiers",
@@ -38635,7 +38758,7 @@
     "Modifier view": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3499,
+        "line": 3544,
         "nearby": [
           "Search Modifiers",
           "Search all modifiers",
@@ -38646,7 +38769,7 @@
     "Modifiers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 332,
+        "line": 343,
         "nearby": [
           "Follows Dynamic",
           "Overview",
@@ -38817,7 +38940,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3278,
+        "line": 3323,
         "nearby": [
           "About Always On Worlds",
           "Always On Worlds stay running. Extra worlds start on demand and stop when idle.",
@@ -38827,7 +38950,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3442,
+        "line": 3487,
         "nearby": [
           "Memory",
           "GB",
@@ -39644,7 +39767,7 @@
     "No active server is assigned for this map.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4307,
+        "line": 4352,
         "nearby": [
           "A server is assigned, but it has not reported alive yet.",
           "This map is configured Always On and is waiting for the autoscaler to start it.",
@@ -39927,7 +40050,7 @@
     "No characters are online right now.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3966,
+        "line": 4011,
         "nearby": [
           "Confirming the character held still across that save",
           "Stop waiting",
@@ -40021,7 +40144,7 @@
     "No console-managed terminals were installed at this trade post.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1433,
+        "line": 1454,
         "nearby": [
           "Remove Terminals",
           "CHOAM Terminals Removed",
@@ -40350,7 +40473,7 @@
     "No maps match this filter.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3461,
+        "line": 3506,
         "nearby": [
           "Password",
           "Restart only this Sietch",
@@ -40559,7 +40682,7 @@
     "No modifiers available for this target.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3521,
+        "line": 3566,
         "nearby": [
           ". Saving is available once they have loaded.",
           "Settings schema is loading.",
@@ -40569,7 +40692,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4331,
+        "line": 4376,
         "nearby": [
           "Empty for none",
           "Settings schema is loading.",
@@ -40581,7 +40704,7 @@
     "No modifiers match your filter.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4332,
+        "line": 4377,
         "nearby": [
           "Settings schema is loading.",
           "No modifiers available for this target.",
@@ -40593,7 +40716,7 @@
     "No modifiers match your search.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3522,
+        "line": 3567,
         "nearby": [
           "Every setting here is at its default value.",
           "No setting here needs client configuration.",
@@ -41179,7 +41302,7 @@
     "No setting here needs client configuration.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3522,
+        "line": 3567,
         "nearby": [
           "No modifiers available for this target.",
           "Every setting here is at its default value.",
@@ -41213,7 +41336,7 @@
     "No Spice Fields are active right now.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3602,
+        "line": 3647,
         "nearby": [
           "Active Spice Fields reported by the current game database. Patch 1.5 removed the old per-type caps and weights; supported resource settings are available below this table.",
           "Loading active Spice Fields...",
@@ -41225,7 +41348,7 @@
     "No Spice Fields match this filter.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3603,
+        "line": 3648,
         "nearby": [
           "Loading active Spice Fields...",
           "No Spice Fields are active right now.",
@@ -41561,7 +41684,7 @@
     "Not allocated": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 560,
+        "line": 571,
         "nearby": [
           "All sleeping",
           "Waiting for Sample",
@@ -41573,7 +41696,7 @@
     "Not Available": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 5009,
+        "line": 5054,
         "nearby": [
           "Disabled",
           "Core Map",
@@ -41582,7 +41705,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 5093,
+        "line": 5138,
         "nearby": [
           "Core Map",
           "Waiting for map startup."
@@ -41650,6 +41773,18 @@
         "nearby": [
           "nothing on the source",
           "Run Server Transfer Import?"
+        ]
+      }
+    ],
+    "Not everything here could be read.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 113,
+        "nearby": [
+          "Nothing was changed. The game database may be busy or stopped.",
+          "Players have nothing here.",
+          "Players may have more here than this list shows.",
+          "After the removal, players cannot reach what they have there. It stays in the database."
         ]
       }
     ],
@@ -41754,7 +41889,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3667,
+        "line": 3712,
         "nearby": [
           "Installed",
           "Partial",
@@ -41764,7 +41899,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3684,
+        "line": 3729,
         "nearby": [
           "Set Position",
           "Installed",
@@ -41830,7 +41965,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 270,
+        "line": 281,
         "nearby": [
           "0 B",
           "Loading...",
@@ -41842,7 +41977,7 @@
     "Not Running": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4978,
+        "line": 5023,
         "nearby": [
           "Loading",
           "Dynamic",
@@ -41943,7 +42078,7 @@
     "Nothing is written yet. Press Save to apply, or Discard Changes to undo.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3042,
+        "line": 3086,
         "nearby": [
           "Settings",
           "Target",
@@ -41982,6 +42117,54 @@
         "nearby": [
           "This container does not accept this item, so it was skipped:",
           "This container does not accept these items, so they were skipped:"
+        ]
+      }
+    ],
+    "Nothing was changed. The game database may be busy or stopped.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 101,
+        "nearby": [
+          "What players have there cannot be checked yet, so nothing can be removed. Wait until the update is done, reload this page, and try again.",
+          "What players have there could not be checked.",
+          "Players have nothing here.",
+          "Not everything here could be read."
+        ]
+      }
+    ],
+    "Nothing was removed, because the database backup failed. Check the free disk space, then try again.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 150,
+        "nearby": [
+          "Check Again",
+          "Nothing was removed. What players have there has changed since you looked. Try again to see the new list.",
+          "Nothing was removed. The reason is in the technical details.",
+          "The database backup is made. Now the removal is running."
+        ]
+      }
+    ],
+    "Nothing was removed. The reason is in the technical details.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 152,
+        "nearby": [
+          "Nothing was removed. What players have there has changed since you looked. Try again to see the new list.",
+          "Nothing was removed, because the database backup failed. Check the free disk space, then try again.",
+          "The database backup is made. Now the removal is running.",
+          "Making a database backup. This can take from a few seconds to some minutes. Nothing is removed until it is done."
+        ]
+      }
+    ],
+    "Nothing was removed. What players have there has changed since you looked. Try again to see the new list.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 147,
+        "nearby": [
+          "Cancel",
+          "Check Again",
+          "Nothing was removed, because the database backup failed. Check the free disk space, then try again.",
+          "Nothing was removed. The reason is in the technical details."
         ]
       }
     ],
@@ -42400,7 +42583,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3109,
+        "line": 3153,
         "nearby": [
           "Memory Balancer",
           "ON",
@@ -42410,7 +42593,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3143,
+        "line": 3187,
         "nearby": [
           "Host Memory Protection",
           "ON",
@@ -42666,7 +42849,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3109,
+        "line": 3153,
         "nearby": [
           "Memory Balancer redistributes existing physical RAM limits between running map containers. It does not create additional memory.",
           "Memory Balancer",
@@ -42676,7 +42859,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3143,
+        "line": 3187,
         "nearby": [
           "Prevents automatic Always-On map startup from consuming the physical RAM reserved for the host. Dynamic maps requested by player travel are not subject to this check.",
           "Host Memory Protection",
@@ -43065,7 +43248,7 @@
     "Open Memory & Startup": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3097,
+        "line": 3141,
         "nearby": [
           "Maps sections",
           "Memory Balancer error:",
@@ -43077,7 +43260,7 @@
     "Open Modifiers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3101,
+        "line": 3145,
         "nearby": [
           "Settings",
           "saved — apply at the next battlegroup restart.",
@@ -43137,7 +43320,7 @@
     "Open Resources, Spice & Loot": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3559,
+        "line": 3604,
         "nearby": [
           "Spice Fields",
           "Spice Field settings are under Gameplay Modifiers.",
@@ -43455,6 +43638,18 @@
         ]
       }
     ],
+    "Other Things": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 40,
+        "nearby": [
+          "Placed Objects, Containers Included",
+          "Map Markers, Home Markers Included",
+          "Close dialog",
+          "What players have there"
+        ]
+      }
+    ],
     "Overall": [
       {
         "file": "console/web/src/features/server/ServerPanels.tsx",
@@ -43612,7 +43807,7 @@
     "Overmap Active": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 5006,
+        "line": 5051,
         "nearby": [
           "Dynamic",
           "Always On",
@@ -43634,7 +43829,7 @@
     "Overmap doesn't host spice fields, so Spice Field settings are not shown for this target.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3518,
+        "line": 3563,
         "nearby": [
           "All Modifiers",
           "Modifier filter",
@@ -43656,7 +43851,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 331,
+        "line": 342,
         "nearby": [
           "Follows Disabled",
           "Follows Dynamic",
@@ -44231,7 +44426,7 @@
     "Parallel Map Warmup": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3136,
+        "line": 3180,
         "nearby": [
           "Expand Always-On Startup",
           "Always-On Startup",
@@ -44243,7 +44438,7 @@
     "parallel start": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3139,
+        "line": 3183,
         "nearby": [
           "Automatic protection preserves 15% of physical RAM, with a 4 GB minimum. Swap remains emergency headroom rather than normal startup capacity.",
           "This host is limited to",
@@ -44255,7 +44450,7 @@
     "Parallel Starts": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3142,
+        "line": 3186,
         "nearby": [
           "GB of its",
           "GB RAM.",
@@ -44267,7 +44462,7 @@
     "Partial": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3667,
+        "line": 3712,
         "nearby": [
           "Default",
           "Installed",
@@ -44339,17 +44534,17 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2690,
+        "line": 2725,
         "nearby": [
           "Players in this Sietch will be disconnected. Other Sietches will remain running.",
           "Sietch",
           "Restart Queued",
-          "Deep Desert Layout"
+          "Remove Deep Desert Instances?"
         ]
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3369,
+        "line": 3414,
         "nearby": [
           "Apply Layout",
           "The first two instances keep the standard PvE/PvP pair. Triple layouts let you choose the third instance role. A safety backup is created before removing instances.",
@@ -44359,7 +44554,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3398,
+        "line": 3443,
         "nearby": [
           "Dynamic",
           "Force Despawn",
@@ -44369,7 +44564,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3436,
+        "line": 3481,
         "nearby": [
           "Force despawn this running Deep Desert instance",
           "Force Despawn",
@@ -44401,7 +44596,7 @@
     "Partitions": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3674,
+        "line": 3719,
         "nearby": [
           "Install or remove this trade post's terminal in one partition",
           "Close",
@@ -44553,7 +44748,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3279,
+        "line": 3324,
         "nearby": [
           "Name",
           "Default name",
@@ -44563,7 +44758,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3443,
+        "line": 3488,
         "nearby": [
           "Name",
           "Default name",
@@ -44713,7 +44908,7 @@
     "Password set": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4272,
+        "line": 4317,
         "nearby": [
           "PvE",
           "PvP"
@@ -44829,7 +45024,7 @@
     "Patch 1.5 removed the old per-map and per-size active-field caps and spawn weights; the Spice Field settings here are the supported controls that remain.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3530,
+        "line": 3575,
         "nearby": [
           ". Dune Docker keeps",
           "and preserves unmanaged file values.",
@@ -44923,11 +45118,11 @@
     "pending": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 57,
+        "line": 58,
         "nearby": [
           "Queued base writes are applied while this is down",
           "Technical details",
-          "Queued"
+          "Dismiss"
         ]
       }
     ],
@@ -45018,7 +45213,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3100,
+        "line": 3144,
         "nearby": [
           "Memory Balancer error:",
           "Open Memory & Startup",
@@ -45028,7 +45223,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3472,
+        "line": 3517,
         "nearby": [
           "Live memory could not be read:",
           "Unsaved changes:",
@@ -45088,7 +45283,7 @@
     "Per Running Map": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1531,
+        "line": 1552,
         "nearby": [
           "Existing Host Swap",
           "Additional Managed Swap",
@@ -45098,7 +45293,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3124,
+        "line": 3168,
         "nearby": [
           "Low (1 GB/Server)",
           "Custom",
@@ -45209,7 +45404,7 @@
     "Physical RAM Reserve": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1575,
+        "line": 1596,
         "nearby": [
           "Save Protection Settings",
           "Protection",
@@ -45219,7 +45414,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3144,
+        "line": 3188,
         "nearby": [
           "ON",
           "OFF",
@@ -45421,6 +45616,18 @@
           ", building sets added",
           "imported as base backup",
           "owned by the player"
+        ]
+      }
+    ],
+    "Placed Objects, Containers Included": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 38,
+        "nearby": [
+          "Vehicles",
+          "Buildings",
+          "Map Markers, Home Markers Included",
+          "Other Things"
         ]
       }
     ],
@@ -45754,7 +45961,7 @@
     "player list unavailable": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 584,
+        "line": 595,
         "nearby": [
           "maps",
           "Players Online",
@@ -46085,15 +46292,39 @@
         ]
       }
     ],
+    "Players have nothing here.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 111,
+        "nearby": [
+          "What players have there could not be checked.",
+          "Nothing was changed. The game database may be busy or stopped.",
+          "Not everything here could be read.",
+          "Players may have more here than this list shows."
+        ]
+      }
+    ],
     "Players in this Sietch will be disconnected. Other Sietches will remain running.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2687,
+        "line": 2722,
         "nearby": [
           "Sietch settings saved successfully. Changes may take a short time to appear in-game.",
           "Memory settings saved successfully.",
           "Sietch",
           "Partition"
+        ]
+      }
+    ],
+    "Players may have more here than this list shows.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 114,
+        "nearby": [
+          "Players have nothing here.",
+          "Not everything here could be read.",
+          "After the removal, players cannot reach what they have there. It stays in the database.",
+          "A database backup is made first. If it fails, nothing is removed."
         ]
       }
     ],
@@ -46132,7 +46363,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 583,
+        "line": 594,
         "nearby": [
           "map",
           "maps",
@@ -46214,7 +46445,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2360,
+        "line": 2382,
         "nearby": [
           "Restart Queued",
           "Battlegroup restart queued — see the Restart Queue panel in Admin Tools.",
@@ -46224,7 +46455,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4248,
+        "line": 4293,
         "nearby": [
           "Combat Mode",
           "Action",
@@ -46235,10 +46466,10 @@
     "Polar Sink settings saved. Existing worlds and bases are preserved.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2463,
+        "line": 2498,
         "nearby": [
-          "Saving Maximum Worlds",
-          "Saving Always On Worlds",
+          "Remove Sietches?",
+          "Remove and Save",
           "Sietch changes saved successfully. Extra sietches were despawned, and the main sietch settings were updated. Changes may take a short time to appear in-game.",
           "Sietch changes saved successfully. Extra Sietches were removed. The primary Sietch is restarting; the in-game list will update once it is Ready."
         ]
@@ -46359,7 +46590,7 @@
     "Position": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3645,
+        "line": 3690,
         "nearby": [
           "Trade Post",
           "Coverage",
@@ -46369,7 +46600,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3971,
+        "line": 4016,
         "nearby": [
           "Stop waiting",
           "No characters are online right now.",
@@ -46695,7 +46926,7 @@
     "Prevents automatic Always-On map startup from consuming the physical RAM reserved for the host. Dynamic maps requested by player travel are not subject to this check.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3143,
+        "line": 3187,
         "nearby": [
           "Parallel Starts",
           "About Always-On host memory protection",
@@ -47240,7 +47471,7 @@
     "Protection": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1574,
+        "line": 1595,
         "nearby": [
           "Reduce Host Memory Protection",
           "Save Protection Settings",
@@ -47458,7 +47689,7 @@
     "PvE": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3349,
+        "line": 3394,
         "nearby": [
           "Third Instance",
           "Third Deep Desert role",
@@ -47468,7 +47699,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4254,
+        "line": 4299,
         "nearby": [
           "Unknown",
           "Server Default",
@@ -47478,7 +47709,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4280,
+        "line": 4325,
         "nearby": [
           "Password set",
           "PvP",
@@ -47490,7 +47721,7 @@
     "PvP": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3349,
+        "line": 3394,
         "nearby": [
           "Third Deep Desert role",
           "PvE",
@@ -47500,7 +47731,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4255,
+        "line": 4300,
         "nearby": [
           "Server Default",
           "PvE",
@@ -47509,7 +47740,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4280,
+        "line": 4325,
         "nearby": [
           "Password set",
           "PvE",
@@ -47903,17 +48134,17 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 210,
+        "line": 221,
         "nearby": [
-          "pending",
           "Technical details",
+          "Dismiss",
           "0 B",
           "Loading..."
         ]
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4550,
+        "line": 4595,
         "nearby": [
           "False",
           "Loading",
@@ -47934,7 +48165,7 @@
     "Queued base writes are applied while this is down": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 55,
+        "line": 56,
         "nearby": [
           "pending",
           "Technical details"
@@ -48129,7 +48360,7 @@
     "RAM usage": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4196,
+        "line": 4241,
         "nearby": [
           "Below Funcom's recommended range. Lower values may produce unsupported gameplay behavior.",
           "Combined RAM and swap usage",
@@ -48399,7 +48630,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 647,
+        "line": 658,
         "nearby": [
           "Failed",
           "Attention Needed",
@@ -48409,7 +48640,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4975,
+        "line": 5020,
         "nearby": [
           "3.00 GB (Default)",
           "Loading"
@@ -48724,7 +48955,7 @@
     "Recommended:": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4171,
+        "line": 4216,
         "nearby": [
           "(whole numbers)",
           ". Leave empty to use inherited or game defaults.",
@@ -49132,7 +49363,7 @@
     "Reduce Host Memory Protection": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1570,
+        "line": 1591,
         "nearby": [
           "Startup Setting Not Saved",
           "Save Protection Settings",
@@ -49507,7 +49738,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3597,
+        "line": 3642,
         "nearby": [
           "Filter",
           "Filter by map, size, or dimension",
@@ -49673,7 +49904,7 @@
     "Refresh Maps": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 637,
+        "line": 648,
         "nearby": [
           "Expand All",
           "Refreshing...",
@@ -49836,7 +50067,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 637,
+        "line": 648,
         "nearby": [
           "Collapse All",
           "Expand All",
@@ -50100,7 +50331,7 @@
     "Registering Polar Sink Worlds": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2398,
+        "line": 2420,
         "nearby": [
           "Battlegroup restart queued — see the Restart Queue panel in Admin Tools.",
           "Polar Sink",
@@ -50333,7 +50564,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3672,
+        "line": 3717,
         "nearby": [
           "Not Installed",
           "Working...",
@@ -50342,7 +50573,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3686,
+        "line": 3731,
         "nearby": [
           "Not Installed",
           "Working...",
@@ -50418,6 +50649,42 @@
           "No API key uses Realtime Data any more, but the position agent is still installed",
           "and running",
           "Removing..."
+        ]
+      }
+    ],
+    "Remove and Apply Layout": [
+      {
+        "file": "console/web/src/features/maps/MapsPanel.tsx",
+        "line": 2758,
+        "nearby": [
+          "Restart Queued",
+          "Remove Deep Desert Instances?",
+          "Deep Desert Layout",
+          "Apply Layout"
+        ]
+      }
+    ],
+    "Remove and Save": [
+      {
+        "file": "console/web/src/features/maps/MapsPanel.tsx",
+        "line": 2452,
+        "nearby": [
+          "Saving Always On Worlds",
+          "Remove Sietches?",
+          "Polar Sink settings saved. Existing worlds and bases are preserved.",
+          "Sietch changes saved successfully. Extra sietches were despawned, and the main sietch settings were updated. Changes may take a short time to appear in-game."
+        ]
+      }
+    ],
+    "Remove Deep Desert Instances?": [
+      {
+        "file": "console/web/src/features/maps/MapsPanel.tsx",
+        "line": 2756,
+        "nearby": [
+          "Partition",
+          "Restart Queued",
+          "Remove and Apply Layout",
+          "Deep Desert Layout"
         ]
       }
     ],
@@ -50545,6 +50812,18 @@
         ]
       }
     ],
+    "Remove Sietches?": [
+      {
+        "file": "console/web/src/features/maps/MapsPanel.tsx",
+        "line": 2450,
+        "nearby": [
+          "Saving Maximum Worlds",
+          "Saving Always On Worlds",
+          "Remove and Save",
+          "Polar Sink settings saved. Existing worlds and bases are preserved."
+        ]
+      }
+    ],
     "Remove signing secret": [
       {
         "file": "console/web/src/features/settings/WebhooksSection.tsx",
@@ -50560,7 +50839,7 @@
     "Remove Terminals": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1420,
+        "line": 1441,
         "nearby": [
           "Every active sietch already has this trade-center terminal.",
           "CHOAM Terminal Installation Failed",
@@ -51458,7 +51737,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3149,
+        "line": 3193,
         "nearby": [
           "GB)",
           "Custom",
@@ -51570,7 +51849,7 @@
     "Reset Position": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1475,
+        "line": 1496,
         "nearby": [
           "CHOAM Terminal Position Saved",
           "CHOAM Terminal Position Save Failed",
@@ -51627,7 +51906,7 @@
     "Reset to Default": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3997,
+        "line": 4042,
         "nearby": [
           "Save Position",
           "Working...",
@@ -51766,7 +52045,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3474,
+        "line": 3519,
         "nearby": [
           "Settings",
           "saved — apply at the next battlegroup restart.",
@@ -51951,7 +52230,7 @@
     "Restart only this Sietch": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3287,
+        "line": 3332,
         "nearby": [
           "Default name",
           "Password",
@@ -51961,7 +52240,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3446,
+        "line": 3491,
         "nearby": [
           "Default name",
           "Password",
@@ -52051,7 +52330,7 @@
     "Restart Queued": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2315,
+        "line": 2337,
         "nearby": [
           "Discard And Switch",
           "battlegroup",
@@ -52061,17 +52340,17 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2699,
+        "line": 2734,
         "nearby": [
           "Sietch",
           "Partition",
-          "Deep Desert Layout",
-          "Apply Layout"
+          "Remove Deep Desert Instances?",
+          "Remove and Apply Layout"
         ]
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2824,
+        "line": 2868,
         "nearby": [
           "All Polar Sink Worlds",
           "Each running Polar Sink world will restart in order. The next world waits until the previous one is ready.",
@@ -52093,7 +52372,7 @@
     "Restart queued. The remaining changes apply when the countdown completes — manage it under Admin Tools → Restart Queue.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1078,
+        "line": 1098,
         "nearby": [
           "Map Change Failed",
           "Spice Fields Unavailable"
@@ -52103,7 +52382,7 @@
     "Restart queued. These changes apply when the countdown completes — manage it under Admin Tools → Restart Queue.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1003,
+        "line": 1021,
         "nearby": [
           "{count0} fields",
           "Map Change Failed"
@@ -52113,7 +52392,7 @@
     "Restart Required": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2653,
+        "line": 2688,
         "nearby": [
           "Save Mode Changes",
           "Disabled maps stay offline and do not start for travel demand. Players on a running map that is disabled are disconnected when it stops.",
@@ -52202,7 +52481,7 @@
     "Restart the map after installing, moving or removing terminals for the changes to appear in-game.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3639,
+        "line": 3684,
         "nearby": [
           "Spice Remaining",
           "Field ID",
@@ -52225,7 +52504,7 @@
     "Restart this map by despawning and respawning its partition": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3291,
+        "line": 3336,
         "nearby": [
           "Password",
           "Restart only this Sietch",
@@ -52565,7 +52844,7 @@
     "Restore All UserGame Defaults": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3577,
+        "line": 3622,
         "nearby": [
           "Discard Changes",
           "Restore Defaults",
@@ -52712,7 +52991,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3035,
+        "line": 3079,
         "nearby": [
           "Global",
           "Settings",
@@ -52721,7 +53000,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3576,
+        "line": 3621,
         "nearby": [
           "Save",
           "Discard Changes",
@@ -52731,7 +53010,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3577,
+        "line": 3622,
         "nearby": [
           "Save",
           "Discard Changes",
@@ -52743,7 +53022,7 @@
     "Restore defaults for": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3549,
+        "line": 3594,
         "nearby": [
           "Available once the running save has finished.",
           "Discard Changes",
@@ -53180,7 +53459,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3168,
+        "line": 3213,
         "nearby": [
           "Loading Maps",
           "Map list could not be loaded.",
@@ -53478,7 +53757,7 @@
     "Review in Overview": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3105,
+        "line": 3149,
         "nearby": [
           "1 run mode change is not saved yet.",
           "{count0} run mode changes are not saved yet.",
@@ -53988,7 +54267,7 @@
     "Run mode changes": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 518,
+        "line": 529,
         "nearby": [
           "Saved",
           "Stays Dynamic or Disabled so each visit starts fresh.",
@@ -54177,7 +54456,7 @@
     "Running Only": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 629,
+        "line": 640,
         "nearby": [
           "Maps Overview",
           "Filter maps by mode",
@@ -54189,7 +54468,7 @@
     "Running, newly started, and rebalanced game servers now preserve the configured emergency swap allowance.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1545,
+        "line": 1566,
         "nearby": [
           "Memory Swap Enabled",
           "Memory Swap Disabled",
@@ -54257,7 +54536,7 @@
     "Runtime state from map registration and readiness checks.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4309,
+        "line": 4354,
         "nearby": [
           "No active server is assigned for this map.",
           "Map configuration is being updated.",
@@ -54281,23 +54560,12 @@
     "Safe Disk Available": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3114,
+        "line": 3158,
         "nearby": [
           "Existing Swap",
           "GB",
           "Host Swappiness",
           "Mode"
-        ]
-      }
-    ],
-    "Safety": [
-      {
-        "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2726,
-        "nearby": [
-          "Third Instance",
-          "Impact",
-          "All Polar Sink Worlds"
         ]
       }
     ],
@@ -54623,7 +54891,7 @@
     "Save And Move": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1446,
+        "line": 1467,
         "nearby": [
           "No console-managed terminals were installed at this trade post.",
           "CHOAM Terminal Removal Failed",
@@ -54635,7 +54903,7 @@
     "Save And Restart": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2654,
+        "line": 2689,
         "nearby": [
           "Disabled maps stay offline and do not start for travel demand. Players on a running map that is disabled are disconnected when it stops.",
           "Restart Required",
@@ -54801,7 +55069,7 @@
     "Save Custom Settings": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3543,
+        "line": 3588,
         "nearby": [
           "Save UserEngine",
           "Save UserGame",
@@ -54894,7 +55162,7 @@
     "Save Mode Changes": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 529,
+        "line": 540,
         "nearby": [
           "Discard Changes",
           "Wait until the running save or restart of these maps has finished",
@@ -54904,7 +55172,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2526,
+        "line": 2561,
         "nearby": [
           "Map mode saved successfully.",
           "Memory settings saved successfully.",
@@ -54913,7 +55181,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2527,
+        "line": 2562,
         "nearby": [
           "Memory settings saved successfully.",
           "Disabled maps stay offline and do not start for travel demand. Players on a running map that is disabled are disconnected when it stops.",
@@ -55028,7 +55296,7 @@
     "Save Position": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3996,
+        "line": 4041,
         "nearby": [
           "Saving records the position. An installed terminal only moves in-game after a map restart.",
           "Saving...",
@@ -55040,7 +55308,7 @@
     "Save Protection Settings": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1571,
+        "line": 1592,
         "nearby": [
           "Startup Setting Not Saved",
           "Reduce Host Memory Protection",
@@ -55164,7 +55432,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3150,
+        "line": 3194,
         "nearby": [
           "GB",
           "Saving...",
@@ -55186,7 +55454,7 @@
     "Save Spice Fields": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3544,
+        "line": 3589,
         "nearby": [
           "Save UserGame",
           "Save Custom Settings",
@@ -55234,7 +55502,7 @@
     "Save UserEngine": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3541,
+        "line": 3586,
         "nearby": [
           "for",
           "Enter a supported value within the displayed range before saving.",
@@ -55246,7 +55514,7 @@
     "Save UserGame": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3542,
+        "line": 3587,
         "nearby": [
           "Enter a supported value within the displayed range before saving.",
           "Save UserEngine",
@@ -55290,7 +55558,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 455,
+        "line": 466,
         "nearby": [
           "Unsaved",
           "was",
@@ -55328,7 +55596,7 @@
     "saved — apply at the next battlegroup restart.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3100,
+        "line": 3144,
         "nearby": [
           "Pending Restart",
           "Settings",
@@ -55338,7 +55606,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3473,
+        "line": 3518,
         "nearby": [
           "Pending Restart",
           "Settings",
@@ -55447,12 +55715,12 @@
     "Saving Always On Worlds": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2405,
+        "line": 2427,
         "nearby": [
           "Applying Polar Sink Combat Modes",
           "Saving Maximum Worlds",
-          "Polar Sink settings saved. Existing worlds and bases are preserved.",
-          "Sietch changes saved successfully. Extra sietches were despawned, and the main sietch settings were updated. Changes may take a short time to appear in-game."
+          "Remove Sietches?",
+          "Remove and Save"
         ]
       }
     ],
@@ -55564,12 +55832,12 @@
     "Saving Maximum Worlds": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2398,
+        "line": 2420,
         "nearby": [
           "Registering Polar Sink Worlds",
           "Applying Polar Sink Combat Modes",
           "Saving Always On Worlds",
-          "Polar Sink settings saved. Existing worlds and bases are preserved."
+          "Remove Sietches?"
         ]
       }
     ],
@@ -55608,7 +55876,7 @@
     "Saving records the position. An installed terminal only moves in-game after a map restart.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3994,
+        "line": 4039,
         "nearby": [
           "This position is outside the allowed range for this trade post.",
           "The game writes character positions about once a minute. Capture waits for that write and for the character to hold still across it, so it can take up to two minutes.",
@@ -55811,7 +56079,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3150,
+        "line": 3194,
         "nearby": [
           "Reserve",
           "GB",
@@ -55821,7 +56089,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3996,
+        "line": 4041,
         "nearby": [
           "The game writes character positions about once a minute. Capture waits for that write and for the character to hold still across it, so it can take up to two minutes.",
           "Saving records the position. An installed terminal only moves in-game after a map restart.",
@@ -56444,7 +56712,7 @@
     "Search all modifiers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3498,
+        "line": 3543,
         "nearby": [
           "Server-wide values for every map and partition.",
           "Search Modifiers",
@@ -56722,7 +56990,7 @@
     "Search maps": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 633,
+        "line": 644,
         "nearby": [
           "Filter maps by mode",
           "Running Only",
@@ -56734,7 +57002,7 @@
     "Search Modifiers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3498,
+        "line": 3543,
         "nearby": [
           "Applies To",
           "Server-wide values for every map and partition.",
@@ -56758,7 +57026,7 @@
     "Search name or map ID": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 633,
+        "line": 644,
         "nearby": [
           "Running Only",
           "Search maps",
@@ -56935,7 +57203,7 @@
     "Seconds": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3261,
+        "line": 3306,
         "nearby": [
           "About Idle Unload Delay",
           "Leave blank to use the server default.",
@@ -57168,7 +57436,7 @@
     "Select a modifier category.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4334,
+        "line": 4379,
         "nearby": [
           "No modifiers match your filter.",
           "Every setting is at its default value.",
@@ -57302,7 +57570,7 @@
     "Select an online character": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3939,
+        "line": 3984,
         "nearby": [
           "Edit the position directly, or stand where the terminal should go facing the way it should face and capture it from a character.",
           "Character",
@@ -58019,7 +58287,7 @@
     "Server Default": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4253,
+        "line": 4298,
         "nearby": [
           "Conflict",
           "Unknown",
@@ -58118,7 +58386,7 @@
     "Server Instances Running": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 579,
+        "line": 590,
         "nearby": [
           "{count0} players online",
           "Maps summary",
@@ -58445,7 +58713,7 @@
     "Server-wide values for every map and partition.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3496,
+        "line": 3541,
         "nearby": [
           "Download client Game.ini for global values",
           "Applies To",
@@ -58713,7 +58981,7 @@
     "Set every Custom Setting back to its default value": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3552,
+        "line": 3597,
         "nearby": [
           "Set every UserGame setting back to its default value",
           "UserGame",
@@ -58725,7 +58993,7 @@
     "Set every Spice Field setting back to its default value": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3553,
+        "line": 3598,
         "nearby": [
           "Set every Custom Setting back to its default value",
           "Custom Settings",
@@ -58737,7 +59005,7 @@
     "Set every UserEngine setting back to its default value": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3550,
+        "line": 3595,
         "nearby": [
           "Discard Changes",
           "Restore defaults for",
@@ -58749,7 +59017,7 @@
     "Set every UserGame setting back to its default value": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3551,
+        "line": 3596,
         "nearby": [
           "Set every UserEngine setting back to its default value",
           "UserEngine",
@@ -58761,7 +59029,7 @@
     "Set Position": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3675,
+        "line": 3720,
         "nearby": [
           "Set the position this trade post's terminals install at",
           "Close",
@@ -58809,7 +59077,7 @@
     "Set the position this trade post's terminals install at": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3675,
+        "line": 3720,
         "nearby": [
           "Close",
           "Partitions",
@@ -58901,7 +59169,7 @@
     "setting": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3526,
+        "line": 3571,
         "nearby": [
           "No modifiers match your search.",
           "Show All Modifiers",
@@ -58913,7 +59181,7 @@
     "Setting Key": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4023,
+        "line": 4068,
         "nearby": [
           "Cancel",
           "Modifier",
@@ -59002,7 +59270,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3039,
+        "line": 3083,
         "nearby": [
           "Global",
           "Restore Defaults",
@@ -59012,7 +59280,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3100,
+        "line": 3144,
         "nearby": [
           "Open Memory & Startup",
           "Pending Restart",
@@ -59022,7 +59290,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3473,
+        "line": 3518,
         "nearby": [
           "Unsaved changes:",
           "Pending Restart",
@@ -59117,7 +59385,7 @@
     "Settings schema is loading.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3520,
+        "line": 3565,
         "nearby": [
           "Loading modifier values for",
           ". Saving is available once they have loaded.",
@@ -59127,7 +59395,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4330,
+        "line": 4375,
         "nearby": [
           "Runtime state from map registration and readiness checks.",
           "Empty for none",
@@ -59318,7 +59586,7 @@
     "Show All Modifiers": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3522,
+        "line": 3567,
         "nearby": [
           "No setting here needs client configuration.",
           "No modifiers match your search.",
@@ -59731,7 +59999,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2656,
+        "line": 2691,
         "nearby": [
           "Restart Required",
           "Save And Restart",
@@ -59741,7 +60009,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2689,
+        "line": 2724,
         "nearby": [
           "Memory settings saved successfully.",
           "Players in this Sietch will be disconnected. Other Sietches will remain running.",
@@ -59751,7 +60019,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3436,
+        "line": 3481,
         "nearby": [
           "Force Despawn",
           "Partition",
@@ -59763,7 +60031,7 @@
     "Sietch Abbir": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4218,
+        "line": 4263,
         "nearby": [
           "Swap",
           "Used)",
@@ -59775,7 +60043,7 @@
     "Sietch Alraab": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4219,
+        "line": 4264,
         "nearby": [
           "Used)",
           "Sietch Abbir",
@@ -59786,9 +60054,9 @@
     "Sietch changes saved successfully. Extra sietches were despawned, and the main sietch settings were updated. Changes may take a short time to appear in-game.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2467,
+        "line": 2502,
         "nearby": [
-          "Saving Always On Worlds",
+          "Remove and Save",
           "Polar Sink settings saved. Existing worlds and bases are preserved.",
           "Sietch changes saved successfully. Extra Sietches were removed. The primary Sietch is restarting; the in-game list will update once it is Ready.",
           "Sietch changes saved successfully. The new sietch is starting, and the main sietch settings were updated. Changes may take a short time to appear in-game."
@@ -59798,7 +60066,7 @@
     "Sietch changes saved successfully. Extra Sietches were removed. The primary Sietch is restarting; the in-game list will update once it is Ready.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2468,
+        "line": 2503,
         "nearby": [
           "Polar Sink settings saved. Existing worlds and bases are preserved.",
           "Sietch changes saved successfully. Extra sietches were despawned, and the main sietch settings were updated. Changes may take a short time to appear in-game.",
@@ -59810,7 +60078,7 @@
     "Sietch changes saved successfully. The new sietch is starting, and the main sietch settings were updated. Changes may take a short time to appear in-game.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2470,
+        "line": 2505,
         "nearby": [
           "Sietch changes saved successfully. Extra sietches were despawned, and the main sietch settings were updated. Changes may take a short time to appear in-game.",
           "Sietch changes saved successfully. Extra Sietches were removed. The primary Sietch is restarting; the in-game list will update once it is Ready.",
@@ -59822,7 +60090,7 @@
     "Sietch changes saved successfully. The sietch is starting and may take a few minutes to appear in-game after it is running.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2471,
+        "line": 2506,
         "nearby": [
           "Sietch changes saved successfully. Extra Sietches were removed. The primary Sietch is restarting; the in-game list will update once it is Ready.",
           "Sietch changes saved successfully. The new sietch is starting, and the main sietch settings were updated. Changes may take a short time to appear in-game.",
@@ -59834,7 +60102,7 @@
     "Sietch settings saved successfully. Changes may take a short time to appear in-game.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2473,
+        "line": 2508,
         "nearby": [
           "Sietch changes saved successfully. The new sietch is starting, and the main sietch settings were updated. Changes may take a short time to appear in-game.",
           "Sietch changes saved successfully. The sietch is starting and may take a few minutes to appear in-game after it is running.",
@@ -59844,7 +60112,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2663,
+        "line": 2698,
         "nearby": [
           "Sietch",
           "Impact",
@@ -59866,7 +60134,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3661,
+        "line": 3706,
         "nearby": [
           "Status",
           "Actions",
@@ -59960,7 +60228,7 @@
     "Single": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3347,
+        "line": 3392,
         "nearby": [
           "Active",
           "Deep Desert instances",
@@ -59994,7 +60262,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3605,
+        "line": 3650,
         "nearby": [
           "No Spice Fields match this filter.",
           "Map",
@@ -60159,7 +60427,7 @@
     "Sleeping Until Needed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 597,
+        "line": 608,
         "nearby": [
           "for running servers",
           "Limits exceed host RAM by",
@@ -60314,7 +60582,7 @@
     "Smuggler's Run stays Dynamic so its instance is retired as soon as it becomes empty and the next visit starts with fresh vehicle permissions.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3244,
+        "line": 3289,
         "nearby": [
           "Close",
           "Edit",
@@ -60514,7 +60782,7 @@
     "Some map data could not be refreshed:": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3464,
+        "line": 3509,
         "nearby": [
           "Restart only this Sietch",
           "No maps match this filter.",
@@ -60526,7 +60794,7 @@
     "Some modifiers must match on the server and each player's client. Save changes first, then close Dune: Awakening and back up the existing files. Merge the generated Game.ini and Engine.ini sections into their matching files under Saved/Config/Windows. Only non-default settings known to require client configuration are included.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3488,
+        "line": 3533,
         "nearby": [
           "CHOAM Terminals",
           "About Client Configuration Downloads",
@@ -60772,7 +61040,7 @@
     "Spice Field settings are under Gameplay Modifiers.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3559,
+        "line": 3604,
         "nearby": [
           "Set every Spice Field setting back to its default value",
           "Spice Fields",
@@ -60784,7 +61052,7 @@
     "Spice Fields": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2127,
+        "line": 2149,
         "nearby": [
           "UserGame",
           "Custom Settings",
@@ -60794,7 +61062,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3553,
+        "line": 3598,
         "nearby": [
           "Custom Settings",
           "Set every Spice Field setting back to its default value",
@@ -60806,7 +61074,7 @@
     "Spice Fields Unavailable": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1384,
+        "line": 1405,
         "nearby": [
           "Restart queued. The remaining changes apply when the countdown completes — manage it under Admin Tools → Restart Queue.",
           "Map Change Failed",
@@ -60818,7 +61086,7 @@
     "Spice Remaining": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3605,
+        "line": 3650,
         "nearby": [
           "Size",
           "Dimension",
@@ -61335,7 +61603,7 @@
     "Startup Setting Failed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1594,
+        "line": 1615,
         "nearby": [
           "Startup Settings Saved",
           "Applies to Always-On map startup only. Dynamic maps remain available on demand.",
@@ -61347,7 +61615,7 @@
     "Startup Setting Not Saved": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1556,
+        "line": 1577,
         "nearby": [
           "Custom swap limits were removed and Docker's default swap behavior was restored. Existing administrator-managed swap was not changed.",
           "Memory Swap Change Failed",
@@ -61356,7 +61624,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1562,
+        "line": 1583,
         "nearby": [
           "Memory Swap Change Failed",
           "Reduce Host Memory Protection",
@@ -61367,7 +61635,7 @@
     "Startup Settings Saved": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1592,
+        "line": 1613,
         "nearby": [
           "Physical RAM Reserve",
           "Dynamic Maps",
@@ -61459,7 +61727,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3645,
+        "line": 3690,
         "nearby": [
           "Coverage",
           "Position",
@@ -61512,7 +61780,7 @@
     "Stays Dynamic or Disabled so each visit starts fresh.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 459,
+        "line": 470,
         "nearby": [
           "was",
           "Saved",
@@ -61524,7 +61792,7 @@
     "Stays open while a filter, a search or an open editor shows its maps": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 547,
+        "line": 558,
         "nearby": [
           "Wait until the running save or restart of these maps has finished",
           "Save Mode Changes",
@@ -61684,7 +61952,7 @@
     "Stop waiting": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3964,
+        "line": 4009,
         "nearby": [
           "That save caught the character moving. Waiting for the next one.",
           "Confirming the character held still across that save",
@@ -62317,7 +62585,7 @@
     "Survival_1 and Overmap stay online because login, travel, server browser state, and the main world route depend on them.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 304,
+        "line": 315,
         "nearby": [
           "Map, autoscaler, memory, Sietch, or Deep Desert state is loading or unavailable.",
           "Core Map",
@@ -62353,7 +62621,7 @@
     "Swap": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4202,
+        "line": 4247,
         "nearby": [
           "Combined RAM and swap usage",
           "RAM usage",
@@ -62365,7 +62633,7 @@
     "Swappiness": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3126,
+        "line": 3170,
         "nearby": [
           "This is the additional host swap file created and managed by the Console. Existing host swap is counted first, so this can be 0 GB when the host already has enough swap.",
           "GB",
@@ -62722,7 +62990,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3040,
+        "line": 3084,
         "nearby": [
           "Restore Defaults",
           "Settings",
@@ -62818,12 +63086,12 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 161,
+        "line": 171,
         "nearby": [
           "Queued base writes are applied while this is down",
           "pending",
-          "Queued",
-          "0 B"
+          "Dismiss",
+          "Queued"
         ]
       },
       {
@@ -63393,7 +63661,7 @@
     "That save caught the character moving. Waiting for the next one.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3953,
+        "line": 3998,
         "nearby": [
           "Use Character Position",
           "Waiting for the game to save the character position",
@@ -63626,6 +63894,18 @@
         ]
       }
     ],
+    "The Console is still being updated.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 96,
+        "nearby": [
+          "What players have there",
+          "Checking what players have there",
+          "What players have there cannot be checked yet, so nothing can be removed. Wait until the update is done, reload this page, and try again.",
+          "What players have there could not be checked."
+        ]
+      }
+    ],
     "The Console is still running the configuration from before the restore. Restarting it loads the restored one. If the archive carried a different admin password you will be asked to sign in again.": [
       {
         "file": "console/web/src/features/backups/BackupsPanel.tsx",
@@ -63746,7 +64026,7 @@
     "The container/server is up, but travel should wait until farm readiness is true.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4304,
+        "line": 4349,
         "nearby": [
           "UserGame has overlapping PvP/PvE selections. This is a Console configuration warning, not a verified game error.",
           "Travel-ready: the map has a server ID, endpoint, and farm readiness.",
@@ -63807,6 +64087,17 @@
           "Custom Settings and legacy UserGame controls overlap. Their priority inside the game is not verified; avoid contradictory settings and check the result in game.",
           "; the saved value is",
           ". A file on disk does not confirm what a running map has loaded."
+        ]
+      }
+    ],
+    "The database backup is made. Now the removal is running.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 154,
+        "nearby": [
+          "Nothing was removed, because the database backup failed. Check the free disk space, then try again.",
+          "Nothing was removed. The reason is in the technical details.",
+          "Making a database backup. This can take from a few seconds to some minutes. Nothing is removed until it is done."
         ]
       }
     ],
@@ -63873,7 +64164,7 @@
     "The existing terminals are removed and reinstalled at the new position in a single step.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1447,
+        "line": 1468,
         "nearby": [
           "CHOAM Terminal Removal Failed",
           "Save And Move",
@@ -63897,7 +64188,7 @@
     "The first two instances keep the standard PvE/PvP pair. Triple layouts let you choose the third instance role. A safety backup is created before removing instances.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3356,
+        "line": 3401,
         "nearby": [
           "Applying...",
           "Apply Layout",
@@ -64086,7 +64377,7 @@
     "The game writes character positions about once a minute. Capture waits for that write and for the character to hold still across it, so it can take up to two minutes.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3993,
+        "line": 4038,
         "nearby": [
           "limit",
           "This position is outside the allowed range for this trade post.",
@@ -64586,7 +64877,7 @@
     "The saved UserGame combat selection could not be determined.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4282,
+        "line": 4327,
         "nearby": [
           "Conflict",
           "Unknown",
@@ -64666,7 +64957,7 @@
     "The slider covers common values. You can type a value beyond it.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4145,
+        "line": 4190,
         "nearby": [
           "Modified",
           "Client \"",
@@ -64997,7 +65288,7 @@
     "Third Deep Desert role": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3349,
+        "line": 3394,
         "nearby": [
           "Detecting Third Role...",
           "Third Instance",
@@ -65009,17 +65300,17 @@
     "Third Instance": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2724,
+        "line": 2770,
         "nearby": [
           "Apply Layout",
           "Instances",
           "Impact",
-          "Safety"
+          "All Polar Sink Worlds"
         ]
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3349,
+        "line": 3394,
         "nearby": [
           "Triple",
           "Detecting Third Role...",
@@ -65307,7 +65598,7 @@
     "This database schema does not support CHOAM terminal placement.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1389,
+        "line": 1410,
         "nearby": [
           "Spice Fields Unavailable",
           "CHOAM Terminals Unavailable",
@@ -65426,7 +65717,7 @@
     "This host is limited to": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3139,
+        "line": 3183,
         "nearby": [
           "Controls Always-On map warmup only. Dynamic maps requested by player travel are not blocked by this protection.",
           "Automatic protection preserves 15% of physical RAM, with a 4 GB minimum. Swap remains emergency headroom rather than normal startup capacity.",
@@ -65521,7 +65812,7 @@
     "This is the additional host swap file created and managed by the Console. Existing host swap is counted first, so this can be 0 GB when the host already has enough swap.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3125,
+        "line": 3169,
         "nearby": [
           "Managed Swap",
           "About managed swap",
@@ -65584,7 +65875,7 @@
     "This map always runs; its mode cannot be changed": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 419,
+        "line": 430,
         "nearby": [
           "All",
           "Core Map",
@@ -65596,7 +65887,7 @@
     "This map is configured Always On and is waiting for the autoscaler to start it.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4306,
+        "line": 4351,
         "nearby": [
           "The container/server is up, but travel should wait until farm readiness is true.",
           "A server is assigned, but it has not reported alive yet.",
@@ -65702,7 +65993,7 @@
     "This position is outside the allowed range for this trade post.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3991,
+        "line": 4036,
         "nearby": [
           "m from the trade post",
           "limit",
@@ -65831,7 +66122,7 @@
     "This story map stays Dynamic so its completed instance is retired and the next visit starts in a fresh server process.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3245,
+        "line": 3290,
         "nearby": [
           "Edit",
           "Smuggler's Run stays Dynamic so its instance is retired as soon as it becomes empty and the next visit starts with fresh vehicle permissions.",
@@ -66099,7 +66390,7 @@
     "to preserve": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3139,
+        "line": 3183,
         "nearby": [
           "This host is limited to",
           "parallel start",
@@ -66419,7 +66710,7 @@
     "Trade Post": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3645,
+        "line": 3690,
         "nearby": [
           "CHOAM terminal state is loading.",
           "CHOAM terminal placement is unavailable.",
@@ -66631,7 +66922,7 @@
     "Travel-ready: the map has a server ID, endpoint, and farm readiness.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4303,
+        "line": 4348,
         "nearby": [
           "The saved UserGame combat selection could not be determined.",
           "UserGame has overlapping PvP/PvE selections. This is a Console configuration warning, not a verified game error.",
@@ -66687,7 +66978,7 @@
     "Triple": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3347,
+        "line": 3392,
         "nearby": [
           "Single",
           "Dual",
@@ -66742,7 +67033,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4349,
+        "line": 4394,
         "nearby": [
           "Every setting is at its default value.",
           "Select a modifier category.",
@@ -66981,7 +67272,7 @@
     "Unallocated": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3436,
+        "line": 3481,
         "nearby": [
           "Partition",
           "Sietch",
@@ -66991,7 +67282,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4693,
+        "line": 4738,
         "nearby": [
           "Deep Desert",
           "Waiting for Sample",
@@ -67832,7 +68123,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 443,
+        "line": 454,
         "nearby": [
           "Core Map",
           "This map always runs; its mode cannot be changed",
@@ -67842,7 +68133,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3104,
+        "line": 3148,
         "nearby": [
           "saved — apply at the next battlegroup restart.",
           "Open Modifiers",
@@ -67854,7 +68145,7 @@
     "unsaved change": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3538,
+        "line": 3583,
         "nearby": [
           "Patch 1.5 removed the old per-map and per-size active-field caps and spawn weights; the Spice Field settings here are the supported controls that remain.",
           "Unsaved modifier changes",
@@ -67930,7 +68221,7 @@
     "Unsaved changes:": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3470,
+        "line": 3515,
         "nearby": [
           "Some map data could not be refreshed:",
           "Live memory could not be read:",
@@ -67954,7 +68245,7 @@
     "Unsaved modifier changes": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3537,
+        "line": 3582,
         "nearby": [
           "and preserves unmanaged file values.",
           "Patch 1.5 removed the old per-map and per-size active-field caps and spawn weights; the Spice Field settings here are the supported controls that remain.",
@@ -68667,7 +68958,7 @@
     "Use 1-16 GB per running map, a 0-32 GB managed swap file, and swappiness from 0-100.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 1513,
+        "line": 1534,
         "nearby": [
           "CHOAM Terminal Position Reset Failed",
           "Memory Swap Not Saved",
@@ -68690,7 +68981,7 @@
     "Use Character Position": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3943,
+        "line": 3988,
         "nearby": [
           "Character",
           "Select an online character",
@@ -68738,7 +69029,7 @@
     "Use inherited or game defaults": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4145,
+        "line": 4190,
         "nearby": [
           "Client \"",
           "The slider covers common values. You can type a value beyond it.",
@@ -68820,7 +69111,7 @@
     "Used)": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4202,
+        "line": 4247,
         "nearby": [
           "RAM usage",
           "Swap",
@@ -68832,7 +69123,7 @@
     "UserEngine": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2123,
+        "line": 2145,
         "nearby": [
           "Global",
           "UserGame",
@@ -68841,7 +69132,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3029,
+        "line": 3073,
         "nearby": [
           "Restart Queued",
           "Force Spawn",
@@ -68851,7 +69142,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3550,
+        "line": 3595,
         "nearby": [
           "Restore defaults for",
           "Set every UserEngine setting back to its default value",
@@ -68875,7 +69166,7 @@
     "UserGame": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 2124,
+        "line": 2146,
         "nearby": [
           "Global",
           "UserEngine",
@@ -68885,7 +69176,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3029,
+        "line": 3073,
         "nearby": [
           "Force Spawn",
           "UserEngine",
@@ -68894,7 +69185,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3551,
+        "line": 3596,
         "nearby": [
           "UserEngine",
           "Set every UserGame setting back to its default value",
@@ -68906,7 +69197,7 @@
     "UserGame has overlapping PvP/PvE selections. This is a Console configuration warning, not a verified game error.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4284,
+        "line": 4329,
         "nearby": [
           "Unknown",
           "The saved UserGame combat selection could not be determined.",
@@ -68978,7 +69269,7 @@
     "Value": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4023,
+        "line": 4068,
         "nearby": [
           "Modifier",
           "Setting Key",
@@ -69164,7 +69455,7 @@
     "Vehicle-deploy Overland maps use Overmap Active instead of Always On by default to avoid vehicle ownership restore races during startup.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3246,
+        "line": 3291,
         "nearby": [
           "Smuggler's Run stays Dynamic so its instance is retired as soon as it becomes empty and the next visit starts with fresh vehicle permissions.",
           "This story map stays Dynamic so its completed instance is retired and the next visit starts in a fresh server process.",
@@ -69279,6 +69570,16 @@
           "Resources",
           "Schematics",
           "Weapons"
+        ]
+      },
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 36,
+        "nearby": [
+          "Characters",
+          "Character Data Records",
+          "Buildings",
+          "Placed Objects, Containers Included"
         ]
       },
       {
@@ -69777,7 +70078,7 @@
     "Wait until the running save or restart of these maps has finished": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 529,
+        "line": 540,
         "nearby": [
           "{count0} unsaved mode changes",
           "Discard Changes",
@@ -69856,7 +70157,7 @@
     "Waiting for map startup.": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 5105,
+        "line": 5150,
         "nearby": [
           "Not Available"
         ]
@@ -69883,7 +70184,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 560,
+        "line": 571,
         "nearby": [
           "Stays open while a filter, a search or an open editor shows its maps",
           "All sleeping",
@@ -69893,7 +70194,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4692,
+        "line": 4737,
         "nearby": [
           "Loading",
           "Deep Desert",
@@ -69917,7 +70218,7 @@
     "Waiting for the game to save the character position": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3949,
+        "line": 3994,
         "nearby": [
           "Select an online character",
           "Use Character Position",
@@ -70118,7 +70419,7 @@
     "was": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 443,
+        "line": 454,
         "nearby": [
           "This map always runs; its mode cannot be changed",
           "Unsaved",
@@ -70472,6 +70773,42 @@
         ]
       }
     ],
+    "What players have there": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 93,
+        "nearby": [
+          "Other Things",
+          "Close dialog",
+          "Checking what players have there",
+          "The Console is still being updated."
+        ]
+      }
+    ],
+    "What players have there cannot be checked yet, so nothing can be removed. Wait until the update is done, reload this page, and try again.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 97,
+        "nearby": [
+          "Checking what players have there",
+          "The Console is still being updated.",
+          "What players have there could not be checked.",
+          "Nothing was changed. The game database may be busy or stopped."
+        ]
+      }
+    ],
+    "What players have there could not be checked.": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 100,
+        "nearby": [
+          "The Console is still being updated.",
+          "What players have there cannot be checked yet, so nothing can be removed. Wait until the update is done, reload this page, and try again.",
+          "Nothing was changed. The game database may be busy or stopped.",
+          "Players have nothing here."
+        ]
+      }
+    ],
     "What Should This Host Do?": [
       {
         "file": "console/web/src/components/SetupWizard.tsx",
@@ -70802,7 +71139,7 @@
     "Working...": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3672,
+        "line": 3717,
         "nearby": [
           "Partial",
           "Not Installed",
@@ -70811,7 +71148,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3673,
+        "line": 3718,
         "nearby": [
           "Remove",
           "Install",
@@ -70820,7 +71157,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3686,
+        "line": 3731,
         "nearby": [
           "Installed",
           "Not Installed",
@@ -70829,7 +71166,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3687,
+        "line": 3732,
         "nearby": [
           "Remove",
           "Install",
@@ -70838,7 +71175,7 @@
       },
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 3997,
+        "line": 4042,
         "nearby": [
           "Saving...",
           "Save Position",
@@ -70850,7 +71187,7 @@
     "World": [
       {
         "file": "console/web/src/features/maps/MapsPanel.tsx",
-        "line": 4242,
+        "line": 4287,
         "nearby": [
           "Combat Modes",
           "Combat Mode",
