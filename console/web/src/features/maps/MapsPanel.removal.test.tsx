@@ -100,6 +100,31 @@ describe("removing copies on the Maps page", () => {
     expect(props.confirmAction).not.toHaveBeenCalled();
   });
 
+  it("names the backup when the removal is done", async () => {
+    renderPanel(task("succeeded", ["Backup made and checked: runtime/backups/db/sample-1.backup"]));
+    await chooseLayout("1");
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("checkbox"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove and Apply Layout" }));
+    await screen.findByText(/^The database was backed up first: sample-1\.backup\. You can restore it on the Backups page\./);
+  });
+
+  it("keeps the reason of a refusal on screen until it is dismissed", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    renderPanel(task("failed", ["Refused: a database restore is running.", "Nothing was removed."]));
+    await chooseLayout("1");
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("checkbox"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove and Apply Layout" }));
+    const card = (await screen.findByText("Nothing was removed. The reason is in the technical details.")).closest(".home-task-result") as HTMLElement;
+    expect(card.classList.contains("result-persistent")).toBe(true);
+    expect(card.querySelector("details pre")?.textContent).toMatch(/restore is running/);
+    expect(scrolled.mock.contexts).toContain(card);
+    fireEvent.click(within(card).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.queryByText(/Nothing was removed/)).toBeNull());
+  });
+
   it("changes nothing when the removal is cancelled", async () => {
     renderPanel();
     await chooseLayout("1");

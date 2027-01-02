@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { mapsApi, type MapRemovalPreview } from "../../api/maps";
-import { RemoveCopyDialog, removalTaskMessage, type RemoveCopyRequest } from "./RemoveCopyDialog";
+import { RemoveCopyDialog, removalBackupNote, removalTaskMessage, type RemoveCopyRequest } from "./RemoveCopyDialog";
 
 const THINGS: MapRemovalPreview = {
   map: "DeepDesert_1",
@@ -17,7 +17,7 @@ const UNREAD: MapRemovalPreview = { map: "DeepDesert_1", copies: [{ copy: 1, rea
 
 const question: RemoveCopyRequest = {
   title: "Remove Deep Desert Instances?",
-  message: "The Deep Desert goes from 3 to 1 instance.",
+  message: "The Deep Desert will go from 3 instances to 1.",
   confirmLabel: "Remove and Apply Layout",
   map: "DeepDesert_1",
   count: 1,
@@ -43,12 +43,12 @@ describe("RemoveCopyDialog", () => {
     const rows = await screen.findAllByRole("row");
     expect(rows.map((row) => row.textContent)).toEqual(["Characters1", `Vehicles${(1301).toLocaleString()}`]);
     expect(look).toHaveBeenCalledWith("DeepDesert_1", 1);
-    expect(screen.getByText("Instance 2")).toBeTruthy();
-    expect(screen.queryByText("Instance 3")).toBeNull();
+    expect(screen.getByText("Instance 2").parentElement?.textContent).not.toMatch(/nothing/);
+    expect(screen.getByText("Instance 3").parentElement?.textContent).toBe("Instance 3Players have nothing here.");
     expect(removeButton().disabled).toBe(true);
     fireEvent.click(removeButton());
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "I understand that players lose access to everything there." }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "I understand that players lose access to all of this." }));
     fireEvent.click(removeButton());
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledWith({ abandonPlayerThings: "1:1302" });
@@ -56,7 +56,7 @@ describe("RemoveCopyDialog", () => {
 
   it("asks nothing more when players have nothing there, and confirms nothing", async () => {
     const { onClose } = open(NOTHING);
-    await screen.findByText("Players have nothing there.");
+    await screen.findByText("Players have nothing here.");
     expect(screen.queryByRole("checkbox")).toBeNull();
     fireEvent.click(removeButton());
     expect(onClose).toHaveBeenCalledWith({});
@@ -64,8 +64,8 @@ describe("RemoveCopyDialog", () => {
 
   it("says what could not be read, never that there is nothing", async () => {
     const { onClose } = open(UNREAD);
-    await screen.findByText(/could not all be read/);
-    expect(screen.queryByText("Players have nothing there.")).toBeNull();
+    expect((await screen.findByText("Not everything here could be read.")).closest(".remove-copy-things")?.textContent).toMatch(/^Instance 2Vehicles2/);
+    expect(screen.queryByText("Players have nothing here.")).toBeNull();
     expect(removeButton().disabled).toBe(true);
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(removeButton());
@@ -85,7 +85,7 @@ describe("RemoveCopyDialog", () => {
     expect(screen.queryByRole("button", { name: "Remove and Apply Layout" })).toBeNull();
     look.mockResolvedValue(NOTHING);
     fireEvent.click(screen.getByRole("button", { name: "Check Again" }));
-    await screen.findByText("Players have nothing there.");
+    await screen.findByText("Players have nothing here.");
     expect(look).toHaveBeenCalledTimes(2);
     expect(document.activeElement?.textContent).toBe("Cancel");
   });
@@ -93,7 +93,7 @@ describe("RemoveCopyDialog", () => {
   it("takes an answer of another form as a failed check", async () => {
     open({} as MapRemovalPreview);
     await screen.findByText("What players have there could not be checked.");
-    expect(screen.queryByText("Players have nothing there.")).toBeNull();
+    expect(screen.queryByText("Players have nothing here.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Remove and Apply Layout" })).toBeNull();
   });
 
@@ -111,6 +111,12 @@ describe("RemoveCopyDialog", () => {
     expect(onClose.mock.calls).toEqual([[null], [null], [null], [null]]);
   });
 
+  it("has a tab stop on the list, so that the focus loop reaches the tick when the list scrolls", async () => {
+    open(THINGS);
+    await screen.findByText("Instance 2");
+    expect(screen.getByRole("region", { name: "What players have there" }).tabIndex).toBe(0);
+  });
+
   it("ignores an answer that comes after it was closed", async () => {
     let answer: (value: MapRemovalPreview) => void = () => undefined;
     vi.spyOn(mapsApi, "removalPreview").mockReturnValue(new Promise((resolve) => { answer = resolve; }));
@@ -118,6 +124,14 @@ describe("RemoveCopyDialog", () => {
     view.rerender(<RemoveCopyDialog request={null} onClose={vi.fn()} />);
     await act(async () => { answer(THINGS); });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("removalBackupNote", () => {
+  it("names the backup, and only when one was made", () => {
+    expect(removalBackupNote("Making a database backup first...\nBackup made and checked: runtime/backups/db/a-1.backup\nDone"))
+      .toBe("The database was backed up first: a-1.backup. You can restore it on the Backups page.");
+    expect(removalBackupNote("Applying layout")).toBeUndefined();
   });
 });
 
