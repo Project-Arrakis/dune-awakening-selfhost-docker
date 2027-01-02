@@ -108,7 +108,7 @@ exit "$catalog_status"
 run_timed_step "Reconciling Official World Partitions" runtime/scripts/reconcile-world-partitions.sh
 
 if runtime/scripts/deepdesert.sh dual configured >/dev/null 2>&1; then
-  run_timed_step "Reconciling Dual Deep Desert" runtime/scripts/deepdesert.sh dual repair --yes
+  run_timed_step "Reconciling Dual Deep Desert" runtime/scripts/deepdesert.sh dual repair --yes --unattended
 fi
 
 run_timed_step "Applying Spice Field Overrides" runtime/scripts/spicefield-overrides.sh apply
@@ -164,7 +164,7 @@ run_timed_step "Reapplying Spice Field Overrides After Core Startup" runtime/scr
 run_timed_step "Starting Spice Field Override Reconciler" runtime/scripts/spicefield-overrides.sh restart
 
 run_timed_step "Reconciling Survival Sietches" bash -c '
-runtime/scripts/sietches.sh reconcile Survival_1 || {
+runtime/scripts/sietches.sh reconcile Survival_1 --unattended || {
   echo "Survival_1 Sietch reconcile could not complete yet. Deferred reconcile will retry after core maps are ready."
 }
 '

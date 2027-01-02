@@ -12,6 +12,8 @@ export DUNE_MAP_EVENT_SOURCE="${DUNE_MAP_EVENT_SOURCE:-Deep Desert}"
 
 # shellcheck source=runtime/scripts/lib/postgres.sh
 source runtime/scripts/lib/postgres.sh
+# shellcheck source=runtime/scripts/lib/map-copy-removal.sh
+source runtime/scripts/lib/map-copy-removal.sh
 
 OVERRIDE_FILE="${DUNE_DEEPDESERT_OVERRIDE_FILE:-runtime/generated/director-deepdesert-dual.ini}"
 
@@ -20,14 +22,18 @@ usage() {
 Usage:
   dune deepdesert layout status
   dune deepdesert layout configured
-  dune deepdesert layout set <1|2|3> [--third-role <pve|pvp>] [--yes] [--force]
+  dune deepdesert layout set <1|2|3> [--third-role <pve|pvp>] [--yes] [--force] [--abandon-player-things=<shown value>]
   dune deepdesert layout repair
   dune deepdesert dual status
   dune deepdesert dual configured
   dune deepdesert dual enable [--yes]
-  dune deepdesert dual disable [--force] [--no-despawn] [--yes]
+  dune deepdesert dual disable [--force] [--no-despawn] [--yes] [--abandon-player-things=<shown value>]
   dune deepdesert dual bootstrap [--yes]
-  dune deepdesert dual repair
+  dune deepdesert dual repair [--unattended]
+
+Fewer instances: when players have something in an instance that would go, this
+asks, also with --yes and --force. Without a terminal it stops and shows the
+option that confirms it. A database backup is made before anything is removed.
 EOF
 }
 
@@ -240,16 +246,20 @@ PY
 
 configure_sietch_dimensions() {
   local count="$1"
-  runtime/scripts/sietches.sh set-max DeepDesert_1 "$count" >/dev/null
+  shift
+  runtime/scripts/sietches.sh set-max DeepDesert_1 "$count" "$@" >/dev/null
   echo "DeepDesert_1 maximum dimensions set to $count."
 }
 
 activate_sietch_dimensions() {
-  local count="$1"
-  if [ "$(deepdesert_mode)" = "dynamic" ]; then
-    runtime/scripts/sietches.sh set-active DeepDesert_1 "$count" --defer-start >/dev/null
+  local count="$1" options=()
+  shift
+  [ "$(deepdesert_mode)" != "dynamic" ] || options+=(--defer-start)
+  if [ "$#" -gt 0 ] || [ "${#COPIES_TO_REMOVE[@]}" -gt 0 ]; then
+    # Copies are removed here: what is said about the backup has to be seen.
+    runtime/scripts/sietches.sh set-active DeepDesert_1 "$count" "${options[@]}" "$@"
   else
-    runtime/scripts/sietches.sh set-active DeepDesert_1 "$count" >/dev/null
+    runtime/scripts/sietches.sh set-active DeepDesert_1 "$count" "${options[@]}" >/dev/null
   fi
   echo "DeepDesert_1 active/max dimensions set to $count."
 }
@@ -765,8 +775,21 @@ apply_usergame() {
 
 enable_layout() {
   local count="$1" third_role="${2:-pve}" original_display_name original_global_server_pve="" previous_partition_ids previous_count previous_third_role
+  local options=()
   require_postgres
   require_empty_deepdesert
+  # A repair also removes the copies beyond the saved number, through
+  # sietches.sh. So it asks here, before anything is changed.
+  if [ "$REMOVAL_UNATTENDED" = "1" ]; then
+    options=(--unattended)
+  else
+    read_copies_from "$count" || exit 1
+    if [ "${#COPIES_TO_REMOVE[@]}" -gt 0 ]; then
+      removal_ask "dune deepdesert layout repair" DeepDesert_1 "${COPIES_TO_REMOVE[@]}" || exit 1
+      removal_forget
+      [ -z "$REMOVAL_CONFIRMED" ] || options=("--abandon-player-things=$REMOVAL_CONFIRMED")
+    fi
+  fi
   previous_count="$(configured_instance_count)"
   previous_third_role="$(managed_third_role)"
   previous_partition_ids="$(managed_partition_ids_from_override)"
@@ -785,7 +808,7 @@ enable_layout() {
   # Persist every label, role, and Director setting before a newly-added
   # dimension is allowed to spawn. Previously set-active ran first, allowing
   # the third process to boot with the template's stale PvE/default settings.
-  configure_sietch_dimensions "$count"
+  configure_sietch_dimensions "$count" "${options[@]}"
   apply_partition_labels "$count" "$third_role"
   write_director_override "$count" "$original_display_name" "$third_role" "$original_global_server_pve"
   apply_usergame "$count" "$third_role" "$previous_partition_ids" "$previous_count" "$previous_third_role"
@@ -796,7 +819,7 @@ enable_layout() {
   # per-partition Kanly roles. Managed multi-instance layouts always use the
   # game servers' native advertisements instead.
   runtime/scripts/publish-deepdesert-overrides.sh stop >/dev/null 2>&1 || true
-  activate_sietch_dimensions "$count"
+  activate_sietch_dimensions "$count" "${options[@]}"
   prime_changed_dynamic_deepdesert_roles "$count" "$third_role" "$previous_partition_ids" "$previous_count" "$previous_third_role"
   echo
   echo "Deep Desert layout now has $count managed instances."
@@ -813,25 +836,17 @@ enable_dual() {
   enable_layout "$count" "$third_role"
 }
 
-create_layout_safety_backup() {
-  echo "Creating a safety backup before changing the Deep Desert layout..."
-  DB_BACKUP_ORIGIN=restore-safety runtime/scripts/db.sh backup >/dev/null
-  echo "Safety backup created."
-}
-
-# Says what players have in the copies that are about to go, and what stays in
-# the database after they are gone. Telling is all it does: a missing helper or
-# a database that does not answer never stops a removal.
-copies_from_dimension() {
-  [ -x runtime/scripts/map-leftovers.sh ] || return 0
-  psql_value "select dimension_index from dune.world_partition where map = 'DeepDesert_1' and dimension_index >= $1 order by 1;" || true
-}
-
-tell_about_removal() {
-  local when="$1"
-  shift
-  [ "$#" -gt 0 ] && [ -x runtime/scripts/map-leftovers.sh ] || return 0
-  runtime/scripts/map-leftovers.sh "$when" DeepDesert_1 "$@" || true
+# The copies with this number or a higher one. When they cannot be read, the
+# caller has to stop: none is not the same as unknown.
+COPIES_TO_REMOVE=()
+read_copies_from() {
+  local copies
+  COPIES_TO_REMOVE=()
+  if ! copies="$(psql_value "select dimension_index from dune.world_partition where map = 'DeepDesert_1' and dimension_index >= $1 order by 1;")"; then
+    echo "The list of Deep Desert instances could not be read. Nothing was removed." >&2
+    return 1
+  fi
+  [ -z "$copies" ] || mapfile -t COPIES_TO_REMOVE <<< "$copies"
 }
 
 remove_layout_dimensions() {
@@ -848,6 +863,10 @@ remove_layout_dimensions() {
 
   while IFS='|' read -r partition_id dimension_index server_id connected_players; do
     [ -n "${partition_id:-}" ] || continue
+    if ! removal_approved "$dimension_index"; then
+      echo "Deep Desert instance $((dimension_index + 1)) was added in the meantime. Run the command again." >&2
+      exit 1
+    fi
     if [ "${connected_players:-0}" != "0" ]; then
       echo "Cannot remove Deep Desert instance $((dimension_index + 1)): $connected_players player(s) are connected."
       exit 1
@@ -878,9 +897,17 @@ remove_layout_dimensions() {
   prune_sietch_dimension_config "$target" "${removed_ids[@]}"
 }
 
+# A person who wants fewer instances is asked. Only a repair can run unattended.
+refuse_unattended() {
+  [ "$REMOVAL_UNATTENDED" = "1" ] || return 0
+  echo "--unattended is only for a repair during a server start." >&2
+  exit 2
+}
+
 set_layout() {
   local target="$1" force="${2:-0}" third_role="${3:-pve}" current current_third_role
-  local removed_copies=()
+  local removed_copies=() command
+  refuse_unattended
   [[ "$target" =~ ^[123]$ ]] || { echo "Deep Desert instance count must be 1, 2, or 3."; exit 2; }
   [[ "$third_role" =~ ^(pve|pvp)$ ]] || { echo "Third Deep Desert role must be pve or pvp."; exit 2; }
   require_postgres
@@ -890,22 +917,29 @@ set_layout() {
     echo "Deep Desert layout already has $target instance(s)."
     return 0
   fi
-  if [ "$target" -lt "$current" ]; then
-    mapfile -t removed_copies < <(copies_from_dimension "$target")
-    tell_about_removal before-removal "${removed_copies[@]}"
-  fi
   if ! confirm "Change the Deep Desert layout from $current to $target instance(s)?"; then
     echo "Cancelled."
     return 0
+  fi
+  if [ "$target" -lt "$current" ]; then
+    read_copies_from "$target" || exit 1
+    removed_copies=("${COPIES_TO_REMOVE[@]}")
+    command="dune deepdesert layout set $target"
+    [ "$target" != "3" ] || command="$command --third-role $third_role"
+    [ "${ASSUME_YES:-0}" != "1" ] || command="$command --yes"
+    [ "$force" != "1" ] || command="$command --force"
+    removal_ask "$command" DeepDesert_1 "${removed_copies[@]}" || exit 1
   fi
   # Validate before backups, partition deletion, or any other mutation. A
   # layout change needs fresh Deep Desert processes, but must never disconnect
   # players or involve Hagga Basin to achieve that.
   require_empty_deepdesert
   if [ "$target" -lt "$current" ]; then
-    create_layout_safety_backup
+    removal_backup DeepDesert_1 "${removed_copies[@]}" || exit 1
+    # The backup takes a while, and somebody may have gone in since.
+    require_empty_deepdesert
     remove_layout_dimensions "$target" "$force"
-    tell_about_removal after-removal "${removed_copies[@]}"
+    removal_tell_after DeepDesert_1 "${removed_copies[@]}"
   fi
   if [ "$target" = "1" ]; then
     local pvp pve primary original_display_name original_global_server_pve
@@ -934,10 +968,11 @@ set_layout() {
 
 disable_dual() {
   local force="${1:-0}" no_despawn="${2:-0}" pvp pve assigned mode
-  local rows row partition_id dimension_index server_id connected_players
+  local rows row partition_id dimension_index server_id connected_players command
   local primary original_display_name original_global_server_pve
   local removed_copies=()
 
+  refuse_unattended
   require_postgres
 
   if [ "$force" = "1" ] && [ "$no_despawn" = "1" ]; then
@@ -950,7 +985,10 @@ disable_dual() {
   [ -n "$pvp" ] || pvp="$(managed_selector_from_override ManagedPvpPartition)"
   [ -n "$pve" ] || pve="$(managed_selector_from_override ManagedPvePartition)"
 
-  rows="$(extra_deepdesert_partition_rows)"
+  rows="$(extra_deepdesert_partition_rows)" || {
+    echo "The list of Deep Desert instances could not be read. Nothing was removed." >&2
+    exit 1
+  }
   [ -n "$rows" ] || {
     echo "No extra DeepDesert_1 dimensions are present."
     primary="$(primary_partition_id)"
@@ -971,35 +1009,33 @@ disable_dual() {
     return 0
   }
   mapfile -t removed_copies < <(cut -d'|' -f2 <<< "$rows")
-  tell_about_removal before-removal "${removed_copies[@]}"
 
-  while IFS='|' read -r partition_id dimension_index server_id connected_players; do
-    [ -n "${partition_id:-}" ] || continue
+  # Everything that can stop this comes before the first change. The rows are
+  # not read from standard input here, which belongs to the questions.
+  local all_rows=()
+  mapfile -t all_rows <<< "$rows"
+  for row in "${all_rows[@]}"; do
+    IFS='|' read -r partition_id dimension_index server_id connected_players <<< "$row"
     if [ "${connected_players:-0}" != "0" ]; then
       echo "Disable is blocked because Deep Desert partition $partition_id has $connected_players connected player(s)."
       exit 1
     fi
     assigned="$(printf '%s' "${server_id:-}" | tr -d '[:space:]')"
-    if [ -z "$assigned" ]; then
-      continue
-    fi
+    [ -n "$assigned" ] || continue
 
     echo "DeepDesert_1 extra partition $partition_id (dimension $dimension_index) is assigned to server: $assigned"
-
     if [ "$no_despawn" = "1" ]; then
       echo "Disable is blocked because --no-despawn was used."
       echo "Despawn it first with: dune despawn $partition_id"
       echo "Or rerun with: dune deepdesert dual disable --force"
       exit 1
     fi
-
     if [ "$force" != "1" ]; then
       if [ ! -t 0 ]; then
         echo "Disable needs to despawn partition $partition_id first, but this is not an interactive terminal."
         echo "Rerun with: dune deepdesert dual disable --force"
         exit 1
       fi
-
       echo
       echo "The extra Deep Desert partition must be despawned before it can be removed safely."
       if ! confirm "Despawn Deep Desert partition $partition_id now and continue disabling Dual Deep Desert?"; then
@@ -1007,7 +1043,47 @@ disable_dual() {
         return 0
       fi
     fi
+  done
 
+  if [ "$force" != "1" ]; then
+    echo
+    echo "This removes all extra DeepDesert_1 dimension rows and the generated dual-mode config override."
+    if ! confirm "Continue disabling Dual Deep Desert PvP/PvE?"; then
+      echo "Cancelled. Dual Deep Desert PvP/PvE was not changed."
+      return 0
+    fi
+  fi
+
+  command="dune deepdesert dual disable"
+  [ "$force" != "1" ] || command="$command --force"
+  [ "$no_despawn" != "1" ] || command="$command --no-despawn"
+  [ "${ASSUME_YES:-0}" != "1" ] || command="$command --yes"
+  removal_ask "$command" DeepDesert_1 "${removed_copies[@]}" || exit 1
+  removal_backup DeepDesert_1 "${removed_copies[@]}" || exit 1
+
+  # The questions and the backup take a while, so the list is read again.
+  rows="$(extra_deepdesert_partition_rows)" || {
+    echo "The list of Deep Desert instances could not be read again. Nothing was removed." >&2
+    exit 1
+  }
+  all_rows=()
+  [ -z "$rows" ] || mapfile -t all_rows <<< "$rows"
+  for row in "${all_rows[@]}"; do
+    IFS='|' read -r partition_id dimension_index server_id connected_players <<< "$row"
+    if [ "${connected_players:-0}" != "0" ] || ! removal_approved "$dimension_index"; then
+      echo "Deep Desert partition $partition_id has players or was added in the meantime. Nothing was removed." >&2
+      exit 1
+    fi
+    if [ "$no_despawn" = "1" ] && [ -n "${server_id//[[:space:]]/}" ]; then
+      echo "Deep Desert partition $partition_id was started in the meantime. Nothing was removed." >&2
+      exit 1
+    fi
+  done
+
+  for row in "${all_rows[@]}"; do
+    IFS='|' read -r partition_id dimension_index server_id connected_players <<< "$row"
+    assigned="$(printf '%s' "${server_id:-}" | tr -d '[:space:]')"
+    [ -n "$assigned" ] || continue
     if [ -x runtime/scripts/map-modes.sh ]; then
       mode="$(runtime/scripts/map-modes.sh mode DeepDesert_1 2>/dev/null | awk '{print $2}' || true)"
       if [ "$mode" = "always-on" ]; then
@@ -1027,23 +1103,14 @@ disable_dual() {
     fi
 
     echo "Assignment cleared for partition $partition_id."
-  done <<< "$rows"
-
-  if [ "$force" != "1" ]; then
-    echo
-    echo "This removes all extra DeepDesert_1 dimension rows and the generated dual-mode config override."
-    if ! confirm "Continue disabling Dual Deep Desert PvP/PvE?"; then
-      echo "Cancelled. Dual Deep Desert PvP/PvE was not changed."
-      return 0
-    fi
-  fi
+  done
 
   echo "Removing DeepDesert_1 extra dimensions/config..."
   while IFS='|' read -r partition_id dimension_index server_id connected_players; do
     [ -n "${partition_id:-}" ] || continue
     dune_psql -v ON_ERROR_STOP=1 -c "delete from dune.world_partition where partition_id = $partition_id and map = 'DeepDesert_1'; drop table if exists dune.event_log_p${partition_id};" >/dev/null
   done <<< "$rows"
-  tell_about_removal after-removal "${removed_copies[@]}"
+  removal_tell_after DeepDesert_1 "${removed_copies[@]}"
   primary="$(primary_partition_id)"
   original_display_name="$(managed_primary_display_name)"
   [ -n "$original_display_name" ] || original_display_name="$(primary_display_name)"
@@ -1103,7 +1170,10 @@ case "$cmd" in
           THIRD_ROLE="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')"
           shift 2
           ;;
-        *) echo "Unknown option: $1"; exit 2 ;;
+        *)
+          removal_option "$1" || { echo "Unknown option: $1"; exit 2; }
+          shift
+          ;;
       esac
     done
     case "$sub" in
@@ -1151,7 +1221,7 @@ case "$cmd" in
         --yes|-y) ASSUME_YES=1 ;;
         --force) FORCE=1 ;;
         --no-despawn) NO_DESPAWN=1 ;;
-        *) echo "Unknown option: $arg"; exit 2 ;;
+        *) removal_option "$arg" || { echo "Unknown option: $arg"; exit 2; } ;;
       esac
     done
     case "$sub" in
