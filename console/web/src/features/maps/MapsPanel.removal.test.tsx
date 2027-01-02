@@ -69,7 +69,7 @@ async function editMap(name: RegExp) {
 }
 async function chooseLayout(count: string) {
   await editMap(/Deep Desert/);
-  fireEvent.click(await screen.findByRole("radio", { name: new RegExp(`^${count}`) }));
+  fireEvent.click(await screen.findByRole("radio", { name: (name) => name.startsWith(count) }));
   fireEvent.click(screen.getByRole("button", { name: "Apply Layout" }));
 }
 async function chooseSietches(count: string) {
