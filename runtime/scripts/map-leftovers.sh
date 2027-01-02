@@ -474,7 +474,8 @@ make_checked_backup() {
   if [ "${now%%|*}" = "0" ]; then
     # None left can also mean that the copy exists again.
     [ "${now##*|}" = "$COPIES_MARK" ] || refuse "$COPIES_CHANGED_TEXT"
-    end_already_gone
+    if [[ "$saved" =~ ^[0-9]+$ ]] && [ "$saved" -ge "$FIELDS_COUNT" ]; then end_already_gone; fi
+    end_already_gone without-them
   fi
   if [[ ! "$saved" =~ ^[0-9]+$ ]] || [ "$saved" -lt "$FIELDS_COUNT" ]; then
     [ "${now%|*}" = "$FIELDS_COUNT|$FIELDS_MARK" ] \
@@ -484,10 +485,17 @@ make_checked_backup() {
   echo "Backup made and checked: $BACKUP_FILE"
 }
 
+# end_already_gone [without-them]: the backup was made too late to hold them.
 end_already_gone() {
   echo "These fields are already gone, for example because the command ran twice at the"
   echo "same time. There is nothing left to do."
-  echo "The backup stays: $BACKUP_FILE"
+  if [ "${1:-}" = "without-them" ]; then
+    echo "Backup: $BACKUP_FILE"
+    echo "This backup was made after they were deleted and does not hold them. To go back,"
+    echo "use the backup of the run that deleted them."
+  else
+    echo "The backup stays: $BACKUP_FILE"
+  fi
   exit 0
 }
 
@@ -600,7 +608,7 @@ run_leftovers() {
   count="$FIELDS_COUNT"
   if ! fields_known; then
     [ "$apply" != "1" ] || refuse "the fields could not be read, so it is not known whether there is something to clean."
-    echo "Whether there is something to clean could not be read. Nothing was changed."
+    echo "The fields could not be read, so it is not known whether there is something to clean. Nothing was changed."
     return 0
   fi
   if [ "$count" -eq 0 ]; then

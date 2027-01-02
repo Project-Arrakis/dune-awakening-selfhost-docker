@@ -55,9 +55,9 @@ What happens:
 No server is stopped or restarted, and none needs to be. You can run it again at
 any time. Ctrl-C is ignored during the delete itself, so that you always see the
 result. If you start it twice at once, the second run waits and then says that
-the fields are already gone. If the terminal or the ssh session closes during the
-delete, the database either finishes it or changes nothing: run `dune db
-leftovers` again to see which.
+the fields are already gone, or that the database is busy. If the terminal or the
+ssh session closes during the delete, the database either finishes it or changes
+nothing: run `dune db leftovers` again to see which.
 
 **Disk space:** every applied run leaves a full database backup. Nothing removes
 it automatically; delete it with `dune db delete` when you no longer need it.
