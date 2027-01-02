@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { mapsApi, type MapRemovalPreview } from "../../api/maps";
@@ -6,18 +6,20 @@ import { RemoveCopyDialog, removalBackupNote, removalTaskMessage, type RemoveCop
 
 const THINGS: MapRemovalPreview = {
   map: "DeepDesert_1",
+  online: 0,
   copies: [
     { copy: 1, read: true, count: 1302, things: [{ kind: "characters", count: 1 }, { kind: "vehicles", count: 1301 }] },
     { copy: 2, read: true, count: 0, things: [] }
   ],
   confirm: "1:1302"
 };
-const NOTHING: MapRemovalPreview = { map: "DeepDesert_1", copies: [{ copy: 1, read: true, count: 0, things: [] }], confirm: "" };
-const UNREAD: MapRemovalPreview = { map: "DeepDesert_1", copies: [{ copy: 1, read: false, count: 2, things: [{ kind: "vehicles", count: 2 }] }], confirm: "1:unread" };
+const NOTHING: MapRemovalPreview = { map: "DeepDesert_1", online: 0, copies: [{ copy: 1, read: true, count: 0, things: [] }], confirm: "" };
+const UNREAD: MapRemovalPreview = { map: "DeepDesert_1", online: 0, copies: [{ copy: 1, read: false, count: 2, things: [{ kind: "vehicles", count: 2 }] }], confirm: "1:unread" };
 
 const question: RemoveCopyRequest = {
   title: "Remove Deep Desert Instances?",
-  message: "The Deep Desert will go from 3 instances to 1.",
+  message: "The Deep Desert goes from 3 Instances to 1.",
+  emptyRule: "All of them have to be empty.",
   confirmLabel: "Remove and Apply Layout",
   map: "DeepDesert_1",
   count: 1,
@@ -48,7 +50,7 @@ describe("RemoveCopyDialog", () => {
     expect(removeButton().disabled).toBe(true);
     fireEvent.click(removeButton());
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "I understand that players lose access to all of this." }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "I understand that players lose access to what is listed here." }));
     fireEvent.click(removeButton());
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledWith({ abandonPlayerThings: "1:1302" });
@@ -60,6 +62,61 @@ describe("RemoveCopyDialog", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
     fireEvent.click(removeButton());
     expect(onClose).toHaveBeenCalledWith({});
+  });
+
+  it("says what happens to characters only when there can be some", async () => {
+    const note = /^Characters are not deleted either\./;
+    open(THINGS);
+    await screen.findByText(note);
+    cleanup();
+    open(UNREAD);
+    await screen.findByText(note);
+    cleanup();
+    open({ ...THINGS, copies: [{ copy: 1, read: true, count: 2, things: [{ kind: "vehicles", count: 2 }] }], confirm: "1:2" });
+    await screen.findByText("After the removal, players cannot reach these things. They stay in the database.");
+    expect(screen.queryByText(note)).toBeNull();
+  });
+
+  it("has nothing to confirm when the copies are already gone", async () => {
+    open({ map: "DeepDesert_1", online: 0, copies: [], confirm: "" });
+    await screen.findByText("There is nothing to remove any more.");
+    expect(screen.queryByRole("button", { name: "Remove and Apply Layout" })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Close");
+  });
+
+  it("shows how many players are online, and removes nothing while somebody is there", async () => {
+    const { look } = open({ ...THINGS, online: 3 });
+    await screen.findByText("3 players are online there.");
+    expect(screen.getByText(/^Nothing can be removed now\./).textContent).toBe("Nothing can be removed now. All of them have to be empty.");
+    // The list is there all the same.
+    screen.getByText("Instance 2");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove and Apply Layout" })).toBeNull();
+    look.mockResolvedValue({ ...THINGS, online: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Check Again" }));
+    await screen.findByText("1 player is online there.");
+    look.mockResolvedValue({ ...THINGS, online: null });
+    fireEvent.click(screen.getByRole("button", { name: "Check Again" }));
+    await screen.findByText("Whether players are online there could not be read.");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    look.mockResolvedValue(THINGS);
+    fireEvent.click(screen.getByRole("button", { name: "Check Again" }));
+    expect((await screen.findByText(/^Players online there:/)).textContent).toBe("Players online there: 0");
+    expect(removeButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(removeButton().disabled).toBe(false);
+  });
+
+  it("asks for the tick again after another look", async () => {
+    const look = vi.spyOn(mapsApi, "removalPreview").mockResolvedValue(THINGS);
+    const view = render(<RemoveCopyDialog request={question} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("checkbox"));
+    expect(removeButton().disabled).toBe(false);
+    view.rerender(<RemoveCopyDialog request={{ ...question, count: 2 }} onClose={vi.fn()} />);
+    await waitFor(() => expect(look).toHaveBeenCalledWith("DeepDesert_1", 2));
+    expect((await screen.findByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+    expect(removeButton().disabled).toBe(true);
   });
 
   it("says what could not be read, never that there is nothing", async () => {
@@ -150,6 +207,16 @@ describe("removalTaskMessage", () => {
     expect(stopped("Refused: this has to be confirmed, and nobody can be asked here. --yes and --force do not count for it.")).toMatch(/has changed since you looked/);
     expect(stopped("Refused: what players have in Deep Desert copy 1 could not be read again after the backup. Run the command again.")).toMatch(/The reason is in the technical details/);
     expect(stopped("Refused: a database restore is running.")).toMatch(/The reason is in the technical details/);
+  });
+  it("says that players are online, or that the list has changed", () => {
+    const stopped = (reason: string) => removalTaskMessage(`${before}\n${reason}\nNothing was removed.`, true);
+    expect(stopped("Refused: 1 player is online there or left a few minutes ago. Try again later.")).toMatch(/^Nothing was removed, because 1 player is online there/);
+    expect(stopped("Refused: 3 players are online in the Deep Desert, and all its instances have to be empty for this.")).toMatch(/^Nothing was removed, because 3 players are online there/);
+    expect(stopped("Refused: Survival_1 copy 2 (the game counts from 0) was added in the meantime. Run the command again.")).toMatch(/has changed since you looked/);
+  });
+  it("does not say that nothing was removed when only the rest was stopped", () => {
+    const text = `${before}\nBackup made and checked: a.backup\nRefused: 1 player is online in the Deep Desert, and all its instances have to be empty for this.\nThe instances are removed, but the layout is not finished. Run this when the Deep Desert is empty: dune deepdesert layout set 2`;
+    expect(removalTaskMessage(text, true)).toMatch(/^The instances are removed, but the layout is not finished, because a player went into the Deep Desert\./);
   });
   it("does not say so for another failure", () => {
     expect(removalTaskMessage("Backup made and checked: a.backup\nDirector did not start", true)).toBeUndefined();

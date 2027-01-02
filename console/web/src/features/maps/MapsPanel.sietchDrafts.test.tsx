@@ -139,7 +139,7 @@ beforeEach(() => {
 describe("MapsPanel sietch drafts", () => {
   it("warns about the coordinated primary restart before reducing active Sietches", async () => {
     const api = stubMapsApi();
-    api.removalPreview.mockResolvedValue({ map: "Survival_1", copies: [], confirm: "" });
+    api.removalPreview.mockResolvedValue({ map: "Survival_1", online: 0, copies: [{ copy: 1, read: true, count: 0, things: [] }], confirm: "" });
     renderMapsPanel();
     await waitFor(() => expect(sietchRow("31")).toBeTruthy());
     const row = [...document.querySelectorAll("tr")].find((node) =>
@@ -149,7 +149,7 @@ describe("MapsPanel sietch drafts", () => {
     fireEvent.change(screen.getByLabelText("Active Sietches"), { target: { value: "1" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Map Settings" }));
     const dialog = await screen.findByRole("dialog", { name: "Remove Sietches?" });
-    expect(dialog.textContent).toContain("Director and primary Sietch will restart");
+    expect(dialog.textContent).toContain("The Director and the primary Sietch restart");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(api.updateSietches).not.toHaveBeenCalled();
   });

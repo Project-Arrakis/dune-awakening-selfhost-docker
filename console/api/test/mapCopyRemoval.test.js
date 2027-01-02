@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDuneArgs } from "../src/runner.js";
 import { actionForRoute } from "../src/actions.js";
-import { mapCopyRemovalPreview, parseRemovalPreview } from "../src/services/mapCopyRemoval.js";
+import { abandonPlayerThingsArgs, mapCopyRemovalPreview, parseRemovalPreview, sharedMapCopyRemovalPreview } from "../src/services/mapCopyRemoval.js";
 
 const answer = {
   map: "DeepDesert_1",
+  online: 0,
   copies: [
     { copy: 1, read: true, count: 3, things: [{ kind: "characters", count: 1 }, { kind: "vehicles", count: 2 }] },
     { copy: 2, read: true, count: 0, things: [] }
@@ -38,6 +39,25 @@ test("a confirmed value of another form is refused", () => {
   }
 });
 
+test("a confirmed value of 2000 characters is the longest", () => {
+  const value = (length) => "1:1,".repeat(length / 4 - 1) + "1:10";
+  assert.equal(value(2000).length, 2000);
+  assert.deepEqual(abandonPlayerThingsArgs(value(2000)), [`--abandon-player-things=${value(2000)}`]);
+  assert.throws(() => abandonPlayerThingsArgs(`${value(2000)}0`), /Invalid confirmation/);
+});
+
+test("the same question at the same time is one look, and a failed one is not kept", async () => {
+  let looks = 0;
+  const run = async () => { looks += 1; if (looks === 2) throw Object.assign(new Error("failed"), { code: 1 }); return { stdout: JSON.stringify(answer) }; };
+  const ask = (count) => sharedMapCopyRemovalPreview(run, { map: "DeepDesert_1", count });
+  assert.deepEqual((await Promise.all([ask(1), ask(1)])).map((reply) => reply.status), [200, 200]);
+  assert.equal(looks, 1);
+  assert.equal((await ask(1)).status, 502);
+  assert.equal((await ask(1)).status, 200);
+  await Promise.all([ask(1), ask(2)]);
+  assert.equal(looks, 5);
+});
+
 test("the look runs the command that changes nothing, for who may read maps", () => {
   assert.deepEqual(buildDuneArgs("sietchesRemovalPreview", { map: "DeepDesert_1", count: 1 }), ["sietches", "removal-preview", "DeepDesert_1", "1"]);
   assert.throws(() => buildDuneArgs("sietchesRemovalPreview", { map: "DeepDesert_1", count: 0 }));
@@ -55,11 +75,12 @@ test("the list comes back as it is", async () => {
 });
 
 test("what could not be read is never an empty list", async () => {
-  const unread = { map: "DeepDesert_1", copies: [{ copy: 1, read: false, count: 0, things: [] }], confirm: "1:unread" };
+  const unread = { map: "DeepDesert_1", online: null, copies: [{ copy: 1, read: false, count: 0, things: [] }], confirm: "1:unread" };
   assert.deepEqual(parseRemovalPreview(JSON.stringify(unread)), unread);
   const bad = [
     "", "no list", "{}", JSON.stringify({ ...unread, confirm: "" }), JSON.stringify({ ...answer, confirm: "" }),
     JSON.stringify({ ...answer, confirm: "2:3" }), JSON.stringify({ ...answer, confirm: "11:3" }), JSON.stringify({ ...answer, confirm: "1:3;x" }),
+    ...[undefined, -1, "0", 1.5].map((online) => JSON.stringify({ ...answer, online })),
     JSON.stringify({ ...answer, copies: [{ copy: 1 }] }), JSON.stringify(answer).slice(0, -5)
   ];
   for (const stdout of bad) assert.equal((await asks(async () => ({ stdout }))).status, 502, stdout);

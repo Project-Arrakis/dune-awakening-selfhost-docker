@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { mapsApi } from "../../api/maps";
@@ -84,7 +84,7 @@ beforeEach(() => {
   api.sietchDimensions.mockImplementation((_map?: string, ids?: boolean) => Promise.resolve({ stdout: ids ? "1\n31\n" : SIETCHES, exitCode: 0 }));
   api.updateSietches.mockResolvedValue({ task: task("running") });
   api.updateDeepdesert.mockResolvedValue({ task: task("running") });
-  api.removalPreview.mockResolvedValue({ map: "DeepDesert_1", copies: [{ copy: 1, read: true, count: 13, things: [{ kind: "vehicles", count: 13 }] }], confirm: "1:13" });
+  api.removalPreview.mockResolvedValue({ map: "DeepDesert_1", online: 0, copies: [{ copy: 1, read: true, count: 13, things: [{ kind: "vehicles", count: 13 }] }], confirm: "1:13" });
 });
 
 describe("removing copies on the Maps page", () => {
@@ -125,6 +125,55 @@ describe("removing copies on the Maps page", () => {
     await waitFor(() => expect(screen.queryByText(/Nothing was removed/)).toBeNull());
   });
 
+  it("says that players are online, and the card stays", async () => {
+    renderPanel(task("failed", ["Making a database backup first...", "Refused: 2 players are online in the Deep Desert, and all its instances have to be empty for this.", "Nothing was removed."]));
+    await chooseLayout("1");
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("checkbox"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove and Apply Layout" }));
+    const card = (await screen.findByText(/^Nothing was removed, because 2 players are online there/)).closest(".home-task-result") as HTMLElement;
+    expect(card.classList.contains("result-persistent")).toBe(true);
+    within(card).getByRole("button", { name: "Dismiss" });
+  });
+
+  it("says what a running removal does: first the backup, then the removal", async () => {
+    const props = renderPanel();
+    let finish: (value: unknown) => void = () => undefined;
+    let update: (value: unknown) => void = () => undefined;
+    props.waitForTaskWithUpdates.mockImplementation((_task: unknown, onUpdate: (value: unknown) => void) => {
+      update = onUpdate;
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    await chooseLayout("1");
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("checkbox"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove and Apply Layout" }));
+    await waitFor(() => expect(props.waitForTaskWithUpdates).toHaveBeenCalled());
+    act(() => update(task("running", ["Making a database backup first..."])));
+    await screen.findByText(/^Making a database backup\. .*Nothing is removed until it is done\.$/);
+    act(() => update(task("running", ["Making a database backup first...", "Backup made and checked: a.backup"])));
+    await screen.findByText("The database backup is made. Now the removal is running.");
+    await act(async () => finish(task("succeeded", ["Backup made and checked: a.backup"])));
+    await screen.findByText(/^The database was backed up first: a\.backup\./);
+  });
+
+  it("names the backup after a save with several steps", async () => {
+    api.removalPreview.mockResolvedValue({ map: "Survival_1", online: 0, copies: [{ copy: 1, read: true, count: 0, things: [] }], confirm: "" });
+    const props = renderPanel();
+    props.waitForTaskWithUpdates.mockResolvedValueOnce(task("succeeded", ["Backup made and checked: runtime/backups/db/sample-2.backup"]))
+      .mockResolvedValue(task("succeeded", ["Saved."]));
+    api.saveMapSettings.mockResolvedValue({ task: task("running") });
+    await editMap(/Hagga Basin|Survival_1/);
+    fireEvent.change(screen.getByLabelText("Active Sietches"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Memory"), { target: { value: "16" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Map Settings" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove Sietches?" });
+    await within(dialog).findByText("Players have nothing here.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove and Save" }));
+    await screen.findByText(/The database was backed up first: sample-2\.backup\./);
+    expect(api.saveMapSettings).toHaveBeenCalled();
+  });
+
   it("changes nothing when the removal is cancelled", async () => {
     renderPanel();
     await chooseLayout("1");
@@ -155,7 +204,7 @@ describe("removing copies on the Maps page", () => {
   });
 
   it("removes sietches before it saves anything else, and stops there when it is refused", async () => {
-    api.removalPreview.mockResolvedValue({ map: "Survival_1", copies: [{ copy: 1, read: true, count: 2, things: [{ kind: "buildings", count: 2 }] }], confirm: "1:2" });
+    api.removalPreview.mockResolvedValue({ map: "Survival_1", online: 0, copies: [{ copy: 1, read: true, count: 2, things: [{ kind: "buildings", count: 2 }] }], confirm: "1:2" });
     renderPanel(task("failed", ["Refused: 1 thing that may belong to players appeared in Hagga Basin copy 1 since the list was shown.", "Nothing was removed."]));
     await editMap(/Hagga Basin|Survival_1/);
     fireEvent.change(screen.getByLabelText("Active Sietches"), { target: { value: "1" } });

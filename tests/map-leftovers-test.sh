@@ -66,6 +66,11 @@ case "${1:-}" in
   *) exit 1 ;;
 esac
 [ "${SHIM_EXEC:-}" != "fail" ] || exit 1
+if [ -n "${SHIM_SQL_WHEN_SAVED:-}" ] && [ ! -e "$SHIM_STATE/saved-seen" ] \
+  && grep -q '"active_dimensions": 1,' runtime/generated/sietch-config.json; then
+  : > "$SHIM_STATE/saved-seen"
+  "$SHIM_REAL_DOCKER" exec "$SHIM_CONTAINER" psql -q -U postgres -d dune -v ON_ERROR_STOP=1 -c "$SHIM_SQL_WHEN_SAVED" >/dev/null
+fi
 args=()
 for arg in "$@"; do
   case "$arg" in
@@ -136,7 +141,7 @@ db() { "$real_docker" exec "$container" psql -q -At -U postgres -d "${2:-dune}" 
 db "create role dune login password 'dune';"
 
 fresh_database() {
-  rm -f "$state/backup-copied" "$state/docker.log" "$state"/copied.* "$state"/dumped.* "$state"/ready.* "$state"/out.*
+  rm -f "$state/backup-copied" "$state/saved-seen" "$state/modes.log" "$state/started" "$state/docker.log" "$state"/copied.* "$state"/dumped.* "$state"/ready.* "$state"/out.*
   : > "$state/docker.log"
   rm -rf "$work/runtime/backups" "$work/runtime/generated"
   mkdir -p "$work/runtime/generated"
@@ -192,6 +197,9 @@ create table dune.encrypted_player_state (account_id bigint primary key, charact
   player_controller_id bigint, player_state_id bigint, server_id text, previous_server_partition_id bigint,
   return_dimension_index int, home_dimension_index int);
 insert into dune.encrypted_player_state values (77001, 'InventedPerson', 207, 208, 209, null, null, 1, 3);
+-- The part of the game's view that tells who is online or has just left.
+create table dune.player_state (player_pawn_id bigint, server_id text, previous_server_partition_id bigint,
+  online_status text, reconnect_grace_period_end timestamp, last_avatar_activity timestamptz);
 
 -- The repository's own restore reads these two.
 create function dune.decrypt_user_data(bytea) returns text language sql immutable as $$ select null::text $$;
@@ -639,11 +647,23 @@ done
 # As in the real ones, a started server registers its copy and a stopped one
 # lets go of it. Otherwise sietches.sh waits 90 seconds for the new server.
 for script in "spawn-server.sh|'started-\$1'" "despawn-server.sh|null"; do
-  printf '#!/usr/bin/env bash\ndocker exec dune-postgres psql -q -U postgres -d dune -c "update dune.world_partition set server_id = %s where partition_id = $1;"\n' \
+  printf '#!/usr/bin/env bash\n[ "${TEST_REFUSE:-}" != "$(basename "$0")" ] || { echo "recent gameplay was recorded" >&2; exit 1; }\ndocker exec dune-postgres psql -q -U postgres -d dune -c "update dune.world_partition set server_id = %s where partition_id = $1;"\n' \
     "${script#*|}" > "$work/runtime/scripts/${script%%|*}"
   chmod +x "$work/runtime/scripts/${script%%|*}"
 done
-printf '#!/usr/bin/env bash\n[ "$1" != mode ] || echo "$2 ${TEST_MAP_MODE:-dynamic}"\n' > "$work/runtime/scripts/map-modes.sh"
+# TEST_READY: a started server also says that it is ready.
+cat >> "$work/runtime/scripts/spawn-server.sh" <<'READY'
+[ -z "${TEST_READY:-}" ] || docker exec dune-postgres psql -q -U postgres -d dune \
+  -c "insert into dune.farm_state values ('started-$1', 'farm-$1', null, 0, true, true) on conflict do nothing;"
+READY
+cat > "$work/runtime/scripts/map-modes.sh" <<'MODES'
+#!/usr/bin/env bash
+case "$1" in
+  mode) echo "$2 ${TEST_MAP_MODE:-dynamic}" ;;
+  is-always-on) [ "${TEST_MAP_MODE:-dynamic}" = "always-on" ] ;;
+  set) echo "$2 $3" >> "$SHIM_STATE/modes.log" ;;
+esac
+MODES
 chmod +x "$work/runtime/scripts/map-modes.sh"
 export DUNE_DEEPDESERT_OVERRIDE_FILE="$work/runtime/generated/director-deepdesert-dual.ini"
 
@@ -756,6 +776,20 @@ begin_removal() {
   kept_rows="$(kept_mark | cut -d' ' -f1)"
 }
 everything="1 character, 2 character data records (belong to a character), 1 building, 4 map markers (home markers included), 3 placed objects (containers included), 2 vehicles"
+
+layout_of_two() {
+  printf '; ManagedThirdRole=pve\n\n[DeepDesert_1]\nNumExtraServers=1\nMinServers=0\n' > "$DUNE_DEEPDESERT_OVERRIDE_FILE"
+}
+# players_in <map> <copy> <number>   on a running server
+players_in() {
+  db "update dune.world_partition set server_id = 'server-p' where map = '$1' and dimension_index = $2;
+      insert into dune.farm_state values ('server-p', 'farm-p', '$1', $3, true, true);"
+}
+# The repository's own restore of the only backup there is.
+restore_it() {
+  by_hand "${1:-0}" env DUNE_DB_ASSUME_YES=1 DUNE_DB_SKIP_RESTART="${2:-1}" \
+    runtime/scripts/db.sh restore "$(find "$work/runtime/backups" -name '*.backup')" --no-safety-backup
+}
 
 begin_removal "nobody can be asked: --yes and --force are not enough"
 second_deep_desert
@@ -872,7 +906,8 @@ begin "another copy is added while the dual layout is turned off"
 second_deep_desert
 SHIM_SQL_AFTER_BACKUP="insert into dune.world_partition (partition_id, map, dimension_index) values (41, 'DeepDesert_1', 2);" \
   by_hand 1 "$deepdesert" dual disable --yes --force --abandon-player-things=1:13
-says "Deep Desert partition 41 has players or was added in the meantime. Nothing was removed."
+says "Refused: Deep Desert partition 41 was added in the meantime. Run the command again."
+says "Nothing was removed."
 [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "a copy was removed"
 player_joins="update dune.world_partition set server_id = 'server-x' where partition_id = 40;
   insert into dune.farm_state values ('server-x', 'farm-x', 'DeepDesert_1', 1, true, true);"
@@ -880,13 +915,15 @@ begin "a player joins while the number of instances is lowered"
 second_deep_desert
 SHIM_SQL_AFTER_BACKUP="$player_joins" \
   by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
-says "while 1 player(s) are connected to Deep Desert instances."
+says "Refused: 1 player is online in the Deep Desert"
+says "Nothing was removed."
 [ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
 begin "a player joins while the dual layout is turned off"
 second_deep_desert
 SHIM_SQL_AFTER_BACKUP="$player_joins" \
   by_hand 1 "$deepdesert" dual disable --yes --force --abandon-player-things=1:13
-says "Deep Desert partition 40 has players or was added in the meantime. Nothing was removed."
+says "Refused: 1 player is online there since the question."
+says "Nothing was removed."
 [ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
 
 for how in "fail|the database backup failed" "full|the database backup failed" "cut|cannot be read back" \
@@ -1014,18 +1051,31 @@ by_hand 0 "$sietches" set-max PolarCap_1 1
 says_not "may belong to players"
 [ "$(backups)" = "0" ] || fail "made a backup"
 
+survival_catalog() {
+  printf '[{"id": 1, "map": "Survival_1", "dimension": 0}, {"id": 31, "map": "Survival_1", "dimension": 1}]\n' \
+    > "$work/runtime/generated/partition-catalog.json"
+}
 begin "the database is down"
 save_number Survival_1 2
-printf '[{"id": 1, "map": "Survival_1", "dimension": 0}, {"id": 31, "map": "Survival_1", "dimension": 1}]\n' \
-  > "$work/runtime/generated/partition-catalog.json"
+survival_catalog
 export SHIM_PS=fail SHIM_EXEC=fail
-stays "set-active Survival_1 1 --abandon-player-things=1:unread" by_hand 1 "$sietches" set-active Survival_1 1
-by_hand 0 "$sietches" set-active Survival_1 1 --abandon-player-things=1:unread
-says "For now only the number is saved."
-rm "$work/runtime/generated/partition-catalog.json"
-save_number Survival_1 2
-stays "The list of copies of Survival_1 could not be read." by_hand 1 "$sietches" set-active Survival_1 1
+by_hand 0 "$sietches" set-active Survival_1 1
+says "what players have in the other copies of Survival_1 cannot be shown. The number is saved, and no start removes a copy because of it."
+says "To remove them, run this again when the database runs: dune sietches set-active Survival_1 1"
 unset SHIM_PS SHIM_EXEC
+[ "$(saved_number Survival_1)" = "1" ] || fail "the number was not saved"
+next_start_removes_nothing Survival_1
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
+stays "--abandon-player-things=1:6" by_hand 1 "$sietches" set-active Survival_1 1
+by_hand 0 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+[ "$(copies_of Survival_1)" = "0" ] || fail "the sietch was not removed"
+begin "a lower maximum while the database is down"
+save_number Survival_1 2
+survival_catalog
+SHIM_PS=fail SHIM_EXEC=fail by_hand 0 "$sietches" set-max Survival_1 1
+says "no start removes a copy because of it."
+next_start_removes_nothing Survival_1
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
 
 begin_removal "a server start is not asked, and writes one line"
 save_number Survival_1 1
@@ -1060,7 +1110,8 @@ for how in fail full cut; do
   begin "a server start goes on without a backup, and the copy stays: $how"
   save_number Survival_1 1
   SHIM_BACKUP="$how" by_hand 0 "$sietches" reconcile Survival_1 --unattended
-  says "Unattended removal stopped: Survival_1 copies 1 (the game counts from 0) stay, because the backup failed. The start goes on"
+  says "Unattended removal stopped: Survival_1 copies 1 (the game counts from 0) stay. Reason: the database backup "
+  says "The start goes on"
   grep -q "Unattended removal stopped: " "$work/runtime/generated/sietch-lifecycle.log" || fail "the log does not say it"
   [ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
 done
@@ -1074,13 +1125,14 @@ says "could not all be read. Backup: "
 
 begin "the repair in a server start"
 third_deep_desert
+save_number DeepDesert_1 2
 db "insert into dune.actors values (260, 'Invented_C', 'DeepDesert', null, 2);"
-printf '; ManagedThirdRole=pve\n\n[DeepDesert_1]\nNumExtraServers=1\nMinServers=0\n' > "$DUNE_DEEPDESERT_OVERRIDE_FILE"
+layout_of_two
 export TEST_MAP_MODE=always-on
 stays "dune deepdesert layout repair --abandon-player-things=2:1" by_hand 1 "$deepdesert" dual repair --yes
 stays "Cancelled." on_terminal 1 n "$deepdesert" layout repair
 SHIM_BACKUP=fail by_hand 0 "$deepdesert" dual repair --yes --unattended
-says "stay, because the backup failed"
+says "stay. Reason: the database backup failed."
 [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "a copy was removed without a backup"
 by_hand 0 "$deepdesert" dual repair --yes --unattended
 says "Unattended removal: Deep Desert copy 2 (the game counts from 0). What may belong to players in it: 1 other thing. Backup: "
@@ -1105,7 +1157,7 @@ assert sum(thing["count"] for thing in first["things"]) == 13, first
 assert second == {"copy": 2, "read": True, "count": 0, "things": []}, second
 PY
 by_hand 0 "$sietches" removal-preview DeepDesert_1 3
-says '{"map":"DeepDesert_1","copies":[],"confirm":""}'
+says '{"map":"DeepDesert_1","online":0,"copies":[],"confirm":""}'
 by_hand 0 "$sietches" removal-preview PolarCap_1 1
 says '"copies":[],"confirm":""'
 db "drop table dune.markers;"
@@ -1132,5 +1184,238 @@ by_hand 0 "$sietches" reconcile Survival_1 --unattended
 says "The start goes on"
 [ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
 mv "$state/helper" "$work/runtime/scripts/map-leftovers.sh"
+
+# --- a restore brings a copy back, and it stays --------------------------------
+
+begin "a restore brings a sietch back, and a start leaves it"
+save_number Survival_1 2
+by_hand 0 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+[ "$(copies_of Survival_1)" = "0" ] || fail "the sietch was not removed"
+restore_it
+says "The restored database has 2 Hagga Basin sietches, and the saved number is 1. All of them stay."
+says "To use all of them: dune sietches set-max Survival_1 2 && dune sietches set-active Survival_1 2"
+echo "=== What a restore says (throw-away database)"
+tail -n 12 "$state/out"
+next_start_removes_nothing Survival_1
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "wrong copies: $(copies_of Survival_1)"
+by_hand 0 "$sietches" set-max Survival_1 2
+by_hand 0 "$sietches" set-active Survival_1 2
+[ "$(saved_number Survival_1)" = "2" ] || fail "the number was not saved"
+next_start_removes_nothing Survival_1
+
+for mode in dynamic always-on; do
+  export TEST_MAP_MODE="$mode"
+  begin "a restore brings a Deep Desert back, and a start leaves it: $mode"
+  second_deep_desert
+  by_hand 0 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+  restore_it
+  says "The restored database has 2 Deep Desert instances, and the saved layout has 1. All of them stay."
+  says "To use all of them: dune deepdesert layout set 2"
+  next_start_removes_nothing DeepDesert_1
+  [ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
+  TEST_READY=1 by_hand 0 "$deepdesert" layout set 2 --yes --force
+  [ "$(saved_number DeepDesert_1)" = "2" ] || fail "the number was not saved"
+  next_start_removes_nothing DeepDesert_1
+
+  begin "the repair in a start leaves a restored instance: $mode"
+  third_deep_desert
+  layout_of_two
+  by_hand 0 "$deepdesert" layout set 2 --yes --force
+  [ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
+  restore_it
+  by_hand 0 "$deepdesert" dual repair --yes --unattended
+  says "stay, because nobody has chosen that number since they came back."
+  next_start_removes_nothing DeepDesert_1
+  [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
+  by_hand 0 "$deepdesert" layout set 2 --yes --force
+  [ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "they cannot be removed any more"
+done
+unset TEST_MAP_MODE
+
+begin "a restore with the number that fits leaves it chosen"
+save_number Survival_1 2
+by_hand 0 runtime/scripts/db.sh backup
+restore_it
+says_not "All of them stay"
+python3 -c 'import json, sys; assert json.load(open(sys.argv[1]))["maps"]["Survival_1"]["active_dimensions_explicit"] is True' \
+  "$work/runtime/generated/sietch-config.json" || fail "the number does not count as chosen any more"
+
+begin "the saved number cannot be read after a restore: no start"
+by_hand 0 runtime/scripts/db.sh backup
+echo "not json" > "$work/runtime/generated/sietch-config.json"
+mv "$work/runtime/scripts/start-all.sh" "$state/start-all"
+printf '#!/usr/bin/env bash\n: > "$SHIM_STATE/started"\n' > "$work/runtime/scripts/start-all.sh"
+chmod +x "$work/runtime/scripts/start-all.sh"
+restore_it 1 0
+says "A server start could remove copies that this restore brought back."
+says "Services remain stopped."
+[ ! -e "$state/started" ] || fail "the stack was started"
+restore_it 0 1
+rm "$work/runtime/generated/sietch-config.json"
+restore_it 0 0
+[ -e "$state/started" ] || fail "the stack was not started"
+mv "$state/start-all" "$work/runtime/scripts/start-all.sh"
+
+# --- the list changes, and players come, while it runs --------------------------
+
+add_sietch="insert into dune.world_partition (partition_id, map, dimension_index) values (33, 'Survival_1', 2);"
+begin "a sietch is added between the question and the saved number"
+save_number Survival_1 2
+SHIM_SQL_AFTER_BACKUP="$add_sietch" by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+says "Refused: Survival_1 copy 2 (the game counts from 0) was added in the meantime. Run the command again."
+says "Nothing was removed."
+[ "$(saved_number Survival_1)" = "2" ] || fail "the number was saved"
+[ "$(copies_of Survival_1)" = "0 1 2" ] || fail "wrong copies: $(copies_of Survival_1)"
+
+begin "a sietch is added when the number is already saved"
+save_number Survival_1 2
+SHIM_SQL_WHEN_SAVED="$add_sietch" by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+says "Nothing was removed. The saved number is 2 again."
+[ -e "$state/saved-seen" ] || fail "nothing was added"
+[ "$(saved_number Survival_1)" = "2" ] || fail "the number is still saved"
+[ "$(copies_of Survival_1)" = "0 1 2" ] || fail "wrong copies: $(copies_of Survival_1)"
+
+begin "a sietch with players is not removed"
+save_number Survival_1 2
+players_in Survival_1 1 2
+stays "Refused: 2 players are online there or left a few minutes ago. Try again later." \
+  on_terminal 1 "" "$sietches" set-active Survival_1 1
+says "questions asked: 0"
+[ "$(backups)" = "0" ] || fail "made a backup"
+stays "Refused: 2 players are online there" by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+next_start_removes_nothing Survival_1
+by_hand 0 "$sietches" removal-preview Survival_1 1
+says '{"map":"Survival_1","online":2,"copies":[{"copy":1,'
+
+begin "a player who left a minute ago"
+save_number Survival_1 2
+db "update dune.world_partition set server_id = 'server-p' where map = 'Survival_1' and dimension_index = 1;
+    insert into dune.farm_state values ('server-p', 'farm-p', 'Survival_1', 0, true, true);
+    insert into dune.player_state values (null, 'server-p', null, 'Offline', null, now() - interval '1 minute');"
+stays "Refused: 1 player is online there or left a few minutes ago." by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+db "update dune.player_state set last_avatar_activity = now() - interval '1 hour';"
+by_hand 0 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+[ "$(copies_of Survival_1)" = "0" ] || fail "the sietch was not removed"
+
+begin "whether players are online cannot be read"
+save_number Survival_1 2
+db "drop table dune.player_state;"
+stays "Refused: it could not be read whether players are online there." by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+by_hand 0 "$sietches" removal-preview Survival_1 1
+says '{"map":"Survival_1","online":null,'
+
+player_in_sietch="update dune.world_partition set server_id = 'server-p' where map = 'Survival_1' and dimension_index = 1;
+  insert into dune.farm_state values ('server-p', 'farm-p', 'Survival_1', 1, true, true);"
+begin "a player enters the sietch during the backup"
+save_number Survival_1 2
+SHIM_SQL_AFTER_BACKUP="$player_in_sietch" by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+says "Refused: 1 player is online there"
+says "Nothing was removed."
+[ "$(saved_number Survival_1)" = "2" ] || fail "the number was saved"
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
+begin "a player enters the sietch when the number is already saved"
+save_number Survival_1 2
+SHIM_SQL_WHEN_SAVED="$player_in_sietch" by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+says "Refused: 1 player is online there"
+[ "$(saved_number Survival_1)" = "2" ] || fail "the number is still saved"
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
+
+begin "a start leaves a sietch with players, and the next one tries again"
+save_number Survival_1 1
+players_in Survival_1 1 1
+by_hand 0 "$sietches" reconcile Survival_1 --unattended
+says "stay. Reason: 1 player is online there or left a few minutes ago."
+says_not "backup failed"
+grep -q "Reason: 1 player is online there" "$work/runtime/generated/sietch-lifecycle.log" || fail "the log does not say it"
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
+[ "$(backups)" = "0" ] || fail "made a backup"
+db "update dune.farm_state set connected_players = 0 where server_id = 'server-p';"
+by_hand 0 "$sietches" reconcile Survival_1 --unattended
+[ "$(copies_of Survival_1)" = "0" ] || fail "the sietch was not removed"
+
+begin "the server of a sietch does not stop"
+save_number Survival_1 2
+by_hand 0 "$sietches" reconcile Survival_1 --unattended
+db "update dune.encrypted_player_state set previous_server_partition_id = (select partition_id from dune.world_partition
+      where map = 'Survival_1' and dimension_index = 1);"
+before="$(kept_mark)"
+TEST_REFUSE=despawn-server.sh by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+says "recent gameplay was recorded"
+says "Nothing was removed. The saved number is 2 again."
+[ "$(kept_mark)" = "$before" ] || fail "something changed although the server did not stop"
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
+[ "$(saved_number Survival_1)" = "2" ] || fail "the number is still saved"
+
+begin "a restore runs while the server starts"
+save_number Survival_1 1
+echo "running" > "$work/runtime/generated/db-restore-maintenance"
+by_hand 0 "$sietches" reconcile Survival_1 --unattended
+says "stay. Reason: a database restore is running."
+says_not "backup failed"
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
+
+# --- the Deep Desert: what stops it comes before the question ---------------------
+
+begin "players in the Deep Desert"
+second_deep_desert
+players_in DeepDesert_1 0 3
+stays "Refused: 3 players are online in the Deep Desert" on_terminal 1 "" "$deepdesert" layout set 1 --yes --force
+says "questions asked: 0"
+by_hand 0 "$sietches" removal-preview DeepDesert_1 1
+says '{"map":"DeepDesert_1","online":3,"copies":[{"copy":1,'
+db "update dune.world_partition set server_id = null; update dune.world_partition set server_id = 'server-p' where partition_id = 40;"
+stays "Refused: 3 players are online there." on_terminal 1 "" "$deepdesert" dual disable --yes --force
+says "questions asked: 0"
+[ "$(backups)" = "0" ] || fail "made a backup"
+
+begin "a running instance without --force"
+third_deep_desert
+db "update dune.world_partition set server_id = 'server-p' where partition_id = 40;"
+stays "Deep Desert partition 40 must be stopped before it can be removed." on_terminal 1 "" "$deepdesert" layout set 1 --yes
+says "questions asked: 0"
+stays "Rerun with: dune deepdesert dual disable --force" by_hand 1 "$deepdesert" dual disable --yes
+[ "$(backups)" = "0" ] || fail "made a backup"
+
+begin "the server of an instance does not stop"
+second_deep_desert
+db "update dune.world_partition set server_id = 'server-p' where partition_id = 40;"
+TEST_REFUSE=despawn-server.sh by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+says "Nothing was removed."
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
+
+begin "a repair by a person: the backup comes before anything is written"
+third_deep_desert
+layout_of_two
+db "insert into dune.actors values (260, 'Invented_C', 'DeepDesert', null, 2);
+    update dune.world_partition set server_id = 'server-p' where partition_id = 41;"
+export TEST_MAP_MODE=always-on
+SHIM_BACKUP=fail stays "the database backup failed" by_hand 1 "$deepdesert" layout repair --abandon-player-things=2:1
+says "Nothing was removed."
+by_hand 0 "$deepdesert" layout repair --abandon-player-things=2:1
+says "Backup made and checked: "
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
+[ "$(backups)" = "1" ] || fail "$(backups) backups"
+[ "$(saved_number DeepDesert_1)" = "2" ] || fail "the number was not saved"
+[ ! -e "$state/modes.log" ] || fail "the repair changed the map mode: $(cat "$state/modes.log")"
+unset TEST_MAP_MODE
+
+begin "a Dynamic Deep Desert says when its copies go"
+second_deep_desert
+by_hand 0 "$sietches" set-active DeepDesert_1 1 --defer-start --abandon-player-things=1:13
+says "no start removes its copies then. To remove them: dune deepdesert layout set 1"
+says_not "at a later start"
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
+
+begin "the backup does not hold one thing of the copy"
+second_deep_desert
+db "insert into dune.actors select id, 'Invented_C', 'HaggaBasin', null, 0 from generate_series(5000, 5040) id;
+    create table dune.aside as select * from dune.actors where id = 201;"
+[ "$(db "select count(*) from dune.aside;")" = "1" ] || fail "the test needs another thing"
+SHIM_SQL_BEFORE_BACKUP="delete from dune.actors where id = 201;" \
+  SHIM_SQL_AFTER_BACKUP="insert into dune.actors select * from dune.aside;" \
+  by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+says "does not hold everything that is in this copy"
+says "Nothing was removed."
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
 
 echo "PASS: dune db leftovers deletes fields only, and a map copy is removed only after a question, a backup and a second look"
