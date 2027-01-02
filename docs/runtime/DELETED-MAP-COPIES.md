@@ -141,6 +141,10 @@ lose access to what is there. The page sends the numbers you saw, not the things
 themselves: if one thing is gone and another one was added between your look and
 the save, that is not noticed. What is added after the save has started is.
 
+While it runs, the page says whether the backup or the removal is running. When
+it is done, it shows the backup's name; you can restore it on the Backups page.
+If nothing was removed, the reason stays on the page until you dismiss it.
+
 While the Console is being updated, the page can be newer than the server's
 scripts. Then it cannot look, and it blocks the removal until the update is done.
 Adding copies and all other settings work as before.
