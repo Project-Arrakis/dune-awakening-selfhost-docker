@@ -27,11 +27,11 @@ const question: RemoveCopyRequest = {
   resolve: () => undefined
 };
 
-function open(answer: MapRemovalPreview | Error) {
+function open(answer: MapRemovalPreview | Error, other: Partial<RemoveCopyRequest> = {}) {
   const look = vi.spyOn(mapsApi, "removalPreview");
   if (answer instanceof Error) look.mockRejectedValue(answer); else look.mockResolvedValue(answer);
   const onClose = vi.fn();
-  render(<RemoveCopyDialog request={question} onClose={onClose} />);
+  render(<RemoveCopyDialog request={{ ...question, ...other }} onClose={onClose} />);
   return { look, onClose };
 }
 const removeButton = () => screen.getByRole("button", { name: "Remove and Apply Layout" }) as HTMLButtonElement;
@@ -106,6 +106,25 @@ describe("RemoveCopyDialog", () => {
     expect(removeButton().disabled).toBe(true);
     fireEvent.click(screen.getByRole("checkbox"));
     expect(removeButton().disabled).toBe(false);
+  });
+
+  it("names the way out when a crashed server left its players behind", async () => {
+    const { look } = open({ ...THINGS, online: 3 });
+    await screen.findByText(/a crashed server may have left this number behind/);
+    screen.getByText("dune deepdesert layout set 1");
+    look.mockResolvedValue({ ...THINGS, online: null });
+    fireEvent.click(screen.getByRole("button", { name: "Check Again" }));
+    await screen.findByText("Whether players are online there could not be read.");
+    expect(screen.queryByText(/a crashed server/)).toBeNull();
+    look.mockResolvedValue(THINGS);
+    fireEvent.click(screen.getByRole("button", { name: "Check Again" }));
+    await screen.findByText(/^Players online there:/);
+    expect(screen.queryByText(/a crashed server/)).toBeNull();
+  });
+
+  it("names the command for sietches", async () => {
+    open({ ...THINGS, map: "Survival_1", online: 1 }, { map: "Survival_1", count: 2 });
+    await screen.findByText("dune sietches set-active Survival_1 2");
   });
 
   it("asks for the tick again after another look", async () => {

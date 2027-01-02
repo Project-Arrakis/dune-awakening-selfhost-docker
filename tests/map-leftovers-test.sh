@@ -72,6 +72,17 @@ case "${1:-}" in
   *) exit 1 ;;
 esac
 [ "${SHIM_EXEC:-}" != "fail" ] || exit 1
+# gone-when-saved: the database goes away as soon as the lower number is saved.
+if [ "${SHIM_EXEC:-}" = "gone-when-saved" ]; then
+  ! grep -q '"active_dimensions": 1,' runtime/generated/sietch-config.json || : > "$SHIM_STATE/gone"
+  [ ! -e "$SHIM_STATE/gone" ] || exit 1
+fi
+# gone-when-removed: the database goes away as soon as the sietch is removed.
+if [ "${SHIM_EXEC:-}" = "gone-when-removed" ]; then
+  [ "$("$SHIM_REAL_DOCKER" exec "$SHIM_CONTAINER" psql -U postgres -d dune -Atc \
+    "select count(*) from dune.world_partition where map = 'Survival_1'")" != "1" ] || : > "$SHIM_STATE/gone"
+  [ ! -e "$SHIM_STATE/gone" ] || exit 1
+fi
 if [ -n "${SHIM_SQL_WHEN_SAVED:-}" ] && [ ! -e "$SHIM_STATE/saved-seen" ] \
   && grep -q '"active_dimensions": 1,' runtime/generated/sietch-config.json; then
   : > "$SHIM_STATE/saved-seen"
@@ -147,7 +158,7 @@ db() { "$real_docker" exec "$container" psql -q -At -U postgres -d "${2:-dune}" 
 db "create role dune login password 'dune';"
 
 fresh_database() {
-  rm -f "$state/backup-copied" "$state/saved-seen" "$state/modes.log" "$state/started" "$state/docker.log" "$state"/copied.* "$state"/dumped.* "$state"/ready.* "$state"/out.*
+  rm -f "$state/backup-copied" "$state/gone" "$state/saved-seen" "$state/modes.log" "$state/started" "$state/docker.log" "$state"/copied.* "$state"/dumped.* "$state"/ready.* "$state"/out.*
   : > "$state/docker.log"
   rm -rf "$work/runtime/backups" "$work/runtime/generated"
   mkdir -p "$work/runtime/generated"
@@ -676,12 +687,17 @@ cat >> "$work/runtime/scripts/spawn-server.sh" <<'READY'
 [ -z "${TEST_READY:-}" ] || docker exec dune-postgres psql -q -U postgres -d dune \
   -c "insert into dune.farm_state values ('started-$1', 'farm-$1', null, 0, true, true) on conflict do nothing;"
 READY
+# TEST_KEEP_ASSIGNED: this partition still has its server after the stop.
+sed -i '1a [ "${TEST_KEEP_ASSIGNED:-}" != "$1" ] || exit 0' "$work/runtime/scripts/despawn-server.sh"
+# TEST_MODE_STUCK: the mode cannot be changed.
 cat > "$work/runtime/scripts/map-modes.sh" <<'MODES'
 #!/usr/bin/env bash
+mode="$(sed -n 's/^DeepDesert_1 //p' "$SHIM_STATE/modes.log" 2>/dev/null | tail -n 1)"
+mode="${mode:-${TEST_MAP_MODE:-dynamic}}"
 case "$1" in
-  mode) echo "$2 ${TEST_MAP_MODE:-dynamic}" ;;
-  is-always-on) [ "${TEST_MAP_MODE:-dynamic}" = "always-on" ] ;;
-  set) echo "$2 $3" >> "$SHIM_STATE/modes.log" ;;
+  mode) echo "$2 $mode" ;;
+  is-always-on) [ "$mode" = "always-on" ] ;;
+  set) [ -z "${TEST_MODE_STUCK:-}" ] || exit 1; echo "$2 $3" >> "$SHIM_STATE/modes.log" ;;
 esac
 MODES
 chmod +x "$work/runtime/scripts/map-modes.sh"
@@ -703,10 +719,19 @@ saved_number() {
     "$work/runtime/generated/sietch-config.json" "$1"
 }
 chosen() {
-  python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["maps"][sys.argv[2]].get("active_dimensions_explicit"))' \
-    "$work/runtime/generated/sietch-config.json" "$1"
+  python3 - "$work/runtime/generated/sietch-config.json" "$1" <<'PY'
+import json, sys
+entry = json.load(open(sys.argv[1]))["maps"][sys.argv[2]]
+number = entry.get("active_dimensions")
+print(entry.get("active_dimensions_explicit") is True and entry.get("active_dimensions_confirmed", number) == number)
+PY
 }
 save_number() {
+  printf '{"maps": {"%s": {"active_dimensions": %s, "active_dimensions_explicit": true, "active_dimensions_confirmed": %s}}, "partitions": {}}\n' \
+    "$1" "$2" "$2" > "$work/runtime/generated/sietch-config.json"
+}
+# As the releases before this change saved it, whoever or whatever did it.
+save_number_as_before() {
   printf '{"maps": {"%s": {"active_dimensions": %s, "active_dimensions_explicit": true}}, "partitions": {}}\n' "$1" "$2" \
     > "$work/runtime/generated/sietch-config.json"
 }
@@ -1132,9 +1157,11 @@ for count in 1 2; do
   survival_catalog
   python3 - "$work/runtime/generated/sietch-config.json" <<'PY'
 import json, sys
-config = json.load(open(sys.argv[1]))
+from pathlib import Path
+path = Path(sys.argv[1])
+config = json.loads(path.read_text())
 config["maps"]["Survival_1"]["max_dimensions"] = 3
-json.dump(config, open(sys.argv[1], "w"))
+path.write_text(json.dumps(config))
 PY
   SHIM_PS=fail SHIM_EXEC=fail by_hand 0 "$sietches" set-active Survival_1 "$count"
   says "no start removes a copy because of it."
@@ -1238,6 +1265,76 @@ grep -q 'deepdesert.sh dual repair --yes --unattended$' runtime/scripts/start-al
 if grep -n 'sietches.sh reconcile' runtime/scripts/start-all.sh runtime/scripts/deferred-reconcile.sh \
   | grep -v -- '--unattended'; then fail "a start asks"; fi
 
+for mode in dynamic always-on; do
+  export TEST_MAP_MODE="$mode"
+  begin "the repair in a server start, and somebody chose more than the layout has: $mode"
+  third_deep_desert
+  layout_of_two
+  save_number DeepDesert_1 3
+  by_hand 0 "$deepdesert" dual repair --yes --unattended
+  [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "an instance was removed: $(copies_of DeepDesert_1)"
+  says "The DeepDesert_1 copies beyond the first 2 stay, because nobody has confirmed that number."
+  says "To remove them, after a look at what players have there: dune deepdesert layout set 2"
+  says "To use all of them: dune deepdesert layout set 3"
+  [ "$(chosen DeepDesert_1)" = "False" ] || fail "the lower number counts as chosen"
+  TEST_MAP_MODE=always-on next_start_removes_nothing DeepDesert_1
+  [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "an instance was removed: $(copies_of DeepDesert_1)"
+  [ "$(backups)" = "0" ] || fail "made a backup"
+done
+unset TEST_MAP_MODE
+
+begin "a lower number that comes from a server start removes nothing"
+second_deep_desert
+save_number DeepDesert_1 2
+by_hand 0 "$sietches" set-active DeepDesert_1 1 --unattended
+says "stay, because nobody has confirmed that number."
+next_start_removes_nothing DeepDesert_1
+by_hand 0 "$sietches" set-max DeepDesert_1 1 --unattended
+says "It does not count as confirmed, so no start removes a copy because of it."
+says_not "dune-postgres is not running"
+next_start_removes_nothing DeepDesert_1
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the instance was removed"
+begin "a server start confirms nothing, also when nothing would go"
+second_deep_desert
+save_number_as_before DeepDesert_1 2
+by_hand 0 "$sietches" set-active DeepDesert_1 2 --unattended
+third="insert into dune.world_partition (partition_id, map, dimension_index) values (41, 'DeepDesert_1', 2);"
+db "$third"
+next_start_removes_nothing DeepDesert_1
+[ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "an instance was removed"
+
+begin "a lower number from before the update"
+save_number_as_before Survival_1 1
+next_start_removes_nothing Survival_1
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the first start after the update removed a sietch"
+says "The Survival_1 copies beyond the first 1 stay, because nobody has confirmed that number."
+says "To remove them, after a look at what players have there: dune sietches set-active Survival_1 1"
+says "To use all of them: dune sietches set-max Survival_1 2 && dune sietches set-active Survival_1 2"
+stays "--abandon-player-things=1:6" by_hand 1 "$sietches" set-active Survival_1 1
+by_hand 0 "$sietches" set-active Survival_1 1 --defer-start --abandon-player-things=1:6
+by_hand 0 "$sietches" reconcile Survival_1 --unattended
+[ "$(copies_of Survival_1)" = "0" ] || fail "a confirmed number removes nothing"
+says_not "nobody has confirmed"
+begin "an earlier release wrote another number over a confirmed one"
+save_number Survival_1 2
+sed -i 's/"active_dimensions": 2/"active_dimensions": 1/' "$work/runtime/generated/sietch-config.json"
+next_start_removes_nothing Survival_1
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
+
+begin "a server start, and the backup does not hold one thing of the copy"
+save_number Survival_1 1
+db "create table dune.aside as select * from dune.actors where id = 405;"
+SHIM_SQL_BEFORE_BACKUP="delete from dune.actors where id = 405;" \
+  SHIM_SQL_AFTER_BACKUP="insert into dune.actors select * from dune.aside;" \
+  by_hand 0 "$sietches" reconcile Survival_1 --unattended
+says "does not hold everything that is in this copy"
+says "The start goes on"
+says_not "Unattended removal: Hagga Basin"
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
+sleep 1.1 # backups are named by the second
+by_hand 0 "$sietches" reconcile Survival_1 --unattended
+[ "$(copies_of Survival_1)" = "0" ] || fail "the next start did not try again"
+
 begin "the same list for the Console"
 third_deep_desert
 by_hand 0 "$sietches" removal-preview DeepDesert_1 1
@@ -1320,7 +1417,7 @@ for mode in dynamic always-on; do
   [ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
   restore_it
   by_hand 0 "$deepdesert" dual repair --yes --unattended
-  says "stay, because nobody has chosen that number since they came back."
+  says "stay, because nobody has confirmed that number."
   next_start_removes_nothing DeepDesert_1
   [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
   by_hand 0 "$deepdesert" layout set 2 --yes --force
@@ -1333,8 +1430,14 @@ save_number Survival_1 2
 by_hand 0 runtime/scripts/db.sh backup
 restore_it
 says_not "All of them stay"
-python3 -c 'import json, sys; assert json.load(open(sys.argv[1]))["maps"]["Survival_1"]["active_dimensions_explicit"] is True' \
-  "$work/runtime/generated/sietch-config.json" || fail "the number does not count as chosen any more"
+[ "$(chosen Survival_1)" = "True" ] || fail "the number does not count as chosen any more"
+
+begin "a restore brings a sietch back, and the number is from an earlier release"
+by_hand 0 runtime/scripts/db.sh backup
+save_number_as_before Survival_1 1
+restore_it
+says "The restored database has 2 Hagga Basin sietches, and the saved number is 1. All of them stay."
+next_start_removes_nothing Survival_1
 
 begin "the saved number cannot be read after a restore: no start"
 by_hand 0 runtime/scripts/db.sh backup
@@ -1345,6 +1448,9 @@ chmod +x "$work/runtime/scripts/start-all.sh"
 restore_it 1 0
 says "A server start could remove copies that this restore brought back."
 says "Services remain stopped."
+says "The settings file runtime/generated/sietch-config.json cannot be read."
+says_not "to a number"
+says_not "Traceback"
 [ ! -e "$state/started" ] || fail "the stack was started"
 restore_it 0 1
 rm "$work/runtime/generated/sietch-config.json"
@@ -1392,6 +1498,31 @@ says "Nothing was removed. The saved number is 2 again."
 [ -e "$state/saved-seen" ] || fail "nothing was added"
 [ "$(saved_number Survival_1)" = "2" ] || fail "the number is still saved"
 [ "$(copies_of Survival_1)" = "0 1 2" ] || fail "wrong copies: $(copies_of Survival_1)"
+
+begin "the database goes away when the number is already saved"
+save_number Survival_1 2
+before="$(kept_mark)"
+SHIM_EXEC=gone-when-saved by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+[ -e "$state/gone" ] || fail "the database did not go away"
+says "Refused: the removal broke off."
+says "Nothing was removed. The saved number is 2 again."
+[ "$(kept_mark)" = "$before" ] || fail "something changed"
+[ "$(saved_number Survival_1)" = "2" ] || fail "the lower number is still saved"
+[ "$(chosen Survival_1)" = "True" ] || fail "the number does not count as chosen any more"
+next_start_removes_nothing Survival_1
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the next start removed the sietch"
+begin "the database goes away when the sietch is already gone"
+save_number Survival_1 2
+SHIM_EXEC=gone-when-removed by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+[ -e "$state/gone" ] || fail "the database did not go away"
+says_not "Nothing was removed"
+[ "$(saved_number Survival_1)" = "1" ] || fail "the old number is back, but the sietch is gone"
+[ "$(copies_of Survival_1)" = "0" ] || fail "wrong copies: $(copies_of Survival_1)"
+begin "the same, and the number was not chosen before"
+save_number_as_before Survival_1 2
+SHIM_EXEC=gone-when-saved by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+[ "$(saved_number Survival_1)" = "2" ] || fail "the lower number is still saved"
+[ "$(chosen Survival_1)" = "False" ] || fail "the number counts as confirmed now"
 
 begin "a sietch with players is not removed"
 save_number Survival_1 2
@@ -1565,6 +1696,34 @@ says "Refused: the server of Deep Desert partition 40 could not be stopped."
 says "Nothing was removed."
 says_not "already stopped"
 [ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
+
+begin "the mode of the Deep Desert cannot be changed"
+second_deep_desert
+db "update dune.world_partition set server_id = 'server-p' where partition_id = 40;"
+for how in "layout set 1" "dual disable"; do
+  read -ra command <<< "$how"
+  TEST_MAP_MODE=always-on TEST_MODE_STUCK=1 TEST_REFUSE=despawn-server.sh \
+    by_hand 1 "$deepdesert" "${command[@]}" --yes --force --abandon-player-things=1:13
+  says "DeepDesert_1 could not be switched to Dynamic and is still Always On."
+  says_not "is Dynamic now"
+done
+
+begin "a stopped instance still has its server"
+second_deep_desert
+db "update dune.world_partition set server_id = 'server-p' where partition_id = 40;"
+TEST_KEEP_ASSIGNED=40 by_hand 1 "$deepdesert" dual disable --yes --force --abandon-player-things=1:13
+says "Refused: Deep Desert partition 40 still has a server after the stop: server-p"
+says "The server of DeepDesert_1 partition 40 was already stopped. To start it again: dune spawn 40"
+says "Nothing was removed."
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the instance was removed"
+
+begin "the characters of a stopped instance"
+third_deep_desert
+save_number DeepDesert_1 1
+db "update dune.world_partition set server_id = 'server-' || partition_id where partition_id in (40, 41);"
+TEST_REFUSE="despawn-server.sh 40" by_hand 1 "$sietches" reconcile DeepDesert_1 --abandon-player-things=1:13
+says "The server of DeepDesert_1 partition 41 was already stopped."
+says "Characters who were last there now belong to the first Deep Desert instance."
 
 # The layout stops the last instance first, and turning the dual one off the first.
 for how in "41 40 layout set 1" "40 41 dual disable"; do
