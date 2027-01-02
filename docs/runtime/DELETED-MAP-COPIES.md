@@ -90,35 +90,67 @@ A restore brings back the **whole** database, not only the fields. Everything
 players did after the backup is lost. See
 [database backups](../console/database-backups.md).
 
+### After a restore that brings a copy back
+
+The backup holds the database, not the number of copies you have saved. If the
+restored database has more copies than that number, for example because you
+removed a sietch after the backup, all of them stay: no server start removes
+them. The restore says so and prints the command that uses all of them again:
+
+```bash
+dune sietches set-max Survival_1 2 && dune sietches set-active Survival_1 2
+dune deepdesert layout set 2
+```
+
+Until you run it, the saved number stays the lower one, so a start does not
+necessarily run the copy that came back. For the Deep Desert use the command: the
+Maps page counts the instances in the database and sees nothing to change. To
+remove the copy again, lower the number again. You are asked as the first time.
+
+If the restore cannot compare the two numbers, it does not start the server and
+says what to run first.
+
 ## Before a copy is removed
 
 This is about a smaller Deep Desert layout, turning the dual Deep Desert off, and
 fewer active sietches. The Polar Sink is not affected: fewer worlds there only
 stops them, and no copy is deleted.
 
-1. **Look.** It lists what players have in every copy that would go, as kinds and
-   numbers. No names are shown.
+1. **Look.** Nobody may be online there. For the Deep Desert all instances have
+   to be empty, for sietches those that would go; a player who left a sietch
+   counts for about five minutes more. Then it lists what players have in every
+   copy that would go, as kinds and numbers. No names are shown.
 2. **Ask.** If players have something there, or if that could not be read, you
    are asked. If they have nothing there, no extra question comes.
 3. **Back up.** One database backup for the whole action, read back before
-   anything is changed. It shows the backup's name and how to restore it. If the
-   backup fails or cannot be read back, nothing is removed. No option skips it.
-4. **Look again.** If something was added since you were asked, or can be read
-   now and could not before, nothing is removed and you can start again. Things
+   anything is changed, stopped or restarted. It shows the backup's name and how
+   to restore it. If the backup fails, cannot be read back or misses something
+   that is in the copy, nothing is removed. No option skips it.
+4. **Look again.** If a player went there, a copy or something in it was added
+   since you were asked, or something can be read now and could not before,
+   nothing is removed and you can start again. Things
    that are gone in the meantime do not matter. On a busy sietch this can happen
    more than once: remove it when fewer players are there.
 5. **Remove**, and say what stayed in the database.
 
-When a removal is refused, cancelled or stops before step 5, the number of copies
-stays as it was, and the next server start removes nothing.
+When a removal is refused, cancelled or stops before step 5, it says why and that
+nothing was removed. The number of copies stays as it was, and the next server
+start removes nothing.
+
+If a player goes into the Deep Desert right after the instances were removed, the
+rest of the layout change waits. The message says so, with the command that
+finishes it.
 
 The backup takes about 5 seconds for a database of 570 MB, longer for larger
 ones, and reading it back adds a little. The backup stays until you delete it
 with `dune db delete`.
 
 What players had there is not deleted. It stays in the database, but nobody can
-reach it while the copy is gone. What players find when the same copy is added
-again has not been checked.
+reach it while the copy is gone. That is meant for buildings, vehicles and other
+things. Characters are not deleted either: when a running sietch is removed, its
+characters are pointed to the first sietch. What the game does with a character
+who was last in a removed copy, and what players find when the same copy is added
+again, has not been checked.
 
 ### Without a question
 
@@ -134,10 +166,15 @@ dune deepdesert layout set 1 --yes --abandon-player-things=1:13
 Several copies are separated by commas: `1:13,2:4`. `1:unread` confirms a copy
 whose things could not be read, and counts only while they still cannot be read.
 
+Do not write this option into a script that runs again and again. It confirms one
+list that somebody has looked at, and an old number can cover things that came
+later.
+
 ### In the Console
 
-The Maps page shows the same list before it saves. To go on, tick that players
-lose access to what is there. The page sends the numbers you saw, not the things
+The Maps page shows the same list before it saves, and how many players are
+online there. While somebody is, it offers only another check. To go on, tick that
+players lose access to what is listed. The page sends the numbers you saw, not the things
 themselves: if one thing is gone and another one was added between your look and
 the save, that is not noticed. What is added after the save has started is.
 
@@ -154,11 +191,18 @@ Adding copies and all other settings work as before.
 A server start never waits for a person. If copies have to be removed during a
 start, a backup is made first and the log gets one line per copy with the copy,
 the kinds and numbers of what may belong to players, and the backup's name. If
-the backup fails, the copy stays, the start goes on, and the log says so. A start
-that removes nothing makes no backup.
+the backup fails, a player is online there, or anything else stops it, the copy
+stays, the start goes on, and the log says why. The next start tries again. A
+start that removes nothing makes no backup.
 
-Saving a lower number while the database is stopped only saves the number. You are
-asked then, and the copies go at the next start, after its backup.
+`--defer-start` and `dune sietches set-max` only save a lower number. You are
+asked then, and the sietches go at a later start or reconcile, after a backup.
+The instances of a Dynamic Deep Desert do not go at a start: lower the layout with
+`dune deepdesert layout set`.
+
+While the database is stopped, nobody can be shown what is there. A lower number
+is saved then, but no start removes a copy because of it. Run the command again
+when the database runs.
 
 ## Related
 

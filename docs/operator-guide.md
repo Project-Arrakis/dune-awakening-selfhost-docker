@@ -387,7 +387,7 @@ one you need:
 
 **When you remove a Deep Desert or a sietch**, the Console and the command line
 show what players have there, ask, and make a database backup first. If the
-backup fails, nothing is removed. Some data of the removed copy stays in the
+backup fails or a player is online there, nothing is removed. Some data of the removed copy stays in the
 database: `dune db leftovers` shows it and changes nothing. See
 [what a deleted map copy leaves in the database](runtime/DELETED-MAP-COPIES.md).
 
