@@ -241,7 +241,7 @@ test("real PostgreSQL: with many bases only the player's own are read", async (t
     assert.equal((await duneDb.listMapBases(recording, DUNCAN.pawn)).rows.length, 200);
     const plan = (await pool.query(`explain (analyze, buffers) ${main.text}`, main.values)).rows.map((r) => r["QUERY PLAN"]);
     t.diagnostic(`5000 bases, 150000 pieces, a player with 303 bases:\n${plan.join("\n")}`);
-    // Not the roster: this player's 303 of its 5303 rows are quicker to find by reading it once.
+    // Not the roster: this player's 303 of its 5300 rows are quicker to find by reading it once.
     assert.deepEqual(plan.filter((line) => /Seq Scan on building_instances/.test(line)), [], "the pieces are read by index");
 
     const time = async (fn) => {
