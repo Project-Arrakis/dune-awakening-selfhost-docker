@@ -1760,8 +1760,19 @@ wait_for_sietch_spawn() {
   fi
 }
 
+# Says what players have in the copies that are about to go, and what stays in
+# the database after they are gone. Telling is all it does: a missing helper or
+# a database that does not answer never stops a removal.
+tell_about_removal() {
+  local when="$1" map="$2"
+  shift 2
+  [ "$#" -gt 0 ] && [ -x runtime/scripts/map-leftovers.sh ] || return 0
+  runtime/scripts/map-leftovers.sh "$when" "$map" "$@" || true
+}
+
 reconcile_map_dimensions() {
   local map="$1"
+  local removed_copies=()
   local safe_map target target_state target_explicit available base_partition assigned_count initial_assigned_count
   local topology_changed=0
   local topology_removed=0 spawn_failed=0
@@ -1918,6 +1929,17 @@ PY
     fi
 
 
+    if [ "$target_explicit" = "1" ] && [ "$available" -gt "$target" ] && [ -x runtime/scripts/map-leftovers.sh ]; then
+      mapfile -t removed_copies < <(psql_value "
+        select dimension_index
+        from dune.world_partition
+        where lower(map) = lower('$safe_map')
+        order by dimension_index, partition_id
+        offset $target;
+      " || true)
+      tell_about_removal before-removal "$map" "${removed_copies[@]}"
+    fi
+
     # Only a target explicitly saved by the user may remove a running
     # dimension. A recovered/default target is useful for additions, but must
     # never be allowed to collapse an existing multi-Sietch topology.
@@ -1997,6 +2019,7 @@ where wp.partition_id = ranked.partition_id
       if [ "$map" = "DeepDesert_1" ]; then
         normalize_deepdesert_labels
       fi
+      tell_about_removal after-removal "$map" "${removed_copies[@]}"
     else
       echo "Preserving inactive $map partition rows because the active target was not explicitly saved."
     fi
