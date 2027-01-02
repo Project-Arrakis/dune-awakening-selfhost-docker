@@ -153,6 +153,7 @@ create function dune.determine_partition_label(text, int, text, boolean, bigint)
   $$ select $1 || '-' || $5 $$;
 
 create table dune.farm_state (server_id text, farm_id text primary key, map text, connected_players int, ready boolean, alive boolean);
+create sequence dune.world_partition_partition_id_seq start 100;
 create table dune.world_partition (partition_id bigint primary key, server_id text, map text not null,
   partition_definition jsonb not null default '{}', dimension_index int not null, blocked boolean not null default false, label text);
 insert into dune.world_partition (partition_id, server_id, map, dimension_index) values
@@ -626,10 +627,17 @@ done
 # servers replaced.
 transport="exec"
 export DUNE_PSQL_TRANSPORT=exec
-for script in despawn-server.sh spawn-server.sh restart-director.sh start-director.sh start-server-overmap.sh \
+for script in restart-director.sh start-director.sh start-server-overmap.sh \
   publish-sietch-overrides.sh publish-deepdesert-state.sh; do
   printf '#!/usr/bin/env bash\nexit 0\n' > "$work/runtime/scripts/$script"
   chmod +x "$work/runtime/scripts/$script"
+done
+# As in the real ones, a started server registers its copy and a stopped one
+# lets go of it. Otherwise sietches.sh waits 90 seconds for the new server.
+for script in "spawn-server.sh|'started-\$1'" "despawn-server.sh|null"; do
+  printf '#!/usr/bin/env bash\ndocker exec dune-postgres psql -q -U postgres -d dune -c "update dune.world_partition set server_id = %s where partition_id = $1;"\n' \
+    "${script#*|}" > "$work/runtime/scripts/${script%%|*}"
+  chmod +x "$work/runtime/scripts/${script%%|*}"
 done
 printf '#!/usr/bin/env bash\n[ "$1" != mode ] || echo "$2 ${TEST_MAP_MODE:-dynamic}"\n' > "$work/runtime/scripts/map-modes.sh"
 chmod +x "$work/runtime/scripts/map-modes.sh"
