@@ -65,6 +65,8 @@ Usage:
   dune db transfer pending
   dune db transfer apply-pending
   dune db transfer clear-pending
+  dune db leftovers [--map <map-name>] [--copy <number>]
+  dune db leftovers --apply [--yes] [--map <map-name>] [--copy <number>]
   dune db delete <backup-file-or-name> [more-backups...]
   dune db delete --all
   dune db auto enable <HH:MM> [retention-days] [interval-hours]
@@ -87,6 +89,11 @@ When the backup and current Battlegroup IDs differ, import requires an explicit
 choice to adopt the backup identity or keep the current identity. Adopting is
 the normal choice when moving the same server to new hardware; keeping the
 current identity is for intentionally importing data into a different server.
+
+dune db leftovers shows what deleted copies of a map (a second Deep Desert, a
+sietch) left in the database. It changes nothing without --apply, which makes a
+backup and then deletes their spice and flour sand fields only. Details:
+dune db leftovers --help
 
 dune db backup-system requires GnuPG 2.3 or newer, for authenticated
 (AEAD/OCB) encryption. It bundles a fresh database dump together with .env,
@@ -4820,6 +4827,10 @@ case "$cmd" in
   transfer)
     shift || true
     transfer_command "$@"
+    ;;
+  leftovers)
+    shift || true
+    exec runtime/scripts/map-leftovers.sh "$@"
     ;;
   delete)
     shift || true
