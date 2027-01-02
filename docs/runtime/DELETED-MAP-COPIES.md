@@ -22,7 +22,7 @@ This only reads. It lists every copy that was deleted and what is left of it:
 
 | What | Cleaned with `--apply`? | Why |
 |---|---|---|
-| Spice and flour sand fields | Yes | No player owns them. In the Deep Desert this project already clears them every Coriolis cycle. For other maps nobody has checked that the game makes new ones. |
+| Spice and flour sand fields | Yes | No player owns them. For the Deep Desert this project already deletes all of them after a Coriolis storm when the game's own wipe is turned off. For other maps nobody has checked that the game makes new ones. |
 | Spawn points | No, only counted | The game makes a missing one again, but it has not been checked whether something else still refers to the old ones. |
 | Characters and their records, vehicles, buildings, placed objects, map markers, other things | No, only counted | They may belong to players. No names or ids are shown. |
 | Travel records, respawn places, history | No, not counted | They can name a deleted copy and are never touched. |
@@ -92,9 +92,9 @@ Removing a Deep Desert or a sietch also prints what players have in that copy,
 and afterwards what stayed in the database. **This informs you. It is not a
 safeguard.** In the Console, and for sietches everywhere, the text comes after
 you confirmed, when the removal has already started. Only on the command line,
-`dune deepdesert layout set` and `dune deepdesert dual disable` show it before
-they ask, unless you pass `--yes` or `--force`. The removal does not refuse
-because of player things, and it does not clean by itself.
+`dune deepdesert layout set` without `--yes` and `dune deepdesert dual disable`
+without `--yes` and `--force` show it before they ask. The removal does not
+refuse because of player things, and it does not clean by itself.
 
 If something could not be read, the text says so.
 

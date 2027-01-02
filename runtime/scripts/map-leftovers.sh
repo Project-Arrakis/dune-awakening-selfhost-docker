@@ -7,9 +7,9 @@
 #
 #   fields         spice and flour sand fields (dune.resourcefield_state), no
 #                  player owns one. Deleted with --apply. For the Deep Desert
-#                  coriolis-data-cleanup.sh already deletes them every cycle;
-#                  for other maps nobody has checked that the game makes new
-#                  ones.
+#                  coriolis-data-cleanup.sh already deletes all of them when the
+#                  game's own wipe is off; for other maps nobody has checked
+#                  that the game makes new ones.
 #   spawn points   dune.actor_spawners. Counted, never deleted: the game makes
 #                  a missing one again, but it has not been checked whether
 #                  something else still refers to the old ones.
