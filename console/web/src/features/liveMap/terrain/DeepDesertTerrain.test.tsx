@@ -24,7 +24,7 @@ vi.mock("./terrainAssets", () => ({
 
 const CONFIG: LiveMapConfig = {
   key: "DeepDesert", label: "The Deep Desert", actorMap: "DeepDesert",
-  image: "/images/maps/deep-desert.png", width: 4096, height: 4096,
+  image: "/images/maps/deep-desert.webp", width: 4096, height: 4096,
   minX: -1177656, maxX: 1072344, minY: -1177066, maxY: 1072934,
   flipY: false, defaultPartitionId: 8
 };

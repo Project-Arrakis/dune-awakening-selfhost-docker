@@ -660,7 +660,7 @@ const deepDesert = {
   key: "DeepDesert",
   label: "The Deep Desert",
   actorMap: "DeepDesert",
-  image: "/images/maps/deep-desert.png",
+  image: "/images/maps/deep-desert.webp",
   width: 4096,
   height: 4096,
   minX: -1268450,
