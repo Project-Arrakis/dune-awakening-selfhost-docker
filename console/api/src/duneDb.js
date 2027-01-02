@@ -440,21 +440,23 @@ export async function listSpicefieldTypes(db) {
     return unsupported("spicefields", ["dune.resourcefield_state"]);
   }
   const columns = await columnsFor(db, "resourcefield_state");
-  const spiceFilter = columns.has("field_kind_id") ? "field_kind_id = 1" : "value_remaining <> 60000";
+  const spiceFilter = columns.has("field_kind_id") ? "rfs.field_kind_id = 1" : "rfs.value_remaining <> 60000";
+  const hasPartitions = await tableExists(db, "world_partition");
   const result = await db.query(`
-    select field_id::text as field_id,
-           map as map_name,
-           dimension_index,
-           spawn_time,
-           value_remaining,
+    select rfs.field_id::text as field_id,
+           rfs.map as map_name,
+           rfs.dimension_index,
+           rfs.spawn_time,
+           rfs.value_remaining,
            case
-             when value_remaining > 150000 then 'Large'
-             when value_remaining > 5000 then 'Medium'
+             when rfs.value_remaining > 150000 then 'Large'
+             when rfs.value_remaining > 5000 then 'Medium'
              else 'Small'
            end as field_type
-      from dune.resourcefield_state
-     where ${spiceFilter}
-     order by map, dimension_index, field_id`);
+      from dune.resourcefield_state rfs
+      ${hasPartitions ? RESOURCE_FIELD_PARTITION_JOIN : ""}
+     where ${spiceFilter} ${hasPartitions ? RESOURCE_FIELD_OF_EXISTING_COPY : ""}
+     order by rfs.map, rfs.dimension_index, field_id`);
   return {
     capabilities: { spicefields: true, spicefieldTuning: false },
     mode: "resourcefields",
@@ -5006,14 +5008,25 @@ export async function mapCombatPartitionRows(db, map) {
 // namespaces -- same mismatch documented at partitionRestartTargets below --
 // so the join has to translate the friendly map name into world_partition's
 // internal instance-name convention rather than comparing them directly.
-const RESOURCE_FIELD_PARTITION_JOIN = `
-    left join dune.world_partition wp
-      on lower(wp.map) = case lower(rfs.map)
+const RESOURCE_FIELD_PARTITION_MAP = `case lower(rfs.map)
            when 'deepdesert' then 'deepdesert_1'
            when 'haggabasin' then 'survival_1'
            else lower(rfs.map)
-         end
+         end`;
+const RESOURCE_FIELD_PARTITION_JOIN = `
+    left join dune.world_partition wp
+      on lower(wp.map) = ${RESOURCE_FIELD_PARTITION_MAP}
       and wp.dimension_index = rfs.dimension_index`;
+
+// A deleted copy of a map (a second Deep Desert, a sietch) leaves its fields
+// behind under a dimension_index that no partition has any more. They are not
+// active and there is no copy to show them on, so they are left out. A map
+// without any partition row is something else: its rows can be missing for a
+// moment (confirmed live), and then every field stays, with partition_id null.
+const RESOURCE_FIELD_OF_EXISTING_COPY = `
+      and (wp.partition_id is not null or not exists (
+        select 1 from dune.world_partition known
+        where lower(known.map) = ${RESOURCE_FIELD_PARTITION_MAP}))`;
 
 // Currently-active spice fields of any size for the live map's "Active
 // Spice Blows" layer. resourcefield_state.field_kind_id is gone on updated
@@ -5029,9 +5042,9 @@ const RESOURCE_FIELD_PARTITION_JOIN = `
 // so a field mid-harvest still classifies as its spawned tier until it
 // drops below that tier's own floor (a known, accepted imprecision, same
 // class of edge case the original Large-only threshold already had). Left
-// join, not inner, since a dimension can still lack a world_partition row
+// join, not inner, since a map can still lack its world_partition rows
 // (confirmed live) -- partition_id stays null rather than a sentinel in
-// that case.
+// that case. See RESOURCE_FIELD_OF_EXISTING_COPY for a deleted copy.
 export async function liveMapSpiceFieldRows(db, map = "") {
   if (!(await tableExists(db, "resourcefield_state")) || !(await tableExists(db, "world_partition"))) {
     return unsupportedMap("spiceActive", ["dune.resourcefield_state", "dune.world_partition"]);
@@ -5052,7 +5065,7 @@ export async function liveMapSpiceFieldRows(db, map = "") {
            end as size
     from dune.resourcefield_state rfs
     ${RESOURCE_FIELD_PARTITION_JOIN}
-    where ${spiceFilter} ${where}
+    where ${spiceFilter} ${where} ${RESOURCE_FIELD_OF_EXISTING_COPY}
     order by rfs.field_id`, values);
   return {
     capabilities: { spiceActive: true },
@@ -5078,7 +5091,7 @@ export async function liveMapFlourSandFieldRows(db, map = "") {
            rfs.value_remaining
     from dune.resourcefield_state rfs
     ${RESOURCE_FIELD_PARTITION_JOIN}
-    where ${flourFilter} ${where}
+    where ${flourFilter} ${where} ${RESOURCE_FIELD_OF_EXISTING_COPY}
     order by rfs.field_id`, values);
   return {
     capabilities: { flourSand: true },
