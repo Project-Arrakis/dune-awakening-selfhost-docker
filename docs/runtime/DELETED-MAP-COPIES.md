@@ -23,8 +23,8 @@ This only reads. It lists every copy that was deleted and what is left of it:
 | What | Cleaned with `--apply`? | Why |
 |---|---|---|
 | Spice and flour sand fields | Yes | No player owns them. For the Deep Desert this project already deletes all of them after a Coriolis storm when the game's own wipe is turned off. For other maps nobody has checked that the game makes new ones. |
-| Spawn points | No, only counted | The game makes a missing one again, but it has not been checked whether something else still refers to the old ones. |
-| Characters and their records, vehicles, buildings, placed objects, map markers, other things | No, only counted | They may belong to players. No names or ids are shown. |
+| Spawn points | No, only counted | The game can make a missing one again, but it has not been checked whether something else still refers to the old ones. |
+| Characters and their data records, vehicles, buildings, placed objects, map markers, other things | No, only counted | They may belong to players. No names or ids are shown. |
 | Travel records, respawn places, history | No, not counted | They can name a deleted copy and are never touched. |
 
 A copy that is only stopped still exists. It is not listed, and nothing of it is
@@ -55,7 +55,9 @@ What happens:
 No server is stopped or restarted, and none needs to be. You can run it again at
 any time. Ctrl-C is ignored during the delete itself, so that you always see the
 result. If you start it twice at once, the second run waits and then says that
-the fields are already gone.
+the fields are already gone. If the terminal or the ssh session closes during the
+delete, the database either finishes it or changes nothing: run `dune db
+leftovers` again to see which.
 
 **Disk space:** every applied run leaves a full database backup. Nothing removes
 it automatically; delete it with `dune db delete` when you no longer need it.
@@ -67,7 +69,9 @@ It refuses, with the reason and a non-zero exit code, when:
 - a game server that belongs to no existing copy still runs (stop it first);
 - a database restore is running;
 - the backup fails or cannot be read back;
-- the database is busy (try again in a minute);
+- the fields cannot be read, so it is not known whether there is something to clean;
+- the database is busy, or the delete takes longer than 4 seconds (try again in a
+  minute, or when fewer players are online);
 - your version of the game database does not fit what the command knows.
 
 If the connection is lost during the delete, the command says that the result is

@@ -10,7 +10,7 @@
 #                  coriolis-data-cleanup.sh already deletes all of them when the
 #                  game's own wipe is off; for other maps nobody has checked
 #                  that the game makes new ones.
-#   spawn points   dune.actor_spawners. Counted, never deleted: the game makes
+#   spawn points   dune.actor_spawners. Counted, never deleted: the game can make
 #                  a missing one again, but it has not been checked whether
 #                  something else still refers to the old ones.
 #   player things  dune.actors and dune.markers. Counted, never changed.
@@ -185,9 +185,9 @@ counted_sql() {
     ! has_all encrypted_player_state.player_pawn_id \
       || kind="$kind when a.id in (select player_pawn_id $players player_pawn_id is not null) then 'characters'"
     ! has_all encrypted_player_state.player_controller_id \
-      || kind="$kind when a.id in (select player_controller_id $players player_controller_id is not null) then 'character records'"
+      || kind="$kind when a.id in (select player_controller_id $players player_controller_id is not null) then 'character data records (belong to a character)'"
     ! has_all encrypted_player_state.player_state_id \
-      || kind="$kind when a.id in (select player_state_id $players player_state_id is not null) then 'character records'"
+      || kind="$kind when a.id in (select player_state_id $players player_state_id is not null) then 'character data records (belong to a character)'"
     ! has_all vehicles.id || kind="$kind when a.id in (select id from dune.vehicles) then 'vehicles'"
     ! has_all buildings.id || kind="$kind when a.id in (select id from dune.buildings) then 'buildings'"
     ! has_all totems.id || kind="$kind when a.id in (select id from dune.totems) then 'buildings'"
@@ -250,7 +250,9 @@ answer as (
   from judged where true$(scope_sql map copy)
   group by state, map_key, copy, part, kind
 )
-select line, map_key, copy, part, text, n, shown from answer order by block, map_key, copy, part, text;
+select line, map_key, copy, part, text, n, shown from answer
+order by block, map_key, copy, part,
+  case when text = 'characters' then 0 when text like 'character data%' then 1 else 2 end, text;
 SQL
 }
 
@@ -298,6 +300,7 @@ count_of() {
   if [ "$1" = "1" ]; then
     case "$kind" in
       "spice and flour sand fields") kind="spice or flour sand field" ;;
+      "character data records "*) kind="character data record (belongs to a character)" ;;
       "placed objects "*) kind="placed object ${kind#placed objects }" ;;
       "map markers "*) kind="map marker ${kind#map markers }" ;;
       "things "*) kind="thing ${kind#things }" ;;
@@ -311,8 +314,9 @@ existing_copies_of() {
   local wanted="$1" entry map_key copy rest numbers=""
   for entry in "${COPY_LINES[@]}"; do
     IFS='|' read -r map_key copy rest <<< "$entry"
-    [ "$map_key" = "$wanted" ] && [[ ", $numbers, " != *", copy $copy, "* ]] || continue
-    numbers="${numbers:+$numbers, }copy $copy"
+    if [ "$map_key" = "$wanted" ] && [[ ", $numbers, " != *", copy $copy, "* ]]; then
+      numbers="${numbers:+$numbers, }copy $copy"
+    fi
   done
   printf '%s\n' "$numbers"
 }
@@ -402,7 +406,7 @@ servers_without_a_copy() {
   done
   for entry in "${LEFT_LINES[@]}"; do
     IFS='|' read -r state map_key copy part kind n shown <<< "$entry"
-    [ "$state" = "deleted" ] && [ "$part" = "1" ] || continue
+    if [ "$state" != "deleted" ] || [ "$part" != "1" ]; then continue; fi
     for copy_line in "${COPY_LINES[@]}"; do
       [ "${copy_line%%|*}" = "$map_key" ] || continue
       IFS='|' read -r _ _ server_map _ <<< "$copy_line"
@@ -430,6 +434,7 @@ require_quiet_server() {
     || refuse "a game server that belongs to no existing copy still runs: $(paste -sd ' ' <<< "$names"). Stop it first."
 }
 
+COPIES_CHANGED_TEXT="a map copy was added or removed in the meantime. Run the command again."
 BACKUP_FILE=""
 BACKUP_COPY_IN_CONTAINER=""
 remove_backup_copy() {
@@ -442,7 +447,7 @@ remove_backup_copy() {
 # a delete: a file that was cut off still has one. So the whole file is read
 # back, and it has to hold at least as many fields as are about to go.
 make_checked_backup() {
-  local output saved
+  local output saved now
   echo "Making a database backup first..."
   # Autostart off: this command starts nothing.
   if ! output="$(DB_BACKUP_ORIGIN=restore-safety DUNE_DB_AUTOSTART_POSTGRES=0 runtime/scripts/db.sh backup 2>&1)"; then
@@ -462,21 +467,41 @@ make_checked_backup() {
     | awk '/^COPY /{inside=1; next} /^\\\.$/{inside=0} inside{rows++} END{print rows+0}')" \
     || refuse "the fields cannot be read from the database backup $BACKUP_FILE."
   remove_backup_copy
-  [[ "$saved" =~ ^[0-9]+$ ]] && [ "$saved" -ge "$FIELDS_COUNT" ] \
-    || refuse "the database backup $BACKUP_FILE does not hold the fields that would be deleted."
+  # Another run may have deleted them since the list was shown, and then the
+  # backup rightly holds fewer.
+  now="$(read_snapshot 30 && printf '%s|%s|%s' "$FIELDS_COUNT" "$FIELDS_MARK" "$COPIES_MARK")" \
+    || refuse "the game database could not be read again after the backup."
+  if [ "${now%%|*}" = "0" ]; then
+    # None left can also mean that the copy exists again.
+    [ "${now##*|}" = "$COPIES_MARK" ] || refuse "$COPIES_CHANGED_TEXT"
+    end_already_gone
+  fi
+  if [[ ! "$saved" =~ ^[0-9]+$ ]] || [ "$saved" -lt "$FIELDS_COUNT" ]; then
+    [ "${now%|*}" = "$FIELDS_COUNT|$FIELDS_MARK" ] \
+      || refuse "the fields are not the ones that were shown any more. Run the command again."
+    refuse "the database backup $BACKUP_FILE does not hold the fields that would be deleted."
+  fi
   echo "Backup made and checked: $BACKUP_FILE"
+}
+
+end_already_gone() {
+  echo "These fields are already gone, for example because the command ran twice at the"
+  echo "same time. There is nothing left to do."
+  echo "The backup stays: $BACKUP_FILE"
+  exit 0
 }
 
 # One transaction. The lock on world_partition keeps anybody from adding or
 # removing a copy until it ends, and a second run of this command waits for it;
-# reading the table stays possible. Fields need no table lock: the running
-# servers write other rows.
+# reading the table stays possible. A server that starts at that moment gives up
+# on the same lock after 5 seconds (spawn-server.sh), so the delete has to end
+# before that. Fields need no table lock: the running servers write other rows.
 delete_sql() {
   cat <<SQL
 begin isolation level read committed;
 set local lock_timeout = '3s';
-set local statement_timeout = '20s';
-set local idle_in_transaction_session_timeout = '20s';
+set local statement_timeout = '4s';
+set local idle_in_transaction_session_timeout = '4s';
 lock table dune.world_partition in share row exclusive mode;
 do \$leftovers\$
 declare
@@ -521,15 +546,12 @@ delete_fields() {
   fi
   # An error from the server means that it rolled the transaction back.
   case "$output" in
-    *DUNE_LEFTOVERS_ALREADY_GONE*)
-      echo "These fields are already gone, for example because the command ran twice at the"
-      echo "same time. There is nothing left to do."
-      exit 0
-      ;;
-    *DUNE_LEFTOVERS_COPIES_CHANGED*) refuse "a map copy was added or removed in the meantime. Run the command again." ;;
+    *DUNE_LEFTOVERS_ALREADY_GONE*) end_already_gone ;;
+    *DUNE_LEFTOVERS_COPIES_CHANGED*) refuse "$COPIES_CHANGED_TEXT" ;;
     *DUNE_LEFTOVERS_FIELDS_CHANGED*) refuse "the fields are not the ones that were shown any more. Run the command again." ;;
     *DUNE_LEFTOVERS_COUNT_WRONG*) refuse "the database would have deleted something else than what was shown." ;;
-    *"ERROR:  55P03"*|*"ERROR:  57014"*) refuse "the database was busy. Try again in a minute." ;;
+    *"ERROR:  55P03"*) refuse "the database was busy. Try again in a minute." ;;
+    *"ERROR:  57014"*) refuse "the delete took longer than 4 seconds, and the database undid it. Try again when fewer players are online." ;;
     *"ERROR:  "*) printf '%s\n' "$output" >&2; refuse "the database reported an error." ;;
   esac
   # Anything else: the answer was lost, and the database may have finished.
@@ -576,6 +598,11 @@ run_leftovers() {
 
   show_leftovers
   count="$FIELDS_COUNT"
+  if ! fields_known; then
+    [ "$apply" != "1" ] || refuse "the fields could not be read, so it is not known whether there is something to clean."
+    echo "Whether there is something to clean could not be read. Nothing was changed."
+    return 0
+  fi
   if [ "$count" -eq 0 ]; then
     echo "There is nothing to clean. Nothing was changed."
     return 0
@@ -661,10 +688,11 @@ tell_before_removal() {
   local map="$1" title="$2" copy="$3" entry entry_copy part kind n list="" note=""
   for entry in "${LEFT_LINES[@]}"; do
     IFS='|' read -r _ _ entry_copy part kind n _ <<< "$entry"
-    [ "$entry_copy" = "$copy" ] && [ "$part" = "3" ] || continue
-    list="${list:+$list, }$(count_of "$n" "$kind")"
+    if [ "$entry_copy" = "$copy" ] && [ "$part" = "3" ]; then
+      list="${list:+$list, }$(count_of "$n" "$kind")"
+    fi
   done
-  actors_known && markers_known || note=" Not everything could be read."
+  if ! actors_known || ! markers_known; then note=" Not everything could be read."; fi
   if [ -n "$list" ]; then
     echo "$title copy $copy (the game counts from 0) holds things that may belong to players: $list.$note"
     echo "They stay in the database, but nobody can reach them while this copy is gone."
@@ -682,14 +710,14 @@ tell_after_removal() {
   ! copy_exists "$map" "$copy" || return 0
   for entry in "${LEFT_LINES[@]}"; do
     IFS='|' read -r state _ entry_copy part _ n _ <<< "$entry"
-    [ "$entry_copy" = "$copy" ] && [ "$state" = "deleted" ] || continue
+    if [ "$entry_copy" != "$copy" ] || [ "$state" != "deleted" ]; then continue; fi
     case "$part" in
       1) fields=$((fields + n)) ;;
       2) spawns=$((spawns + n)) ;;
       *) things=$((things + n)) ;;
     esac
   done
-  [ "$fields" = "0" ] || list="$(count_of "$fields" "fields")"
+  [ "$fields" = "0" ] || list="$(count_of "$fields" "spice and flour sand fields")"
   [ "$spawns" = "0" ] || list="${list:+$list, }$(count_of "$spawns" "spawn points")"
   [ "$things" = "0" ] || list="${list:+$list, }$(count_of "$things" "things that may belong to players")"
   if ! actors_known || ! markers_known || ! fields_known || ! spawns_known; then
