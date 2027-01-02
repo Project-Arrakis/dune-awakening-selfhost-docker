@@ -139,6 +139,7 @@ beforeEach(() => {
 describe("MapsPanel sietch drafts", () => {
   it("warns about the coordinated primary restart before reducing active Sietches", async () => {
     const api = stubMapsApi();
+    api.removalPreview.mockResolvedValue({ map: "Survival_1", copies: [], confirm: "" });
     renderMapsPanel();
     await waitFor(() => expect(sietchRow("31")).toBeTruthy());
     const row = [...document.querySelectorAll("tr")].find((node) =>

@@ -57,7 +57,8 @@ function OpenDialog({ request, onClose }: { request: RemoveCopyRequest; onClose:
     setLook({ state: "looking" });
     setUnderstood(false);
     mapsApi.removalPreview(map, count).then(
-      (preview) => { if (current) setLook({ state: "seen", preview }); },
+      // An answer of another form is not an empty list.
+      (preview) => { if (current) setLook(Array.isArray(preview?.copies) && typeof preview.confirm === "string" ? { state: "seen", preview } : { state: "failed" }); },
       (error: unknown) => {
         // 404: the page is newer than the server's scripts, or than its API.
         if (current) setLook({ state: error instanceof ApiError && error.status === 404 ? "updating" : "failed" });

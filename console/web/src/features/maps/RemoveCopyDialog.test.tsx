@@ -90,6 +90,13 @@ describe("RemoveCopyDialog", () => {
     expect(document.activeElement?.textContent).toBe("Cancel");
   });
 
+  it("takes an answer of another form as a failed check", async () => {
+    open({} as MapRemovalPreview);
+    await screen.findByText("What players have there could not be checked.");
+    expect(screen.queryByText("Players have nothing there.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove and Apply Layout" })).toBeNull();
+  });
+
   it("starts on Cancel; Escape, a click outside and the cross cancel", async () => {
     const { onClose } = open(THINGS);
     await screen.findByText("Instance 2");
