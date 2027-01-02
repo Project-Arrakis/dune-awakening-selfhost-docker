@@ -181,10 +181,11 @@ test("scaling down removes inactive Sietch rows before publishing topology", () 
   assert.ok(deleteAt >= 0, "missing inactive partition deletion");
   assert.ok(refreshAt > deleteAt, "topology publication must run after inactive partitions are removed");
   assert.match(reconcileSource, /ranked\.ord > \$target\s+and ranked\.server_id = ''/);
-  // Only an explicitly saved target, and only copies that were let go.
+  // Only an explicitly saved target, and only copies that were let go and have
+  // nobody in them.
   assert.match(
     reconcileSource,
-    /if \[ "\$target_explicit" = "1" \] && \[ "\$available" -gt "\$target" \]; then\s+if read_copies_beyond "\$map" "\$target" && removal_approved "\$\{COPIES_TO_REMOVE\[@\]\}"; then[^}]*\}"\)\s+may_remove=1\s/,
+    /if \[ "\$target_explicit" = "1" \] && \[ "\$available" -gt "\$target" \]; then\s+if read_copies_beyond "\$map" "\$target" && removal_approved "\$\{COPIES_TO_REMOVE\[@\]\}" \\\s+&& removal_nobody_there "\$map" "\$\{COPIES_TO_REMOVE\[@\]\}"; then[^}]*\}"\)\s+may_remove=1\s/,
   );
   assert.equal(reconcileSource.match(/may_remove=1/g).length, 1);
   assert.match(
