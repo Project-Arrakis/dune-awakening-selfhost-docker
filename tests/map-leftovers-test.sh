@@ -85,6 +85,7 @@ for arg in "$@"; do
     fi
     [ "${SHIM_BACKUP:-}" != "fail" ] || exit 1
     [ "${SHIM_BACKUP:-}" != "without-actors" ] || args+=(--exclude-table-data=dune.actors)
+    [ "${SHIM_BACKUP:-}" != "without-copies" ] || args+=(--exclude-table-data=dune.world_partition)
     [ "${SHIM_BACKUP:-}" != "without-fields" ] || args+=(--exclude-table-data=dune.resourcefield_state)
   fi
 done
@@ -208,6 +209,10 @@ create table dune.travel_return_info (player_id bigint primary key, map text, di
 insert into dune.travel_return_info values (77001, 'DeepDesert', 1);
 create table dune.game_events (event_id int primary key, map text, dimension_index int);
 insert into dune.game_events values (1, 'DeepDesert', 1), (2, 'HaggaBasin', 3);
+-- Comes last in a backup. A file that is cut off is damaged here, where only
+-- reading the whole backup sees it and counting the rows that matter does not.
+create table dune.zone_notes (id int primary key, note text);
+insert into dune.zone_notes select n, 'note ' || n from generate_series(1, 200) n;
 SQL
 }
 
@@ -864,9 +869,30 @@ SHIM_SQL_AFTER_BACKUP="insert into dune.world_partition (partition_id, map, dime
   by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
 says "Deep Desert instance 3 was added in the meantime."
 [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "a copy was removed"
+begin "another copy is added while the dual layout is turned off"
+second_deep_desert
+SHIM_SQL_AFTER_BACKUP="insert into dune.world_partition (partition_id, map, dimension_index) values (41, 'DeepDesert_1', 2);" \
+  by_hand 1 "$deepdesert" dual disable --yes --force --abandon-player-things=1:13
+says "Deep Desert partition 41 has players or was added in the meantime. Nothing was removed."
+[ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "a copy was removed"
+player_joins="update dune.world_partition set server_id = 'server-x' where partition_id = 40;
+  insert into dune.farm_state values ('server-x', 'farm-x', 'DeepDesert_1', 1, true, true);"
+begin "a player joins while the number of instances is lowered"
+second_deep_desert
+SHIM_SQL_AFTER_BACKUP="$player_joins" \
+  by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+says "while 1 player(s) are connected to Deep Desert instances."
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
+begin "a player joins while the dual layout is turned off"
+second_deep_desert
+SHIM_SQL_AFTER_BACKUP="$player_joins" \
+  by_hand 1 "$deepdesert" dual disable --yes --force --abandon-player-things=1:13
+says "Deep Desert partition 40 has players or was added in the meantime. Nothing was removed."
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
 
 for how in "fail|the database backup failed" "full|the database backup failed" "cut|cannot be read back" \
-  "without-actors|does not hold everything that is in this copy"; do
+  "without-actors|does not hold everything that is in this copy" \
+  "without-copies|does not hold the list of map copies"; do
   begin "no good backup, no removal: ${how%%|*}"
   third_deep_desert
   save_number Survival_1 2
