@@ -382,6 +382,7 @@ require_empty_deepdesert() {
   if [ "$connected" != "0" ]; then
     echo "Refused: $(players_are "$connected") online in the Deep Desert, and all its instances have to be empty for this." >&2
     echo "Hagga Basin does not need to restart. Wait for the Deep Desert instances to become empty and try again." >&2
+    removal_tell_left_over DeepDesert_1
     echo "$LAYOUT_STATE" >&2
     exit 1
   fi
@@ -887,6 +888,7 @@ require_removable_dimensions() {
     elif [ "${connected_players:-0}" != "0" ]; then
       echo "Cannot remove Deep Desert instance $((dimension_index + 1))." >&2
       echo "Refused: $(players_are "$connected_players") online there." >&2
+      removal_tell_left_over DeepDesert_1 "$dimension_index"
     elif [ "$force" != "1" ] && [ -n "${server_id//[[:space:]]/}" ]; then
       echo "Refused: Deep Desert partition $partition_id must be stopped before it can be removed. Add --force to stop it." >&2
     else
@@ -897,11 +899,22 @@ require_removable_dimensions() {
   done <<< "$rows"
 }
 
+# tell_stopped_halfway <1 when it was Always On before> [<partition>...]
+# After "Refused: ", when a server did not stop: what has changed all the same.
+tell_stopped_halfway() {
+  local was_always_on="$1"
+  shift
+  removal_tell_stopped DeepDesert_1 "$@"
+  [ "$was_always_on" != "1" ] \
+    || echo "DeepDesert_1 is Dynamic now. To make it Always On again: dune maps set DeepDesert_1 always-on" >&2
+  echo "Nothing was removed." >&2
+}
+
 # remove_layout_dimensions <target> <force> [keep-mode]
 # A repair keeps an Always On Deep Desert Always On.
 remove_layout_dimensions() {
   local target="$1" force="${2:-0}" keep_mode="${3:-}" rows partition_id dimension_index server_id connected_players assigned mode
-  local removed_ids=()
+  local removed_ids=() stopped=() was_always_on=0
   require_removable_dimensions "$target" "$force" approved
   rows="$(layout_rows_from "$target")"
   [ -n "$rows" ] || return 0
@@ -914,14 +927,16 @@ remove_layout_dimensions() {
         mode="$(runtime/scripts/map-modes.sh mode DeepDesert_1 2>/dev/null | awk '{print $2}' || true)"
         if [ "$mode" = "always-on" ]; then
           echo "DeepDesert_1 is Always On; switching it to Dynamic before reducing the layout."
+          was_always_on=1
           runtime/scripts/map-modes.sh set DeepDesert_1 dynamic >/dev/null 2>&1 || true
         fi
       fi
       if ! runtime/scripts/despawn-server.sh "$partition_id" --force; then
         echo "Refused: the server of Deep Desert partition $partition_id could not be stopped." >&2
-        echo "Nothing was removed." >&2
+        tell_stopped_halfway "$was_always_on" "${stopped[@]}"
         exit 1
       fi
+      stopped+=("$partition_id")
     fi
     removed_ids+=("$partition_id")
   done <<< "$rows"
@@ -1058,6 +1073,7 @@ disable_dual() {
     if [ "${connected_players:-0}" != "0" ]; then
       echo "Disable is blocked by Deep Desert partition $partition_id." >&2
       echo "Refused: $(players_are "$connected_players") online there." >&2
+      removal_tell_left_over DeepDesert_1 "$dimension_index"
       echo "Nothing was removed." >&2
       exit 1
     fi
@@ -1131,6 +1147,7 @@ disable_dual() {
     fi
   done
 
+  local stopped=() was_always_on=0
   for row in "${all_rows[@]}"; do
     IFS='|' read -r partition_id dimension_index server_id connected_players <<< "$row"
     assigned="$(printf '%s' "${server_id:-}" | tr -d '[:space:]')"
@@ -1139,19 +1156,26 @@ disable_dual() {
       mode="$(runtime/scripts/map-modes.sh mode DeepDesert_1 2>/dev/null | awk '{print $2}' || true)"
       if [ "$mode" = "always-on" ]; then
         echo "DeepDesert_1 is configured Always On. Switching it back to Dynamic before disable..."
+        was_always_on=1
         runtime/scripts/map-modes.sh set DeepDesert_1 dynamic >/dev/null 2>&1 || true
       fi
     fi
 
     echo "Despawning Deep Desert partition $partition_id..."
-    runtime/scripts/despawn-server.sh "$partition_id" --force
+    if ! runtime/scripts/despawn-server.sh "$partition_id" --force; then
+      echo "Refused: the server of Deep Desert partition $partition_id could not be stopped." >&2
+      tell_stopped_halfway "$was_always_on" "${stopped[@]}"
+      exit 1
+    fi
 
     assigned="$(psql_value "select coalesce(server_id, '') from dune.world_partition where partition_id = $partition_id limit 1;" | tr -d '[:space:]')"
     if [ -n "$assigned" ]; then
       echo "Partition $partition_id is still assigned after despawn cleanup. Disable aborted."
       echo "Remaining server_id: $assigned"
+      tell_stopped_halfway "$was_always_on" "${stopped[@]}"
       exit 1
     fi
+    stopped+=("$partition_id")
 
     echo "Assignment cleared for partition $partition_id."
   done

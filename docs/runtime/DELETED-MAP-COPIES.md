@@ -107,8 +107,8 @@ necessarily run the copy that came back. For the Deep Desert use the command: th
 Maps page counts the instances in the database and sees nothing to change. To
 remove the copy again, lower the number again. You are asked as the first time.
 
-If the restore cannot compare the two numbers, it does not start the server and
-says what to run first.
+If the restore cannot compare the two numbers, for example because a saved one is
+not a number, it does not start the server and says what to correct and to run first.
 
 ## Before a copy is removed
 
@@ -136,6 +136,17 @@ stops them, and no copy is deleted.
 When a removal is refused, cancelled or stops before step 5, it says why and that
 nothing was removed. The number of copies stays as it was, and the next server
 start removes nothing.
+
+With two or more copies to remove, one server can stop and the next one refuse.
+Then no copy is removed either, and the message names the servers that are
+stopped already, with the command that starts them again. Characters who were last
+in a stopped sietch belong to the first sietch from then on, and a Deep Desert that
+was Always On can be Dynamic now; the message says both.
+
+A server that crashed can leave its number of players behind, so that "try again
+later" never comes true. When its container is there but does not run, the message
+names the command that clears the number: `dune despawn <partition> --force`. That
+command does not look at players, so use it only while that server is not running.
 
 If a player goes into the Deep Desert right after the instances were removed, the
 rest of the layout change waits. The message says so, with the command that
@@ -200,9 +211,9 @@ asked then, and the sietches go at a later start or reconcile, after a backup.
 The instances of a Dynamic Deep Desert do not go at a start: lower the layout with
 `dune deepdesert layout set`.
 
-While the database is stopped, nobody can be shown what is there. A lower number
-is saved then, but no start removes a copy because of it. Run the command again
-when the database runs.
+While the database is stopped, nobody can be shown what is there. A number that you
+save then can add copies at the next start, but no start removes a copy because of
+it, however often you run the command. Run it again when the database runs.
 
 ## Related
 

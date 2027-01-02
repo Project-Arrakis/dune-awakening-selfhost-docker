@@ -50,13 +50,14 @@ players_are() {
   if [ "$1" = "1" ]; then echo "1 player is"; else echo "$1 players are"; fi
 }
 
-# removal_players_online <map> [<copy>...]
-# How many players are in these copies, or in all of them. Fails when that
-# cannot be read. A sietch is counted as despawn-server.sh does it, which also
-# protects players who left in the last minutes and may come back. The Deep
-# Desert is stopped with --force after its own check of the connected players.
-removal_players_online() {
-  local map="$1" others="select 0 as effective_players" copies="" copy online
+# removal_player_rows <map> [<copy>...]
+# How many players are in these copies, or in all of them, and then
+# <partition>|<players> for each one with a server. Fails when that cannot be
+# read. A sietch is counted as despawn-server.sh does it, which also protects
+# players who left in the last minutes and may come back. The Deep Desert is
+# stopped with --force after its own check of the connected players.
+removal_player_rows() {
+  local map="$1" others="select 0 as effective_players" copies="" copy answer
   shift
   [[ "$map" =~ ^[A-Za-z0-9_]{1,80}$ ]] || return 1
   for copy in "$@"; do
@@ -69,15 +70,56 @@ removal_players_online() {
     source runtime/scripts/lib/game-presence.sh || return 1
     others="$(dune_game_player_count_sql "${DUNE_AUTOSCALER_IDLE_SECONDS:-300}")" || return 1
   fi
-  online="$(DUNE_PSQL_TIMEOUT_SECONDS=10 dune_psql -q -At -v ON_ERROR_STOP=1 -c "set default_transaction_read_only = on;" -c "
-    select coalesce(sum(greatest(coalesce(fs.connected_players, 0), ep.effective_players)), 0)
+  answer="$(DUNE_PSQL_TIMEOUT_SECONDS=10 dune_psql -q -At -v ON_ERROR_STOP=1 -c "set default_transaction_read_only = on;" -c "
+    select concat_ws(' ', coalesce(sum(there.players), 0),
+      string_agg(wp.partition_id || '|' || there.players, ' ' order by wp.partition_id))
     from dune.world_partition wp
     left join dune.farm_state fs on fs.server_id = wp.server_id
     cross join lateral ($others) ep
+    cross join lateral (select greatest(coalesce(fs.connected_players, 0), ep.effective_players) as players) there
     where wp.map = '$map' and coalesce(wp.server_id, '') <> '' $copies;
-  " 2>/dev/null | tr -d '[:space:]')" || return 1
-  [[ "$online" =~ ^[0-9]+$ ]] || return 1
-  printf '%s\n' "$online"
+  " 2>/dev/null)" || return 1
+  [[ "$answer" =~ ^[0-9]+(\ [0-9]+\|[0-9]+)*$ ]] || return 1
+  printf '%s\n' "$answer"
+}
+
+# removal_players_online <map> [<copy>...]
+# Only how many players are there. Fails when that cannot be read.
+removal_players_online() {
+  local answer
+  answer="$(removal_player_rows "$@")" || return 1
+  printf '%s\n' "${answer%% *}"
+}
+
+# removal_tell_left_over <map> [<copy>...]
+# A server that crashed leaves its number of players behind, and "try again
+# later" never comes true. The way out is the one command that does not look at
+# players, so it is named only for a server that Docker knows and does not run.
+removal_tell_left_over() {
+  local rows row partition name known running
+  # The first word is the sum.
+  rows="$(removal_player_rows "$@")" || return 0
+  known="$(docker ps -a --format '{{.Names}}' 2>/dev/null)" || return 0
+  running="$(docker ps --format '{{.Names}}' 2>/dev/null)" || return 0
+  for row in ${rows#* }; do
+    [[ "$row" == *"|"* ]] || continue
+    partition="${row%%|*}"
+    name="${1,,}"
+    name="dune-server-${name//_/-}-$partition"
+    [ "${row#*|}" != "0" ] && [[ $'\n'"$known"$'\n' == *$'\n'"$name"$'\n'* ]] \
+      && [[ $'\n'"$running"$'\n' != *$'\n'"$name"$'\n'* ]] || continue
+    echo "The server of partition $partition is not running, so nobody can be there: the number is left over. To clear it, as long as that server is not running: dune despawn $partition --force" >&2
+  done
+}
+
+# removal_tell_stopped <map> [<partition>...]
+# The servers that were stopped before something else stopped the removal.
+removal_tell_stopped() {
+  local map="$1" partition
+  shift
+  for partition in "$@"; do
+    echo "The server of $map partition $partition was already stopped. To start it again: dune spawn $partition" >&2
+  done
 }
 
 # removal_nobody_there <map> [<copy>...]
@@ -90,6 +132,7 @@ removal_nobody_there() {
   fi
   [ "$online" != "0" ] || return 0
   echo "Refused: $(players_are "$online") online there or left a few minutes ago. Try again later." >&2
+  removal_tell_left_over "$@"
   echo "Nothing was removed." >&2
   return 1
 }

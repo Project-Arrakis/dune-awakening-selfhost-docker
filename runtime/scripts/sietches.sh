@@ -912,13 +912,18 @@ else:
 PY
 }
 
+# set_map_value <map> <key> <value> [unseen]
+# An active number that is saved counts as chosen by somebody, and a start
+# removes the copies beyond it. "unseen": nobody could be shown them, so it does
+# not count.
 set_map_value() {
   local map="$1"
   local key="$2"
   local value="$3"
+  local seen="${4:-seen}"
 
   ensure_config
-  python_common "$map" "$key" "$value" <<'PY'
+  python_common "$map" "$key" "$value" "$seen" <<'PY'
 import json
 import os
 import sys
@@ -930,6 +935,7 @@ config_path = Path(sys.argv[3])
 target = sys.argv[4]
 key = sys.argv[5]
 value = int(sys.argv[6])
+unseen = sys.argv[7] == "unseen"
 
 db_partitions = os.environ.get("SIETCH_DB_PARTITIONS_JSON")
 partitions = json.loads(db_partitions) if db_partitions else json.loads(partition_path.read_text())
@@ -973,7 +979,9 @@ if key == "active_dimensions":
     if value > max_dimensions:
         print(f"Active dimensions must be less than or equal to max dimensions ({max_dimensions}).", file=sys.stderr)
         raise SystemExit(1)
-    entry["active_dimensions_explicit"] = True
+    entry["active_dimensions_explicit"] = not unseen
+elif unseen:
+    entry["active_dimensions_explicit"] = False
 entry[key] = value
 if key == "max_dimensions":
     active = int(entry.get("active_dimensions") or (1 if name == "PolarCap_1" else min(value, catalog_max)))
@@ -1813,7 +1821,14 @@ PY
 # the one from after a removal, and the next start would remove the copies again
 # that the restore has just brought back.
 keep_restored_copies() {
-  local map saved on_purpose copies
+  local map saved on_purpose copies numbers unread=0
+  for map in Survival_1 DeepDesert_1; do
+    if ! numbers="$(saved_active_dimensions "$map" 2>/dev/null)" || ! [[ "$numbers" =~ ^[0-9]+($'\t'[01])?$ ]]; then
+      echo "The saved number of copies of $map cannot be read. Set \"active_dimensions\" of $map in $CONFIG_FILE to a number." >&2
+      unread=1
+    fi
+  done
+  [ "$unread" = "0" ] || return 1
   ensure_config
   for map in Survival_1 DeepDesert_1; do
     IFS=$'\t' read -r saved on_purpose <<< "$(saved_active_dimensions "$map")"
@@ -1885,19 +1900,23 @@ before_fewer_copies() {
   fi
 }
 
-# fewer_while_database_is_down <map> <count>
-# True when the database is down and the number is lower than the saved one.
-# Nobody can be shown what is there then, so nothing may be removed because of it.
-fewer_while_database_is_down() {
-  local saved
-  map_supports_configurable_active_dimensions "$1" && ! docker_postgres_running || return 1
-  IFS=$'\t' read -r saved _ <<< "$(saved_active_dimensions "$1")"
-  [ "$saved" -gt "$2" ]
+# not_seen_by_anybody <map> <count> <saved number> <1 when it was chosen>
+# For a number that is saved while the database is down. Nobody can be shown
+# what is there then. Only a number that was chosen before, or a higher one,
+# still stands for a list that somebody saw.
+not_seen_by_anybody() {
+  map_supports_configurable_active_dimensions "$1" || return 1
+  [ "${4:-0}" != "1" ] || [ "$3" -gt "$2" ]
 }
 
+# tell_saved_while_database_is_down <map> <count> <number before> <command>
 tell_saved_while_database_is_down() {
+  if [ "$2" -gt "$3" ]; then
+    echo "dune-postgres is not running. The number is saved: the next start adds copies of $1 up to it, and no start removes a copy because of it."
+    return 0
+  fi
   echo "dune-postgres is not running, so what players have in the other copies of $1 cannot be shown. The number is saved, and no start removes a copy because of it."
-  echo "To remove them, run this again when the database runs: $2"
+  echo "To remove them, run this again when the database runs: $4"
 }
 
 # The name as the map list spells it. set-active and set-max accept any case.
@@ -1914,7 +1933,7 @@ COPIES_LEFT=0
 
 reconcile_map_dimensions() {
   local map="$1"
-  local removed_copies=() may_remove=0
+  local removed_copies=() may_remove=0 stopped_partitions=() moved_characters=0
   COPIES_LEFT=0
   local safe_map target target_state target_explicit available base_partition assigned_count initial_assigned_count
   local topology_changed=0
@@ -2034,6 +2053,8 @@ reconcile_map_dimensions() {
       [ -n "$remove_partition" ] || break
       if ! runtime/scripts/despawn-server.sh "$remove_partition"; then
         echo "Refused: the server of $map partition $remove_partition was not stopped. The reason is above." >&2
+        removal_tell_stopped "$map" "${stopped_partitions[@]}"
+        [ "$moved_characters" != "1" ] || echo "Characters who were last there now belong to the first sietch." >&2
         COPIES_LEFT=1
         may_remove=0
         break
@@ -2055,7 +2076,9 @@ set
 where previous_server_partition_id = $remove_partition
    or server_id = '$remove_server_id';
 " >/dev/null
+        moved_characters=1
       fi
+      stopped_partitions+=("$remove_partition")
       log_sietch_lifecycle "reconcile_despawn" "{\"map\":\"$map\",\"partition\":$remove_partition}"
       assigned_count=$((assigned_count - 1))
       topology_changed=1
@@ -2500,18 +2523,22 @@ case "$cmd" in
     for option in "${@:4}"; do removal_option "$option" || { usage; exit 2; }; done
     # A lower maximum also lowers a higher saved number of active copies.
     IFS=$'\t' read -r saved saved_on_purpose <<< "$(saved_active_dimensions "$map")"
-    unseen=0
-    if fewer_while_database_is_down "$map" "$count"; then
-      unseen=1
-    elif [ "${saved_on_purpose:-0}" = "1" ] && [ "$saved" -gt "$count" ]; then
-      before_fewer_copies "$map" "$count" 1 "dune sietches set-max $map $count" || exit 1
+    # Docker is asked once: the database may come up in the meantime.
+    database_up=0
+    if docker_postgres_running; then database_up=1; fi
+    seen="seen"
+    if [ "${saved:-1}" -gt "$count" ]; then
+      if [ "$database_up" != "1" ]; then
+        ! map_supports_configurable_active_dimensions "$map" || seen="unseen"
+      elif [ "${saved_on_purpose:-0}" = "1" ]; then
+        before_fewer_copies "$map" "$count" 1 "dune sietches set-max $map $count" || exit 1
+      fi
     fi
-    set_map_value "$2" max_dimensions "$count"
-    if [ "$unseen" = "1" ]; then
-      forget_chosen_number "$map"
-      tell_saved_while_database_is_down "$map" "dune sietches set-active $map $count"
+    set_map_value "$2" max_dimensions "$count" "$seen"
+    if [ "$seen" = "unseen" ]; then
+      tell_saved_while_database_is_down "$map" "$count" "$saved" "dune sietches set-active $map $count"
     fi
-    if docker_postgres_running; then
+    if [ "$database_up" = "1" ]; then
       ensure_map_partitions "$2" "$count"
       set_map_value "$2" max_dimensions "$count"
     else
@@ -2547,12 +2574,13 @@ case "$cmd" in
     command="dune sietches set-active $map $count"
     only_saved=0
     if [ "$defer_start" = "1" ]; then command="$command --defer-start"; only_saved=1; fi
-    unseen=0
     IFS=$'\t' read -r saved saved_on_purpose <<< "$(saved_active_dimensions "$map")"
-    if fewer_while_database_is_down "$map" "$count"; then
-      unseen=1
-    elif ! docker_postgres_running; then
-      :
+    # Docker is asked once: the database may come up in the meantime.
+    database_up=0
+    if docker_postgres_running; then database_up=1; fi
+    seen="seen"
+    if [ "$database_up" != "1" ]; then
+      if not_seen_by_anybody "$map" "$count" "${saved:-1}" "${saved_on_purpose:-0}"; then seen="unseen"; fi
     elif [ "$REMOVAL_UNATTENDED" = "1" ] && [ "${saved_on_purpose:-0}" != "1" ] && read_copies_beyond "$map" "$count" \
       && [ "${#COPIES_TO_REMOVE[@]}" -gt 0 ]; then
       echo "The $map copies beyond the first $count stay, because nobody has chosen that number since they came back."
@@ -2562,8 +2590,8 @@ case "$cmd" in
       [ "$REMOVAL_UNATTENDED" != "1" ] || exit 0
       exit 1
     fi
-    set_map_value "$map" active_dimensions "$count"
-    if docker_postgres_running; then
+    set_map_value "$map" active_dimensions "$count" "$seen"
+    if [ "$database_up" = "1" ]; then
       if [ "${2,,}" = "polarcap_1" ]; then
         # Always On reconciliation starts the pinned worlds. Leave existing
         # partitions intact when the target goes down.
@@ -2585,9 +2613,8 @@ case "$cmd" in
       fi
       set_map_value "$map" active_dimensions "$count"
     else
-      if [ "$unseen" = "1" ]; then
-        forget_chosen_number "$map"
-        tell_saved_while_database_is_down "$map" "$command"
+      if [ "$seen" = "unseen" ]; then
+        tell_saved_while_database_is_down "$map" "$count" "${saved:-1}" "$command"
       else
         echo "dune-postgres is not running; saved active dimensions and will apply them on next start/reconcile."
       fi
