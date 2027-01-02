@@ -1342,9 +1342,11 @@ next_start_removes_nothing Survival_1
 [ "$(copies_of Survival_1)" = "0 1 2" ] || fail "a sietch was removed"
 # The same number again, after a rollback for example, or a restore that stops
 # halfway: the copy is back, and the number is still the confirmed one.
-for how in "by a person" "by a start" "with a lower maximum and a start"; do
+for how in "by a person" "by a person, before the start could" "by a start" "with a lower maximum and a start"; do
   begin "a removed sietch is there again, and the number is the same: $how"
-  if [ "$how" = "by a person" ]; then
+  if [[ "$how" = "by a person"* ]]; then
+    [ "$how" = "by a person" ] \
+      || by_hand 0 "$sietches" set-active Survival_1 1 --defer-start --abandon-player-things=1:6
     by_hand 0 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
   else
     if [ "$how" = "by a start" ]; then
