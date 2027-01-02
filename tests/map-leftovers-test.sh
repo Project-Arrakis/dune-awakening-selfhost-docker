@@ -1277,7 +1277,7 @@ for mode in dynamic always-on; do
   save_number DeepDesert_1 3
   by_hand 0 "$deepdesert" dual repair --yes --unattended
   [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "an instance was removed: $(copies_of DeepDesert_1)"
-  says "The DeepDesert_1 copies beyond the first 2 stay, because nobody has confirmed their removal."
+  says "The DeepDesert_1 copies beyond the first 2 stay, because not every one of them was confirmed for removal."
   says "To remove them, after a look at what players have there: dune deepdesert layout set 2"
   says "To use all of them: dune deepdesert layout set 3"
   says "The saved number of DeepDesert_1 goes from 3 to 2 in a server start."
@@ -1292,7 +1292,7 @@ begin "a lower number that comes from a server start removes nothing"
 second_deep_desert
 save_number DeepDesert_1 2
 by_hand 0 "$sietches" set-active DeepDesert_1 1 --unattended
-says "stay, because nobody has confirmed their removal."
+says "stay, because not every one of them was confirmed for removal."
 next_start_removes_nothing DeepDesert_1
 by_hand 0 "$sietches" set-max DeepDesert_1 1 --unattended
 says "It does not count as confirmed, so no start removes a copy because of it."
@@ -1312,7 +1312,7 @@ begin "a lower number from before the update"
 save_number_as_before Survival_1 1
 next_start_removes_nothing Survival_1
 [ "$(copies_of Survival_1)" = "0 1" ] || fail "the first start after the update removed a sietch"
-says "The Survival_1 copies beyond the first 1 stay, because nobody has confirmed their removal."
+says "The Survival_1 copies beyond the first 1 stay, because not every one of them was confirmed for removal."
 says "To remove them, after a look at what players have there: dune sietches set-active Survival_1 1"
 says "To use all of them: dune sietches set-max Survival_1 2 && dune sietches set-active Survival_1 2"
 stays "--abandon-player-things=1:6" by_hand 1 "$sietches" set-active Survival_1 1
@@ -1331,7 +1331,7 @@ save_number Survival_1 2
 by_hand 0 "$sietches" set-max Survival_1 3
 [ "$(copies_of Survival_1)" = "0 1 2" ] || fail "no sietch was added"
 next_start_removes_nothing Survival_1
-says "The Survival_1 copies beyond the first 2 stay, because nobody has confirmed their removal."
+says "The Survival_1 copies beyond the first 2 stay, because not every one of them was confirmed for removal."
 [ "$(backups)" = "0" ] || fail "made a backup"
 by_hand 0 "$sietches" set-active Survival_1 2
 [ "$(copies_of Survival_1)" = "0 1" ] || fail "the added sietch cannot be removed"
@@ -1471,7 +1471,7 @@ for mode in dynamic always-on; do
   [ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
   restore_it
   by_hand 0 "$deepdesert" dual repair --yes --unattended
-  says "stay, because nobody has confirmed their removal."
+  says "stay, because not every one of them was confirmed for removal."
   next_start_removes_nothing DeepDesert_1
   [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
   by_hand 0 "$deepdesert" layout set 2 --yes --force
@@ -1492,6 +1492,30 @@ save_number_as_before Survival_1 1
 restore_it
 says "The restored database has 2 Hagga Basin sietches, and the saved number is 1. All of them stay."
 next_start_removes_nothing Survival_1
+
+for how in "fewer copies than the number" "the copies it had"; do
+  begin "a removal that was confirmed for later does not outlive a restore: $how"
+  if [ "$how" = "the copies it had" ]; then
+    by_hand 0 runtime/scripts/db.sh backup
+    by_hand 0 "$sietches" set-active Survival_1 1 --defer-start --abandon-player-things=1:6
+  else
+    # The partition number of the next sietch is the same again after the restore.
+    save_number Survival_1 2
+    db "select setval('dune.world_partition_partition_id_seq', 200);"
+    by_hand 0 runtime/scripts/db.sh backup
+    by_hand 0 "$sietches" set-max Survival_1 3
+    save_number Survival_1 2
+  fi
+  restore_it
+  if [ "$how" = "fewer copies than the number" ]; then
+    [ "$(copies_of Survival_1)" = "0 1" ] || fail "wrong copies after the restore: $(copies_of Survival_1)"
+    [ "$(saved_number Survival_1)" = "2" ] || fail "the number is not the same any more"
+    [ "$(chosen Survival_1)" = "True" ] || fail "the number does not count as chosen any more"
+    by_hand 0 "$sietches" set-max Survival_1 3
+    [ "$(copies_of Survival_1)" = "0 1 2" ] || fail "no sietch was added"
+  fi
+  next_start_removes_nothing Survival_1
+done
 
 begin "the saved number cannot be read after a restore: no start"
 by_hand 0 runtime/scripts/db.sh backup
@@ -1544,6 +1568,15 @@ says "Refused: Survival_1 copy 2 (the game counts from 0) was added in the meant
 says "Nothing was removed."
 [ "$(saved_number Survival_1)" = "2" ] || fail "the number was saved"
 [ "$(copies_of Survival_1)" = "0 1 2" ] || fail "wrong copies: $(copies_of Survival_1)"
+
+begin "a sietch is removed and added again at the same place during the question"
+save_number Survival_1 2
+SHIM_SQL_AFTER_BACKUP="delete from dune.world_partition where partition_id = 31;
+  insert into dune.world_partition (partition_id, map, dimension_index) values (34, 'Survival_1', 1);" \
+  by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+says "Refused: Survival_1 copy 1 (the game counts from 0) was added in the meantime. Run the command again."
+[ "$(saved_number Survival_1)" = "2" ] || fail "the number was saved"
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "wrong copies: $(copies_of Survival_1)"
 
 begin "a sietch is added when the number is already saved"
 save_number Survival_1 2
