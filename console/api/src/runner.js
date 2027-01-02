@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { redact } from "./redact.js";
+import { abandonPlayerThingsArgs } from "./services/mapCopyRemoval.js";
 
 const MAX_CAPTURED_OUTPUT_CHARS = 4 * 1024 * 1024;
 const OUTPUT_TRUNCATED_MARKER = "\n[... earlier output truncated ...]\n";
@@ -318,7 +319,7 @@ export function buildDuneArgs(operation, payload = {}) {
     case "sietchesSetMax": {
       const map = validateMapName(payload.map);
       const count = validateInteger(payload.count, 1, 64);
-      const args = ["sietches", "set-max", map, String(count)];
+      const args = ["sietches", "set-max", map, String(count), ...abandonPlayerThingsArgs(payload.abandonPlayerThings)];
       if (payload.combatModes === undefined) return args;
       if (map !== "PolarCap_1" || !Array.isArray(payload.combatModes) || payload.combatModes.length > count) {
         throw new Error("Invalid Polar Sink combat modes.");
@@ -334,7 +335,9 @@ export function buildDuneArgs(operation, payload = {}) {
       return args;
     }
     case "sietchesSetActive":
-      return ["sietches", "set-active", validateMapName(payload.map), String(validateInteger(payload.count, 1, 64))];
+      return ["sietches", "set-active", validateMapName(payload.map), String(validateInteger(payload.count, 1, 64)), ...abandonPlayerThingsArgs(payload.abandonPlayerThings)];
+    case "sietchesRemovalPreview":
+      return ["sietches", "removal-preview", validateMapName(payload.map), String(validateInteger(payload.count, 1, 64))];
     case "sietchesSetDisplay":
       return ["sietches", "set-display", validatePartitionId(payload.partitionId), validateDisplayName(payload.displayName)];
     case "sietchesSetPassword":
@@ -352,15 +355,15 @@ export function buildDuneArgs(operation, payload = {}) {
     case "sietchesValidate":
       return ["sietches", "validate"];
     case "sietchesReconcile":
-      return ["sietches", "reconcile", validateMapName(payload.map)];
+      return ["sietches", "reconcile", validateMapName(payload.map), ...abandonPlayerThingsArgs(payload.abandonPlayerThings)];
     case "deepdesertAction":
       if (payload.instances !== undefined) {
         const instances = validateInteger(payload.instances, 1, 3);
         const thirdRole = String(payload.thirdRole || "pve").toLowerCase();
         if (!["pve", "pvp"].includes(thirdRole)) throw new Error("Third Deep Desert role must be pve or pvp");
-        return ["deepdesert", "layout", "set", String(instances), "--third-role", thirdRole, "--yes", "--force"];
+        return ["deepdesert", "layout", "set", String(instances), "--third-role", thirdRole, "--yes", "--force", ...abandonPlayerThingsArgs(payload.abandonPlayerThings)];
       }
-      return ["deepdesert", "dual", validateDeepDesertAction(payload.action), "--yes", ...(payload.action === "disable" ? ["--force"] : [])];
+      return ["deepdesert", "dual", validateDeepDesertAction(payload.action), "--yes", ...(payload.action === "disable" ? ["--force"] : []), ...abandonPlayerThingsArgs(payload.abandonPlayerThings)];
     case "userSettingsEngineValues":
       return ["usersettings", "engine-values"];
     case "userSettingsMapEngineValues":

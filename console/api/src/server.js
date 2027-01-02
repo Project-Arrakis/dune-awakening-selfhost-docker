@@ -87,7 +87,7 @@ import { resolvePlayerScope } from "./playerScope.js";
 import { evaluate, isExplicitlyDenied, loadPolicies, getAllPolicies, getPolicyNotices, policyRevision, setPolicies, resolveAllowedActions, allKnownActions, resolveSessionTier, normalizeTier } from "./policy.js";
 import { classifyPlayerTierRequest, PLAYER_TIER_ACTIONS } from "./playerTierGate.js";
 import { AppearanceError, appearanceCacheMs, createAppearanceGate, createBaseAppearanceReader, isDatabaseUnavailable, isStatementTimeout, parseEntityId, playerAppearance, vehicleAppearance } from "./appearance.js";
-import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, ownedAccountHashFrom, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
+import { playerMayCall, playerOwnedAssetsBody, ownedMapBody, ownedAccountHashFrom, ownedMapAccessFrom, effectiveAccess, effectiveSortColumn, ownedViewForSession, statusBodyForSession } from "./playerOwnedScope.js";
 import { createPlatformLookupRoute } from "./playerPlatformLookup.js";
 import { discordAdapterEnabled, discordWritesEnabled } from "./integrations/discord/adapter.js";
 // [Layer 3 integration audit fix, LOW, issue #1043] The 5 header constants
@@ -139,6 +139,7 @@ import { parseEffectivePermissionLimit } from "./services/permissionSettings.js"
 import { createSharedDeleteBackup, flushBaseRefillQueues } from "./services/baseRefillFlush.js";
 import { verifyBaseBackupState } from "./services/baseBackupSafety.js";
 import { createSingleFlight } from "./services/singleFlight.js";
+import { sampleMapCopyRemovalPreview, sharedMapCopyRemovalPreview } from "./services/mapCopyRemoval.js";
 import { createReadCommandCache } from "./services/readCommandCache.js";
 import { createStatusReads } from "./services/statusReads.js";
 import { banPlayer, bannedFlsIds, createPlayerBanEnforcer, playerBanFor, unbanPlayer } from "./services/playerBans.js";
@@ -2472,9 +2473,13 @@ async function handleApi(req, res, path) {
   if (path === "/api/map/spice") return dbJson(res, () => liveMapSpice(db, config, url.searchParams.get("map") || "", { partitionId: url.searchParams.get("partitionId") || "" }));
   if (path === "/api/map/poi") return dbJson(res, () => liveMapPoi(db, url.searchParams.get("map") || "", { repoRoot: config.repoRoot }));
   if (path === "/api/map/owned") {
+    // One URL for every player, told apart by a header: nothing may store the answer.
+    const headers = { "cache-control": "private, no-store" };
     const asked = ownedAccountHashFrom(req.headers, url.searchParams);
-    if (asked.error) return json(res, 400, { error: asked.error });
-    return dbJson(res, () => ownedMapBody({ duneDb, db, accountHash: asked.hash }));
+    if (asked.error) return json(res, 400, { error: asked.error }, headers);
+    const scope = ownedMapAccessFrom(url.searchParams);
+    if (scope.error) return json(res, 400, { error: scope.error }, headers);
+    return dbJson(res, () => ownedMapBody({ duneDb, db, accountHash: asked.hash, access: scope.access }), headers);
   }
   if (path === "/api/map/overlays") return dbJson(res, () => duneDb.liveMapMarkers(db, url.searchParams.get("map") || ""));
   if (path === "/api/maps/mode" && req.method === "POST") return confirmedTask(req, res, "maps", "mapsSetMode", {}, "SET MAP MODE");
@@ -2508,6 +2513,7 @@ async function handleApi(req, res, path) {
   if (path === "/api/maps/memory") return commandJson(res, "memoryStatus");
   if (path.match(/^\/api\/maps\/spicefields\/[^/]+$/) && req.method === "PATCH") return mapsSpicefieldUpdateRoute(req, res, path);
   if (path === "/api/maps/spicefields") return dbJson(res, () => duneDb.listSpicefieldTypes(db));
+  if (path === "/api/maps/removal-preview") return mapCopyRemovalPreviewRoute(res, url);
   if (path === "/api/maps/combat-state") return mapCombatStateRoute(res, url);
   if (path === "/api/maps/choam-terminals/capture" && req.method === "GET") return mapsChoamTerminalCaptureRoute(res, url.searchParams.get("tradeCenterKey") || "", url.searchParams.get("playerId") || "", url.searchParams);
   if (path === "/api/maps/choam-terminals/position" && req.method === "POST") return mapsChoamTerminalPositionSaveRoute(req, res);
@@ -6258,6 +6264,16 @@ async function mapCombatStateRoute(res, url) {
     }));
     return resolveMapCombatState(config, map, partitionRows);
   });
+}
+
+// What players have in the copies that a lower number would remove. Not cached:
+// the page asks right before it saves.
+async function mapCopyRemovalPreviewRoute(res, url) {
+  const question = { map: url.searchParams.get("map") || "", count: Number(url.searchParams.get("count")) };
+  if (config.mockMode) return json(res, 200, sampleMapCopyRemovalPreview(question));
+  const { status, body } = await sharedMapCopyRemovalPreview(
+    async (operation, payload) => runDune(config, buildDuneArgs(operation, payload)), question);
+  return json(res, status, body);
 }
 
 async function mapSettingsRoute(req, res) {

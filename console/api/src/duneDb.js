@@ -440,21 +440,23 @@ export async function listSpicefieldTypes(db) {
     return unsupported("spicefields", ["dune.resourcefield_state"]);
   }
   const columns = await columnsFor(db, "resourcefield_state");
-  const spiceFilter = columns.has("field_kind_id") ? "field_kind_id = 1" : "value_remaining <> 60000";
+  const spiceFilter = columns.has("field_kind_id") ? "rfs.field_kind_id = 1" : "rfs.value_remaining <> 60000";
+  const hasPartitions = await tableExists(db, "world_partition");
   const result = await db.query(`
-    select field_id::text as field_id,
-           map as map_name,
-           dimension_index,
-           spawn_time,
-           value_remaining,
+    select rfs.field_id::text as field_id,
+           rfs.map as map_name,
+           rfs.dimension_index,
+           rfs.spawn_time,
+           rfs.value_remaining,
            case
-             when value_remaining > 150000 then 'Large'
-             when value_remaining > 5000 then 'Medium'
+             when rfs.value_remaining > 150000 then 'Large'
+             when rfs.value_remaining > 5000 then 'Medium'
              else 'Small'
            end as field_type
-      from dune.resourcefield_state
-     where ${spiceFilter}
-     order by map, dimension_index, field_id`);
+      from dune.resourcefield_state rfs
+      ${hasPartitions ? RESOURCE_FIELD_PARTITION_JOIN : ""}
+     where ${spiceFilter} ${hasPartitions ? RESOURCE_FIELD_OF_EXISTING_COPY : ""}
+     order by rfs.map, rfs.dimension_index, field_id`);
   return {
     capabilities: { spicefields: true, spicefieldTuning: false },
     mode: "resourcefields",
@@ -5006,14 +5008,25 @@ export async function mapCombatPartitionRows(db, map) {
 // namespaces -- same mismatch documented at partitionRestartTargets below --
 // so the join has to translate the friendly map name into world_partition's
 // internal instance-name convention rather than comparing them directly.
-const RESOURCE_FIELD_PARTITION_JOIN = `
-    left join dune.world_partition wp
-      on lower(wp.map) = case lower(rfs.map)
+const RESOURCE_FIELD_PARTITION_MAP = `case lower(rfs.map)
            when 'deepdesert' then 'deepdesert_1'
            when 'haggabasin' then 'survival_1'
            else lower(rfs.map)
-         end
+         end`;
+const RESOURCE_FIELD_PARTITION_JOIN = `
+    left join dune.world_partition wp
+      on lower(wp.map) = ${RESOURCE_FIELD_PARTITION_MAP}
       and wp.dimension_index = rfs.dimension_index`;
+
+// A deleted copy of a map (a second Deep Desert, a sietch) leaves its fields
+// behind under a dimension_index that no partition has any more. They are not
+// active and there is no copy to show them on, so they are left out. A map
+// without any partition row is something else: its rows can be missing for a
+// moment (confirmed live), and then every field stays, with partition_id null.
+const RESOURCE_FIELD_OF_EXISTING_COPY = `
+      and (wp.partition_id is not null or not exists (
+        select 1 from dune.world_partition known
+        where lower(known.map) = ${RESOURCE_FIELD_PARTITION_MAP}))`;
 
 // Currently-active spice fields of any size for the live map's "Active
 // Spice Blows" layer. resourcefield_state.field_kind_id is gone on updated
@@ -5029,9 +5042,9 @@ const RESOURCE_FIELD_PARTITION_JOIN = `
 // so a field mid-harvest still classifies as its spawned tier until it
 // drops below that tier's own floor (a known, accepted imprecision, same
 // class of edge case the original Large-only threshold already had). Left
-// join, not inner, since a dimension can still lack a world_partition row
+// join, not inner, since a map can still lack its world_partition rows
 // (confirmed live) -- partition_id stays null rather than a sentinel in
-// that case.
+// that case. See RESOURCE_FIELD_OF_EXISTING_COPY for a deleted copy.
 export async function liveMapSpiceFieldRows(db, map = "") {
   if (!(await tableExists(db, "resourcefield_state")) || !(await tableExists(db, "world_partition"))) {
     return unsupportedMap("spiceActive", ["dune.resourcefield_state", "dune.world_partition"]);
@@ -5052,7 +5065,7 @@ export async function liveMapSpiceFieldRows(db, map = "") {
            end as size
     from dune.resourcefield_state rfs
     ${RESOURCE_FIELD_PARTITION_JOIN}
-    where ${spiceFilter} ${where}
+    where ${spiceFilter} ${where} ${RESOURCE_FIELD_OF_EXISTING_COPY}
     order by rfs.field_id`, values);
   return {
     capabilities: { spiceActive: true },
@@ -5078,7 +5091,7 @@ export async function liveMapFlourSandFieldRows(db, map = "") {
            rfs.value_remaining
     from dune.resourcefield_state rfs
     ${RESOURCE_FIELD_PARTITION_JOIN}
-    where ${flourFilter} ${where}
+    where ${flourFilter} ${where} ${RESOURCE_FIELD_OF_EXISTING_COPY}
     order by rfs.field_id`, values);
   return {
     capabilities: { flourSand: true },
@@ -19878,6 +19891,62 @@ export async function pawnForAccountHash(db, accountHash) {
     }
   }
   return null;
+}
+
+// permission_actor_rank.rank (docs/console/base-permissions.md) as the public map names it.
+const MAP_ACCESS_BY_RANK = { 1: "owner", 2: "co-owner", 3: "shared" };
+const MAP_BASES_LIMIT = 200;
+
+// listMapBases: the bases ONE character owns (rank 1), co-owns (rank 2) or is an associate of
+// (rank 3, "shared"), for GET /api/map/owned?access=all (#1881). The player's own bases come first,
+// so the limit cuts shared ones first; `truncated` says that it cut.
+// The base's own access level (docs/console/base-child-permissions.md: 1 Owner, 2 Co-Owner,
+// 3 Associate, 4 Guild, 5 Public) can only take a base away: a co-owner needs 2 to 5, an associate
+// 3 to 5. An unknown level, or no level column, leaves the owner only.
+// A level never gives access: a base open to the guild or to everybody is not listed for somebody
+// without a rank, because what a stored 4 or 5 on a base means in the game was never confirmed.
+// People are matched by player_controller_id only, the id the roster holds. No row names anybody.
+export async function listMapBases(db, pawnId) {
+  const required = ["buildings", "building_instances", "actor_fgl_entities", "actors", "permission_actor", "permission_actor_rank", "player_state"];
+  const [present, permissionColumns] = await Promise.all([
+    Promise.all(required.map((table) => tableExists(db, table))),
+    columnsFor(db, "permission_actor")
+  ]);
+  if (present.includes(false)) return { rows: [], truncated: false };
+  const player = await resolvePlayerTarget(db, pawnId);
+  if (!(player.controllerId > 0)) return { rows: [], truncated: false };
+
+  const levelAllows = permissionColumns.has("access_level") ? " or pa.access_level between par.rank and 5" : "";
+  const result = await db.query(`
+    select base.id::text as base_id,
+           ${BASE_NAME_SQL} as name,
+           coalesce(a.map, '') as map,
+           a.partition_id,
+           ((a.transform).location).x as x,
+           ((a.transform).location).y as y,
+           ((a.transform).location).z as z,
+           par.rank::int as rank
+    from dune.permission_actor_rank par
+    join dune.actors a on a.id = par.permission_actor_id
+    join dune.permission_actor pa on pa.actor_id = a.id
+    -- One claimed base can be several buildings rows; the oldest id names it, as in listBases.
+    join lateral (
+      select min(b.id) as id
+      from dune.actor_fgl_entities afe
+      join dune.building_instances bi on bi.owner_entity_id = afe.entity_id
+      join dune.buildings b on b.id = bi.building_id
+      where afe.actor_id = a.id
+    ) base on base.id is not null
+    where par.player_id = $1
+      and par.rank in (1, 2, 3)
+      and (par.rank = 1${levelAllows})
+      and a.transform is not null
+    order by par.rank, base.id
+    limit ${MAP_BASES_LIMIT + 1}`, [player.controllerId]);
+  return {
+    rows: result.rows.slice(0, MAP_BASES_LIMIT).map(({ rank, ...row }) => ({ ...row, access: MAP_ACCESS_BY_RANK[rank] })),
+    truncated: result.rows.length > MAP_BASES_LIMIT
+  };
 }
 
 // characterForPlatformId: how many active characters belong to the account with this platform id,

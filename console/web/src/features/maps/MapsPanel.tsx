@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { PageTabBar, usePageTabs, type PageTab } from "../../components/common/PageTabs";
 import { mapsApi, type ChoamTransform, type ChoamCaptureBaseline, type ActiveSpicefieldRow, type ChoamCapturedPlacement, type ChoamTerminalOverview, type ChoamTradeCenter, type ChoamSietch, type LiveMapMemoryRow, type MapCombatStateResult, type MapRuntimeSettings, type MemoryBalancerState, type MemorySwapState, type PartitionCombatStateRow, type UserSettingField, type UserSettingsSchema } from "../../api/maps";
 import { CombatSettingsNotice } from "./CombatSettingsNotice";
+import { RemoveCopyDialog, removalBackupNote, removalTaskMessage, type RemoveCopyAnswer, type RemoveCopyQuestion, type RemoveCopyRequest } from "./RemoveCopyDialog";
 import { playersApi } from "../../api/players";
 import { runGatedRestart, type RestartGate, type RestartGateChoice } from "../server/restartQueueGuard";
 import { serverApi, type RestartHistoryResponse, type RestartHistoryRow, type RestartQueueTarget } from "../../api/server";
@@ -152,10 +153,19 @@ function formatResultMessage(value: unknown) {
   return formatUiSentence(value, false);
 }
 
-function HomeTaskResultCard({ result }: { result: HomeTaskResult }) {
+// Why nothing was removed, and what to do, has to stay readable.
+function resultStays(result: HomeTaskResult) {
+  return result.status === "failed" && Boolean(result.message);
+}
+
+function HomeTaskResultCard({ result, onDismiss }: { result: HomeTaskResult; onDismiss?: () => void }) {
   const pending = result.status === "running";
+  const stays = Boolean(onDismiss) && resultStays(result);
+  const cardRef = useRef<HTMLDivElement>(null);
+  // The card is at the top of the page, the button that started the change is not.
+  useEffect(() => { if (stays) cardRef.current?.scrollIntoView?.({ block: "center" }); }, [stays]);
   const resultClass = result.status === "succeeded" || result.status === "stopped" ? "ok" : result.status === "failed" ? "fail" : "running";
-  return <div className={`result-panel home-task-result result-${resultClass}${result.fading ? " map-result-fading" : ""}`} aria-live="polite">
+  return <div ref={cardRef} className={`result-panel home-task-result result-${resultClass}${stays ? " result-persistent" : ""}${result.fading ? " map-result-fading" : ""}`} aria-live="polite">
     <strong className={pending ? "loading-dots" : ""}>{formatResultTitle(result.title, pending)}</strong>
     {result.message && <p>{formatResultMessage(result.message)}</p>}
     {result.details && <TechnicalDetails title="Technical details" text={result.details} />}
@@ -165,6 +175,7 @@ function HomeTaskResultCard({ result }: { result: HomeTaskResult }) {
         {formatResultMessage(warning)}
       </p>)}
     </div>}
+    {stays && <button type="button" onClick={onDismiss}>Dismiss</button>}
   </div>;
 }
 
@@ -904,6 +915,13 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
   const [mapsLoaded, setMapsLoaded] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [mapsResult, setMapsResult] = useState<HomeTaskResult | null>(() => loadPersistedMapsResult());
+  const [removalRequest, setRemovalRequest] = useState<RemoveCopyRequest | null>(null);
+  const closeRemoval = useCallback((answer: RemoveCopyAnswer | null) => {
+    removalRequest?.resolve(answer);
+    setRemovalRequest(null);
+  }, [removalRequest]);
+  const askRemoval = (question: RemoveCopyQuestion) =>
+    new Promise<RemoveCopyAnswer | null>((resolve) => setRemovalRequest({ ...question, resolve }));
   const [mapsResultScope, setMapsResultScope] = useState<MapsResultScope>(() => loadPersistedMapsResultScope());
   const [mapsResultTarget, setMapsResultTarget] = useState(() => loadPersistedMapsTask()?.resultTarget || "");
   const [mapsTaskQueueStates, setMapsTaskQueueStates] = useState<Record<string, MapsTaskQueueState>>({});
@@ -1016,6 +1034,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       const nextProgress: HomeTaskResult = {
         status: "running",
         title: runningTitle,
+        message: removalTaskMessage(details, false),
         details: details || task.progressMessage || task.currentStep
       };
       setMapsResultScope(resultScope);
@@ -1025,10 +1044,10 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     });
     const next: HomeTaskResult = final.status === "succeeded"
       ? { status: "succeeded", title: successTitle, message: restartAccepted ? options.restartAcceptedMessage : undefined, details: restartAccepted ? undefined : taskTechnicalDetails(final), warnings: final.warnings }
-      : { status: "failed", title: "Map Change Failed", details: taskTechnicalDetails(final) || final.errorMessage || final.progressMessage };
+      : { status: "failed", title: "Map Change Failed", message: removalTaskMessage(taskTechnicalDetails(final), true), details: taskTechnicalDetails(final) || final.errorMessage || final.progressMessage };
     mapsDisplayedTerminalTaskRef.current.add(final.id);
     if (next.status === "succeeded") applyOptimisticMemoryUpdates(options.memoryUpdates);
-    const result = mapStartupResult(next, runningTitle, options.startupTargets);
+    const result = withBackupNote(mapStartupResult(next, runningTitle, options.startupTargets), removalBackupNote(taskTechnicalDetails(final)));
     setMapsResultScope(resultScope);
     setMapsResultTarget(resultTarget);
     setMapsResult(result);
@@ -1058,6 +1077,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     setMapsResultScope(resultScope);
     setMapsResultTarget(resultTarget);
     const collectedWarnings: string[] = [];
+    let backupNote: string | undefined;
     let final: Task | null = null;
     for (const [index, action] of actions.entries()) {
       const progress: HomeTaskResult = {
@@ -1083,20 +1103,21 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       persistMapsTask({ ...context, taskId: response.task.id, result: progress });
       final = await waitForTaskWithUpdates(response.task, (task) => {
         const details = taskTechnicalDetails(task) || task.progressMessage || task.currentStep;
-        const nextProgress = { ...progress, details };
+        const nextProgress = { ...progress, message: removalTaskMessage(details, false) || progress.message, details };
         setMapsResult(nextProgress);
         persistMapsTask({ ...context, taskId: task.id, result: nextProgress });
       });
       if (final.status === "succeeded" && response.invalidatesInstanceNamesOnSuccess) invalidateInstanceNames();
       if (final.warnings?.length) collectedWarnings.push(...final.warnings);
+      backupNote ||= removalBackupNote(taskTechnicalDetails(final));
       if (final.status !== "succeeded") break;
     }
     const succeeded = final?.status === "succeeded";
     const next: HomeTaskResult = final?.status === "succeeded"
       ? { status: "succeeded", title: successTitle, message: options.saveAcceptedMessage, details: options.saveAcceptedMessage ? undefined : taskTechnicalDetails(final), warnings: collectedWarnings }
-      : { status: "failed", title: "Map Change Failed", details: final ? taskTechnicalDetails(final) || final.errorMessage || final.progressMessage : "No task result." };
+      : { status: "failed", title: "Map Change Failed", message: final ? removalTaskMessage(taskTechnicalDetails(final), true) : undefined, details: final ? taskTechnicalDetails(final) || final.errorMessage || final.progressMessage : "No task result." };
     if (final?.id) mapsDisplayedTerminalTaskRef.current.add(final.id);
-    const result = mapStartupResult(next, runningTitle, options.startupTargets);
+    const result = withBackupNote(mapStartupResult(next, runningTitle, options.startupTargets), backupNote);
     setMapsResult(result);
     persistMapsTask(result.startupTargets?.length ? { ...context, result } : null);
     if (succeeded) applyOptimisticMemoryUpdates(options.memoryUpdates);
@@ -1677,6 +1698,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
   }, []);
   useEffect(() => {
     if (!mapsResult || (mapsResult.status === "running" && !mapsResult.fading)) return;
+    if (resultStays(mapsResult)) return;
     const clearDelayMs = mapsResult.fading ? 450 : mapsResultScope === "modifiers" && mapsResult.status === "succeeded" ? 5000 : 10400;
     const id = window.setTimeout(() => {
       setMapsResult(null);
@@ -2422,11 +2444,25 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         })
       });
     }
-    if (activeChanged) actions.push(...survivalSietchActions({ includeActive: true, includePartitions: false }));
+    let removal: RemoveCopyAnswer | null = null;
+    if (activeSietchesDecreased) {
+      removal = await askRemoval({
+        title: "Remove Sietches?",
+        message: `A database backup is made first. Then Hagga Basin goes from ${currentActiveCount} Sietches to ${requestedActiveSietches}: the others are stopped and removed. The Director and the primary Sietch restart to update the in-game server list, which briefly disconnects the players in the primary Sietch.`,
+        emptyRule: "The Sietches that are removed have to be empty. A player who left counts for some minutes more.",
+        confirmLabel: "Remove and Save",
+        map: rowName,
+        count: requestedActiveSietches,
+        copyName: (copy) => survivalSietchRows.find((sietch) => String(sietch.dimension) === String(copy))?.displayName || `Sietch ${copy + 1}`
+      });
+      if (!removal) return;
+      // First, so that a removal that is refused leaves the other changes undone too.
+      actions.unshift(...survivalSietchActions({ includeActive: true, includePartitions: false, removal }));
+    } else if (activeChanged) {
+      actions.push(...survivalSietchActions({ includeActive: true, includePartitions: false }));
+    }
     if (rowName === "Survival_1" && primarySurvivalSietch) actions.push(...survivalSietchActions({ includeActive: false, includePartitions: true, partitionId: primarySurvivalSietch.partitionId }));
-    const confirmed = await confirmAction(activeSietchesDecreased
-      ? "Reduce the active Sietches? Extra Sietches will be stopped and removed. The Director and primary Sietch will restart to update the in-game server list, briefly disconnecting primary Sietch players."
-      : polarCombatChanges.length
+    const confirmed = removal !== null || await confirmAction(polarCombatChanges.length
         ? "Apply Polar Sink combat modes? The Console will refresh the Director and restart affected running worlds. Players in those worlds and the primary Hagga Basin Sietch may briefly disconnect."
         : addingPolarWorlds
           ? "Add more Polar Sink worlds? The Console will refresh the server automatically. Players in the primary Hagga Basin Sietch may briefly disconnect."
@@ -2573,7 +2609,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       }
     );
   }
-  function survivalSietchActions({ includeActive, includePartitions, partitionId }: { includeActive: boolean; includePartitions: boolean; partitionId?: string }) {
+  function survivalSietchActions({ includeActive, includePartitions, partitionId, removal }: { includeActive: boolean; includePartitions: boolean; partitionId?: string; removal?: RemoveCopyAnswer }) {
     const actions: MapsTaskAction[] = [];
     let activeAction: MapsTaskAction | null = null;
     if (includeActive && activeSietches && activeSietchesDirty) {
@@ -2589,7 +2625,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         label: requestedActive < currentActive
           ? `Despawning extra sietch${currentActive - requestedActive === 1 ? "" : "es"} and setting active sietches to ${requestedActive}`
           : `Activating ${requestedActive} sietch${requestedActive === 1 ? "" : "es"}`,
-        run: () => updateSietches({ action: "set-active", map: "Survival_1", count: requestedActive, confirmation: "UPDATE SIETCHES" })
+        run: () => updateSietches({ action: "set-active", map: "Survival_1", count: requestedActive, confirmation: "UPDATE SIETCHES", ...removal })
       };
     }
     if (includePartitions) {
@@ -2715,20 +2751,30 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     if (![1, 2, 3].includes(instances) || (instances === deepDesertInstanceCount && !thirdRoleChanged)) return;
     const reducing = instances < deepDesertInstanceCount;
     const layoutName = instances === 1 ? "Single" : instances === 2 ? "Dual" : "Triple";
-    if (!(await confirmAction(`Apply the ${layoutName} Deep Desert layout?`, {
+    let removal: RemoveCopyAnswer | null = {};
+    if (reducing) {
+      removal = await askRemoval({
+        title: "Remove Deep Desert Instances?",
+        message: `A database backup is made first. Then the Deep Desert goes from ${deepDesertInstanceCount} Instances to ${instances}: the others are stopped and removed. Overland restarts to load the updated Kanly layout. Unchanged Instances stay online.`,
+        emptyRule: "All Deep Desert Instances have to be empty, also those that stay.",
+        confirmLabel: "Remove and Apply Layout",
+        map: "DeepDesert_1",
+        count: instances,
+        copyName: (copy) => `Instance ${copy + 1}`
+      });
+      if (!removal) return;
+    } else if (!(await confirmAction(`Apply the ${layoutName} Deep Desert layout?`, {
       title: "Deep Desert Layout",
       confirmLabel: "Apply Layout",
-      danger: reducing,
+      danger: false,
       details: [
         { label: "Instances", value: `${deepDesertInstanceCount} → ${instances}` },
         ...(instances === 3 ? [{ label: "Third Instance", value: deepDesertThirdRoleDraft === "pvp" ? "PvP" : "PvE" }] : []),
-        { label: "Impact", value: "Overland will restart to load the updated Kanly layout. Only newly added, removed, or role-changed Deep Desert instances will be affected; unchanged instances stay online." },
-        ...(reducing ? [{ label: "Safety", value: "A database safety backup will be created first." }] : []),
-        ...(reducing ? [{ label: "Impact", value: "Removed instances must be empty and will be stopped before removal.", tone: "danger" as const }] : [])
+        { label: "Impact", value: "Overland will restart to load the updated Kanly layout. Only newly added or role-changed Deep Desert instances will be affected; unchanged instances stay online." }
       ]
     }))) return;
     await runTaskAndRefresh(
-      () => mapsApi.updateDeepdesert({ instances, thirdRole: deepDesertThirdRoleDraft, confirmation: "UPDATE DEEP DESERT" }),
+      () => mapsApi.updateDeepdesert({ instances, thirdRole: deepDesertThirdRoleDraft, confirmation: "UPDATE DEEP DESERT", ...removal }),
       `Applying ${layoutName} Deep Desert Layout`,
       `${layoutName} Deep Desert Layout Applied`,
       { startupTargets: serverPartitionRows.some((row) => row.map === "Overmap" && mapCanForceDespawn(row))
@@ -3156,11 +3202,12 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       </div>}
     </div>
     </div></MapsSettingsDialog>}
+    <RemoveCopyDialog request={removalRequest} onClose={closeRemoval} />
     {showMapsTab("overview") && <>
     {mapsResult && mapsResultScope === "maps" && (
       (!isDeepDesertLayoutResult(mapsResult) && !isForceDespawnResult(mapsResult) && !isForceSpawnResult(mapsResult) && !isMapSettingsResult(mapsResult) && !isSietchRestartResult(mapsResult)) ||
       (mapsResult.status === "running" && !mapsResultInEditor)
-    ) ? <div className="maps-result-slot"><HomeTaskResultCard result={mapsResult} /></div> : null}
+    ) ? <div className="maps-result-slot"><HomeTaskResultCard result={mapsResult} onDismiss={() => setMapsResult(null)} /></div> : null}
     <section className="action-section maps-overview-section">
       <MapModeGuide />
       <MapsOverviewToolbar filter={mapModeFilter} counts={mapModeCounts} query={mapQuery} allOpen={allMapGroupsOpen} filterActive={mapFilterActive} runningOnly={runningOnly} runningCount={runningMapCount} onRunningOnly={setRunningOnly} refreshing={loading} onRefresh={() => run(loadMaps)} onOpenMemory={() => setMemoryDialogOpen(true)} onFilter={setMapModeFilter} onQuery={setMapQuery} onToggleAll={toggleAllMapGroups} />
@@ -3473,7 +3520,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         <span className="muted">{deferredRestartPending.label || "Settings"} saved — apply at the next battlegroup restart.</span>
         <button className="secondary" onClick={() => run(restartBattlegroupForDeferredSettings)}>Restart Battlegroup</button>
       </div>}
-      {mapsResult && mapsResultScope === "modifiers" ? <div className="maps-result-slot"><HomeTaskResultCard result={mapsResult} /></div> : null}
+      {mapsResult && mapsResultScope === "modifiers" ? <div className="maps-result-slot"><HomeTaskResultCard result={mapsResult} onDismiss={() => setMapsResult(null)} /></div> : null}
     </div>}
     <div className={`playerAdmin_toggle maps-modifiers-toggle ${modifiersOpen && modifiersAvailable ? "open" : ""}`}>
       <button className="playerAdmin_toggleHeader" disabled={!modifiersAvailable} title={modifiersAvailable ? undefined : "Modifier settings are loading independently of live map status."} aria-label={modifiersOpen && modifiersAvailable ? "Collapse Interactive Modifiers" : "Expand Interactive Modifiers"} onClick={toggleModifiers}>{modifiersOpen && modifiersAvailable ? <ChevronUp size={18} /> : <ChevronDown size={18} />}<span>Interactive Modifiers</span></button>
@@ -5103,6 +5150,11 @@ function formatMemoryValue(value: string) {
 function mapStartupResult(result: HomeTaskResult, runningTitle: string, targets?: MapStartupTarget[]): HomeTaskResult {
   if (result.status !== "succeeded" || !targets?.length) return result;
   return { status: "running", title: runningTitle, message: "Waiting for map startup.", warnings: result.warnings, startupTargets: targets };
+}
+
+function withBackupNote(result: HomeTaskResult, note?: string): HomeTaskResult {
+  if (!note || result.status === "failed") return result;
+  return { ...result, message: [note, result.message].filter(Boolean).join(" ") };
 }
 
 function mapStartupPartition(rows: Record<string, unknown>[], target: MapStartupTarget) {

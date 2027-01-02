@@ -1195,7 +1195,7 @@ The existing `maps`, `services`, `readiness`, and `autoscaler` command result ob
 
 | Method | Route | Description | Parameters |
 |--------|-------|-------------|------------|
-| GET | `/api/maps/spicefields` | List spicefields | None |
+| GET | `/api/maps/spicefields` | List spicefields. Active fields of a deleted map copy are left out | None |
 | PATCH | `/api/maps/spicefields/{typeId}` | Update spicefield config | `typeId` (path, positive integer); at least one of `max_globally_active?`, `max_globally_primed?` (integers 0-10000), `is_spawning_active?` (boolean), `global_spawn_weight?` (number 0-100000) |
 | GET | `/api/maps/choam-terminals` | Get CHOAM terminal overview | None |
 | POST | `/api/maps/choam-terminals` | Install CHOAM terminals in every active partition of the trade post's map, or only in `dimensionIndex` | `tradeCenterKey`, `dimensionIndex?` |
@@ -1240,6 +1240,7 @@ terminal. Without it the save only changes what the next install writes, and the
 | Method | Route | Description | Parameters |
 |--------|-------|-------------|------------|
 | GET | `/api/maps/combat-state` | Get combat state by partition | `map` (query param) |
+| GET | `/api/maps/removal-preview` | What players have in the copies of a map that a lower number would remove. Changes nothing. Returns `{ map, online, copies: [{ copy, read, count, things: [{ kind, count }] }], confirm }`; `online` is the number of players where nobody may be for this (all Deep Desert instances, or the sietches that would go; `null`: could not be read), copies count from 0, `read: false` means that not everything could be read, and `confirm` is the value for `abandonPlayerThings` (empty: nothing to confirm). `404`: the server scripts are older and do not know this yet. `502`: the copies could not be read | `map`, `count` (1-64, how many copies stay) |
 | GET | `/api/maps/user-settings/schema` | Get user settings schema | None |
 | GET | `/api/maps/user-settings/restart-pending` | Check if a Landsraad-field restart is pending | None |
 | GET | `/api/maps/user-settings/deferred-pending` | Check if a "Restart later" deferred save is pending (any UserEngine/UserGame save) | None |
@@ -1263,9 +1264,9 @@ terminal. Without it the save only changes what the next install writes, and the
 |--------|-------|-------------|------------|
 | GET | `/api/sietches` | List sietches | None |
 | GET | `/api/sietches/dimensions` | Get sietch dimensions | `map?` (default `Survival_1`), `ids?` (`1` returns ids only) |
-| POST | `/api/sietches/update` | Update sietch config | `action` plus its fields. `set-max`, `set-active`: `map`, `count` (1-64); `set-max` also accepts `combatModes?` (`[{ world, mode }]`, `mode` `pve`\|`pvp`, `PolarCap_1` only, at most one entry per `world` 1..`count`, so at most `count` entries). `set-display`: `partitionId`, `displayName`. `set-password`: `partitionId`, `password?`. `set-settings`: `partitionId`, `displayName`, `password?`. `restart`: `partitionId`. `reconcile`: `map`. `sync`, `validate`: nothing. `confirmation`: `UPDATE SIETCHES` for `set-active`, `set-display`, `set-password`, `set-settings` and `reconcile`, and for `set-max` when `map` is `PolarCap_1`; `RESTART SIETCH` for `restart`; none otherwise |
+| POST | `/api/sietches/update` | Update sietch config | `action` plus its fields. `set-max`, `set-active`: `map`, `count` (1-64); `set-max` also accepts `combatModes?` (`[{ world, mode }]`, `mode` `pve`\|`pvp`, `PolarCap_1` only, at most one entry per `world` 1..`count`, so at most `count` entries). `set-max`, `set-active` and `reconcile` also accept `abandonPlayerThings?` (the `confirm` value of `/api/maps/removal-preview`, needed when players have something in a copy that would be removed). `set-display`: `partitionId`, `displayName`. `set-password`: `partitionId`, `password?`. `set-settings`: `partitionId`, `displayName`, `password?`. `restart`: `partitionId`. `reconcile`: `map`. `sync`, `validate`: nothing. `confirmation`: `UPDATE SIETCHES` for `set-active`, `set-display`, `set-password`, `set-settings` and `reconcile`, and for `set-max` when `map` is `PolarCap_1`; `RESTART SIETCH` for `restart`; none otherwise |
 | GET | `/api/deepdesert` | Get Deep Desert status | None |
-| POST | `/api/deepdesert/update` | Update Deep Desert | `action` (`enable`\|`disable`\|`bootstrap`\|`repair`; required unless `instances` is sent), `instances?` (integer 1-3; when sent `action` is ignored), `thirdRole?` (`pve`\|`pvp`, default `pve`; used with `instances`), `confirmation: "UPDATE DEEP DESERT"` |
+| POST | `/api/deepdesert/update` | Update Deep Desert | `action` (`enable`\|`disable`\|`bootstrap`\|`repair`; required unless `instances` is sent), `instances?` (integer 1-3; when sent `action` is ignored), `thirdRole?` (`pve`\|`pvp`, default `pve`; used with `instances`), `abandonPlayerThings?` (the `confirm` value of `/api/maps/removal-preview`, needed when players have something in an instance that would be removed), `confirmation: "UPDATE DEEP DESERT"` |
 
 ---
 
@@ -1308,8 +1309,8 @@ coordinate conversion.
 |--------|-------|-------------|------------|
 | GET | `/api/map/capabilities` | Get map feature capabilities | None |
 | GET | `/api/map/markers` | Get map markers & configuration (actors, merged with spice/POI rows; response also includes `coriolisSeed`, `coriolisNextCycleAt`, `coriolisSeedStaleSince`, and `coriolisLayout`) | `map?`, `partitionId?`, `static?` (`0` omits static archive/POI rows for lightweight live refreshes) |
-| GET | `/api/map/spice` | Get spice/flour-sand layers (static pool, active blows, flour sand) for a map/partition | `map?`, `partitionId?` (query params) |
-| GET | `/api/map/owned` | Positions of ONE account's own bases and vehicles (rank 1 only; name, map and x/y/z, nothing else), for the public map's Steam sign-in layer. The account is named in the `x-account-hash` request header (never the URL, so it stays out of access logs; a hash in the query is refused with 400), the SHA-256 of its SteamID64; an unknown hash and an unspawned character answer the same `{ found: false, points: [] }`. Own namespace, not `maps:read`; see [api-keys.md](api-keys.md) | `x-account-hash` (request header, 64 hex) |
+| GET | `/api/map/spice` | Get spice/flour-sand layers (static pool, active blows, flour sand) for a map/partition. Active rows carry `partition_id`; it is `null` only while the map has no partition row at all. Fields of a deleted map copy are left out | `map?`, `partitionId?` (query params) |
+| GET | `/api/map/owned` | Positions of ONE account's own bases and vehicles (rank 1 only; `kind`, `id`, name, map and x/y/z, nothing else), for the public map's Steam sign-in layer; with `access=all` also the bases it co-owns or is an associate of, see [Co-owned and shared bases](#co-owned-and-shared-bases). The account is named in the `x-account-hash` request header (never the URL, so it stays out of access logs; a hash in the query is refused with 400), the SHA-256 of its SteamID64; an unknown hash and an unspawned character answer the same `{ found: false, points: [] }`. Sent with `cache-control: private, no-store`. Own namespace, not `maps:read`; see [api-keys.md](api-keys.md) | `x-account-hash` (request header, 64 hex), `access?` (`owner`, the default, or `all`; anything else, an empty value or a repeated parameter is refused with 400) |
 | GET | `/api/map/poi` | Get registry-driven POI layers (ore, scrap, flora, poi, house_representative, trainer, fortress, hazard, enemy) for a map. A row the game's map tooltip data gives a yield to carries `yieldGroup` (by marker kind; on the Polar Sink, by exact place), and the response carries `poiYields`: `{ <group>: [{ id?, name, image? }] }` for the groups the rows use, from `runtime/data/map-poi-yields.json` (absent when that file is missing). `/api/map/markers` always carries `poiYields` (`{}` with `static=0`) | `map?` (query param) |
 | POST | `/api/map/teleport-player` | Teleport a player to coordinates in the player's current ready partition; this never starts a dynamic map or crosses partitions. A position outside the destination map's `teleportBounds` (else its rect) is refused with 400 | `playerId`, `x`, `y`, `z?` (default 5000), `yaw?` (default 0), `partitionId?` (omitted or 0 = player's current partition), `online?` (`true` = live teleport, otherwise offline path) |
 | GET | `/api/map/partitions` | List live-map partitions, including `alive` and `ready` runtime state for stopped dynamic maps | None |
@@ -1318,6 +1319,31 @@ coordinate conversion.
 | GET | `/api/map/storage` | Get storage locations | `map?` (query param) |
 | GET | `/api/map/services` | Get service locations | `map?` (query param) |
 | GET | `/api/map/overlays` | Live-map marker rows for a map (the raw rows, without the spice/POI merge that `/api/map/markers` adds) | `map?` (query param) |
+
+#### Co-owned and shared bases
+
+`GET /api/map/owned?access=all` lists more bases, and each point has two more fields, `access` and `partition_id`. Without
+it the answer has neither. It is opt-in because a map that does not read `access` would draw a shared base as the player's own.
+
+A base is listed by the player's own [rank](base-permissions.md#ranks) on it. The
+[access level](base-child-permissions.md#a-different-scale-from-the-roster) of the base itself can only take it away:
+
+| `access` | Rank | Listed at the base's own level |
+|---|---|---|
+| `owner` | 1 | every level. Vehicles are only ever listed with this one. |
+| `co-owner` | 2 | 2 (Co-Owner) to 5 (Public); not when narrowed to Owner (1) |
+| `shared` | 3 (associate) | 3 (Associate) to 5 (Public); not when narrowed to Co-Owner (2) or Owner (1) |
+
+With a level that is not one of these five, or without the level column, only the owner gets the base. Any other rank gives no access.
+
+**Guild and Public bases are not listed** for a player who has no rank on them. What those two levels mean on a whole base,
+and whether the game's own map shows such a base, is not confirmed.
+
+`partition_id` is the copy of the map the base or vehicle stands on, the same id as in `/api/map/partitions`, or `null`
+when it stands on none or the copy is not known.
+
+At most 200 bases (the player's own first, then co-owned, then shared) and 200 vehicles are sent. `truncated` is `true` when
+there were more; an answer with `found: false` does not have it. The answer does not say who owns a base or who else has access; `name` is the name its owner gave the base.
 
 ---
 

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { liveMapSpiceFieldRows, liveMapFlourSandFieldRows } from "../src/duneDb.js";
+import { addonOpsResourcesSummary, listSpicefieldTypes, liveMapSpiceFieldRows, liveMapFlourSandFieldRows } from "../src/duneDb.js";
+import { liveMapSpice } from "../src/services/liveMapSpice.js";
+import { playerPortalMapSnapshot } from "../src/services/publicDirectory.js";
 import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
 
 // Real column types/constraints pulled from dune2's live schema -- notably
@@ -149,5 +151,122 @@ test("real PostgreSQL: rows survive when world_partition has no matching row (co
     assert.equal(flourSand.rows.length, 1);
     assert.equal(flourSand.rows[0].field_id, "7777777777777777");
     assert.equal(flourSand.rows[0].partition_id, null);
+  });
+});
+
+// A copy of a map (a second Deep Desert, a sietch) that was deleted leaves its
+// fields behind: nothing in world_partition has their dimension_index any more.
+// The same field_id in two copies is on purpose, see the primary key above.
+const COPIES_SCHEMA = `${SCHEMA}
+  insert into dune.resourcefield_state (field_id, map, dimension_index, spawn_time, value_remaining) values
+    (101, 'DeepDesert', 0, 0, 2500000), (102, 'DeepDesert', 0, 0, 60000),
+    (101, 'DeepDesert', 1, 0, 2500000), (103, 'DeepDesert', 1, 0, 150000), (104, 'DeepDesert', 1, 0, 60000),
+    (105, 'DeepDesert', 2, 0, 5000), (106, 'DeepDesert', 2, 0, 60000),
+    (201, 'HaggaBasin', 0, 0, 5000), (202, 'HaggaBasin', 0, 0, 60000),
+    (203, 'HaggaBasin', 3, 0, 5000), (204, 'HaggaBasin', 3, 0, 60000);
+`;
+const HAGGA_ONLY = "(1, 'server-a', 'Survival_1', 0, false)";
+const ONE_DEEP_DESERT = `${HAGGA_ONLY}, (8, 'server-b', 'DeepDesert_1', 0, false)`;
+const TWO_DEEP_DESERTS = `${ONE_DEEP_DESERT}, (40, 'server-c', 'DeepDesert_1', 1, false)`;
+
+async function withCopies(t, name, partitions, run, change = "") {
+  await withIsolatedDatabase(t, {
+    namePrefix: `dune_copies_${name}`,
+    unavailableLabel: "the deleted-map-copy integration test",
+    createFailLabel: "the deleted-map-copy integration test"
+  }, async (pool) => {
+    await pool.query(COPIES_SCHEMA);
+    if (partitions) await pool.query(`insert into dune.world_partition (partition_id, server_id, map, dimension_index, blocked) values ${partitions}`);
+    if (change) await pool.query(change);
+    await run(pgTransactionalDb(pool));
+  });
+}
+
+const shown = (result) => result.rows.map((row) => `${row.map} ${row.field_id} ${row.partition_id}`).sort();
+const spiceAndFlour = async (db, map = "") => [shown(await liveMapSpiceFieldRows(db, map)), shown(await liveMapFlourSandFieldRows(db, map))];
+
+test("real PostgreSQL: fields of a deleted copy are left out when one copy is left", async (t) => {
+  await withCopies(t, "one", ONE_DEEP_DESERT, async (db) => {
+    assert.deepEqual(await spiceAndFlour(db, "DeepDesert"), [["DeepDesert 101 8"], ["DeepDesert 102 8"]]);
+    assert.deepEqual(await spiceAndFlour(db), [
+      ["DeepDesert 101 8", "HaggaBasin 201 1"],
+      ["DeepDesert 102 8", "HaggaBasin 202 1"]
+    ]);
+  });
+});
+
+test("real PostgreSQL: fields of a deleted copy are left out when two copies are left", async (t) => {
+  await withCopies(t, "two", TWO_DEEP_DESERTS, async (db) => {
+    assert.deepEqual(await spiceAndFlour(db, "DeepDesert"), [
+      ["DeepDesert 101 40", "DeepDesert 101 8", "DeepDesert 103 40"],
+      ["DeepDesert 102 8", "DeepDesert 104 40"]
+    ]);
+  });
+});
+
+test("real PostgreSQL: fields of a deleted copy are left out on a server that still has field_kind_id", async (t) => {
+  await withCopies(t, "kind", ONE_DEEP_DESERT, async (db) => {
+    assert.deepEqual(await spiceAndFlour(db, "DeepDesert"), [["DeepDesert 101 8"], ["DeepDesert 102 8"]]);
+    assert.deepEqual((await listSpicefieldTypes(db)).activeFields.map((row) => `${row.map_name} ${row.field_id} ${row.dimension_index}`), ["DeepDesert 101 0", "HaggaBasin 201 0"]);
+  }, `alter table dune.resourcefield_state add column field_kind_id integer;
+      update dune.resourcefield_state set field_kind_id = case when value_remaining = 60000 then 0 else 1 end;`);
+});
+
+test("real PostgreSQL: a copy that exists and is stopped keeps its fields", async (t) => {
+  await withCopies(t, "stopped", `${ONE_DEEP_DESERT}, (40, null, 'DeepDesert_1', 1, true)`, async (db) => {
+    assert.deepEqual(await spiceAndFlour(db, "DeepDesert"), [
+      ["DeepDesert 101 40", "DeepDesert 101 8", "DeepDesert 103 40"],
+      ["DeepDesert 102 8", "DeepDesert 104 40"]
+    ]);
+  });
+});
+
+test("real PostgreSQL: a map without any partition row keeps all its fields, and another map is not affected", async (t) => {
+  await withCopies(t, "none", HAGGA_ONLY, async (db) => {
+    assert.deepEqual(await spiceAndFlour(db), [
+      ["DeepDesert 101 null", "DeepDesert 101 null", "DeepDesert 103 null", "DeepDesert 105 null", "HaggaBasin 201 1"],
+      ["DeepDesert 102 null", "DeepDesert 104 null", "DeepDesert 106 null", "HaggaBasin 202 1"]
+    ]);
+    assert.deepEqual((await listSpicefieldTypes(db)).activeFields.map((row) => `${row.map_name} ${row.field_id} ${row.dimension_index}`), [
+      "DeepDesert 101 0", "DeepDesert 101 1", "DeepDesert 103 1", "DeepDesert 105 2", "HaggaBasin 201 0"
+    ]);
+  });
+});
+
+test("real PostgreSQL: without a partition table the list of active fields is as before", async (t) => {
+  await withCopies(t, "table", "", async (db) => {
+    assert.equal((await listSpicefieldTypes(db)).activeFields.length, 6);
+  }, "drop table dune.world_partition;");
+});
+
+test("real PostgreSQL: the map, the public map, the list of active fields and the resource summary agree after a copy was deleted", async (t) => {
+  await withCopies(t, "agree", TWO_DEEP_DESERTS, async (db) => {
+    const remembered = [];
+    const readMap = (database, map) => liveMapSpice(database, {}, map, {
+      resolveCycle: async () => ({ seed: "sample-seed", nextCycleAt: null }),
+      decodePosition: () => ({ x: 1, y: 2 }),
+      persistObservedFields: (file, seed, fields) => remembered.push(...fields.map((field) => field.field_id))
+    });
+    const byType = (rows, type) => rows.filter((row) => row.type === type).map((row) => `${row.map} ${row.id} ${row.partition_id ?? row.partitionId}`).sort();
+    const spice = ["DeepDesert 101 40", "DeepDesert 101 8", "DeepDesert 103 40"];
+    const flour = ["DeepDesert 102 8", "DeepDesert 104 40"];
+
+    const map = await readMap(db, "DeepDesert");
+    assert.deepEqual(byType(map.rows, "spice_active"), spice);
+    assert.deepEqual(byType(map.rows, "flour_sand"), flour);
+    // Seen fields are kept in a file for the week. One of a deleted copy can be
+    // from an earlier week, and would be kept under the wrong one.
+    assert.deepEqual(remembered.sort(), ["101", "101", "103"]);
+
+    const publicMap = await playerPortalMapSnapshot({}, db, { fetchPoi: async () => ({ capabilities: {}, rows: [] }), fetchSpice: readMap });
+    assert.deepEqual(byType(publicMap.rows, "spice_active"), [...spice, "HaggaBasin 201 1"]);
+    assert.deepEqual(byType(publicMap.rows, "flour_sand"), [...flour, "HaggaBasin 202 1"]);
+
+    const list = (await listSpicefieldTypes(db)).activeFields;
+    assert.deepEqual(list.map((row) => `${row.map_name} ${row.field_id} ${row.dimension_index}`), ["DeepDesert 101 0", "DeepDesert 101 1", "DeepDesert 103 1", "HaggaBasin 201 0"]);
+
+    const summary = await addonOpsResourcesSummary(db, {});
+    assert.equal(summary.deepDesert.summary.totalActiveFields, spice.length);
+    assert.equal(summary.haggaBasin.summary.totalActiveFields, 1);
   });
 });
