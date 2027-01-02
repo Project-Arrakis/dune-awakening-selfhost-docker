@@ -1309,7 +1309,7 @@ coordinate conversion.
 | GET | `/api/map/capabilities` | Get map feature capabilities | None |
 | GET | `/api/map/markers` | Get map markers & configuration (actors, merged with spice/POI rows; response also includes `coriolisSeed`, `coriolisNextCycleAt`, `coriolisSeedStaleSince`, and `coriolisLayout`) | `map?`, `partitionId?`, `static?` (`0` omits static archive/POI rows for lightweight live refreshes) |
 | GET | `/api/map/spice` | Get spice/flour-sand layers (static pool, active blows, flour sand) for a map/partition. Active rows carry `partition_id`; it is `null` only while the map has no partition row at all. Fields of a deleted map copy are left out | `map?`, `partitionId?` (query params) |
-| GET | `/api/map/owned` | Positions of ONE account's own bases and vehicles (rank 1), for the public map's Steam sign-in layer; with `access=all` also the bases it co-owns or that are shared with it. Each point has `kind`, `id`, `name`, `map`, `x`, `y`, `z`, `access` and `partition_id`, nothing else; see [Owned and shared bases](#owned-and-shared-bases). The account is named in the `x-account-hash` request header (never the URL, so it stays out of access logs; a hash in the query is refused with 400), the SHA-256 of its SteamID64; an unknown hash and an unspawned character answer the same `{ found: false, points: [] }`. Own namespace, not `maps:read`; see [api-keys.md](api-keys.md) | `x-account-hash` (request header, 64 hex), `access?` (`owner`, the default, or `all`; anything else is refused with 400) |
+| GET | `/api/map/owned` | Positions of ONE account's own bases and vehicles (rank 1 only; `kind`, `id`, name, map and x/y/z, nothing else), for the public map's Steam sign-in layer; with `access=all` also the bases it co-owns or is an associate of, see [Co-owned and shared bases](#co-owned-and-shared-bases). The account is named in the `x-account-hash` request header (never the URL, so it stays out of access logs; a hash in the query is refused with 400), the SHA-256 of its SteamID64; an unknown hash and an unspawned character answer the same `{ found: false, points: [] }`. Sent with `cache-control: private, no-store`. Own namespace, not `maps:read`; see [api-keys.md](api-keys.md) | `x-account-hash` (request header, 64 hex), `access?` (`owner`, the default, or `all`; anything else, an empty value or a repeated parameter is refused with 400) |
 | GET | `/api/map/poi` | Get registry-driven POI layers (ore, scrap, flora, poi, house_representative, trainer, fortress, hazard, enemy) for a map. A row the game's map tooltip data gives a yield to carries `yieldGroup` (by marker kind; on the Polar Sink, by exact place), and the response carries `poiYields`: `{ <group>: [{ id?, name, image? }] }` for the groups the rows use, from `runtime/data/map-poi-yields.json` (absent when that file is missing). `/api/map/markers` always carries `poiYields` (`{}` with `static=0`) | `map?` (query param) |
 | POST | `/api/map/teleport-player` | Teleport a player to coordinates in the player's current ready partition; this never starts a dynamic map or crosses partitions. A position outside the destination map's `teleportBounds` (else its rect) is refused with 400 | `playerId`, `x`, `y`, `z?` (default 5000), `yaw?` (default 0), `partitionId?` (omitted or 0 = player's current partition), `online?` (`true` = live teleport, otherwise offline path) |
 | GET | `/api/map/partitions` | List live-map partitions, including `alive` and `ready` runtime state for stopped dynamic maps | None |
@@ -1319,31 +1319,30 @@ coordinate conversion.
 | GET | `/api/map/services` | Get service locations | `map?` (query param) |
 | GET | `/api/map/overlays` | Live-map marker rows for a map (the raw rows, without the spice/POI merge that `/api/map/markers` adds) | `map?` (query param) |
 
-#### Owned and shared bases
+#### Co-owned and shared bases
 
-`GET /api/map/owned` marks every point with `access`:
+`GET /api/map/owned?access=all` lists more bases, and each point has two more fields, `access` and `partition_id`. Without
+it the answer has neither. It is opt-in because a map that does not read `access` would draw a shared base as the player's own.
 
-| `access` | Sent | Meaning |
+A base is listed by the player's own [rank](base-permissions.md#ranks) on it. The
+[access level](base-child-permissions.md#a-different-scale-from-the-roster) of the base itself can only take it away:
+
+| `access` | Rank | Listed at the base's own level |
 |---|---|---|
-| `owner` | always | Rank 1. Vehicles are only ever listed with this one. |
-| `co-owner` | with `access=all` | Rank 2 on the base. |
-| `shared` | with `access=all` | Rank 3 (associate) on the base, or the base itself is set to **Guild** and its owner is in the same guild. |
+| `owner` | 1 | every level. Vehicles are only ever listed with this one. |
+| `co-owner` | 2 | 2 (Co-Owner) to 5 (Public); not when narrowed to Owner (1) |
+| `shared` | 3 (associate) | 3 (Associate) to 5 (Public); not when narrowed to Co-Owner (2) or Owner (1) |
 
-`access=all` is opt-in because a map that does not read `access` would draw a shared base as the player's own.
-At most 200 bases are sent, the player's own first, then co-owned, then shared. The answer does not say why a base is
-shared, who owns it or who else has access; `name` is the name its owner gave the base.
+With a level that is not one of these five, or without the level column, only the owner gets the base. Any other rank gives no access.
 
-Left out on purpose:
-
-- **Public bases** the player has no rank on. The database tables this route reads do not say whether the game's own map shows
-  them to that player.
-- Anything unknown: a rank outside the [known ranks](base-permissions.md#ranks) gives no access, and so does an access level
-  outside the [known levels](base-child-permissions.md#a-different-scale-from-the-roster) to a player who has no rank.
-- A Guild base with two owners, because it is not known whose guild it is open to.
-- All Guild bases, when the guild tables do not have the expected columns.
+**Guild and Public bases are not listed** for a player who has no rank on them. What those two levels mean on a whole base,
+and whether the game's own map shows such a base, is not confirmed.
 
 `partition_id` is the copy of the map the base or vehicle stands on, the same id as in `/api/map/partitions`, or `null`
 when it stands on none or the copy is not known.
+
+At most 200 bases (the player's own first, then co-owned, then shared) and 200 vehicles are sent. `truncated` is `true` when
+there were more; an answer with `found: false` does not have it. The answer does not say who owns a base or who else has access; `name` is the name its owner gave the base.
 
 ---
 

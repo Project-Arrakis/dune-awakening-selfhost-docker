@@ -142,24 +142,24 @@ export async function playerOwnedAssetsBody({ duneDb, db, session, path, query, 
 
 // What the public map may draw for ONE verified account: where its own bases and
 // vehicles are, nothing else. Rank 1 only (the same contract as the player tier, #1276), unless
-// the caller asks for access=all (#1881): then also the bases it co-owns or has other access to,
-// from duneDb.listMapBases. `access` says which; a row with any other value is dropped.
-// `partition_id` is the copy of the map the thing stands on, the id /api/map/partitions lists;
-// null when it is on none or not known.
+// the caller asks for access=all (#1881): then also the bases it co-owns or is an associate of,
+// from duneDb.listMapBases, and every point has two more fields. `access` says which; a row with any
+// other value is dropped. `partition_id` is the copy of the map the thing stands on, the id
+// /api/map/partitions lists; null when it is on none or not known.
 // Fields are picked one by one, so a column added to the lists later cannot ride along.
 const MAP_ACCESS = new Set(["owner", "co-owner", "shared"]);
 const mapCopy = (v) => (Number.isSafeInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
 const finiteNumber = (v) => (Number.isFinite(Number(v)) && v !== null && v !== "" ? Math.round(Number(v)) : null);
-export function ownedMapPoints(kind, rows, accessOf = () => "owner") {
+export function ownedMapPoints(kind, rows, accessOf = null) {
   const out = [];
   for (const row of Array.isArray(rows) ? rows : []) {
     const x = finiteNumber(row?.x);
     const y = finiteNumber(row?.y);
     const id = row?.base_id ?? row?.id;
-    const access = accessOf(row);
-    if (x === null || y === null || id === undefined || id === null || !MAP_ACCESS.has(access)) continue;
+    const access = accessOf?.(row);
+    if (x === null || y === null || id === undefined || id === null || (accessOf && !MAP_ACCESS.has(access))) continue;
     const name = String(row.name ?? row.custom_name ?? row.type ?? "").slice(0, 80);
-    out.push({ kind, id: String(id).slice(0, 32), name, map: String(row.map || row.actor_map || "").slice(0, 32), x, y, z: finiteNumber(row.z) ?? 0, access, partition_id: mapCopy(row.partition_id) });
+    out.push({ kind, id: String(id).slice(0, 32), name, map: String(row.map || row.actor_map || "").slice(0, 32), x, y, z: finiteNumber(row.z) ?? 0, ...(accessOf ? { access, partition_id: mapCopy(row.partition_id) } : {}) });
   }
   return out;
 }
@@ -186,6 +186,7 @@ export function ownedMapAccessFrom(searchParams) {
 
 // Body of GET /api/map/owned (the hash is read by ownedAccountHashFrom). `found:false` for a hash
 // that matches no character or one that has not entered the world, with no hint which.
+// `truncated` (access=all only): more than 200 bases or more than 200 vehicles, the rest is not sent.
 export async function ownedMapBody({ duneDb, db, accountHash, access = "owner" }) {
   const linked = await duneDb.pawnForAccountHash(db, accountHash);
   const options = ownedListOptions(linked, { pageSize: 200 });
@@ -194,8 +195,12 @@ export async function ownedMapBody({ duneDb, db, accountHash, access = "owner" }
     access === "all" ? duneDb.listMapBases(db, options.playerId) : duneDb.listBases(db, { ...options, includeGenerators: false }),
     duneDb.listVehicles(db, options),
   ]);
-  const basePoints = access === "all" ? ownedMapPoints("base", bases?.rows, (row) => row.access) : ownedMapPoints("base", bases?.rows);
-  return { found: true, points: [...basePoints, ...ownedMapPoints("vehicle", vehicles?.rows)] };
+  if (access !== "all") return { found: true, points: [...ownedMapPoints("base", bases?.rows), ...ownedMapPoints("vehicle", vehicles?.rows)] };
+  return {
+    found: true,
+    truncated: bases.truncated || Number(vehicles?.totalCount) > options.pageSize,
+    points: [...ownedMapPoints("base", bases.rows, (row) => row.access), ...ownedMapPoints("vehicle", vehicles?.rows, () => "owner")],
+  };
 }
 
 // A player may not order bases by `shared_with`: the order alone would reveal how many

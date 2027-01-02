@@ -515,7 +515,7 @@ export const ROUTE_ACTIONS = {
   "GET /api/map/spice":                        "maps:read",
   "GET /api/map/poi":                          "maps:read",
   // One verified account's OWN bases and vehicles (positions only; with ?access=all also the
-  // bases it co-owns or that are shared with it), for the public map's
+  // bases it co-owns or is an associate of), for the public map's
   // "sign in with Steam" layer. Its own namespace (like realtime), NOT maps:*, so granting
   // a key the maps read level never hands out this route. See playerOwnedScope.js ownedMapBody.
   "GET /api/map/owned":                        "ownedmap:read",

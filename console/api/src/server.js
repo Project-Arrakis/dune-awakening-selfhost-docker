@@ -2472,11 +2472,13 @@ async function handleApi(req, res, path) {
   if (path === "/api/map/spice") return dbJson(res, () => liveMapSpice(db, config, url.searchParams.get("map") || "", { partitionId: url.searchParams.get("partitionId") || "" }));
   if (path === "/api/map/poi") return dbJson(res, () => liveMapPoi(db, url.searchParams.get("map") || "", { repoRoot: config.repoRoot }));
   if (path === "/api/map/owned") {
+    // One URL for every player, told apart by a header: nothing may store the answer.
+    const headers = { "cache-control": "private, no-store" };
     const asked = ownedAccountHashFrom(req.headers, url.searchParams);
-    if (asked.error) return json(res, 400, { error: asked.error });
+    if (asked.error) return json(res, 400, { error: asked.error }, headers);
     const scope = ownedMapAccessFrom(url.searchParams);
-    if (scope.error) return json(res, 400, { error: scope.error });
-    return dbJson(res, () => ownedMapBody({ duneDb, db, accountHash: asked.hash, access: scope.access }));
+    if (scope.error) return json(res, 400, { error: scope.error }, headers);
+    return dbJson(res, () => ownedMapBody({ duneDb, db, accountHash: asked.hash, access: scope.access }), headers);
   }
   if (path === "/api/map/overlays") return dbJson(res, () => duneDb.liveMapMarkers(db, url.searchParams.get("map") || ""));
   if (path === "/api/maps/mode" && req.method === "POST") return confirmedTask(req, res, "maps", "mapsSetMode", {}, "SET MAP MODE");

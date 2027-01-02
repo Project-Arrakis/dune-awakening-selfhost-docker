@@ -120,7 +120,7 @@ namespace" rule, so Create stays disabled until something is selected.
 
 **Upgrade note.** The read grants of `players`, `vehicles` and `bases` include the read-only `appearance` routes (`GET /api/players/{id}/appearance`, `/api/vehicles/{id}/appearance`, `/api/bases/{id}/appearance`): what is applied now (the helmet and Eyes of Ibad flags and the variant and dye of each worn and loadout item, the vehicle look and part dyes, the dyed base pieces) for any player, vehicle or base on the deployment. Keys, and Console roles, that already hold those scopes gain them when the Console is updated, so review which third-party keys hold them.
 
-**Upgrade note.** A key that holds `ownedmap:read` can now ask `GET /api/map/owned` for `access=all`: besides the bases an account owns, the ones it co-owns or that are shared with it. Without that parameter it gets the same bases and vehicles as before, each with two more fields (`access`, `partition_id`). See [Owned and shared bases](API-REFERENCE.md#owned-and-shared-bases).
+**Upgrade note.** A key that holds `ownedmap:read` can ask `GET /api/map/owned` for `access=all` once the Console is updated: besides the bases an account owns, the ones it co-owns or is an associate of. There is no new scope to grant, so review which keys hold it. Without that parameter the answer is the same as before. See [Co-owned and shared bases](API-REFERENCE.md#co-owned-and-shared-bases).
 
 Private whispers are never collected and have no history endpoint or permission.
 Collection settings and history deletion require `chat:configure`.

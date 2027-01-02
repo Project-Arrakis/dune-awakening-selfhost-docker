@@ -120,3 +120,15 @@ test("partition_id is a positive whole number or null, never 0 or text", () => {
   assert.equal(copy("8"), 8, "PostgreSQL sends a bigint as text");
   for (const none of [0, -1, 1.5, null, undefined, "", "x"]) assert.equal(copy(none), null, String(none));
 });
+
+test("access=all says when vehicles were cut, and the default answer never does", async () => {
+  const answer = (totalCount, access) => ownedMapBody({ db: {}, accountHash: sha("76561198000000001"), access, duneDb: {
+    pawnForAccountHash: async () => ({ player_controller_id: "2", player_pawn_id: "22" }),
+    listBases: async () => ({ rows: [] }),
+    listMapBases: async () => ({ rows: [], truncated: false }),
+    listVehicles: async () => ({ rows: [], totalCount }),
+  } });
+  assert.equal((await answer(200, "all")).truncated, false);
+  assert.equal((await answer(201, "all")).truncated, true);
+  assert.deepEqual(await answer(201, "owner"), { found: true, points: [] });
+});
