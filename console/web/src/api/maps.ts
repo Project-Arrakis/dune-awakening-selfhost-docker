@@ -213,6 +213,8 @@ export type MapIdleState = {
 
 export type MapRemovalPreview = {
   map: string;
+  // Players where nobody may be for this. null: could not be read.
+  online: number | null;
   copies: { copy: number; read: boolean; count: number; things: { kind: string; count: number }[] }[];
   confirm: string;
 };

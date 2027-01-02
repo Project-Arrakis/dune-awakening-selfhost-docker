@@ -2448,7 +2448,8 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     if (activeSietchesDecreased) {
       removal = await askRemoval({
         title: "Remove Sietches?",
-        message: `Hagga Basin will go from ${currentActiveCount} sietches to ${requestedActiveSietches}. The others will be stopped and removed. The Director and primary Sietch will restart to update the in-game server list, briefly disconnecting primary Sietch players.`,
+        message: `A database backup is made first. Then Hagga Basin goes from ${currentActiveCount} Sietches to ${requestedActiveSietches}: the others are stopped and removed. The Director and the primary Sietch restart to update the in-game server list, which briefly disconnects the players in the primary Sietch.`,
+        emptyRule: "The Sietches that are removed have to be empty. A player who left counts for some minutes more.",
         confirmLabel: "Remove and Save",
         map: rowName,
         count: requestedActiveSietches,
@@ -2754,7 +2755,8 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     if (reducing) {
       removal = await askRemoval({
         title: "Remove Deep Desert Instances?",
-        message: `The Deep Desert will go from ${deepDesertInstanceCount} instances to ${instances}. Removed instances must be empty of players and are stopped first. Overland will restart to load the updated Kanly layout. Unchanged instances stay online.`,
+        message: `A database backup is made first. Then the Deep Desert goes from ${deepDesertInstanceCount} Instances to ${instances}: the others are stopped and removed. Overland restarts to load the updated Kanly layout. Unchanged Instances stay online.`,
+        emptyRule: "All Deep Desert Instances have to be empty, also those that stay.",
         confirmLabel: "Remove and Apply Layout",
         map: "DeepDesert_1",
         count: instances,

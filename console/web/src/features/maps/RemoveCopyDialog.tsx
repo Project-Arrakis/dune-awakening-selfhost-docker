@@ -12,6 +12,8 @@ export type RemoveCopyQuestion = {
   title: string;
   // What else this save does.
   message: string;
+  // Where nobody may be.
+  emptyRule: string;
   confirmLabel: string;
   map: string;
   // How many copies stay.
@@ -79,8 +81,13 @@ function OpenDialog({ request, onClose }: { request: RemoveCopyRequest; onClose:
   }, [onClose]);
 
   const copies = look.state === "seen" ? look.preview.copies : [];
-  const needsTick = look.state === "seen" && look.preview.confirm !== "";
-  const canGo = look.state === "seen" && (!needsTick || understood);
+  // Somebody else can have removed them since this page was loaded.
+  const nothingLeft = look.state === "seen" && copies.length === 0;
+  const online = look.state === "seen" ? look.preview.online : 0;
+  const canAsk = look.state === "seen" && !nothingLeft && online === 0;
+  const needsTick = canAsk && look.preview.confirm !== "";
+  const canGo = canAsk && (!needsTick || understood);
+  const mayHaveCharacters = copies.some((entry) => !entry.read || entry.things.some((thing) => thing.kind === "characters"));
 
   return <div ref={modalFocus} className="modal-overlay" role="presentation" onMouseDown={() => onClose(null)}>
     <section className="confirm-modal confirm-modal-wide danger remove-copy-dialog" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`} aria-describedby={`${id}-message`} onMouseDown={(event) => event.stopPropagation()}>
@@ -100,6 +107,15 @@ function OpenDialog({ request, onClose }: { request: RemoveCopyRequest; onClose:
           <strong>What players have there could not be checked.</strong>
           <p>Nothing was changed. The game database may be busy or stopped.</p>
         </div>}
+        {nothingLeft && <div className="confirm-modal-warning">
+          <strong>There is nothing to remove any more.</strong>
+          <p>Nothing was changed. This page shows an older state. Reload it to see what is there now.</p>
+        </div>}
+        {copies.length > 0 && online === 0 && <p>Players online there: <strong>0</strong></p>}
+        {copies.length > 0 && online !== 0 && <div className="confirm-modal-warning">
+          <strong>{online === null ? "Whether players are online there could not be read." : online === 1 ? "1 player is online there." : `${online.toLocaleString()} players are online there.`}</strong>
+          <p>Nothing can be removed now. {request.emptyRule}</p>
+        </div>}
         {copies.map((entry) => <div key={entry.copy} className="remove-copy-things">
           <h4>{request.copyName(entry.copy)}</h4>
           {entry.things.length > 0 && <table><tbody>
@@ -114,17 +130,18 @@ function OpenDialog({ request, onClose }: { request: RemoveCopyRequest; onClose:
             <p>Players may have more here than this list shows.</p>
           </div>}
         </div>)}
-        {needsTick && <p>After the removal, players cannot reach what they have there. It stays in the database.</p>}
-        {look.state === "seen" && copies.length > 0 && <p>A database backup is made first. If it fails, nothing is removed.</p>}
+        {needsTick && <p>After the removal, players cannot reach these things. They stay in the database.</p>}
+        {needsTick && mayHaveCharacters && <p>Characters are not deleted either. What the game does with a character who was last there has not been checked.</p>}
+        {canAsk && <p>If the database backup fails, nothing is removed.</p>}
       </div>
       {needsTick && <label className="remove-copy-tick">
         <input type="checkbox" checked={understood} onChange={(event) => setUnderstood(event.target.checked)} />
-        <span>I understand that players lose access to all of this.</span>
+        <span>I understand that players lose access to what is listed here.</span>
       </label>}
       <div className="confirm-modal-actions">
-        <button type="button" ref={cancelRef} onClick={() => onClose(null)}>{look.state === "updating" || look.state === "failed" ? "Close" : "Cancel"}</button>
-        {look.state === "failed" && <button type="button" onClick={() => { cancelRef.current?.focus(); setAttempt((n) => n + 1); }}>Check Again</button>}
-        {(look.state === "looking" || look.state === "seen") && <button type="button" className="danger" disabled={!canGo} onClick={() => {
+        <button type="button" ref={cancelRef} onClick={() => onClose(null)}>{look.state === "looking" || canAsk ? "Cancel" : "Close"}</button>
+        {(look.state === "failed" || (copies.length > 0 && online !== 0)) && <button type="button" onClick={() => { cancelRef.current?.focus(); setAttempt((n) => n + 1); }}>Check Again</button>}
+        {(look.state === "looking" || canAsk) && <button type="button" className="danger" disabled={!canGo} onClick={() => {
           if (look.state === "seen") onClose(look.preview.confirm ? { abandonPlayerThings: look.preview.confirm } : {});
         }}>{request.confirmLabel}</button>}
       </div>
@@ -142,8 +159,15 @@ export function removalBackupNote(text: string): string | undefined {
 // this page. The command's own text stays under "Technical details".
 export function removalTaskMessage(text: string, failed: boolean): string | undefined {
   if (failed) {
+    if (/^The instances are removed, but the layout is not finished\./m.test(text)) {
+      return "The instances are removed, but the layout is not finished, because a player went into the Deep Desert. The command that finishes it is in the technical details.";
+    }
     if (!/Nothing was removed\./.test(text)) return undefined;
-    if (/^Refused: this has to be confirmed|^Refused: .*(?:since the list was shown| can be read now)\./m.test(text)) {
+    const online = /^Refused: (\d+) players? (?:is|are) online /m.exec(text)?.[1];
+    if (online) {
+      return `Nothing was removed, because ${online === "1" ? "1 player is" : `${online} players are`} online there or left a few minutes ago. Try again when nobody is there.`;
+    }
+    if (/^Refused: this has to be confirmed|^Refused: .*(?:since the list was shown| can be read now| was added in the meantime)\./m.test(text)) {
       return "Nothing was removed. What players have there has changed since you looked. Try again to see the new list.";
     }
     if (/^Refused: the database backup /m.test(text)) {

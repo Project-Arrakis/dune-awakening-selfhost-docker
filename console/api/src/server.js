@@ -139,7 +139,7 @@ import { parseEffectivePermissionLimit } from "./services/permissionSettings.js"
 import { createSharedDeleteBackup, flushBaseRefillQueues } from "./services/baseRefillFlush.js";
 import { verifyBaseBackupState } from "./services/baseBackupSafety.js";
 import { createSingleFlight } from "./services/singleFlight.js";
-import { mapCopyRemovalPreview } from "./services/mapCopyRemoval.js";
+import { sampleMapCopyRemovalPreview, sharedMapCopyRemovalPreview } from "./services/mapCopyRemoval.js";
 import { createReadCommandCache } from "./services/readCommandCache.js";
 import { createStatusReads } from "./services/statusReads.js";
 import { banPlayer, bannedFlsIds, createPlayerBanEnforcer, playerBanFor, unbanPlayer } from "./services/playerBans.js";
@@ -6266,8 +6266,8 @@ async function mapCombatStateRoute(res, url) {
 // the page asks right before it saves.
 async function mapCopyRemovalPreviewRoute(res, url) {
   const question = { map: url.searchParams.get("map") || "", count: Number(url.searchParams.get("count")) };
-  if (config.mockMode) return json(res, 200, { map: question.map, copies: [], confirm: "" });
-  const { status, body } = await mapCopyRemovalPreview(
+  if (config.mockMode) return json(res, 200, sampleMapCopyRemovalPreview(question));
+  const { status, body } = await sharedMapCopyRemovalPreview(
     async (operation, payload) => runDune(config, buildDuneArgs(operation, payload)), question);
   return json(res, status, body);
 }
