@@ -417,6 +417,8 @@ PY
   [ "$first $second" = "0 0" ] || fail "exit codes $first and $second"
   [ "$(grep -c '^Deleted 16 ' "$state/out")" = "1" ] || fail "not exactly one run deleted"
   says "These fields are already gone"
+  says "The backup stays: "
+  says_not "does not hold them"
   [ "$(left_fields)" = "0" ] || fail "fields were left"
   [ "$(kept_mark)" = "$before" ] || fail "a row that has to stay was changed"
 
@@ -425,10 +427,18 @@ PY
   SHIM_OTHER_RUN_BEFORE_BACKUP=1 run 0 --apply --yes
   grep -q '^Deleted 16 ' "$state/out.other" || fail "the other run did not delete"
   says "These fields are already gone"
+  says "This backup was made after they were deleted and does not hold them. To go back,"
+  says "use the backup of the run that deleted them."
+  says_not "The backup stays"
   says_not "Refused"
-  says_not "does not hold"
   [ "$(left_fields)" = "0" ] || fail "fields were left"
   [ "$(kept_mark)" = "$before" ] || fail "a row that has to stay was changed"
+
+  begin "another run deletes right after the backup, which holds them"
+  SHIM_SQL_AFTER_BACKUP="delete from dune.resourcefield_state where $deleted_copies;" run 0 --apply --yes
+  says "These fields are already gone"
+  says "The backup stays: "
+  says_not "does not hold them"
 
   begin "a field disappears before the backup, and it holds too few"
   db "delete from dune.resourcefield_state where not $deleted_copies;"
@@ -589,7 +599,7 @@ PY
   says "Nothing was deleted."
   says_not "There is nothing to clean."
   (cd "$work" && PATH="$bin:$PATH" runtime/scripts/db.sh leftovers </dev/null) > "$state/out" 2>&1 || fail "only looking failed"
-  says "Whether there is something to clean could not be read. Nothing was changed."
+  says "The fields could not be read, so it is not known whether there is something to clean. Nothing was changed."
   says_not "There is nothing to clean."
   [ "$(db "select count(*) from dune.resourcefield_state;")" = "29" ] || fail "fields changed"
 
