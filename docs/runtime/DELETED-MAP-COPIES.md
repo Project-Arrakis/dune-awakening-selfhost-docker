@@ -153,6 +153,9 @@ the kinds and numbers of what may belong to players, and the backup's name. If
 the backup fails, the copy stays, the start goes on, and the log says so. A start
 that removes nothing makes no backup.
 
+Saving a lower number while the database is stopped only saves the number. You are
+asked then, and the copies go at the next start, after its backup.
+
 ## Related
 
 - [World model](../architecture/WORLD-MODEL.md): maps, copies and the names each
