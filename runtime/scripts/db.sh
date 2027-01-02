@@ -2280,6 +2280,12 @@ restore_system() {
   chmod 700 runtime/secrets 2>/dev/null || true
   find runtime/secrets -type f -exec chmod 600 {} + 2>/dev/null || true
 
+  # The saved numbers of map copies came with the archive just now.
+  if [ -x runtime/scripts/sietches.sh ] && ! runtime/scripts/sietches.sh after-restore; then
+    echo "WARN The saved number of sietches and Deep Desert instances could not be compared with the restored database." >&2
+    echo "WARN Before dune start, run: runtime/scripts/sietches.sh after-restore" >&2
+  fi
+
   restore_system_cleanup
   prune_restore_safety_copies
   write_buyback_restore_state ready
@@ -3213,6 +3219,7 @@ import_db() {
   local tmp_file
   local ext
   local create_safety_backup=1
+  local copies_checked=1
   shift || true
   local transfer_args=()
   local transfer_plan=""
@@ -3396,11 +3403,26 @@ import_db() {
     }
   fi
 
+  # A start removes copies of a map beyond the saved number. Copies that this
+  # restore brought back have to stay.
+  if [ -x runtime/scripts/sietches.sh ] && ! runtime/scripts/sietches.sh after-restore; then
+    copies_checked=0
+    echo "The saved number of sietches and Deep Desert instances could not be compared with the restored database." >&2
+    echo "A server start could remove copies that this restore brought back." >&2
+  fi
+
   if [ "${DUNE_DB_SKIP_RESTART:-0}" = "1" ]; then
     # restore-system replaces .env and the secrets after this returns and then
     # hands the start to the operator. Starting here would bring the stack up
     # on the configuration that is about to be replaced.
     echo "Services remain stopped for the caller to start."
+  elif [ "$copies_checked" != "1" ]; then
+    echo "Services remain stopped. First run: runtime/scripts/sietches.sh after-restore" >&2
+    echo "When that reports no error: dune start" >&2
+    # The database itself is restored completely.
+    write_buyback_restore_state ready
+    end_db_restore_maintenance
+    return 1
   elif [ "${DUNE_DB_ASSUME_YES:-0}" = "1" ]; then
     echo "Restarting Dune stack..."
     runtime/scripts/start-all.sh

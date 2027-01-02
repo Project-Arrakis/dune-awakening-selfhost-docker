@@ -30,6 +30,7 @@ function runFixture(row, args) {
   copyFileSync(join(repoRoot, "runtime/scripts/lib/postgres.sh"), join(scripts, "lib/postgres.sh"));
   copyFileSync(join(repoRoot, "runtime/scripts/lib/polar-worlds.sh"), join(scripts, "lib/polar-worlds.sh"));
   copyFileSync(join(repoRoot, "runtime/scripts/lib/startup-jobs.sh"), join(scripts, "lib/startup-jobs.sh"));
+  copyFileSync(join(repoRoot, "runtime/scripts/lib/map-copy-removal.sh"), join(scripts, "lib/map-copy-removal.sh"));
   copyFileSync(join(repoRoot, "runtime/scripts/sietch-name.sh"), join(scripts, "sietch-name.sh"));
   copyFileSync(join(repoRoot, "runtime/scripts/host-file-ownership.sh"), join(scripts, "host-file-ownership.sh"));
   writeFileSync(join(generated, "sietch-config.json"), '{"maps":{"Survival_1":{"active_dimensions":2}},"partitions":{}}\n');
@@ -141,7 +142,7 @@ test("Sietch reconciliation delegates publication to the contraction-aware lifec
   assert.match(reconcileSource, /refresh_survival_topology_publication "\$topology_removed"/);
   const spawnLoop = reconcileSource.slice(reconcileSource.indexOf('for partition_row in'), reconcileSource.indexOf('# Only a target'));
   assert.doesNotMatch(spawnLoop, /topology_removed=1/);
-  const removeLoop = reconcileSource.slice(reconcileSource.indexOf('while [ "$target_explicit"'), reconcileSource.indexOf('if [ "$target_explicit" = "1" ] && dune_psql'));
+  const removeLoop = reconcileSource.slice(reconcileSource.indexOf('while [ "$may_remove" = "1" ]'), reconcileSource.indexOf('if [ "$may_remove" = "1" ] && dune_psql'));
   assert.match(removeLoop, /despawn-server\.sh[\s\S]*topology_removed=1/);
 });
 
@@ -181,10 +182,16 @@ test("scaling down removes inactive Sietch rows before publishing topology", () 
   assert.ok(deleteAt >= 0, "missing inactive partition deletion");
   assert.ok(refreshAt > deleteAt, "topology publication must run after inactive partitions are removed");
   assert.match(reconcileSource, /ranked\.ord > \$target\s+and ranked\.server_id = ''/);
-  assert.match(reconcileSource, /\[ "\$target_explicit" = "1" \]/);
+  // Only an explicitly saved target, and only copies that were let go and have
+  // nobody in them.
   assert.match(
     reconcileSource,
-    /while \[ "\$target_explicit" = "1" \] && \[ "\$assigned_count" -gt "\$target" \]/,
+    /if \[ "\$target_explicit" = "1" \] && \[ "\$available" -gt "\$target" \]; then\s+if read_copies_beyond "\$map" "\$target" && removal_approved "\$\{COPIES_TO_REMOVE\[@\]\}" \\\s+&& removal_nobody_there "\$map" "\$\{COPIES_TO_REMOVE\[@\]\}"; then[^}]*\}"\)\s+may_remove=1\s/,
+  );
+  assert.equal(reconcileSource.match(/may_remove=1/g).length, 1);
+  assert.match(
+    reconcileSource,
+    /while \[ "\$may_remove" = "1" \] && \[ "\$assigned_count" -gt "\$target" \]/,
   );
 });
 
@@ -194,7 +201,7 @@ test("Sietch config preflight rejects invalid state without replacing it with de
   const generated = join(fixture, "runtime", "generated");
   mkdirSync(join(scripts, "lib"), { recursive: true });
   mkdirSync(generated, { recursive: true });
-  for (const name of ["sietches.sh", "sietch-name.sh", "host-file-ownership.sh", "lib/ports.sh", "lib/postgres.sh", "lib/polar-worlds.sh", "lib/startup-jobs.sh"]) {
+  for (const name of ["sietches.sh", "sietch-name.sh", "host-file-ownership.sh", "lib/ports.sh", "lib/postgres.sh", "lib/polar-worlds.sh", "lib/startup-jobs.sh", "lib/map-copy-removal.sh"]) {
     copyFileSync(join(repoRoot, "runtime/scripts", name), join(scripts, name));
   }
   const config = join(generated, "sietch-config.json");

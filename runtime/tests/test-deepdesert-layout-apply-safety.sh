@@ -9,6 +9,7 @@ mkdir -p "$TEST_ROOT/runtime/scripts/lib" "$TEST_ROOT/runtime/generated" "$TEST_
 cp "$REPO_ROOT/runtime/scripts/deepdesert.sh" "$TEST_ROOT/runtime/scripts/deepdesert.sh"
 cp "$REPO_ROOT/runtime/scripts/lib/ports.sh" "$TEST_ROOT/runtime/scripts/lib/"
 cp "$REPO_ROOT/runtime/scripts/lib/postgres.sh" "$TEST_ROOT/runtime/scripts/lib/"
+cp "$REPO_ROOT/runtime/scripts/lib/map-copy-removal.sh" "$TEST_ROOT/runtime/scripts/lib/"
 
 # What the docker mock below stands in for is the Postgres container, so pin
 # the query transport to the exec leg. Left on "auto" the result would depend
@@ -215,7 +216,8 @@ if (
   echo "FAIL: layout change was allowed with connected Deep Desert players" >&2
   exit 1
 fi
-grep -Fq 'while 2 player(s) are connected to Deep Desert instances' "$TEST_ROOT/blocked.out"
+grep -Fq 'Refused: 2 players are online in the Deep Desert' "$TEST_ROOT/blocked.out"
+grep -Fxq 'Nothing was changed.' "$TEST_ROOT/blocked.out"
 [ ! -s "$calls" ]
 
 : > "$calls"

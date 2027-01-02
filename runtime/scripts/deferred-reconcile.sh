@@ -72,9 +72,9 @@ step() {
 }
 
 step "spice-field overrides" runtime/scripts/spicefield-overrides.sh apply
-step "Survival_1 dimensions" runtime/scripts/sietches.sh reconcile Survival_1
+step "Survival_1 dimensions" runtime/scripts/sietches.sh reconcile Survival_1 --unattended
 if runtime/scripts/map-modes.sh is-always-on DeepDesert_1 >/dev/null 2>&1; then
-  step "DeepDesert_1 dimensions" runtime/scripts/sietches.sh reconcile DeepDesert_1
+  step "DeepDesert_1 dimensions" runtime/scripts/sietches.sh reconcile DeepDesert_1 --unattended
 else
   echo "Deferred reconcile skipped DeepDesert_1 because its map mode is not always-on."
 fi

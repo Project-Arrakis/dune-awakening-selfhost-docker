@@ -29,12 +29,14 @@ cd "$(dirname "$0")/../.."
 # POSTGRES_PORT, DUNE_PSQL_TRANSPORT and DUNE_DB_PASSWORD configure the
 # Postgres seam; DUNE_SURVIVAL_PARTITION_ID names the first sietch's container.
 # shellcheck disable=SC1091
-[ -f .env ] && . ./.env
+[ -f .env ] && . runtime/scripts/read-settings.sh .env
 
 # shellcheck source=runtime/scripts/lib/postgres.sh disable=SC1091
 source runtime/scripts/lib/postgres.sh
 # shellcheck source=runtime/scripts/game-server-roster.sh disable=SC1091
 source runtime/scripts/game-server-roster.sh
+# shellcheck source=runtime/scripts/lib/map-copy-removal.sh disable=SC1091
+source runtime/scripts/lib/map-copy-removal.sh
 
 DB_RESTORE_MAINTENANCE_FILE="${DUNE_DB_RESTORE_MAINTENANCE_FILE:-runtime/generated/db-restore-maintenance}"
 
@@ -59,9 +61,10 @@ No server is stopped or restarted, and none needs to be.
 EOF
 }
 
+NOTHING_TEXT="Nothing was deleted."
 refuse() {
   printf 'Refused: %s\n' "$1" >&2
-  printf 'Nothing was deleted.\n' >&2
+  printf '%s\n' "$NOTHING_TEXT" >&2
   exit 1
 }
 
@@ -94,6 +97,10 @@ read_schema() {
     union all
     select 'function.upgrade_map_name'
     where to_regprocedure('dune.upgrade_map_name(text)') is not null
+    union all
+    select 'actors.one_table'
+    from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'dune' and c.relname = 'actors' and c.relkind = 'r'
     union all
     select 'fields.may_delete'
     from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
@@ -214,6 +221,27 @@ shown_text_sql() {
   printf "left(regexp_replace(coalesce(%s, 'no name'), '[^A-Za-z0-9_. -]', '?', 'g'), 60)" "$1"
 }
 
+# The things themselves, one line each, to notice what is added between two
+# looks. Ids only, and they are never shown.
+WANT_THINGS=0
+things_sql() {
+  local parts=() marker="md5(m::text)"
+  if [ "$WANT_THINGS" = "1" ] && actors_known; then
+    parts+=("select a.dimension_index as copy, 'a' || a.id as id from dune.actors a
+      where a.map is not null$(scope_sql a.map a.dimension_index)")
+  fi
+  if [ "$WANT_THINGS" = "1" ] && markers_known; then
+    ! has_all markers.marker_hash_id || marker="m.marker_hash_id"
+    parts+=("select m.dimension_index, 'm' || $marker from dune.markers m join dune.map_names mn on mn.map_name_id = m.map_name_id
+      where m.dimension_index >= 0$(scope_sql mn.map_name m.dimension_index)")
+  fi
+  case "${#parts[@]}" in
+    0) printf "select 0 as copy, ''::text as id where false" ;;
+    1) printf '%s' "${parts[0]}" ;;
+    *) printf '%s union all %s' "${parts[@]}" ;;
+  esac
+}
+
 # Everything in one statement, so that all numbers are of the same moment.
 snapshot_sql() {
   local field_mark="select 0::bigint, ''"
@@ -236,6 +264,7 @@ judged as (
 ),
 copies_mark(n, mark) as ($(copies_mark_sql)),
 field_mark(n, mark) as ($field_mark),
+things(copy, id) as ($(things_sql)),
 answer as (
   select 0 as block, 'chosen' as line, '' as map_key, 0 as copy, 0 as part, '' as text, count(*) as n, '' as shown
   from copies where true$(COPY_FILTER="" scope_sql server_map copy)
@@ -249,6 +278,11 @@ answer as (
   select 4, state, $(shown_text_sql map_key), coalesce(copy, -1), part, kind, sum(n), min($(shown_text_sql map))
   from judged where true$(scope_sql map copy)
   group by state, map_key, copy, part, kind
+  union all
+  select 5, 'thing', '', copy, 0, id, 1, '' from things
+  union all
+  select 5, 'gone', '', copy, 0, map, n, '' from judged
+  where state = 'deleted' and part = 1 and map ~ '^[A-Za-z0-9_]+$'$(scope_sql map copy)
 )
 select line, map_key, copy, part, text, n, shown from answer
 order by block, map_key, copy, part,
@@ -263,21 +297,28 @@ FIELDS_COUNT=0
 FIELDS_MARK=""
 COPY_LINES=()
 LEFT_LINES=()
+# One line for each thing: the copy and the id. Can be long, so it is not an array.
+THINGS=""
+# The deleted copies that left fields, as "DeepDesert/1 HaggaBasin/3 ", with the
+# names the fields carry.
+GONE_COPIES=""
 
 read_snapshot() {
   local seconds="$1" rows line map_key copy part text n shown
   rows="$(leftovers_read "$seconds" "$(snapshot_sql)")" || return 1
   COPIES_COUNT=""; COPIES_MARK=""; FIELDS_COUNT=""; FIELDS_MARK=""
-  COPY_LINES=(); LEFT_LINES=()
+  COPY_LINES=(); LEFT_LINES=(); GONE_COPIES=""
+  THINGS="$(sed -n 's/^thing||\([0-9]*\)|0|\([^|]*\)|.*/\1 \2/p' <<< "$rows")"
   while IFS='|' read -r line map_key copy part text n shown; do
     case "$line" in
       chosen) CHOSEN_COPIES="$n" ;;
       copies) COPIES_COUNT="$n"; COPIES_MARK="$text" ;;
       fields) FIELDS_COUNT="$n"; FIELDS_MARK="$text" ;;
       copy) COPY_LINES+=("$map_key|$copy|$text|$n") ;;
+      gone) GONE_COPIES+="$text/$copy " ;;
       deleted|existing|unknown) LEFT_LINES+=("$line|$map_key|$copy|$part|$text|$n|$shown") ;;
     esac
-  done <<< "$rows"
+  done < <(grep -v '^thing|' <<< "$rows")
   # An answer without these two lines is not an answer. They go into SQL later.
   [[ "$COPIES_COUNT" =~ ^[0-9]+$ && "$FIELDS_COUNT" =~ ^[0-9]+$ ]] || return 1
   [[ "$COPIES_MARK" =~ ^[0-9a-f]*$ && "$FIELDS_MARK" =~ ^[0-9a-f]*$ ]] || return 1
@@ -435,6 +476,7 @@ require_quiet_server() {
 }
 
 COPIES_CHANGED_TEXT="a map copy was added or removed in the meantime. Run the command again."
+BACKUP_HINT=" Check the free disk space, then run the command again."
 BACKUP_FILE=""
 BACKUP_COPY_IN_CONTAINER=""
 remove_backup_copy() {
@@ -445,26 +487,69 @@ remove_backup_copy() {
 
 # db.sh checks the table of contents of its archive. That is not enough before
 # a delete: a file that was cut off still has one. So the whole file is read
-# back, and it has to hold at least as many fields as are about to go.
-make_checked_backup() {
-  local output saved now
+# back. The copy in the container stays for rows_in_backup.
+make_readable_backup() {
+  local output
   echo "Making a database backup first..."
   # Autostart off: this command starts nothing.
   if ! output="$(DB_BACKUP_ORIGIN=restore-safety DUNE_DB_AUTOSTART_POSTGRES=0 runtime/scripts/db.sh backup 2>&1)"; then
     printf '%s\n' "$output" >&2
-    refuse "the database backup failed."
+    refuse "the database backup failed.$BACKUP_HINT"
   fi
   BACKUP_FILE="$(sed -n '/^Backup written:/{n;s/^[[:space:]]*//;p;q;}' <<< "$output")"
-  [ -s "$BACKUP_FILE" ] || refuse "the database backup was not found after it was made."
+  [ -s "$BACKUP_FILE" ] || refuse "the database backup was not found after it was made.$BACKUP_HINT"
 
   trap remove_backup_copy EXIT
   BACKUP_COPY_IN_CONTAINER="/tmp/dune-leftovers-check-$$-$RANDOM.backup"
   if ! docker cp "$BACKUP_FILE" "dune-postgres:$BACKUP_COPY_IN_CONTAINER" >/dev/null \
     || ! docker exec dune-postgres pg_restore -f /dev/null "$BACKUP_COPY_IN_CONTAINER"; then
-    refuse "the database backup $BACKUP_FILE cannot be read back."
+    refuse "the database backup $BACKUP_FILE cannot be read back.$BACKUP_HINT"
   fi
-  saved="$(docker exec dune-postgres pg_restore --data-only -n dune -t resourcefield_state -f - "$BACKUP_COPY_IN_CONTAINER" \
-    | awk '/^COPY /{inside=1; next} /^\\\.$/{inside=0} inside{rows++} END{print rows+0}')" \
+}
+
+rows_in_backup() {
+  docker exec dune-postgres pg_restore --data-only -n dune -t "$1" -f - "$BACKUP_COPY_IN_CONTAINER" \
+    | awk '/^COPY /{inside=1; next} /^\\\.$/{inside=0} inside{rows++} END{print rows+0}'
+}
+
+# columns_in_backup <table> <column>...
+# These columns of every row, with | between them. Nothing when the table does
+# not have them. A table that is split into parts has other names in the backup.
+columns_in_backup() {
+  local table="$1"
+  shift
+  docker exec dune-postgres pg_restore --data-only -n dune -t "$table" -f - "$BACKUP_COPY_IN_CONTAINER" \
+    | WANTED_COLUMNS="$*" awk -F '\t' '
+      BEGIN { count = split(ENVIRON["WANTED_COLUMNS"], wanted, " ") }
+      !inside && /^COPY / {
+        names = $0; sub(/^[^(]*\(/, "", names); sub(/\).*$/, "", names); gsub(/[" ]/, "", names)
+        n = split(names, columns, ","); inside = 1
+        for (w = 1; w <= count; w++) {
+          at[w] = 0
+          for (i = 1; i <= n; i++) if (columns[i] == wanted[w]) at[w] = i
+          if (!at[w]) inside = 0
+        }
+        next
+      }
+      /^\\\.$/ { inside = 0 }
+      inside { line = $(at[1]); for (w = 2; w <= count; w++) line = line "|" $(at[w]); print line }'
+}
+
+# The fields of the deleted copies in the backup. Fields of copies that exist do
+# not count: there can be enough of them to hide that the others are missing.
+gone_fields_in_backup() {
+  columns_in_backup resourcefield_state map dimension_index | GONE_COPIES="$GONE_COPIES" awk -F '|' '
+    BEGIN { n = split(ENVIRON["GONE_COPIES"], copies, " "); for (i = 1; i <= n; i++) wanted[copies[i]] = 1 }
+    ($1 "/" $2) in wanted { rows++ }
+    END { print rows + 0 }'
+}
+
+# Before fields are deleted: the backup has to hold at least as many fields of
+# the deleted copies as are about to go.
+make_checked_backup() {
+  local saved now
+  make_readable_backup
+  saved="$(gone_fields_in_backup)" \
     || refuse "the fields cannot be read from the database backup $BACKUP_FILE."
   remove_backup_copy
   # Another run may have deleted them since the list was shown, and then the
@@ -654,33 +739,240 @@ run_leftovers() {
 
 # --- when a copy is removed -------------------------------------------------
 
-# Called by deepdesert.sh and sietches.sh. Only tells; the callers ignore the
-# result, so a database that does not answer never stops a removal. What could
-# not be read is never reported as nothing.
-#   before-removal <map> <copy>...   what players have in these copies
-#   after-removal <map> <copy>...    what was left behind by those that are gone
-tell_about_removal() {
-  local when="$1" map="$2" title copy
-  shift 2
-  [[ "$map" =~ ^[A-Za-z0-9_]{1,80}$ ]] || { usage >&2; exit 2; }
+# Called by deepdesert.sh and sietches.sh through lib/map-copy-removal.sh. What
+# could not be read is never reported as nothing.
+#   ask-removal <memory> <confirmed> <command> <map> <copy>...
+#       Shows what players have in these copies. Asks when there is something or
+#       when it could not be read. Ends with 0 only when the copies may go.
+#   backup-removal <memory> <map> <copy>...
+#       Makes the backup, and looks again: nothing may have been added.
+#   unattended-removal <map> <copy>...
+#       For a server start: makes the backup and writes a line per copy.
+#   removal-json <map> [<copy>...]
+#       What ask-removal would show, for the Console, and how many players are
+#       online where nobody may be.
+#   after-removal <map> <copy>...
+#       What was left behind by the copies that are gone.
+REMOVAL_MAP=""
+REMOVAL_TITLE=""
+REMOVAL_COPIES=()
+LOOKED=0
+
+take_copies() {
+  local copy
+  REMOVAL_MAP="$1"
+  shift
+  [[ "$REMOVAL_MAP" =~ ^[A-Za-z0-9_]{1,80}$ ]] || { usage >&2; exit 2; }
   for copy in "$@"; do [[ "$copy" =~ ^[0-9]{1,6}$ ]] || { usage >&2; exit 2; }; done
-  title="$(map_title "$map")"
-  MAP_FILTER="$map"
+  REMOVAL_TITLE="$(map_title "$REMOVAL_MAP")"
+  REMOVAL_COPIES=("$@")
+  MAP_FILTER="$REMOVAL_MAP"
   COPY_FILTER="$(IFS=,; printf '%s' "$*")"
-  if ! read_schema 10 2>/dev/null \
+}
+
+look_at_copies() {
+  local seconds="$1"
+  LOOKED=1
+  if ! read_schema "$seconds" 2>/dev/null \
     || ! has_all world_partition.partition_id world_partition.map world_partition.dimension_index function.upgrade_map_name \
-    || ! read_snapshot 10 2>/dev/null \
+    || ! read_snapshot "$seconds" 2>/dev/null \
     || [ "$CHOSEN_COPIES" = "0" ]; then
-    echo "Could not read what is stored for the $title copies that are removed. To look later: dune db leftovers"
-    return 0
+    LOOKED=0
+    COPY_LINES=(); LEFT_LINES=(); THINGS=""
   fi
-  for copy in "$@"; do
-    if [ "$when" = "before-removal" ]; then
-      tell_before_removal "$map" "$title" "$copy"
-    else
-      tell_after_removal "$map" "$title" "$copy"
+}
+
+# Everything a player may have in this copy could be read.
+copy_was_read() {
+  [ "$LOOKED" = "1" ] && actors_known && markers_known && copy_exists "$REMOVAL_MAP" "$1"
+}
+
+things_in() {
+  local entry copy part n sum=0
+  for entry in "${LEFT_LINES[@]}"; do
+    IFS='|' read -r _ _ copy part _ n _ <<< "$entry"
+    if [ "$copy" = "$1" ] && [ "$part" = "3" ]; then sum=$((sum + n)); fi
+  done
+  printf '%s\n' "$sum"
+}
+
+# What has to be confirmed: "1:13" or "1:unread", with commas between copies.
+# Empty when there is nothing to lose.
+value_to_confirm() {
+  local copy n value=""
+  for copy in "${REMOVAL_COPIES[@]}"; do
+    n="$(things_in "$copy")"
+    if ! copy_was_read "$copy"; then n="unread"; fi
+    [ "$n" = "0" ] || value="${value:+$value,}$copy:$n"
+  done
+  printf '%s\n' "$value"
+}
+
+# Fewer things than confirmed are fine, more are not. "unread" only counts
+# while it still cannot be read.
+confirmed_covers() {
+  local confirmed=",$1," needed="$2" item copy n given
+  for item in ${needed//,/ }; do
+    copy="${item%%:*}"; n="${item#*:}"
+    [[ "$confirmed" == *",$copy:"* ]] || return 1
+    given="${confirmed#*",$copy:"}"; given="${given%%,*}"
+    if [ "$n" = "unread" ] || [ "$given" = "unread" ]; then
+      [ "$n" = "$given" ] || return 1
+    elif [ "$n" -gt "$given" ]; then
+      return 1
     fi
   done
+}
+
+ask_removal() {
+  local memory="$1" confirmed="$2" command="$3" needed answer copy
+  shift 3
+  NOTHING_TEXT="Nothing was removed."
+  WANT_THINGS=1
+  take_copies "$@"
+  look_at_copies 30
+  for copy in "${REMOVAL_COPIES[@]}"; do tell_before_removal "$copy"; done
+  needed="$(value_to_confirm)"
+  if [ -n "$needed" ] && ! confirmed_covers "$confirmed" "$needed"; then
+    [ -z "$confirmed" ] || echo "This is not what was confirmed before ($confirmed)."
+    if [ ! -t 0 ] || [ ! -t 1 ]; then
+      {
+        echo "Refused: this has to be confirmed, and nobody can be asked here. --yes and --force do not count for it."
+        echo "$NOTHING_TEXT"
+        echo "To remove it all the same: $command --abandon-player-things=$needed"
+        echo "In the Console: reload the page and save again. It then shows this list and asks."
+      } >&2
+      exit 1
+    fi
+    read -r -p "Players can no longer reach these things. Remove it all the same? [y/N]: " answer || answer=""
+    case "$answer" in y|Y|yes|YES) ;; *) echo "Cancelled. $NOTHING_TEXT"; exit 1 ;; esac
+  fi
+  {
+    printf 'confirmed %s\n' "$needed"
+    for copy in "${REMOVAL_COPIES[@]}"; do
+      if copy_was_read "$copy"; then printf 'read %s\n' "$copy"; fi
+    done
+    sed -n 's/^./thing &/p' <<< "$THINGS"
+  } > "$memory"
+}
+
+# The removal changes the list of copies, and what players have there has to be
+# in the backup as well, thing by thing: the whole table also holds everything
+# of the other copies. What is missing may have been taken away by its player,
+# so that is decided after the next look.
+MISSING_IN_BACKUP=""
+require_things_in_backup() {
+  local wanted="$1" saved
+  if [ -n "$wanted" ] && has_all actors.one_table; then
+    saved="$(columns_in_backup actors id)" || refuse "the database backup $BACKUP_FILE cannot be read back.$BACKUP_HINT"
+    MISSING_IN_BACKUP="$(LC_ALL=C comm -23 <(LC_ALL=C sort -u <<< "$wanted") <(LC_ALL=C sort -u <<< "$saved"))"
+  fi
+  saved="$(rows_in_backup world_partition)" || refuse "the database backup $BACKUP_FILE cannot be read back.$BACKUP_HINT"
+  [[ "$saved" =~ ^[1-9][0-9]*$ ]] || refuse "the database backup $BACKUP_FILE does not hold the list of map copies.$BACKUP_HINT"
+  remove_backup_copy
+}
+
+backup_removal() {
+  local memory="$1" copy added changed=()
+  shift
+  NOTHING_TEXT="Nothing was removed."
+  WANT_THINGS=1
+  take_copies "$@"
+  [ -s "$memory" ] || refuse "what was shown before is not known any more. Run the command again."
+  [ ! -e "$DB_RESTORE_MAINTENANCE_FILE" ] || refuse "a database restore is running."
+  # Which tables there are. When this fails, the look after the backup does too.
+  read_schema 30 2>/dev/null || true
+  make_readable_backup
+  require_things_in_backup "$(sed -n 's/^thing [0-9]* a//p' "$memory")"
+  look_at_copies 30
+  if [ -n "$MISSING_IN_BACKUP" ] \
+    && [ -n "$(LC_ALL=C comm -12 <(printf '%s\n' "$MISSING_IN_BACKUP") <(sed -n 's/^[0-9]* a//p' <<< "$THINGS" | LC_ALL=C sort -u))" ]; then
+    refuse "the database backup $BACKUP_FILE does not hold everything that is in this copy.$BACKUP_HINT"
+  fi
+  echo "Backup made and checked: $BACKUP_FILE"
+
+  for copy in "${REMOVAL_COPIES[@]}"; do
+    if grep -qx "read $copy" "$memory"; then
+      copy_was_read "$copy" || refuse "what players have in $REMOVAL_TITLE copy $copy could not be read again after the backup. Run the command again."
+    elif copy_was_read "$copy" && [ "$(things_in "$copy")" != "0" ]; then
+      changed+=("What players have in $REMOVAL_TITLE copy $copy can be read now.")
+      continue
+    fi
+    added="$(LC_ALL=C comm -13 <(sed -n "s/^thing $copy //p" "$memory" | LC_ALL=C sort -u) \
+      <(sed -n "s/^$copy //p" <<< "$THINGS" | LC_ALL=C sort -u) | wc -l | tr -d ' ')"
+    [ "$added" = "0" ] \
+      || changed+=("$(count_of "$added" "things that may belong to players") appeared in $REMOVAL_TITLE copy $copy since the list was shown.")
+  done
+  if [ "${#changed[@]}" -gt 0 ]; then
+    for copy in "${REMOVAL_COPIES[@]}"; do tell_before_removal "$copy"; done
+    refuse "${changed[*]} Look at the list above, then run the command again. In the Console, save again."
+  fi
+  echo "To go back later, restore the backup. That returns the whole database to this moment,"
+  echo "so everything players do from now on is lost: dune db restore $BACKUP_FILE"
+}
+
+# Nobody can be asked during a server start, and a start is never stopped. The
+# list goes into the log, without names. What players have there is read after the
+# backup: whatever is there then and not in the backup stops it, also when it
+# was added in between.
+unattended_removal() {
+  local copy list
+  NOTHING_TEXT="Nothing was removed."
+  WANT_THINGS=1
+  take_copies "$@"
+  [ ! -e "$DB_RESTORE_MAINTENANCE_FILE" ] || refuse "a database restore is running."
+  make_readable_backup
+  look_at_copies 30
+  require_things_in_backup "$(sed -n 's/^[0-9]* a//p' <<< "$THINGS")"
+  [ -z "$MISSING_IN_BACKUP" ] \
+    || refuse "the database backup $BACKUP_FILE does not hold everything that is in this copy."
+  for copy in "${REMOVAL_COPIES[@]}"; do
+    list="$(list_of_things "$copy")"
+    if ! copy_was_read "$copy"; then list="${list:+$list, }could not all be read"; fi
+    echo "Unattended removal: $REMOVAL_TITLE copy $copy (the game counts from 0). What may belong to players in it: ${list:-nothing}. Backup: $BACKUP_FILE"
+  done
+}
+
+removal_json() {
+  local copy entry entry_copy part kind n comma="" inner read online=0
+  take_copies "$@"
+  if [ "${#REMOVAL_COPIES[@]}" -gt 0 ]; then
+    look_at_copies 20
+    # All instances of the Deep Desert have to be empty, and the sietches that go.
+    if [ "$REMOVAL_MAP" = "DeepDesert_1" ]; then
+      online="$(removal_players_online "$REMOVAL_MAP")" || online=null
+    else
+      online="$(removal_players_online "$REMOVAL_MAP" "${REMOVAL_COPIES[@]}")" || online=null
+    fi
+  fi
+  printf '{"map":"%s","online":%s,"copies":[' "$REMOVAL_MAP" "$online"
+  for copy in "${REMOVAL_COPIES[@]}"; do
+    read=false
+    if copy_was_read "$copy"; then read=true; fi
+    printf '%s{"copy":%s,"read":%s,"count":%s,"things":[' "$comma" "$copy" "$read" "$(things_in "$copy")"
+    inner=""
+    for entry in "${LEFT_LINES[@]}"; do
+      IFS='|' read -r _ _ entry_copy part kind n _ <<< "$entry"
+      if [ "$entry_copy" = "$copy" ] && [ "$part" = "3" ]; then
+        printf '%s{"kind":"%s","count":%s}' "$inner" "$kind" "$n"
+        inner=","
+      fi
+    done
+    printf ']}'
+    comma=","
+  done
+  printf '],"confirm":"%s"}\n' "$(value_to_confirm)"
+}
+
+after_removal() {
+  local copy
+  take_copies "$@"
+  look_at_copies 10
+  if [ "$LOOKED" = "0" ]; then
+    echo "Could not read what is stored for the $REMOVAL_TITLE copies that are removed. To look later: dune db leftovers"
+    return 0
+  fi
+  for copy in "${REMOVAL_COPIES[@]}"; do tell_after_removal "$REMOVAL_MAP" "$REMOVAL_TITLE" "$copy"; done
 }
 
 copy_exists() {
@@ -692,22 +984,28 @@ copy_exists() {
   return 1
 }
 
-tell_before_removal() {
-  local map="$1" title="$2" copy="$3" entry entry_copy part kind n list="" note=""
+list_of_things() {
+  local entry copy part kind n list=""
   for entry in "${LEFT_LINES[@]}"; do
-    IFS='|' read -r _ _ entry_copy part kind n _ <<< "$entry"
-    if [ "$entry_copy" = "$copy" ] && [ "$part" = "3" ]; then
+    IFS='|' read -r _ _ copy part kind n _ <<< "$entry"
+    if [ "$copy" = "$1" ] && [ "$part" = "3" ]; then
       list="${list:+$list, }$(count_of "$n" "$kind")"
     fi
   done
+  printf '%s\n' "$list"
+}
+
+tell_before_removal() {
+  local copy="$1" list note=""
+  list="$(list_of_things "$copy")"
   if ! actors_known || ! markers_known; then note=" Not everything could be read."; fi
   if [ -n "$list" ]; then
-    echo "$title copy $copy (the game counts from 0) holds things that may belong to players: $list.$note"
+    echo "$REMOVAL_TITLE copy $copy (the game counts from 0) holds things that may belong to players: $list.$note"
     echo "They stay in the database, but nobody can reach them while this copy is gone."
-  elif [ -z "$note" ] && copy_exists "$map" "$copy"; then
-    echo "$title copy $copy (the game counts from 0) holds nothing that may belong to players."
+  elif copy_was_read "$copy"; then
+    echo "$REMOVAL_TITLE copy $copy (the game counts from 0) holds nothing that may belong to players."
   else
-    echo "What players have in $title copy $copy (the game counts from 0) could not be read."
+    echo "What players have in $REMOVAL_TITLE copy $copy (the game counts from 0) could not be read."
   fi
 }
 
@@ -746,9 +1044,25 @@ tell_after_removal() {
 }
 
 case "${1:-}" in
-  before-removal|after-removal)
+  ask-removal)
+    [ "$#" -ge 6 ] || { usage >&2; exit 2; }
+    ask_removal "${@:2}"
+    ;;
+  backup-removal)
+    [ "$#" -ge 4 ] || { usage >&2; exit 2; }
+    backup_removal "${@:2}"
+    ;;
+  unattended-removal)
     [ "$#" -ge 3 ] || { usage >&2; exit 2; }
-    tell_about_removal "$@"
+    unattended_removal "${@:2}"
+    ;;
+  removal-json)
+    [ "$#" -ge 2 ] || { usage >&2; exit 2; }
+    removal_json "${@:2}"
+    ;;
+  after-removal)
+    [ "$#" -ge 3 ] || { usage >&2; exit 2; }
+    after_removal "${@:2}"
     ;;
   *)
     run_leftovers "$@"

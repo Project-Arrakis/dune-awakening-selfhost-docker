@@ -211,6 +211,14 @@ export type MapIdleState = {
   now: number;
 };
 
+export type MapRemovalPreview = {
+  map: string;
+  // Players where nobody may be for this. null: could not be read.
+  online: number | null;
+  copies: { copy: number; read: boolean; count: number; things: { kind: string; count: number }[] }[];
+  confirm: string;
+};
+
 export const mapsApi = {
   maps: () => api<{ stdout: string }>("/api/maps"),
   status: () => api<MapStatusResponse>("/api/map/status"),
@@ -282,7 +290,10 @@ export const mapsApi = {
   sietchDimensions: (map = "Survival_1", ids = false) => api<{ stdout: string; exitCode?: number }>(`/api/sietches/dimensions?map=${encodeURIComponent(map)}${ids ? "&ids=1" : ""}`),
   updateSietches: (body: Record<string, unknown>) => post<{ task: Task }>("/api/sietches/update", body),
   restartSietch: (partitionId: string, opts?: { immediate?: boolean; label?: string }) => post<RestartDispatchResponse>(`/api/sietches/update${opts?.immediate ? "?restartQueue=immediate" : ""}`, { action: "restart", partitionId, confirmation: "RESTART SIETCH", restartLabel: opts?.label }),
+  // What players have in the copies of a map that a lower number would remove.
+  // Changes nothing. "confirm" goes back with the save as abandonPlayerThings.
+  removalPreview: (map: string, count: number) => api<MapRemovalPreview>(`/api/maps/removal-preview?map=${encodeURIComponent(map)}&count=${count}`),
   deepdesert: () => api<{ stdout: string }>("/api/deepdesert"),
-  updateDeepdesert: (body: { instances: 1 | 2 | 3; thirdRole?: "pve" | "pvp"; singleRole?: "pve" | "pvp"; fromInstances?: number; confirmation: string }) => post<{ task: Task }>("/api/deepdesert/update", body),
+  updateDeepdesert: (body: { instances: 1 | 2 | 3; thirdRole?: "pve" | "pvp"; singleRole?: "pve" | "pvp"; fromInstances?: number; abandonPlayerThings?: string; confirmation: string }) => post<{ task: Task }>("/api/deepdesert/update", body),
   combatState: (map: string) => api<MapCombatStateResult>(`/api/maps/combat-state?map=${encodeURIComponent(map)}`)
 };

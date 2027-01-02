@@ -15,7 +15,7 @@ test("deferred reconcile leaves dynamic Deep Desert stopped", () => {
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.deepEqual(readActions(generatedDir), [
     "spicefield-apply",
-    "sietches-reconcile Survival_1",
+    "sietches-reconcile Survival_1 --unattended",
     "publish-sietch-once"
   ]);
   assert.match(result.stdout, /skipped DeepDesert_1 because its map mode is not always-on/i);
@@ -28,8 +28,8 @@ test("deferred reconcile restores always-on Deep Desert dimensions", () => {
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.deepEqual(readActions(generatedDir), [
     "spicefield-apply",
-    "sietches-reconcile Survival_1",
-    "sietches-reconcile DeepDesert_1",
+    "sietches-reconcile Survival_1 --unattended",
+    "sietches-reconcile DeepDesert_1 --unattended",
     "publish-sietch-once"
   ]);
 });
