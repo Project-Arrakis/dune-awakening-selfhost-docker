@@ -115,6 +115,11 @@ function OpenDialog({ request, onClose }: { request: RemoveCopyRequest; onClose:
         {copies.length > 0 && online !== 0 && <div className="confirm-modal-warning">
           <strong>{online === null ? "Whether players are online there could not be read." : online === 1 ? "1 player is online there." : `${online.toLocaleString()} players are online there.`}</strong>
           <p>Nothing can be removed now. {request.emptyRule}</p>
+          {/* The page cannot tell a crashed server from a busy one. The command looks, and names the way out. */}
+          {online !== null && <>
+            <p>If nobody is there, a crashed server may have left this number behind. Then run this on the command line. If that server is not running, the answer shows how to clear the number:</p>
+            <p><code>{map === "DeepDesert_1" ? `dune deepdesert layout set ${count}` : `dune sietches set-active ${map} ${count}`}</code></p>
+          </>}
         </div>}
         {copies.map((entry) => <div key={entry.copy} className="remove-copy-things">
           <h4>{request.copyName(entry.copy)}</h4>

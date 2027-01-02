@@ -913,9 +913,11 @@ PY
 }
 
 # set_map_value <map> <key> <value> [unseen]
-# An active number that is saved counts as chosen by somebody, and a start
-# removes the copies beyond it. "unseen": nobody could be shown them, so it does
-# not count.
+# An active number that is saved counts as confirmed by somebody, and a start
+# removes the copies beyond it. "unseen": nobody was shown them, so it does not
+# count. active_dimensions_confirmed holds the number that was confirmed: releases
+# before it marked every number with active_dimensions_explicit, also one that a
+# server start had saved, so that mark alone is not enough.
 set_map_value() {
   local map="$1"
   local key="$2"
@@ -954,6 +956,15 @@ if not name:
 catalog_max = len(maps[name])
 maps_cfg = config.setdefault("maps", {})
 entry = maps_cfg.setdefault(name, {})
+
+
+def mark(confirmed):
+    entry["active_dimensions_explicit"] = confirmed
+    entry.pop("active_dimensions_confirmed", None)
+    if confirmed:
+        entry["active_dimensions_confirmed"] = entry["active_dimensions"]
+
+
 max_dimensions = int(entry.get("max_dimensions") or (1 if name == "PolarCap_1" else catalog_max))
 raw = next((server.get("raw", {}) for server in servers if str(server.get("map", "")).lower() == name.lower()), {})
 if name == "Overmap":
@@ -979,14 +990,15 @@ if key == "active_dimensions":
     if value > max_dimensions:
         print(f"Active dimensions must be less than or equal to max dimensions ({max_dimensions}).", file=sys.stderr)
         raise SystemExit(1)
-    entry["active_dimensions_explicit"] = not unseen
-elif unseen:
-    entry["active_dimensions_explicit"] = False
 entry[key] = value
-if key == "max_dimensions":
+if key == "active_dimensions":
+    mark(not unseen)
+else:
     active = int(entry.get("active_dimensions") or (1 if name == "PolarCap_1" else min(value, catalog_max)))
     if active > value:
+        confirmed = entry.get("active_dimensions_explicit") is True and entry.get("active_dimensions_confirmed") == active
         entry["active_dimensions"] = value
+        mark(confirmed and not unseen)
 config_path.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n")
 PY
   set_config_permissions
@@ -1759,7 +1771,7 @@ set_polar_maximum_worlds() {
   done
 }
 
-# The saved number of copies, a tab, and 1 when somebody saved it on purpose.
+# The saved number of copies, a tab, and 1 when somebody has confirmed it.
 saved_active_dimensions() {
   python3 - "$1" <<'PY'
 import json
@@ -1775,7 +1787,8 @@ config = json.loads(config_path.read_text())
 entry = config.get("maps", {}).get(target, {})
 value = int(entry.get("active_dimensions") or 1)
 explicit = str(entry.get("active_dimensions_explicit", False)).strip().lower() in {"1", "true", "yes", "on"}
-print(f"{value}\t{1 if explicit else 0}")
+confirmed = explicit and entry.get("active_dimensions_confirmed") == value
+print(f"{value}\t{1 if confirmed else 0}")
 PY
 }
 
@@ -1798,10 +1811,10 @@ read_copies_beyond() {
   [ -z "$copies" ] || mapfile -t COPIES_TO_REMOVE <<< "$copies"
 }
 
-# The saved number stays, but it does not count as chosen by somebody any more:
-# no server start removes copies because of it.
-forget_chosen_number() {
-  python3 - "$CONFIG_FILE" "$1" <<'PY'
+# write_saved_number <map> <number, or nothing to leave it> <1 when confirmed>
+# Needs no database. A number that is not confirmed removes no copies in a start.
+write_saved_number() {
+  python3 - "$CONFIG_FILE" "$1" "$2" "$3" <<'PY'
 import json
 import os
 import sys
@@ -1809,7 +1822,13 @@ from pathlib import Path
 
 path = Path(sys.argv[1])
 config = json.loads(path.read_text(encoding="utf-8"))
-config.setdefault("maps", {}).setdefault(sys.argv[2], {})["active_dimensions_explicit"] = False
+entry = config.setdefault("maps", {}).setdefault(sys.argv[2], {})
+if sys.argv[3]:
+    entry["active_dimensions"] = int(sys.argv[3])
+entry["active_dimensions_explicit"] = sys.argv[4] == "1"
+entry.pop("active_dimensions_confirmed", None)
+if entry["active_dimensions_explicit"]:
+    entry["active_dimensions_confirmed"] = entry["active_dimensions"]
 tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
 tmp.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 tmp.replace(path)
@@ -1817,11 +1836,37 @@ PY
   set_config_permissions
 }
 
+# tell_copies_stay <map> <number> <copies>
+# What to do with the copies that a start leaves because nobody has confirmed the
+# number. The layout command knows 1 to 3 Deep Desert instances.
+tell_copies_stay() {
+  echo "The $1 copies beyond the first $2 stay, because nobody has confirmed that number."
+  if [ "$1" = "DeepDesert_1" ] && [ "$2" -le 3 ]; then
+    echo "To remove them, after a look at what players have there: dune deepdesert layout set $2"
+  else
+    echo "To remove them, after a look at what players have there: dune sietches set-active $1 $2"
+  fi
+  tell_how_to_use_all "$1" "$3"
+}
+
+tell_how_to_use_all() {
+  if [ "$1" = "DeepDesert_1" ] && [ "$2" -le 3 ]; then
+    echo "To use all of them: dune deepdesert layout set $2"
+  else
+    echo "To use all of them: dune sietches set-max $1 $2 && dune sietches set-active $1 $2"
+  fi
+}
+
 # After dune db restore. The saved number is not part of the backup, so it can be
 # the one from after a removal, and the next start would remove the copies again
 # that the restore has just brought back.
 keep_restored_copies() {
   local map saved on_purpose copies numbers unread=0
+  if [ -e "$CONFIG_FILE" ] \
+    && ! python3 -c 'import json, sys; json.load(open(sys.argv[1], encoding="utf-8")).get("maps", {}).items()' "$CONFIG_FILE" 2>/dev/null; then
+    echo "The settings file $CONFIG_FILE cannot be read. It has to be readable and valid JSON. Do not delete it: the names and passwords of your sietches are in it too." >&2
+    return 1
+  fi
   for map in Survival_1 DeepDesert_1; do
     if ! numbers="$(saved_active_dimensions "$map" 2>/dev/null)" || ! [[ "$numbers" =~ ^[0-9]+($'\t'[01])?$ ]]; then
       echo "The saved number of copies of $map cannot be read. Set \"active_dimensions\" of $map in $CONFIG_FILE to a number." >&2
@@ -1832,19 +1877,17 @@ keep_restored_copies() {
   ensure_config
   for map in Survival_1 DeepDesert_1; do
     IFS=$'\t' read -r saved on_purpose <<< "$(saved_active_dimensions "$map")"
-    [ "${on_purpose:-0}" = "1" ] || continue
     copies="$(psql_value "select count(*) from dune.world_partition where map = '$map';")" || return 1
     [[ "$copies" =~ ^[0-9]+$ ]] || return 1
     [ "$copies" -gt "$saved" ] || continue
-    forget_chosen_number "$map" || return 1
+    [ "${on_purpose:-0}" != "1" ] || write_saved_number "$map" "" 0 || return 1
     log_sietch_lifecycle "restore" "map=$map copies=$copies saved=$saved: the copies stay"
     if [ "$map" = "DeepDesert_1" ]; then
       echo "The restored database has $copies Deep Desert instances, and the saved layout has $saved. All of them stay."
-      echo "To use all of them: dune deepdesert layout set $copies"
     else
       echo "The restored database has $copies Hagga Basin sietches, and the saved number is $saved. All of them stay."
-      echo "To use all of them: dune sietches set-max Survival_1 $copies && dune sietches set-active Survival_1 $copies"
     fi
+    tell_how_to_use_all "$map" "$copies"
   done
 }
 
@@ -1900,10 +1943,10 @@ before_fewer_copies() {
   fi
 }
 
-# not_seen_by_anybody <map> <count> <saved number> <1 when it was chosen>
-# For a number that is saved while the database is down. Nobody can be shown
-# what is there then. Only a number that was chosen before, or a higher one,
-# still stands for a list that somebody saw.
+# not_seen_by_anybody <map> <count> <saved number> <1 when it was confirmed>
+# For a number that is saved while the database is down, or by a server start.
+# Nobody is shown what is there then. Only a number that was confirmed before, or
+# a higher one, still stands for a list that somebody saw.
 not_seen_by_anybody() {
   map_supports_configurable_active_dimensions "$1" || return 1
   [ "${4:-0}" != "1" ] || [ "$3" -gt "$2" ]
@@ -1930,11 +1973,61 @@ exact_map_name() {
 
 # 1 when copies had to stay that the saved number would remove.
 COPIES_LEFT=0
+# The servers that reconcile has stopped for a removal, and whether characters
+# were moved because of it.
+SIETCHES_STOPPED=()
+CHARACTERS_MOVED=0
+# 1 when it has removed the copies.
+COPIES_GONE=0
+
+tell_stopped_sietches() {
+  removal_tell_stopped "$1" "${SIETCHES_STOPPED[@]}"
+  [ "$CHARACTERS_MOVED" = "1" ] || return 0
+  if [ "$1" = "DeepDesert_1" ]; then
+    echo "Characters who were last there now belong to the first Deep Desert instance." >&2
+  else
+    echo "Characters who were last there now belong to the first sietch." >&2
+  fi
+}
+
+# put_number_back <map> <number before> <1 when it was confirmed>
+# After a removal that did not happen. The next start must not do it after all.
+put_number_back() {
+  local number="$2" there_now
+  there_now="$(psql_value "select count(*) from dune.world_partition where map = '$1';" 2>/dev/null)" || there_now=""
+  if [[ "$there_now" =~ ^[1-9][0-9]*$ ]] && [ "$there_now" -lt "$number" ]; then number="$there_now"; fi
+  write_saved_number "$1" "$number" "$3"
+  echo "Nothing was removed. The saved number is $number again. Run the command again." >&2
+}
+
+# watch_removal <map> <new number> <number before> <1 when that was confirmed>
+# From here on the lower number is saved. When the script ends before the copies
+# are gone, for example because the database went away, the number goes back.
+WATCHED_REMOVAL=()
+watch_removal() {
+  WATCHED_REMOVAL=("$@")
+  trap removal_broke_off EXIT
+}
+removal_broke_off() {
+  local status=$? map="${WATCHED_REMOVAL[0]}" there_now
+  trap - EXIT
+  # They are gone, and only something after that has failed.
+  [ "$COPIES_GONE" != "1" ] || exit "$status"
+  there_now="$(psql_value "select count(*) from dune.world_partition where map = '$map';" 2>/dev/null)" || there_now=""
+  if [[ "$there_now" =~ ^[0-9]+$ ]] && [ "$there_now" -le "${WATCHED_REMOVAL[1]}" ]; then exit "$status"; fi
+  echo "Refused: the removal broke off. The reason is above." >&2
+  tell_stopped_sietches "$map"
+  put_number_back "$map" "${WATCHED_REMOVAL[2]}" "${WATCHED_REMOVAL[3]}"
+  exit "$status"
+}
 
 reconcile_map_dimensions() {
   local map="$1"
-  local removed_copies=() may_remove=0 stopped_partitions=() moved_characters=0
+  local removed_copies=() may_remove=0
   COPIES_LEFT=0
+  SIETCHES_STOPPED=()
+  CHARACTERS_MOVED=0
+  COPIES_GONE=0
   local safe_map target target_state target_explicit available base_partition assigned_count initial_assigned_count
   local topology_changed=0
   local topology_removed=0
@@ -2053,8 +2146,7 @@ reconcile_map_dimensions() {
       [ -n "$remove_partition" ] || break
       if ! runtime/scripts/despawn-server.sh "$remove_partition"; then
         echo "Refused: the server of $map partition $remove_partition was not stopped. The reason is above." >&2
-        removal_tell_stopped "$map" "${stopped_partitions[@]}"
-        [ "$moved_characters" != "1" ] || echo "Characters who were last there now belong to the first sietch." >&2
+        tell_stopped_sietches "$map"
         COPIES_LEFT=1
         may_remove=0
         break
@@ -2076,9 +2168,9 @@ set
 where previous_server_partition_id = $remove_partition
    or server_id = '$remove_server_id';
 " >/dev/null
-        moved_characters=1
+        CHARACTERS_MOVED=1
       fi
-      stopped_partitions+=("$remove_partition")
+      SIETCHES_STOPPED+=("$remove_partition")
       log_sietch_lifecycle "reconcile_despawn" "{\"map\":\"$map\",\"partition\":$remove_partition}"
       assigned_count=$((assigned_count - 1))
       topology_changed=1
@@ -2121,12 +2213,13 @@ where wp.partition_id = ranked.partition_id
   and ranked.ord > $target
   and ranked.server_id = '';
 " >/dev/null
+      COPIES_GONE=1
       if [ "$map" = "DeepDesert_1" ]; then
         normalize_deepdesert_labels
       fi
       removal_tell_after "$map" "${removed_copies[@]}"
-    elif [ "$target_explicit" != "1" ]; then
-      echo "Preserving inactive $map partition rows because the active target was not explicitly saved."
+    elif [ "$target_explicit" != "1" ] && [ "$available" -gt "$target" ]; then
+      tell_copies_stay "$map" "$target" "$available"
     fi
   else
     dune_psql -v ON_ERROR_STOP=1 -c "
@@ -2528,14 +2621,16 @@ case "$cmd" in
     if docker_postgres_running; then database_up=1; fi
     seen="seen"
     if [ "${saved:-1}" -gt "$count" ]; then
-      if [ "$database_up" != "1" ]; then
+      if [ "$database_up" != "1" ] || [ "$REMOVAL_UNATTENDED" = "1" ]; then
         ! map_supports_configurable_active_dimensions "$map" || seen="unseen"
       elif [ "${saved_on_purpose:-0}" = "1" ]; then
         before_fewer_copies "$map" "$count" 1 "dune sietches set-max $map $count" || exit 1
       fi
     fi
     set_map_value "$2" max_dimensions "$count" "$seen"
-    if [ "$seen" = "unseen" ]; then
+    if [ "$seen" = "unseen" ] && [ "$database_up" = "1" ]; then
+      echo "The saved number of $map goes from $saved to $count in a server start. It does not count as confirmed, so no start removes a copy because of it."
+    elif [ "$seen" = "unseen" ]; then
       tell_saved_while_database_is_down "$map" "$count" "$saved" "dune sietches set-active $map $count"
     fi
     if [ "$database_up" = "1" ]; then
@@ -2579,17 +2674,21 @@ case "$cmd" in
     database_up=0
     if docker_postgres_running; then database_up=1; fi
     seen="seen"
-    if [ "$database_up" != "1" ]; then
+    if [ "$database_up" != "1" ] || [ "$REMOVAL_UNATTENDED" = "1" ]; then
       if not_seen_by_anybody "$map" "$count" "${saved:-1}" "${saved_on_purpose:-0}"; then seen="unseen"; fi
-    elif [ "$REMOVAL_UNATTENDED" = "1" ] && [ "${saved_on_purpose:-0}" != "1" ] && read_copies_beyond "$map" "$count" \
-      && [ "${#COPIES_TO_REMOVE[@]}" -gt 0 ]; then
-      echo "The $map copies beyond the first $count stay, because nobody has chosen that number since they came back."
+    fi
+    if [ "$database_up" != "1" ]; then
+      :
+    elif [ "$seen" = "unseen" ] && read_copies_beyond "$map" "$count" && [ "${#COPIES_TO_REMOVE[@]}" -gt 0 ]; then
+      tell_copies_stay "$map" "$count" "$((count + ${#COPIES_TO_REMOVE[@]}))"
       exit 0
     elif ! before_fewer_copies "$map" "$count" "$only_saved" "$command"; then
       # The saved number stays as it was. A server start goes on.
       [ "$REMOVAL_UNATTENDED" != "1" ] || exit 0
       exit 1
     fi
+    # Only when copies may go now, and not for a number that is only saved.
+    [ "$REMOVAL_APPROVED" = " " ] || watch_removal "$map" "$count" "${saved:-1}" "${saved_on_purpose:-0}"
     set_map_value "$map" active_dimensions "$count" "$seen"
     if [ "$database_up" = "1" ]; then
       if [ "${2,,}" = "polarcap_1" ]; then
@@ -2600,18 +2699,14 @@ case "$cmd" in
         ensure_map_partitions "$map" "$count"
       else
         reconcile_map_dimensions "$map"
+        trap - EXIT
         if [ "$COPIES_LEFT" = "1" ]; then
-          # The next start must not remove them after all.
-          there_now="$(psql_value "select count(*) from dune.world_partition where map = '$map';")" || there_now="$saved"
-          if [[ "$there_now" =~ ^[1-9][0-9]*$ ]] && [ "$there_now" -lt "$saved" ]; then saved="$there_now"; fi
-          set_map_value "$map" active_dimensions "$saved"
-          [ "${saved_on_purpose:-0}" = "1" ] || forget_chosen_number "$map"
-          echo "Nothing was removed. The saved number is $saved again. Run the command again." >&2
+          put_number_back "$map" "${saved:-1}" "${saved_on_purpose:-0}"
           [ "$REMOVAL_UNATTENDED" != "1" ] || exit 0
           exit 1
         fi
       fi
-      set_map_value "$map" active_dimensions "$count"
+      set_map_value "$map" active_dimensions "$count" "$seen"
     else
       if [ "$seen" = "unseen" ]; then
         tell_saved_while_database_is_down "$map" "$count" "${saved:-1}" "$command"

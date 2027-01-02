@@ -5806,7 +5806,7 @@
           "Whether players are online there could not be read.",
           "1 player is online there.",
           "Nothing can be removed now.",
-          "Players have nothing here."
+          "If nobody is there, a crashed server may have left this number behind. Then run this on the command line. If that server is not running, the answer shows how to clear the number:"
         ]
       }
     ],
@@ -8615,7 +8615,7 @@
     "After the removal, players cannot reach these things. They stay in the database.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 133,
+        "line": 138,
         "nearby": [
           "Not everything here could be read.",
           "Players may have more here than this list shows.",
@@ -14019,7 +14019,7 @@
       },
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 142,
+        "line": 147,
         "nearby": [
           "If the database backup fails, nothing is removed.",
           "I understand that players lose access to what is listed here.",
@@ -15277,7 +15277,7 @@
     "Characters are not deleted either. What the game does with a character who was last there has not been checked.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 134,
+        "line": 139,
         "nearby": [
           "Players may have more here than this list shows.",
           "After the removal, players cannot reach these things. They stay in the database.",
@@ -15458,7 +15458,7 @@
     "Check Again": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 143,
+        "line": 148,
         "nearby": [
           "Cancel",
           "Close",
@@ -31397,7 +31397,7 @@
     "I understand that players lose access to what is listed here.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 139,
+        "line": 144,
         "nearby": [
           "Characters are not deleted either. What the game does with a character who was last there has not been checked.",
           "If the database backup fails, nothing is removed.",
@@ -31564,10 +31564,22 @@
         ]
       }
     ],
+    "If nobody is there, a crashed server may have left this number behind. Then run this on the command line. If that server is not running, the answer shows how to clear the number:": [
+      {
+        "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
+        "line": 120,
+        "nearby": [
+          "{count0} players are online there.",
+          "Nothing can be removed now.",
+          "Players have nothing here.",
+          "Not everything here could be read."
+        ]
+      }
+    ],
     "If the database backup fails, nothing is removed.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 135,
+        "line": 140,
         "nearby": [
           "After the removal, players cannot reach these things. They stay in the database.",
           "Characters are not deleted either. What the game does with a character who was last there has not been checked.",
@@ -36970,7 +36982,7 @@
     "Making a database backup. This can take from a few seconds to some minutes. Nothing is removed until it is done.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 179,
+        "line": 184,
         "nearby": [
           "Nothing was removed. The reason is in the technical details.",
           "The database backup is made. Now the removal is running."
@@ -41815,9 +41827,9 @@
     "Not everything here could be read.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 129,
+        "line": 134,
         "nearby": [
-          "Nothing can be removed now.",
+          "If nobody is there, a crashed server may have left this number behind. Then run this on the command line. If that server is not running, the answer shows how to clear the number:",
           "Players have nothing here.",
           "Players may have more here than this list shows.",
           "After the removal, players cannot reach these things. They stay in the database."
@@ -42094,8 +42106,8 @@
         "nearby": [
           "1 player is online there.",
           "{count0} players are online there.",
-          "Players have nothing here.",
-          "Not everything here could be read."
+          "If nobody is there, a crashed server may have left this number behind. Then run this on the command line. If that server is not running, the answer shows how to clear the number:",
+          "Players have nothing here."
         ]
       }
     ],
@@ -42195,7 +42207,7 @@
     "Nothing was removed, because the database backup failed. Check the free disk space, then try again.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 174,
+        "line": 179,
         "nearby": [
           "The instances are removed, but the layout is not finished, because a player went into the Deep Desert. The command that finishes it is in the technical details.",
           "Nothing was removed. What players have there has changed since you looked. Try again to see the new list.",
@@ -42207,7 +42219,7 @@
     "Nothing was removed. The reason is in the technical details.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 176,
+        "line": 181,
         "nearby": [
           "Nothing was removed. What players have there has changed since you looked. Try again to see the new list.",
           "Nothing was removed, because the database backup failed. Check the free disk space, then try again.",
@@ -42219,7 +42231,7 @@
     "Nothing was removed. What players have there has changed since you looked. Try again to see the new list.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 171,
+        "line": 176,
         "nearby": [
           "Check Again",
           "The instances are removed, but the layout is not finished, because a player went into the Deep Desert. The command that finishes it is in the technical details.",
@@ -46355,10 +46367,10 @@
     "Players have nothing here.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 127,
+        "line": 132,
         "nearby": [
-          "{count0} players are online there.",
           "Nothing can be removed now.",
+          "If nobody is there, a crashed server may have left this number behind. Then run this on the command line. If that server is not running, the answer shows how to clear the number:",
           "Not everything here could be read.",
           "Players may have more here than this list shows."
         ]
@@ -46379,7 +46391,7 @@
     "Players may have more here than this list shows.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 130,
+        "line": 135,
         "nearby": [
           "Players have nothing here.",
           "Not everything here could be read.",
@@ -64165,7 +64177,7 @@
     "The database backup is made. Now the removal is running.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 178,
+        "line": 183,
         "nearby": [
           "Nothing was removed, because the database backup failed. Check the free disk space, then try again.",
           "Nothing was removed. The reason is in the technical details.",
@@ -64497,7 +64509,7 @@
     "The instances are removed, but the layout is not finished, because a player went into the Deep Desert. The command that finishes it is in the technical details.": [
       {
         "file": "console/web/src/features/maps/RemoveCopyDialog.tsx",
-        "line": 163,
+        "line": 168,
         "nearby": [
           "Close",
           "Check Again",

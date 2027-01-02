@@ -108,7 +108,8 @@ Maps page counts the instances in the database and sees nothing to change. To
 remove the copy again, lower the number again. You are asked as the first time.
 
 If the restore cannot compare the two numbers, for example because a saved one is
-not a number, it does not start the server and says what to correct and to run first.
+not a number or the settings file cannot be read, it does not start the server and
+says what to correct and to run first.
 
 ## Before a copy is removed
 
@@ -134,14 +135,17 @@ stops them, and no copy is deleted.
 5. **Remove**, and say what stayed in the database.
 
 When a removal is refused, cancelled or stops before step 5, it says why and that
-nothing was removed. The number of copies stays as it was, and the next server
-start removes nothing.
+nothing was removed. The number of copies stays as it was, also when the database
+goes away in the middle, and the next server start removes nothing. Only a stop
+that no program notices, such as a power cut, can leave the lower number you have
+confirmed; a later start then removes the copy after a backup.
 
 With two or more copies to remove, one server can stop and the next one refuse.
 Then no copy is removed either, and the message names the servers that are
 stopped already, with the command that starts them again. Characters who were last
-in a stopped sietch belong to the first sietch from then on, and a Deep Desert that
-was Always On can be Dynamic now; the message says both.
+in a stopped copy can belong to the first sietch or the first Deep Desert instance
+from then on, and a Deep Desert that was Always On can be Dynamic now; the message
+says both.
 
 A server that crashed can leave its number of players behind, so that "try again
 later" never comes true. When its container is there but does not run, the message
@@ -184,7 +188,8 @@ later.
 ### In the Console
 
 The Maps page shows the same list before it saves, and how many players are
-online there. While somebody is, it offers only another check. To go on, tick that
+online there. While somebody is, it offers only another check, and names the
+command to use when a crashed server left that number behind. To go on, tick that
 players lose access to what is listed. The page sends the numbers you saw, not the things
 themselves: if one thing is gone and another one was added between your look and
 the save, that is not noticed. What is added after the save has started is.
@@ -199,12 +204,22 @@ Adding copies and all other settings work as before.
 
 ### During a server start
 
-A server start never waits for a person. If copies have to be removed during a
-start, a backup is made first and the log gets one line per copy with the copy,
+A server start never waits for a person, and it removes only copies beyond a number
+that a person has confirmed: with the command or on the Maps page, while the
+database was running. A lower number that a start itself saves, for example from
+the Deep Desert layout file, removes nothing. Numbers saved by a version before
+this one do not count as confirmed either, because that version did not ask. The
+copies stay, and the log names the command that shows what is there and removes
+them.
+
+If copies have to be removed during a start, a backup is made first and the log gets one line per copy with the copy,
 the kinds and numbers of what may belong to players, and the backup's name. If
-the backup fails, a player is online there, or anything else stops it, the copy
+the backup fails or misses something that is in the copy, a player is online there,
+or anything else stops it, the copy
 stays, the start goes on, and the log says why. The next start tries again. A
-start that removes nothing makes no backup.
+start that removes nothing makes no backup. When what players have in the copy
+cannot be read during a start, the log says so, the backup is checked only as a
+whole, and the copy goes.
 
 `--defer-start` and `dune sietches set-max` only save a lower number. You are
 asked then, and the sietches go at a later start or reconcile, after a backup.
@@ -213,7 +228,8 @@ The instances of a Dynamic Deep Desert do not go at a start: lower the layout wi
 
 While the database is stopped, nobody can be shown what is there. A number that you
 save then can add copies at the next start, but no start removes a copy because of
-it, however often you run the command. Run it again when the database runs.
+it, however often you run the command. Run it again when the database runs. Copies
+beyond a number that you had confirmed before still go at the next start.
 
 ## Related
 

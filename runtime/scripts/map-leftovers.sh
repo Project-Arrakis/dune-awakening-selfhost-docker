@@ -912,15 +912,20 @@ backup_removal() {
 }
 
 # Nobody can be asked during a server start, and a start is never stopped. The
-# list goes into the log, without names.
+# list goes into the log, without names. What players have there is read after the
+# backup: whatever is there then and not in the backup stops it, also when it
+# was added in between.
 unattended_removal() {
   local copy list
   NOTHING_TEXT="Nothing was removed."
+  WANT_THINGS=1
   take_copies "$@"
   [ ! -e "$DB_RESTORE_MAINTENANCE_FILE" ] || refuse "a database restore is running."
   make_readable_backup
-  require_things_in_backup ""
   look_at_copies 30
+  require_things_in_backup "$(sed -n 's/^[0-9]* a//p' <<< "$THINGS")"
+  [ -z "$MISSING_IN_BACKUP" ] \
+    || refuse "the database backup $BACKUP_FILE does not hold everything that is in this copy."
   for copy in "${REMOVAL_COPIES[@]}"; do
     list="$(list_of_things "$copy")"
     if ! copy_was_read "$copy"; then list="${list:+$list, }could not all be read"; fi
