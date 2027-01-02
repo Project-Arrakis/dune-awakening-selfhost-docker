@@ -533,6 +533,7 @@ export const ROUTE_ACTIONS = {
   "GET /api/maps/memory/balancer":             "maps:read",
   "GET /api/maps/spicefields":                 "maps:read",
   "GET /api/maps/combat-state":                "maps:read",
+  "GET /api/maps/removal-preview":             "maps:read",
   "GET /api/maps/choam-terminals":             "maps:read",
   // Returns a live player position, so it is gated on players:read like the
   // other player-location route rather than on maps:read.
