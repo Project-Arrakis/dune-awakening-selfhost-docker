@@ -22,9 +22,9 @@ This only reads. It lists every copy that was deleted and what is left of it:
 
 | What | Cleaned with `--apply`? | Why |
 |---|---|---|
-| Spice and flour sand fields | Yes | The game makes them itself. |
-| Spawn points | No, only counted | Nobody has shown that the game makes them again when a copy with the same number is added. |
-| Characters, vehicles, buildings, placed objects, map markers, other things | No, only counted | They may belong to players. No names or ids are shown. |
+| Spice and flour sand fields | Yes | No player owns them. In the Deep Desert this project already clears them every Coriolis cycle. For other maps nobody has checked that the game makes new ones. |
+| Spawn points | No, only counted | The game makes a missing one again, but it has not been checked whether something else still refers to the old ones. |
+| Characters and their records, vehicles, buildings, placed objects, map markers, other things | No, only counted | They may belong to players. No names or ids are shown. |
 | Travel records, respawn places, history | No, not counted | They can name a deleted copy and are never touched. |
 
 A copy that is only stopped still exists. It is not listed, and nothing of it is
@@ -53,7 +53,13 @@ What happens:
    deleted.
 
 No server is stopped or restarted, and none needs to be. You can run it again at
-any time.
+any time. Ctrl-C is ignored during the delete itself, so that you always see the
+result. If you start it twice at once, the second run waits and then says that
+the fields are already gone.
+
+**Disk space:** every applied run leaves a full database backup. Nothing removes
+it automatically; delete it with `dune db delete` when you no longer need it.
+While the backup is checked, its size is needed a second time for a short while.
 
 It refuses, with the reason and a non-zero exit code, when:
 
@@ -82,9 +88,15 @@ players did after the backup is lost. See
 
 ## When you remove a copy
 
-Removing a Deep Desert or a sietch first says what players have in that copy,
-and afterwards what stayed in the database. It does not refuse because of player
-things, and it does not clean by itself.
+Removing a Deep Desert or a sietch also prints what players have in that copy,
+and afterwards what stayed in the database. **This informs you. It is not a
+safeguard.** In the Console, and for sietches everywhere, the text comes after
+you confirmed, when the removal has already started. Only on the command line,
+`dune deepdesert layout set` and `dune deepdesert dual disable` show it before
+they ask, unless you pass `--yes` or `--force`. The removal does not refuse
+because of player things, and it does not clean by itself.
+
+If something could not be read, the text says so.
 
 ## Related
 
