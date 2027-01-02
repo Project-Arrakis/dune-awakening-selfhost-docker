@@ -1,35 +1,26 @@
 // The route in server.js itself: what the page gets when it asks what players
 // have in the copies of a map that a lower number would remove.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import test from "node:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { getFreePort, test, trackConsole, waitForHealth } from "../test-support/consoleHarness.js";
-
-const apiRoot = resolve(import.meta.dirname, "..", "src");
+import { join } from "node:path";
+import { startTestConsole } from "../test-support/consoleHttp.js";
 
 async function withConsole(script, env, check) {
   const root = mkdtempSync(join(tmpdir(), "dune-removal-route-"));
   mkdirSync(join(root, "runtime/scripts"), { recursive: true });
   writeFileSync(join(root, "runtime/scripts/dune"), script, { mode: 0o700 });
-  const port = await getFreePort();
-  const child = spawn(process.execPath, ["server.js"], {
-    cwd: apiRoot, stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, DUNE_DOCKER_DIR: root, ADMIN_BIND_HOST: "127.0.0.1", ADMIN_BIND_PORT: String(port), ADMIN_AUTH_DISABLED: "1", ...env }
-  });
-  const exited = new Promise((done) => child.once("exit", done));
-  trackConsole(port, child);
+  const server = startTestConsole({ DUNE_DOCKER_DIR: root, ADMIN_AUTH_DISABLED: "1", ...env });
   const ask = async (query) => {
-    const response = await fetch(`http://127.0.0.1:${port}/api/maps/removal-preview?${query}`);
+    const response = await fetch(`${await server.ready}/api/maps/removal-preview?${query}`);
     return { status: response.status, body: await response.json() };
   };
   try {
-    await waitForHealth(port);
+    await server.ready;
     await check(ask, () => readFileSync(join(root, "calls"), "utf8").trim().split("\n"));
   } finally {
-    child.kill();
-    await exited;
+    await server.stop();
     rmSync(root, { recursive: true, force: true });
   }
 }
