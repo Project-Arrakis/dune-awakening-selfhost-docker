@@ -1323,6 +1323,7 @@ save_number Survival_1 2
 SHIM_SQL_AFTER_BACKUP="$player_in_sietch" by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
 says "Refused: 1 player is online there"
 says "Nothing was removed."
+says_not "The saved number is 2 again" # it was not saved at any time
 [ "$(saved_number Survival_1)" = "2" ] || fail "the number was saved"
 [ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
 begin "a player enters the sietch when the number is already saved"
