@@ -90,17 +90,68 @@ A restore brings back the **whole** database, not only the fields. Everything
 players did after the backup is lost. See
 [database backups](../console/database-backups.md).
 
-## When you remove a copy
+## Before a copy is removed
 
-Removing a Deep Desert or a sietch also prints what players have in that copy,
-and afterwards what stayed in the database. **This informs you. It is not a
-safeguard.** In the Console, and for sietches everywhere, the text comes after
-you confirmed, when the removal has already started. Only on the command line,
-`dune deepdesert layout set` without `--yes` and `dune deepdesert dual disable`
-without `--yes` and `--force` show it before they ask. The removal does not
-refuse because of player things, and it does not clean by itself.
+This is about a smaller Deep Desert layout, turning the dual Deep Desert off, and
+fewer active sietches. The Polar Sink is not affected: fewer worlds there only
+stops them, and no copy is deleted.
 
-If something could not be read, the text says so.
+1. **Look.** It lists what players have in every copy that would go, as kinds and
+   numbers. No names are shown.
+2. **Ask.** If players have something there, or if that could not be read, you
+   are asked. If they have nothing there, no extra question comes.
+3. **Back up.** One database backup for the whole action, read back before
+   anything is changed. It shows the backup's name and how to restore it. If the
+   backup fails or cannot be read back, nothing is removed. No option skips it.
+4. **Look again.** If something was added since you were asked, or can be read
+   now and could not before, nothing is removed and you can start again. Things
+   that are gone in the meantime do not matter. On a busy sietch this can happen
+   more than once: remove it when fewer players are there.
+5. **Remove**, and say what stayed in the database.
+
+When a removal is refused, cancelled or stops before step 5, the number of copies
+stays as it was, and the next server start removes nothing.
+
+The backup takes about 5 seconds for a database of 570 MB, longer for larger
+ones, and reading it back adds a little. The backup stays until you delete it
+with `dune db delete`.
+
+What players had there is not deleted. It stays in the database, but nobody can
+reach it while the copy is gone. What players find when the same copy is added
+again has not been checked.
+
+### Without a question
+
+Where nobody can be asked, for example in a script, the removal stops with a
+non-zero exit code when there is something to lose. `--yes` and `--force` do not
+count for this. The message shows the option that does:
+
+```bash
+dune deepdesert layout set 1 --yes --abandon-player-things=1:13
+```
+
+`1:13` means copy 1 with 13 things. More than 13 stops it again, fewer is fine.
+Several copies are separated by commas: `1:13,2:4`. `1:unread` confirms a copy
+whose things could not be read, and counts only while they still cannot be read.
+
+### In the Console
+
+The Maps page shows the same list before it saves. To go on, tick that players
+lose access to what is there. The page sends the numbers you saw, not the things
+themselves: if one thing is gone and another one was added between your look and
+the save, that is not noticed. What is added after the save has started is.
+
+While the Console is being updated, the page can be newer than the server's
+scripts. Then it cannot look, and it blocks the removal until the update is done.
+Adding copies and all other settings work as before.
+
+### During a server start
+
+A server start never waits for a person. If copies have to be removed during a
+start, a backup is made first and the log gets one line per copy with the copy,
+the kinds and numbers of what may belong to players, and the backup's name. If
+the backup fails, the copy stays, the start goes on, and the log says so. A start
+that removes nothing makes no backup.
 
 ## Related
 
