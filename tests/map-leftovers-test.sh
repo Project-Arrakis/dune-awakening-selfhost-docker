@@ -85,7 +85,6 @@ for arg in "$@"; do
     fi
     [ "${SHIM_BACKUP:-}" != "fail" ] || exit 1
     [ "${SHIM_BACKUP:-}" != "without-actors" ] || args+=(--exclude-table-data=dune.actors)
-    [ "${SHIM_BACKUP:-}" != "without-copies" ] || args+=(--exclude-table-data=dune.world_partition)
     [ "${SHIM_BACKUP:-}" != "without-fields" ] || args+=(--exclude-table-data=dune.resourcefield_state)
   fi
 done
@@ -891,8 +890,7 @@ says "Deep Desert partition 40 has players or was added in the meantime. Nothing
 [ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
 
 for how in "fail|the database backup failed" "full|the database backup failed" "cut|cannot be read back" \
-  "without-actors|does not hold everything that is in this copy" \
-  "without-copies|does not hold the list of map copies"; do
+  "without-actors|does not hold everything that is in this copy"; do
   begin "no good backup, no removal: ${how%%|*}"
   third_deep_desert
   save_number Survival_1 2
@@ -908,6 +906,13 @@ for how in "fail|the database backup failed" "full|the database backup failed" "
   fi
   next_start_removes_nothing Survival_1
 done
+
+begin "the list of copies is empty in the backup"
+second_deep_desert
+SHIM_SQL_BEFORE_BACKUP="delete from dune.world_partition;" \
+  by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+says "does not hold the list of map copies"
+says "Nothing was removed."
 
 begin_removal "several copies, and only one holds something"
 third_deep_desert
