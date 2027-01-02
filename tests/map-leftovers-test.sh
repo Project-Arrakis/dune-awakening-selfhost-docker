@@ -723,12 +723,16 @@ chosen() {
 import json, sys
 entry = json.load(open(sys.argv[1]))["maps"][sys.argv[2]]
 number = entry.get("active_dimensions")
-print(entry.get("active_dimensions_explicit") is True and entry.get("active_dimensions_confirmed", number) == number)
+print(entry.get("active_dimensions_explicit") is True and entry.get("active_dimensions_confirmed") == number)
 PY
 }
+# As when a person has confirmed the number, and with it the removal of every
+# copy that is beyond it at this moment.
 save_number() {
-  printf '{"maps": {"%s": {"active_dimensions": %s, "active_dimensions_explicit": true, "active_dimensions_confirmed": %s}}, "partitions": {}}\n' \
-    "$1" "$2" "$2" > "$work/runtime/generated/sietch-config.json"
+  printf '{"maps": {"%s": {"active_dimensions": %s, "active_dimensions_explicit": true, "active_dimensions_confirmed": %s,
+    "active_dimensions_confirmed_partitions": [%s]}}, "partitions": {}}\n' "$1" "$2" "$2" \
+    "$(db "select string_agg(partition_id::text, ', ') from (select partition_id from dune.world_partition
+      where map = '$1' order by dimension_index, partition_id offset $2) beyond;")" > "$work/runtime/generated/sietch-config.json"
 }
 # As the releases before this change saved it, whoever or whatever did it.
 save_number_as_before() {
@@ -1216,8 +1220,8 @@ echo "=== What a server start writes (throw-away database)"
 cat "$state/out"
 
 begin "a server start writes no names"
-save_number DeepDesert_1 1
 second_deep_desert
+save_number DeepDesert_1 1
 by_hand 0 "$sietches" reconcile DeepDesert_1 --unattended
 says "What may belong to players in it: $everything. Backup: "
 says_not "InventedPerson"
@@ -1273,9 +1277,10 @@ for mode in dynamic always-on; do
   save_number DeepDesert_1 3
   by_hand 0 "$deepdesert" dual repair --yes --unattended
   [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "an instance was removed: $(copies_of DeepDesert_1)"
-  says "The DeepDesert_1 copies beyond the first 2 stay, because nobody has confirmed that number."
+  says "The DeepDesert_1 copies beyond the first 2 stay, because nobody has confirmed their removal."
   says "To remove them, after a look at what players have there: dune deepdesert layout set 2"
   says "To use all of them: dune deepdesert layout set 3"
+  says "The saved number of DeepDesert_1 goes from 3 to 2 in a server start."
   [ "$(chosen DeepDesert_1)" = "False" ] || fail "the lower number counts as chosen"
   TEST_MAP_MODE=always-on next_start_removes_nothing DeepDesert_1
   [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "an instance was removed: $(copies_of DeepDesert_1)"
@@ -1287,7 +1292,7 @@ begin "a lower number that comes from a server start removes nothing"
 second_deep_desert
 save_number DeepDesert_1 2
 by_hand 0 "$sietches" set-active DeepDesert_1 1 --unattended
-says "stay, because nobody has confirmed that number."
+says "stay, because nobody has confirmed their removal."
 next_start_removes_nothing DeepDesert_1
 by_hand 0 "$sietches" set-max DeepDesert_1 1 --unattended
 says "It does not count as confirmed, so no start removes a copy because of it."
@@ -1307,7 +1312,7 @@ begin "a lower number from before the update"
 save_number_as_before Survival_1 1
 next_start_removes_nothing Survival_1
 [ "$(copies_of Survival_1)" = "0 1" ] || fail "the first start after the update removed a sietch"
-says "The Survival_1 copies beyond the first 1 stay, because nobody has confirmed that number."
+says "The Survival_1 copies beyond the first 1 stay, because nobody has confirmed their removal."
 says "To remove them, after a look at what players have there: dune sietches set-active Survival_1 1"
 says "To use all of them: dune sietches set-max Survival_1 2 && dune sietches set-active Survival_1 2"
 stays "--abandon-player-things=1:6" by_hand 1 "$sietches" set-active Survival_1 1
@@ -1321,6 +1326,47 @@ by_hand 0 "$sietches" set-max Survival_1 1
 [ "$(saved_number Survival_1)" = "1" ] || fail "the number was not saved"
 next_start_removes_nothing Survival_1
 [ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
+begin "a higher maximum adds a sietch after the number was confirmed"
+save_number Survival_1 2
+by_hand 0 "$sietches" set-max Survival_1 3
+[ "$(copies_of Survival_1)" = "0 1 2" ] || fail "no sietch was added"
+next_start_removes_nothing Survival_1
+says "The Survival_1 copies beyond the first 2 stay, because nobody has confirmed their removal."
+[ "$(backups)" = "0" ] || fail "made a backup"
+by_hand 0 "$sietches" set-active Survival_1 2
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the added sietch cannot be removed"
+begin "a removal is confirmed for later, and a sietch is added before the start"
+by_hand 0 "$sietches" set-active Survival_1 1 --defer-start --abandon-player-things=1:6
+db "insert into dune.world_partition (partition_id, map, dimension_index) values (33, 'Survival_1', 2);"
+next_start_removes_nothing Survival_1
+[ "$(copies_of Survival_1)" = "0 1 2" ] || fail "a sietch was removed"
+# The same number again, after a rollback for example, or a restore that stops
+# halfway: the copy is back, and the number is still the confirmed one.
+for how in "by a person" "by a start" "with a lower maximum and a start"; do
+  begin "a removed sietch is there again, and the number is the same: $how"
+  if [ "$how" = "by a person" ]; then
+    by_hand 0 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+  else
+    if [ "$how" = "by a start" ]; then
+      by_hand 0 "$sietches" set-active Survival_1 1 --defer-start --abandon-player-things=1:6
+    else
+      save_number Survival_1 2
+      by_hand 0 "$sietches" set-max Survival_1 1 --abandon-player-things=1:6
+    fi
+    by_hand 0 "$sietches" reconcile Survival_1 --unattended
+  fi
+  [ "$(copies_of Survival_1)" = "0" ] || fail "the sietch was not removed"
+  db "insert into dune.world_partition (partition_id, map, dimension_index) values (31, 'Survival_1', 1);"
+  next_start_removes_nothing Survival_1
+done
+begin "a refused removal that was confirmed for later still comes later"
+by_hand 0 "$sietches" set-active Survival_1 1 --defer-start --abandon-player-things=1:6
+db "update dune.world_partition set server_id = 'server-31' where partition_id = 31;"
+TEST_REFUSE=despawn-server.sh by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+says "Nothing was removed. The saved number is 1 again."
+by_hand 0 "$sietches" reconcile Survival_1 --unattended
+[ "$(copies_of Survival_1)" = "0" ] || fail "the start did not remove what was confirmed"
+
 begin "an earlier release wrote another number over a confirmed one"
 save_number Survival_1 2
 sed -i 's/"active_dimensions": 2/"active_dimensions": 1/' "$work/runtime/generated/sietch-config.json"
@@ -1423,7 +1469,7 @@ for mode in dynamic always-on; do
   [ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
   restore_it
   by_hand 0 "$deepdesert" dual repair --yes --unattended
-  says "stay, because nobody has confirmed that number."
+  says "stay, because nobody has confirmed their removal."
   next_start_removes_nothing DeepDesert_1
   [ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
   by_hand 0 "$deepdesert" layout set 2 --yes --force
