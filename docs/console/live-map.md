@@ -174,6 +174,13 @@ three independent layers built by `liveMapSpice()`
 - *Flour Sand* (`value_remaining = 60000`, its one fixed tier) is always
   decode-only -- there is no historical pool for it on either map.
 
+A deleted copy of a map (a second Deep Desert, a sietch) leaves its fields in
+`dune.resourcefield_state`. When the map still has a partition but none with the
+field's `dimension_index`, the field is left out here, on the public map and in
+the **Active Spice Fields** list of the Maps page. A stopped copy still has its
+partition and keeps its fields. When a map has no partition row at all, every
+field stays and its `partition_id` is `null`.
+
 `field_id` bit-packs `(x, y, z)` as three 21-bit two's-complement fields
 (`spiceFieldDecode.js`), verified against 350 ground-truth points at 84%
 exact. Every miss is a coordinate whose magnitude exceeds 1,048,575 (the
