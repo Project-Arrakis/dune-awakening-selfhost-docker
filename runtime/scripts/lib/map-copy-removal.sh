@@ -59,8 +59,11 @@ removal_players_online() {
   local map="$1" others="select 0 as effective_players" copies="" copy online
   shift
   [[ "$map" =~ ^[A-Za-z0-9_]{1,80}$ ]] || return 1
-  for copy in "$@"; do [[ "$copy" =~ ^[0-9]{1,6}$ ]] || return 1; done
-  [ "$#" -eq 0 ] || copies="and wp.dimension_index in ($(IFS=,; printf '%s' "$*"))"
+  for copy in "$@"; do
+    [[ "$copy" =~ ^[0-9]{1,6}$ ]] || return 1
+    copies="${copies:+$copies,}$copy"
+  done
+  [ -z "$copies" ] || copies="and wp.dimension_index in ($copies)"
   if [ "${map,,}" != "deepdesert_1" ]; then
     # shellcheck source=runtime/scripts/lib/game-presence.sh disable=SC1091
     source runtime/scripts/lib/game-presence.sh || return 1
