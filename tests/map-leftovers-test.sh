@@ -63,16 +63,19 @@ done
 if [ "$1" = "cp" ] && [[ "$2" == dune-postgres:* ]]; then
   [ "${SHIM_BACKUP:-}" != "cut" ] || truncate -s -20 "$3"
   : > "$SHIM_STATE/backup-copied"
+  if [ -n "${SHIM_MEET:-}" ]; then
+    # Two runs wait here for each other, so that both have shown the same list
+    # and passed every check. The second one then goes on a little later, while
+    # the first one is deleting.
+    : > "$SHIM_STATE/met.$$"
+    for _ in $(seq 1 300); do
+      [ "$(find "$SHIM_STATE" -name 'met.*' | wc -l)" -lt 2 ] || break
+      sleep 0.1
+    done
+    sleep "$SHIM_MEET"
+  fi
   if [ -n "${SHIM_SQL_AFTER_BACKUP:-}" ]; then
     "$SHIM_REAL_DOCKER" exec "$SHIM_CONTAINER" psql -q -U postgres -d dune -v ON_ERROR_STOP=1 -c "$SHIM_SQL_AFTER_BACKUP" >/dev/null
-  fi
-  if [ -n "${SHIM_MEET:-}" ]; then
-    # Two runs wait here for each other, so that both have shown the same list.
-    : > "$SHIM_STATE/met.$$"
-    for _ in $(seq 1 60); do
-      [ "$(find "$SHIM_STATE" -name 'met.*' | wc -l)" -lt 2 ] || break
-      sleep 0.5
-    done
   fi
   if [ -n "${SHIM_LOCK_AFTER_BACKUP:-}" ]; then
     "$SHIM_REAL_DOCKER" exec -d "$SHIM_CONTAINER" psql -U postgres -d dune \
@@ -371,15 +374,15 @@ PY
   two_runs() {
     (
       cd "$work"
-      export SHIM_MEET=1 SHIM_SQL_AFTER_BACKUP="$2"
+      export SHIM_MEET="$2" SHIM_SQL_AFTER_BACKUP="$3"
       PATH="$bin:$PATH" timeout 120 runtime/scripts/db.sh leftovers --apply --yes </dev/null
     ) > "$state/out.$1" 2>&1
   }
   first=0; second=0
-  two_runs 1 "$slow_delete" & first_pid=$!
+  two_runs 1 0 "$slow_delete" & first_pid=$!
   # Backups are named by the second.
   sleep 2
-  two_runs 2 "" & second_pid=$!
+  two_runs 2 0.7 "" & second_pid=$!
   wait "$first_pid" || first=$?
   wait "$second_pid" || second=$?
   cat "$state/out.1" "$state/out.2" > "$state/out"
