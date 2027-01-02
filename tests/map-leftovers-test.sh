@@ -1315,6 +1315,12 @@ by_hand 0 "$sietches" set-active Survival_1 1 --defer-start --abandon-player-thi
 by_hand 0 "$sietches" reconcile Survival_1 --unattended
 [ "$(copies_of Survival_1)" = "0" ] || fail "a confirmed number removes nothing"
 says_not "nobody has confirmed"
+begin "a lower maximum does not confirm a number from before the update"
+save_number_as_before Survival_1 2
+by_hand 0 "$sietches" set-max Survival_1 1
+[ "$(saved_number Survival_1)" = "1" ] || fail "the number was not saved"
+next_start_removes_nothing Survival_1
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
 begin "an earlier release wrote another number over a confirmed one"
 save_number Survival_1 2
 sed -i 's/"active_dimensions": 2/"active_dimensions": 1/' "$work/runtime/generated/sietch-config.json"
@@ -1523,6 +1529,14 @@ save_number_as_before Survival_1 2
 SHIM_EXEC=gone-when-saved by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
 [ "$(saved_number Survival_1)" = "2" ] || fail "the lower number is still saved"
 [ "$(chosen Survival_1)" = "False" ] || fail "the number counts as confirmed now"
+
+begin "the number that goes back is not higher than the number of copies"
+save_number Survival_1 3
+db "update dune.world_partition set server_id = 'server-31' where map = 'Survival_1' and dimension_index = 1;"
+TEST_REFUSE=despawn-server.sh by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+says "Nothing was removed. The saved number is 2 again."
+[ "$(saved_number Survival_1)" = "2" ] || fail "wrong number: $(saved_number Survival_1)"
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "wrong copies: $(copies_of Survival_1)"
 
 begin "a sietch with players is not removed"
 save_number Survival_1 2
