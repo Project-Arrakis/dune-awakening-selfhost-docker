@@ -1878,10 +1878,11 @@ PY
 }
 
 # tell_copies_stay <map> <number> <copies>
-# What to do with the copies that a start leaves because nobody has confirmed that
-# they may go. The layout command knows 1 to 3 Deep Desert instances.
+# What to do with the copies that a start leaves. They go together or not at all,
+# so one that was not confirmed keeps the others too. The layout command knows
+# 1 to 3 Deep Desert instances.
 tell_copies_stay() {
-  echo "The $1 copies beyond the first $2 stay, because nobody has confirmed their removal."
+  echo "The $1 copies beyond the first $2 stay, because not every one of them was confirmed for removal."
   if [ "$1" = "DeepDesert_1" ] && [ "$2" -le 3 ]; then
     echo "To remove them, after a look at what players have there: dune deepdesert layout set $2"
   else
@@ -1916,6 +1917,13 @@ keep_restored_copies() {
   done
   [ "$unread" = "0" ] || return 1
   ensure_config
+  # A removal that was confirmed for later was about the database before the
+  # restore. A new copy can get the same partition number now.
+  for map in Survival_1 DeepDesert_1; do
+    [ -n "$(saved_confirmed_partitions "$map")" ] || continue
+    IFS=$'\t' read -r saved on_purpose <<< "$(saved_active_dimensions "$map")"
+    write_saved_number "$map" "" "${on_purpose:-0}" "" || return 1
+  done
   for map in Survival_1 DeepDesert_1; do
     IFS=$'\t' read -r saved on_purpose <<< "$(saved_active_dimensions "$map")"
     copies="$(psql_value "select count(*) from dune.world_partition where map = '$map';")" || return 1
@@ -1937,11 +1945,11 @@ keep_restored_copies() {
 # A number that is only saved removes the copies at the next start, which makes
 # its own backup.
 before_fewer_copies() {
-  local map="$1" count="$2" only_saved="$3" command="$4" output status=0 line reason copy
+  local map="$1" count="$2" only_saved="$3" command="$4" output status=0 line reason
   map_supports_configurable_active_dimensions "$map" || return 0
   read_copies_beyond "$map" "$count" || return 1
   [ "${#COPIES_TO_REMOVE[@]}" -gt 0 ] || return 0
-  local copies=("${COPIES_TO_REMOVE[@]}")
+  local copies=("${COPIES_TO_REMOVE[@]}") partitions=("${PARTITIONS_TO_REMOVE[@]}") i
   if [ "$REMOVAL_UNATTENDED" = "1" ] && ! removal_was_confirmed "$map"; then
     tell_copies_stay "$map" "$count" "$((count + ${#copies[@]}))"
     return 1
@@ -1973,9 +1981,9 @@ before_fewer_copies() {
   removal_forget
   # The number is saved next. It must not stand for a copy that nobody was shown.
   read_copies_beyond "$map" "$count" || return 1
-  for copy in "${COPIES_TO_REMOVE[@]}"; do
-    if [[ " ${copies[*]} " != *" $copy "* ]]; then
-      echo "Refused: $map copy $copy (the game counts from 0) was added in the meantime. Run the command again." >&2
+  for i in "${!PARTITIONS_TO_REMOVE[@]}"; do
+    if [[ " ${partitions[*]} " != *" ${PARTITIONS_TO_REMOVE[$i]} "* ]]; then
+      echo "Refused: $map copy ${COPIES_TO_REMOVE[$i]} (the game counts from 0) was added in the meantime. Run the command again." >&2
       echo "Nothing was removed." >&2
       return 1
     fi

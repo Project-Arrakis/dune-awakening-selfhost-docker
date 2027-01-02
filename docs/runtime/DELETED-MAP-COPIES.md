@@ -215,6 +215,9 @@ removes it. That is so for
 - a copy that was added after the confirmation, for example by a higher maximum, or
   that came back.
 
+Copies go together or not at all: one that was not confirmed keeps the others too.
+A restore ends every confirmation that was waiting.
+
 If copies have to be removed during a start, a backup is made first and the log
 gets one line per copy with the copy, the kinds and numbers of what may belong to
 players, and the backup's name. If the backup fails or misses something that is in
@@ -226,25 +229,34 @@ whole, and the copy goes.
 
 `--defer-start` and `dune sietches set-max` only save a lower number. You are
 asked then, and the sietches go at a later start or reconcile, after a backup.
+What players add to such a copy until then goes with it, and is not counted in what
+you confirmed. It is in the backup and in the log of that start.
 The instances of a Dynamic Deep Desert do not go at a start: lower the layout with
 `dune deepdesert layout set`.
 
 While the database is stopped, nobody can be shown what is there. A number that you
 save then can add copies at the next start, but no start removes a copy because of
 it, however often you run the command. Run it again when the database runs. Copies
-whose removal you had confirmed for later before that still go at the next start.
+whose removal you had confirmed for later before that still go at the next start,
+unless another one has been added.
 
 ### Before you go back to an earlier version
 
 An earlier version removes the copies beyond the saved number at its next start,
 without a question and without a backup. That includes copies that stay here because
 nobody has confirmed their removal. So before you go back, make a backup with
-`dune db backup`, and raise the number when you want to keep them:
+`dune db backup`, and raise the number when you want to keep them. Raising it also
+withdraws a removal that you confirmed for later. Otherwise that confirmation is
+still there when you update again.
 
 ```bash
 dune sietches set-max Survival_1 2 && dune sietches set-active Survival_1 2
 dune deepdesert layout set 2
 ```
+
+Never restore a backup with an earlier version when it holds more copies than the
+saved number: that version removes the restored copies at the start that follows.
+Restore first, raise the number, and go back then.
 
 ## Related
 
