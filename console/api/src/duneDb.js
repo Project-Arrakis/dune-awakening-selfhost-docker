@@ -19893,6 +19893,62 @@ export async function pawnForAccountHash(db, accountHash) {
   return null;
 }
 
+// permission_actor_rank.rank (docs/console/base-permissions.md) as the public map names it.
+const MAP_ACCESS_BY_RANK = { 1: "owner", 2: "co-owner", 3: "shared" };
+const MAP_BASES_LIMIT = 200;
+
+// listMapBases: the bases ONE character owns (rank 1), co-owns (rank 2) or is an associate of
+// (rank 3, "shared"), for GET /api/map/owned?access=all (#1881). The player's own bases come first,
+// so the limit cuts shared ones first; `truncated` says that it cut.
+// The base's own access level (docs/console/base-child-permissions.md: 1 Owner, 2 Co-Owner,
+// 3 Associate, 4 Guild, 5 Public) can only take a base away: a co-owner needs 2 to 5, an associate
+// 3 to 5. An unknown level, or no level column, leaves the owner only.
+// A level never gives access: a base open to the guild or to everybody is not listed for somebody
+// without a rank, because what a stored 4 or 5 on a base means in the game was never confirmed.
+// People are matched by player_controller_id only, the id the roster holds. No row names anybody.
+export async function listMapBases(db, pawnId) {
+  const required = ["buildings", "building_instances", "actor_fgl_entities", "actors", "permission_actor", "permission_actor_rank", "player_state"];
+  const [present, permissionColumns] = await Promise.all([
+    Promise.all(required.map((table) => tableExists(db, table))),
+    columnsFor(db, "permission_actor")
+  ]);
+  if (present.includes(false)) return { rows: [], truncated: false };
+  const player = await resolvePlayerTarget(db, pawnId);
+  if (!(player.controllerId > 0)) return { rows: [], truncated: false };
+
+  const levelAllows = permissionColumns.has("access_level") ? " or pa.access_level between par.rank and 5" : "";
+  const result = await db.query(`
+    select base.id::text as base_id,
+           ${BASE_NAME_SQL} as name,
+           coalesce(a.map, '') as map,
+           a.partition_id,
+           ((a.transform).location).x as x,
+           ((a.transform).location).y as y,
+           ((a.transform).location).z as z,
+           par.rank::int as rank
+    from dune.permission_actor_rank par
+    join dune.actors a on a.id = par.permission_actor_id
+    join dune.permission_actor pa on pa.actor_id = a.id
+    -- One claimed base can be several buildings rows; the oldest id names it, as in listBases.
+    join lateral (
+      select min(b.id) as id
+      from dune.actor_fgl_entities afe
+      join dune.building_instances bi on bi.owner_entity_id = afe.entity_id
+      join dune.buildings b on b.id = bi.building_id
+      where afe.actor_id = a.id
+    ) base on base.id is not null
+    where par.player_id = $1
+      and par.rank in (1, 2, 3)
+      and (par.rank = 1${levelAllows})
+      and a.transform is not null
+    order by par.rank, base.id
+    limit ${MAP_BASES_LIMIT + 1}`, [player.controllerId]);
+  return {
+    rows: result.rows.slice(0, MAP_BASES_LIMIT).map(({ rank, ...row }) => ({ ...row, access: MAP_ACCESS_BY_RANK[rank] })),
+    truncated: result.rows.length > MAP_BASES_LIMIT
+  };
+}
+
 // characterForPlatformId: how many active characters belong to the account with this platform id,
 // and, when it is exactly one, that character's actor id and name -- { matches, actor_id,
 // character_name }. One parameterized equality lookup on the account's platform id (no list is
