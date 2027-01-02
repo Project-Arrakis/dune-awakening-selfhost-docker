@@ -280,6 +280,9 @@ answer as (
   group by state, map_key, copy, part, kind
   union all
   select 5, 'thing', '', copy, 0, id, 1, '' from things
+  union all
+  select 5, 'gone', '', copy, 0, map, n, '' from judged
+  where state = 'deleted' and part = 1 and map ~ '^[A-Za-z0-9_]+$'$(scope_sql map copy)
 )
 select line, map_key, copy, part, text, n, shown from answer
 order by block, map_key, copy, part,
@@ -296,12 +299,15 @@ COPY_LINES=()
 LEFT_LINES=()
 # One line for each thing: the copy and the id. Can be long, so it is not an array.
 THINGS=""
+# The deleted copies that left fields, as "DeepDesert/1 HaggaBasin/3 ", with the
+# names the fields carry.
+GONE_COPIES=""
 
 read_snapshot() {
   local seconds="$1" rows line map_key copy part text n shown
   rows="$(leftovers_read "$seconds" "$(snapshot_sql)")" || return 1
   COPIES_COUNT=""; COPIES_MARK=""; FIELDS_COUNT=""; FIELDS_MARK=""
-  COPY_LINES=(); LEFT_LINES=()
+  COPY_LINES=(); LEFT_LINES=(); GONE_COPIES=""
   THINGS="$(sed -n 's/^thing||\([0-9]*\)|0|\([^|]*\)|.*/\1 \2/p' <<< "$rows")"
   while IFS='|' read -r line map_key copy part text n shown; do
     case "$line" in
@@ -309,6 +315,7 @@ read_snapshot() {
       copies) COPIES_COUNT="$n"; COPIES_MARK="$text" ;;
       fields) FIELDS_COUNT="$n"; FIELDS_MARK="$text" ;;
       copy) COPY_LINES+=("$map_key|$copy|$text|$n") ;;
+      gone) GONE_COPIES+="$text/$copy " ;;
       deleted|existing|unknown) LEFT_LINES+=("$line|$map_key|$copy|$part|$text|$n|$shown") ;;
     esac
   done < <(grep -v '^thing|' <<< "$rows")
@@ -505,12 +512,44 @@ rows_in_backup() {
     | awk '/^COPY /{inside=1; next} /^\\\.$/{inside=0} inside{rows++} END{print rows+0}'
 }
 
-# Before fields are deleted: the backup has to hold at least as many fields as
-# are about to go.
+# columns_in_backup <table> <column>...
+# These columns of every row, with | between them. Nothing when the table does
+# not have them. A table that is split into parts has other names in the backup.
+columns_in_backup() {
+  local table="$1"
+  shift
+  docker exec dune-postgres pg_restore --data-only -n dune -t "$table" -f - "$BACKUP_COPY_IN_CONTAINER" \
+    | WANTED_COLUMNS="$*" awk -F '\t' '
+      BEGIN { count = split(ENVIRON["WANTED_COLUMNS"], wanted, " ") }
+      !inside && /^COPY / {
+        names = $0; sub(/^[^(]*\(/, "", names); sub(/\).*$/, "", names); gsub(/[" ]/, "", names)
+        n = split(names, columns, ","); inside = 1
+        for (w = 1; w <= count; w++) {
+          at[w] = 0
+          for (i = 1; i <= n; i++) if (columns[i] == wanted[w]) at[w] = i
+          if (!at[w]) inside = 0
+        }
+        next
+      }
+      /^\\\.$/ { inside = 0 }
+      inside { line = $(at[1]); for (w = 2; w <= count; w++) line = line "|" $(at[w]); print line }'
+}
+
+# The fields of the deleted copies in the backup. Fields of copies that exist do
+# not count: there can be enough of them to hide that the others are missing.
+gone_fields_in_backup() {
+  columns_in_backup resourcefield_state map dimension_index | GONE_COPIES="$GONE_COPIES" awk -F '|' '
+    BEGIN { n = split(ENVIRON["GONE_COPIES"], copies, " "); for (i = 1; i <= n; i++) wanted[copies[i]] = 1 }
+    ($1 "/" $2) in wanted { rows++ }
+    END { print rows + 0 }'
+}
+
+# Before fields are deleted: the backup has to hold at least as many fields of
+# the deleted copies as are about to go.
 make_checked_backup() {
   local saved now
   make_readable_backup
-  saved="$(rows_in_backup resourcefield_state)" \
+  saved="$(gone_fields_in_backup)" \
     || refuse "the fields cannot be read from the database backup $BACKUP_FILE."
   remove_backup_copy
   # Another run may have deleted them since the list was shown, and then the
@@ -817,21 +856,6 @@ ask_removal() {
   } > "$memory"
 }
 
-# The ids in the backup, one in a line. A table that is split into parts has
-# other names there, so nothing is found.
-actors_in_backup() {
-  docker exec dune-postgres pg_restore --data-only -n dune -t actors -f - "$BACKUP_COPY_IN_CONTAINER" \
-    | awk -F '\t' '
-      /^COPY / {
-        names = $0; sub(/^[^(]*\(/, "", names); sub(/\).*$/, "", names); gsub(/[" ]/, "", names)
-        n = split(names, columns, ","); id = 0
-        for (i = 1; i <= n; i++) if (columns[i] == "id") id = i
-        inside = id; next
-      }
-      /^\\\.$/ { inside = 0 }
-      inside { print $id }'
-}
-
 # The removal changes the list of copies, and what players have there has to be
 # in the backup as well, thing by thing: the whole table also holds everything
 # of the other copies. What is missing may have been taken away by its player,
@@ -840,7 +864,7 @@ MISSING_IN_BACKUP=""
 require_things_in_backup() {
   local wanted="$1" saved
   if [ -n "$wanted" ] && has_all actors.one_table; then
-    saved="$(actors_in_backup)" || refuse "the database backup $BACKUP_FILE cannot be read back.$BACKUP_HINT"
+    saved="$(columns_in_backup actors id)" || refuse "the database backup $BACKUP_FILE cannot be read back.$BACKUP_HINT"
     MISSING_IN_BACKUP="$(LC_ALL=C comm -23 <(LC_ALL=C sort -u <<< "$wanted") <(LC_ALL=C sort -u <<< "$saved"))"
   fi
   saved="$(rows_in_backup world_partition)" || refuse "the database backup $BACKUP_FILE cannot be read back.$BACKUP_HINT"

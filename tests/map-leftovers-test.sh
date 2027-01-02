@@ -454,6 +454,12 @@ PY
   [ "$(left_fields)" = "0" ] || fail "fields were left"
   [ "$(kept_mark)" = "$before" ] || fail "a row that has to stay was changed"
 
+  begin "the same on a server with many fields that stay"
+  db "insert into dune.resourcefield_state select id, 'DeepDesert', 0, 1, 1 from generate_series(1000, 1040) id;"
+  SHIM_OTHER_RUN_BEFORE_BACKUP=1 run 0 --apply --yes
+  says "This backup was made after they were deleted and does not hold them."
+  says_not "The backup stays"
+
   begin "another run deletes right after the backup, which holds them"
   SHIM_SQL_AFTER_BACKUP="delete from dune.resourcefield_state where $deleted_copies;" run 0 --apply --yes
   says "These fields are already gone"
@@ -550,6 +556,12 @@ PY
   SHIM_BACKUP="cut" refuses "cannot be read back" --apply --yes
   begin "the backup does not hold the fields"
   SHIM_BACKUP=without-fields refuses "does not hold the fields" --apply --yes
+  begin "the backup holds only fields that stay"
+  db "insert into dune.resourcefield_state select id, 'DeepDesert', 0, 1, 1 from generate_series(1000, 1040) id;
+      create table dune.aside as select * from dune.resourcefield_state where map = 'HaggaBasin' and dimension_index = 3;"
+  SHIM_SQL_BEFORE_BACKUP="delete from dune.resourcefield_state where map = 'HaggaBasin' and dimension_index = 3;" \
+    SHIM_SQL_AFTER_BACKUP="insert into dune.resourcefield_state select * from dune.aside;" \
+    refuses "does not hold the fields" --apply --yes
 
   begin "the list of copies is empty"
   db "delete from dune.world_partition;"
