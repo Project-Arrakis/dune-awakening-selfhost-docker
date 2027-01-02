@@ -249,6 +249,9 @@ answer as (
   select 4, state, $(shown_text_sql map_key), coalesce(copy, -1), part, kind, sum(n), min($(shown_text_sql map))
   from judged where true$(scope_sql map copy)
   group by state, map_key, copy, part, kind
+  union all
+  select 5, 'gone', '', copy, 0, map, n, '' from judged
+  where state = 'deleted' and part = 1 and map ~ '^[A-Za-z0-9_]+$'$(scope_sql map copy)
 )
 select line, map_key, copy, part, text, n, shown from answer
 order by block, map_key, copy, part,
@@ -263,18 +266,22 @@ FIELDS_COUNT=0
 FIELDS_MARK=""
 COPY_LINES=()
 LEFT_LINES=()
+# The deleted copies that left fields, as "DeepDesert/1 HaggaBasin/3 ", with the
+# names the fields carry.
+GONE_COPIES=""
 
 read_snapshot() {
   local seconds="$1" rows line map_key copy part text n shown
   rows="$(leftovers_read "$seconds" "$(snapshot_sql)")" || return 1
   COPIES_COUNT=""; COPIES_MARK=""; FIELDS_COUNT=""; FIELDS_MARK=""
-  COPY_LINES=(); LEFT_LINES=()
+  COPY_LINES=(); LEFT_LINES=(); GONE_COPIES=""
   while IFS='|' read -r line map_key copy part text n shown; do
     case "$line" in
       chosen) CHOSEN_COPIES="$n" ;;
       copies) COPIES_COUNT="$n"; COPIES_MARK="$text" ;;
       fields) FIELDS_COUNT="$n"; FIELDS_MARK="$text" ;;
       copy) COPY_LINES+=("$map_key|$copy|$text|$n") ;;
+      gone) GONE_COPIES+="$text/$copy " ;;
       deleted|existing|unknown) LEFT_LINES+=("$line|$map_key|$copy|$part|$text|$n|$shown") ;;
     esac
   done <<< "$rows"
@@ -443,6 +450,23 @@ remove_backup_copy() {
   BACKUP_COPY_IN_CONTAINER=""
 }
 
+# The fields of the deleted copies in the backup. Fields of copies that exist do
+# not count: there can be enough of them to hide that the others are missing.
+gone_fields_in_backup() {
+  docker exec dune-postgres pg_restore --data-only -n dune -t resourcefield_state -f - "$BACKUP_COPY_IN_CONTAINER" \
+    | GONE_COPIES="$GONE_COPIES" awk -F '\t' '
+      BEGIN { n = split(ENVIRON["GONE_COPIES"], copies, " "); for (i = 1; i <= n; i++) wanted[copies[i]] = 1 }
+      /^COPY / {
+        names = $0; sub(/^[^(]*\(/, "", names); sub(/\).*$/, "", names); gsub(/[" ]/, "", names)
+        n = split(names, columns, ","); map = copy = 0
+        for (i = 1; i <= n; i++) { if (columns[i] == "map") map = i; if (columns[i] == "dimension_index") copy = i }
+        inside = map && copy; next
+      }
+      /^\\\.$/ { inside = 0 }
+      inside && (($map "/" $copy) in wanted) { rows++ }
+      END { print rows + 0 }'
+}
+
 # db.sh checks the table of contents of its archive. That is not enough before
 # a delete: a file that was cut off still has one. So the whole file is read
 # back, and it has to hold at least as many fields as are about to go.
@@ -463,8 +487,7 @@ make_checked_backup() {
     || ! docker exec dune-postgres pg_restore -f /dev/null "$BACKUP_COPY_IN_CONTAINER"; then
     refuse "the database backup $BACKUP_FILE cannot be read back."
   fi
-  saved="$(docker exec dune-postgres pg_restore --data-only -n dune -t resourcefield_state -f - "$BACKUP_COPY_IN_CONTAINER" \
-    | awk '/^COPY /{inside=1; next} /^\\\.$/{inside=0} inside{rows++} END{print rows+0}')" \
+  saved="$(gone_fields_in_backup)" \
     || refuse "the fields cannot be read from the database backup $BACKUP_FILE."
   remove_backup_copy
   # Another run may have deleted them since the list was shown, and then the
