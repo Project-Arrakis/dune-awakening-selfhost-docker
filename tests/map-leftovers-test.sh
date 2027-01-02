@@ -84,9 +84,16 @@ for arg in "$@"; do
       env -u SHIM_OTHER_RUN_BEFORE_BACKUP runtime/scripts/db.sh leftovers --apply --yes > "$SHIM_STATE/out.other" 2>&1
     fi
     [ "${SHIM_BACKUP:-}" != "fail" ] || exit 1
+    [ "${SHIM_BACKUP:-}" != "without-actors" ] || args+=(--exclude-table-data=dune.actors)
     [ "${SHIM_BACKUP:-}" != "without-fields" ] || args+=(--exclude-table-data=dune.resourcefield_state)
   fi
 done
+if [ "${SHIM_BACKUP:-}" = "full" ] && [ "$1" = "cp" ] && [[ "$2" == dune-postgres:* ]]; then
+  # What a full disk leaves behind: a part of the file, and an error.
+  printf 'PGDMP' > "$3"
+  echo "write $3: no space left on device" >&2
+  exit 1
+fi
 "$SHIM_REAL_DOCKER" "${args[@]}"
 if [ "$1" = "cp" ] && [[ "$2" == dune-postgres:* ]]; then
   [ "${SHIM_BACKUP:-}" != "cut" ] || truncate -s -20 "$3"
@@ -613,7 +620,7 @@ PY
   run 0 --help
 done
 
-# --- removing a copy tells what is there and what stays ----------------------
+# --- removing a copy asks, makes a backup, and looks again --------------------
 
 # The real deepdesert.sh and sietches.sh, with the parts that start or stop
 # servers replaced.
@@ -624,92 +631,467 @@ for script in despawn-server.sh spawn-server.sh restart-director.sh start-direct
   printf '#!/usr/bin/env bash\nexit 0\n' > "$work/runtime/scripts/$script"
   chmod +x "$work/runtime/scripts/$script"
 done
+printf '#!/usr/bin/env bash\n[ "$1" != mode ] || echo "$2 ${TEST_MAP_MODE:-dynamic}"\n' > "$work/runtime/scripts/map-modes.sh"
+chmod +x "$work/runtime/scripts/map-modes.sh"
+export DUNE_DEEPDESERT_OVERRIDE_FILE="$work/runtime/generated/director-deepdesert-dual.ini"
 
-run_removal() {
-  local status=0 before after
-  before="$(kept_mark | cut -d' ' -f1)"
-  (
-    cd "$work"
-    PATH="$bin:$PATH" timeout 120 "$@" </dev/null
-  ) > "$state/out" 2>&1 || status=$?
-  after="$(kept_mark | cut -d' ' -f1)"
-  [ "$status" = "0" ] || fail "exit code $status"
-  [ "$before" = "$after" ] || fail "the removal deleted more than the copy"
+deepdesert="runtime/scripts/deepdesert.sh"
+sietches="runtime/scripts/sietches.sh"
+
+# Everything a removal could change: the whole database and the saved settings.
+whole_mark() {
+  kept_mark
+  fields_mark
+  db "select md5(string_agg(w::text, ',' order by w::text)) from dune.world_partition w;"
+  (cd "$work/runtime/generated" && find . -type f ! -name '*.log' ! -name '*.lock' -exec md5sum {} + | sort)
+}
+copies_of() { db "select coalesce(string_agg(dimension_index::text, ' ' order by dimension_index), '') from dune.world_partition where map = '$1';"; }
+saved_number() {
+  python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["maps"][sys.argv[2]].get("active_dimensions"))' \
+    "$work/runtime/generated/sietch-config.json" "$1"
+}
+save_number() {
+  printf '{"maps": {"%s": {"active_dimensions": %s, "active_dimensions_explicit": true}}, "partitions": {}}\n' "$1" "$2" \
+    > "$work/runtime/generated/sietch-config.json"
 }
 second_deep_desert() {
   db "insert into dune.world_partition (partition_id, map, dimension_index) values (40, 'DeepDesert_1', 1);"
 }
-deep_desert_copies() { db "select count(*) from dune.world_partition where map = 'DeepDesert_1';"; }
+third_deep_desert() {
+  second_deep_desert
+  db "insert into dune.world_partition (partition_id, map, dimension_index) values (41, 'DeepDesert_1', 2);"
+}
+empty_second_deep_desert() {
+  second_deep_desert
+  db "delete from dune.resourcefield_state where map = 'DeepDesert' and dimension_index = 1;
+      delete from dune.actor_spawners where map = 'DeepDesert' and dimension_index = 1;
+      delete from dune.markers where map_name_id = 2 and dimension_index = 1;
+      delete from dune.actors where map = 'DeepDesert' and dimension_index = 1;"
+}
 
-begin "removing a Deep Desert with the layout command"
+# by_hand <expected exit code> <command...>   nobody can be asked
+by_hand() {
+  local expected="$1" status=0
+  shift
+  (cd "$work" && PATH="$bin:$PATH" timeout 120 "$@" </dev/null) > "$state/out" 2>&1 || status=$?
+  [ "$status" = "$expected" ] || fail "exit code $status instead of $expected"
+}
+# on_terminal <expected exit code> <answers> <command...>
+# A real terminal. One letter for each question, - is only the Enter key.
+on_terminal() {
+  local expected="$1" answers="$2" status=0
+  shift 2
+  (
+    cd "$work"
+    PATH="$bin:$PATH" python3 - "$answers" "$@" <<'PY'
+import os, pty, select, signal, sys, time
+
+answers, command = list(sys.argv[1]), sys.argv[2:]
+child, terminal = pty.fork()
+if child == 0:
+    os.execvp(command[0], command)
+seen, asked, end, unexpected = b"", 0, time.time() + 120, False
+while time.time() < end and not unexpected:
+    if not select.select([terminal], [], [], 1)[0]:
+        continue
+    try:
+        data = os.read(terminal, 65536)
+    except OSError:
+        break
+    if not data:
+        break
+    seen += data
+    while seen.count(b"[y/N]: ") > asked and not unexpected:
+        asked += 1
+        if answers:
+            os.write(terminal, answers.pop(0).replace("-", "").encode() + b"\n")
+        else:
+            unexpected = True
+if unexpected or time.time() >= end:
+    os.kill(child, signal.SIGKILL)
+result = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
+sys.stdout.buffer.write(seen.replace(b"\r\n", b"\n"))
+print(f"\nquestions asked: {asked}, answers left: {len(answers)}")
+sys.exit(98 if unexpected or answers else result)
+PY
+  ) > "$state/out" 2>&1 || status=$?
+  [ "$status" = "$expected" ] || fail "exit code $status instead of $expected"
+}
+
+# stays <reason> <how...>   it ends with 1, says why, and nothing has changed
+stays() {
+  local reason="$1" before
+  shift
+  before="$(whole_mark)"
+  "$@"
+  says "$reason"
+  says "Nothing was removed."
+  [ "$(whole_mark)" = "$before" ] || fail "something changed although it stopped"
+}
+# A start after a stopped removal must not remove the copies after all.
+next_start_removes_nothing() {
+  local map="$1" before
+  before="$(copies_of "$map")"
+  by_hand 0 "$sietches" reconcile "$map" --unattended
+  [ "$(copies_of "$map")" = "$before" ] || fail "the next start removed a copy"
+  says_not "Unattended removal"
+}
+only_the_copy_is_gone() {
+  [ "$(kept_mark | cut -d' ' -f1)" = "$kept_rows" ] || fail "the removal deleted more than the copy"
+}
+begin_removal() {
+  begin "$1"
+  kept_rows="$(kept_mark | cut -d' ' -f1)"
+}
+everything="1 character, 2 character data records (belong to a character), 1 building, 4 map markers (home markers included), 3 placed objects (containers included), 2 vehicles"
+
+begin_removal "nobody can be asked: --yes and --force are not enough"
 second_deep_desert
-run_removal runtime/scripts/deepdesert.sh layout set 1 --yes --force
-says "Deep Desert copy 1 (the game counts from 0) holds things that may belong to players: 1 character, 2 character data records (belong to a character), 1 building, 4 map markers (home markers included), 3 placed objects (containers included), 2 vehicles."
+stays "--yes and --force do not count" by_hand 1 "$deepdesert" layout set 1 --yes --force
+says "Deep Desert copy 1 (the game counts from 0) holds things that may belong to players: $everything."
+says "To remove it all the same: dune deepdesert layout set 1 --yes --force --abandon-player-things=1:13"
+says "In the Console: reload the page and save again."
+says_not "InventedPerson"
+[ "$(backups)" = "0" ] || fail "made a backup"
+stays "dune deepdesert dual disable --force --yes --abandon-player-things=1:13" by_hand 1 "$deepdesert" dual disable --yes --force
+
+begin_removal "the value that was shown confirms it"
+second_deep_desert
+SHIM_SQL_AFTER_BACKUP="create table dune.seen as select count(*) as n from dune.world_partition where map = 'DeepDesert_1';" \
+  by_hand 0 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+says "Making a database backup first..."
+says "Backup made and checked: "
+says "To go back later, restore the backup."
+says "dune db restore "
 says "Deep Desert copy 1 left this in the database: 7 spice and flour sand fields, 6 spawn points, 13 things that may belong to players."
 says "To see what is left (changes nothing): dune db leftovers --map DeepDesert_1 --copy 1"
-[ "$(deep_desert_copies)" = "1" ] || fail "the copy was not removed"
+[ "$(copies_of DeepDesert_1)" = "0" ] || fail "the copy was not removed"
+[ "$(backups)" = "1" ] || fail "$(backups) backups"
+[ "$(db "select n from dune.seen;")" = "2" ] || fail "the backup came after the removal"
+db "drop table dune.seen;"
+only_the_copy_is_gone
+echo "=== What removing a Deep Desert says (throw-away database)"
+cat "$state/out"
 
-begin "removing a Deep Desert by turning the dual layout off"
+begin_removal "the same when the dual layout is turned off"
 second_deep_desert
-run_removal runtime/scripts/deepdesert.sh dual disable --yes --force
-says "Deep Desert copy 1 (the game counts from 0) holds things"
+by_hand 0 "$deepdesert" dual disable --yes --force --abandon-player-things=1:13
+says "Backup made and checked: "
 says "Deep Desert copy 1 left this in the database: 7 spice and flour sand fields"
-[ "$(deep_desert_copies)" = "1" ] || fail "the copy was not removed"
+[ "$(copies_of DeepDesert_1)" = "0" ] || fail "the copy was not removed"
+only_the_copy_is_gone
 
-begin "removing a sietch"
-printf '{"maps": {"Survival_1": {"active_dimensions": 1, "active_dimensions_explicit": true}}, "partitions": {}}\n' \
-  > "$work/runtime/generated/sietch-config.json"
-run_removal runtime/scripts/sietches.sh reconcile Survival_1
-says "Hagga Basin copy 1 (the game counts from 0) holds things that may belong to players: 5 other things, 1 vehicle."
-says "Hagga Basin copy 1 left this in the database: 2 spice and flour sand fields, 2 spawn points, 6 things that may belong to players."
-[ "$(db "select count(*) from dune.world_partition where map = 'Survival_1';")" = "1" ] || fail "the sietch was not removed"
-
-begin "removing an empty copy"
+begin "what does not confirm it"
 second_deep_desert
-db "delete from dune.resourcefield_state where map = 'DeepDesert' and dimension_index = 1;
-    delete from dune.actor_spawners where map = 'DeepDesert' and dimension_index = 1;
-    delete from dune.markers where map_name_id = 2 and dimension_index = 1;
-    delete from dune.actors where map = 'DeepDesert' and dimension_index = 1;"
-run_removal runtime/scripts/deepdesert.sh layout set 1 --yes --force
+for value in 1:12 2:13 0:13 1:unread; do
+  stays "This is not what was confirmed before ($value)." by_hand 1 "$deepdesert" layout set 1 --yes --force "--abandon-player-things=$value"
+done
+for value in "" 13 "1:13," "1:13;x" 1:-1 yes; do
+  by_hand 2 "$deepdesert" layout set 1 --yes --force "--abandon-player-things=$value"
+  by_hand 2 "$sietches" set-active Survival_1 1 "--abandon-player-things=$value"
+done
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "a copy was removed"
+by_hand 2 "$deepdesert" layout set 1 --yes --force --unattended
+by_hand 2 "$deepdesert" dual disable --yes --force --unattended
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "--unattended removed a copy"
+
+begin "fewer things than confirmed are fine"
+second_deep_desert
+by_hand 0 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:20,2:5
+[ "$(copies_of DeepDesert_1)" = "0" ] || fail "the copy was not removed"
+
+begin_removal "a person is asked"
+second_deep_desert
+stays "Cancelled. Nothing was removed." on_terminal 1 n "$deepdesert" layout set 1 --yes --force
+says "questions asked: 1"
+stays "Cancelled. Nothing was removed." on_terminal 1 - "$deepdesert" layout set 1 --yes --force
+stays "Cancelled. Nothing was removed." on_terminal 1 yn "$deepdesert" layout set 1 --force
+stays "Cancelled. Nothing was removed." on_terminal 1 n "$deepdesert" dual disable --yes --force
+[ "$(backups)" = "0" ] || fail "made a backup"
+on_terminal 0 yy "$deepdesert" layout set 1 --force
+says "Players can no longer reach these things. Remove it all the same?"
+[ "$(copies_of DeepDesert_1)" = "0" ] || fail "the copy was not removed"
+only_the_copy_is_gone
+
+begin "nothing to lose: no second question"
+empty_second_deep_desert
+on_terminal 0 y "$deepdesert" layout set 1 --force
 says "Deep Desert copy 1 (the game counts from 0) holds nothing that may belong to players."
 says "Deep Desert copy 1 left nothing in the database."
 says_not "dune db leftovers"
+[ "$(backups)" = "1" ] || fail "$(backups) backups"
+begin "nothing to lose: no option is needed"
+empty_second_deep_desert
+by_hand 0 "$deepdesert" layout set 1 --yes --force
+[ "$(copies_of DeepDesert_1)" = "0" ] || fail "the copy was not removed"
 
-begin "a renamed column is not an empty copy"
+add_thing="insert into dune.actors values (250, 'Invented_C', 'DeepDesert', null, 1);"
+begin "something appears between the look and the removal"
+second_deep_desert
+SHIM_SQL_AFTER_BACKUP="$add_thing" by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+says "1 thing that may belong to players appeared in Deep Desert copy 1 since the list was shown."
+says "1 other thing"
+says "Nothing was removed."
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
+begin "one thing goes and another one comes"
+second_deep_desert
+SHIM_SQL_AFTER_BACKUP="$add_thing delete from dune.actors where id = 203;" \
+  on_terminal 1 y "$deepdesert" layout set 1 --yes --force
+says "1 thing that may belong to players appeared"
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
+begin "a marker appears"
+second_deep_desert
+SHIM_SQL_AFTER_BACKUP="insert into dune.markers values (77, 2, 1, 'Home');" \
+  by_hand 1 "$deepdesert" dual disable --yes --force --abandon-player-things=1:13
+says "1 thing that may belong to players appeared"
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
+begin "something goes in between"
+second_deep_desert
+SHIM_SQL_AFTER_BACKUP="delete from dune.actors where id = 203;" \
+  by_hand 0 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+[ "$(copies_of DeepDesert_1)" = "0" ] || fail "the copy was not removed"
+begin "another copy is added in between"
+second_deep_desert
+SHIM_SQL_AFTER_BACKUP="insert into dune.world_partition (partition_id, map, dimension_index) values (41, 'DeepDesert_1', 2);" \
+  by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+says "Deep Desert instance 3 was added in the meantime."
+[ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "a copy was removed"
+
+for how in "fail|the database backup failed" "full|the database backup failed" "cut|cannot be read back" \
+  "without-actors|does not hold everything that is in this copy"; do
+  begin "no good backup, no removal: ${how%%|*}"
+  third_deep_desert
+  save_number Survival_1 2
+  export SHIM_BACKUP="${how%%|*}"
+  stays "${how#*|}" by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+  says "Check the free disk space, then run the command again."
+  stays "${how#*|}" by_hand 1 "$deepdesert" dual disable --yes --force --abandon-player-things=1:13
+  stays "${how#*|}" by_hand 1 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+  unset SHIM_BACKUP
+  if [ "${how%%|*}" = "full" ]; then
+    says "no space left on device"
+    [ -z "$(find "$work/runtime/backups" -type f)" ] || fail "a part of a backup was left"
+  fi
+  next_start_removes_nothing Survival_1
+done
+
+begin_removal "several copies, and only one holds something"
+third_deep_desert
+stays "layout set 1 --yes --force --abandon-player-things=1:13" by_hand 1 "$deepdesert" layout set 1 --yes --force
+says "Deep Desert copy 2 (the game counts from 0) holds nothing that may belong to players."
+by_hand 0 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+[ "$(copies_of DeepDesert_1)" = "0" ] || fail "the copies were not removed"
+[ "$(backups)" = "1" ] || fail "$(backups) backups for one action"
+only_the_copy_is_gone
+begin "only the empty one goes"
+third_deep_desert
+by_hand 0 "$deepdesert" layout set 2 --yes --force
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
+
+begin "data that cannot be read is not nothing"
 second_deep_desert
 db "alter table dune.actors rename dimension_index to copy_number; delete from dune.markers;"
-run_removal runtime/scripts/deepdesert.sh layout set 1 --yes --force
+stays "--abandon-player-things=1:unread" by_hand 1 "$deepdesert" layout set 1 --yes --force
 says "What players have in Deep Desert copy 1 (the game counts from 0) could not be read."
 says_not "holds nothing"
+stays "This is not what was confirmed before (1:13)." by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+by_hand 0 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:unread
 says "Deep Desert copy 1 left this in the database: 7 spice and flour sand fields, 6 spawn points. What may belong to players could not be read."
-
-begin "missing markers are not an empty copy"
+begin "a part that cannot be read is not nothing"
 second_deep_desert
 db "drop table dune.markers;"
-run_removal runtime/scripts/deepdesert.sh layout set 1 --yes --force
+stays "--abandon-player-things=1:unread" by_hand 1 "$deepdesert" layout set 1 --yes --force
 says "2 vehicles. Not everything could be read."
+by_hand 0 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:unread
 says "9 things that may belong to players. Not everything could be read."
-second_deep_desert
-db "delete from dune.actors;"
-run_removal runtime/scripts/deepdesert.sh layout set 1 --yes --force
-says "What players have in Deep Desert copy 1 (the game counts from 0) could not be read."
-says_not "holds nothing"
-
-begin "a copy that is not in the list is not an empty copy"
-run_removal runtime/scripts/map-leftovers.sh before-removal DeepDesert_1 5
-says "What players have in Deep Desert copy 5 (the game counts from 0) could not be read."
-run_removal runtime/scripts/map-leftovers.sh after-removal DeepDesrt_1 1
-says "Could not read what is stored for the DeepDesrt_1 copies"
-
-begin "a removal works when nothing can be told"
+begin "the database does not know the maps"
 second_deep_desert
 db "drop function dune.upgrade_map_name(text);"
-run_removal runtime/scripts/deepdesert.sh layout set 1 --yes --force
+stays "--abandon-player-things=1:unread" by_hand 1 "$deepdesert" layout set 1 --yes --force
+by_hand 0 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:unread
 says "Could not read what is stored for the Deep Desert copies"
-[ "$(deep_desert_copies)" = "1" ] || fail "the copy was not removed"
+[ "$(copies_of DeepDesert_1)" = "0" ] || fail "the copy was not removed"
+begin "it can be read after all"
 second_deep_desert
-rm "$work/runtime/scripts/map-leftovers.sh"
-run_removal runtime/scripts/deepdesert.sh layout set 1 --yes --force
-[ "$(deep_desert_copies)" = "1" ] || fail "the copy was not removed"
+db "alter table dune.actors rename dimension_index to copy_number;"
+SHIM_SQL_AFTER_BACKUP="alter table dune.actors rename copy_number to dimension_index;" \
+  by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:unread
+says "What players have in Deep Desert copy 1 can be read now."
+says "holds things that may belong to players: $everything."
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
+begin "it cannot be read any more"
+second_deep_desert
+SHIM_SQL_AFTER_BACKUP="alter table dune.actors rename dimension_index to copy_number;" \
+  by_hand 1 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+says "could not be read again after the backup"
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "the copy was removed"
+begin "a table in parts"
+second_deep_desert
+db "alter table dune.actors rename to actors_rest;
+    create table dune.actors (like dune.actors_rest) partition by list (map);
+    alter table dune.actors owner to dune;
+    alter table dune.actors attach partition dune.actors_rest default;"
+by_hand 0 "$deepdesert" layout set 1 --yes --force --abandon-player-things=1:13
+[ "$(copies_of DeepDesert_1)" = "0" ] || fail "the copy was not removed"
 
-echo "PASS: dune db leftovers shows what deleted map copies left behind, deletes fields only, and refuses when in doubt"
+begin_removal "a lower number of sietches"
+save_number Survival_1 2
+stays "dune sietches set-active Survival_1 1 --abandon-player-things=1:6" by_hand 1 "$sietches" set-active Survival_1 1
+says "Hagga Basin copy 1 (the game counts from 0) holds things that may belong to players: 5 other things, 1 vehicle."
+[ "$(saved_number Survival_1)" = "2" ] || fail "the saved number changed"
+next_start_removes_nothing Survival_1
+stays "Cancelled." on_terminal 1 n "$sietches" set-active survival_1 1
+next_start_removes_nothing Survival_1
+stays "set-active Survival_1 1 --defer-start --abandon" by_hand 1 "$sietches" set-active Survival_1 1 --defer-start
+next_start_removes_nothing Survival_1
+stays "dune sietches set-max Survival_1 1 --abandon" by_hand 1 "$sietches" set-max Survival_1 1
+next_start_removes_nothing Survival_1
+[ "$(backups)" = "0" ] || fail "made a backup"
+by_hand 0 "$sietches" set-active Survival_1 1 --abandon-player-things=1:6
+[ "$(copies_of Survival_1)" = "0" ] || fail "the sietch was not removed"
+[ "$(saved_number Survival_1)" = "1" ] || fail "the number was not saved"
+[ "$(backups)" = "1" ] || fail "$(backups) backups"
+says "Hagga Basin copy 1 left this in the database: 2 spice and flour sand fields, 2 spawn points, 6 things that may belong to players."
+only_the_copy_is_gone
+
+begin "a number that is only saved"
+save_number Survival_1 2
+by_hand 0 "$sietches" set-max Survival_1 1 --abandon-player-things=1:6
+says "For now only the number is saved."
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch is already gone"
+[ "$(saved_number Survival_1)" = "1" ] || fail "the number was not saved"
+[ "$(backups)" = "0" ] || fail "made a backup"
+stays "dune sietches reconcile Survival_1 --abandon-player-things=1:6" by_hand 1 "$sietches" reconcile Survival_1
+stays "Cancelled." on_terminal 1 n "$sietches" reconcile Survival_1
+on_terminal 0 y "$sietches" reconcile Survival_1
+[ "$(copies_of Survival_1)" = "0" ] || fail "the sietch was not removed"
+
+begin "more copies, or other maps: nothing is asked"
+save_number Survival_1 2
+by_hand 0 "$sietches" set-max Survival_1 3
+by_hand 0 "$sietches" set-active Survival_1 3
+[ "$(copies_of Survival_1)" = "0 1 2" ] || fail "the sietch was not added"
+by_hand 0 "$sietches" set-max PolarCap_1 1
+says_not "may belong to players"
+[ "$(backups)" = "0" ] || fail "made a backup"
+
+begin "the database is down"
+save_number Survival_1 2
+printf '[{"id": 1, "map": "Survival_1", "dimension": 0}, {"id": 31, "map": "Survival_1", "dimension": 1}]\n' \
+  > "$work/runtime/generated/partition-catalog.json"
+export SHIM_PS=fail SHIM_EXEC=fail
+stays "set-active Survival_1 1 --abandon-player-things=1:unread" by_hand 1 "$sietches" set-active Survival_1 1
+by_hand 0 "$sietches" set-active Survival_1 1 --abandon-player-things=1:unread
+says "For now only the number is saved."
+rm "$work/runtime/generated/partition-catalog.json"
+save_number Survival_1 2
+stays "The list of copies of Survival_1 could not be read." by_hand 1 "$sietches" set-active Survival_1 1
+unset SHIM_PS SHIM_EXEC
+
+begin_removal "a server start is not asked, and writes one line"
+save_number Survival_1 1
+by_hand 0 "$sietches" reconcile Survival_1 --unattended
+[ "$(copies_of Survival_1)" = "0" ] || fail "the sietch was not removed"
+[ "$(backups)" = "1" ] || fail "$(backups) backups"
+name="$(find "$work/runtime/backups" -name '*.backup' -exec basename {} \;)"
+for file in "$state/out" "$work/runtime/generated/sietch-lifecycle.log"; do
+  [ "$(grep -c 'Unattended removal: ' "$file")" = "1" ] || fail "not exactly one line in $file"
+  grep 'Unattended removal: Hagga Basin copy 1 ' "$file" | grep -F "5 other things, 1 vehicle. Backup: " | grep -Fq "$name" \
+    || fail "the line in $file is not complete"
+done
+only_the_copy_is_gone
+echo "=== What a server start writes (throw-away database)"
+cat "$state/out"
+
+begin "a server start writes no names"
+save_number DeepDesert_1 1
+second_deep_desert
+by_hand 0 "$sietches" reconcile DeepDesert_1 --unattended
+says "What may belong to players in it: $everything. Backup: "
+says_not "InventedPerson"
+says_not "77001"
+[ "$(copies_of DeepDesert_1)" = "0" ] || fail "the copy was not removed"
+
+begin "a server start with nothing to remove"
+save_number Survival_1 2
+next_start_removes_nothing Survival_1
+[ "$(backups)" = "0" ] || fail "made a backup"
+
+for how in fail full cut; do
+  begin "a server start goes on without a backup, and the copy stays: $how"
+  save_number Survival_1 1
+  SHIM_BACKUP="$how" by_hand 0 "$sietches" reconcile Survival_1 --unattended
+  says "Unattended removal stopped: Survival_1 copies 1 (the game counts from 0) stay, because the backup failed. The start goes on"
+  grep -q "Unattended removal stopped: " "$work/runtime/generated/sietch-lifecycle.log" || fail "the log does not say it"
+  [ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
+done
+
+begin "a server start that cannot read what is there"
+save_number Survival_1 1
+db "drop table dune.markers; alter table dune.actors rename dimension_index to copy_number;"
+by_hand 0 "$sietches" reconcile Survival_1 --unattended
+says "could not all be read. Backup: "
+[ "$(copies_of Survival_1)" = "0" ] || fail "the sietch was not removed"
+
+begin "the repair in a server start"
+third_deep_desert
+db "insert into dune.actors values (260, 'Invented_C', 'DeepDesert', null, 2);"
+printf '; ManagedThirdRole=pve\n\n[DeepDesert_1]\nNumExtraServers=1\nMinServers=0\n' > "$DUNE_DEEPDESERT_OVERRIDE_FILE"
+export TEST_MAP_MODE=always-on
+stays "dune deepdesert layout repair --abandon-player-things=2:1" by_hand 1 "$deepdesert" dual repair --yes
+stays "Cancelled." on_terminal 1 n "$deepdesert" layout repair
+SHIM_BACKUP=fail by_hand 0 "$deepdesert" dual repair --yes --unattended
+says "stay, because the backup failed"
+[ "$(copies_of DeepDesert_1)" = "0 1 2" ] || fail "a copy was removed without a backup"
+by_hand 0 "$deepdesert" dual repair --yes --unattended
+says "Unattended removal: Deep Desert copy 2 (the game counts from 0). What may belong to players in it: 1 other thing. Backup: "
+[ "$(copies_of DeepDesert_1)" = "0 1" ] || fail "wrong copies: $(copies_of DeepDesert_1)"
+unset TEST_MAP_MODE
+grep -q 'deepdesert.sh dual repair --yes --unattended$' runtime/scripts/start-all.sh || fail "a start asks"
+if grep -n 'sietches.sh reconcile' runtime/scripts/start-all.sh runtime/scripts/deferred-reconcile.sh \
+  | grep -v -- '--unattended'; then fail "a start asks"; fi
+
+begin "the same list for the Console"
+third_deep_desert
+by_hand 0 "$sietches" removal-preview DeepDesert_1 1
+python3 - "$state/out" <<'PY' || fail "not the expected list"
+import json, sys
+
+answer = json.load(open(sys.argv[1]))
+assert answer["map"] == "DeepDesert_1" and answer["confirm"] == "1:13", answer
+first, second = answer["copies"]
+assert (first["copy"], first["read"], first["count"]) == (1, True, 13), first
+assert first["things"][0] == {"kind": "characters", "count": 1}, first
+assert sum(thing["count"] for thing in first["things"]) == 13, first
+assert second == {"copy": 2, "read": True, "count": 0, "things": []}, second
+PY
+by_hand 0 "$sietches" removal-preview DeepDesert_1 3
+says '{"map":"DeepDesert_1","copies":[],"confirm":""}'
+by_hand 0 "$sietches" removal-preview PolarCap_1 1
+says '"copies":[],"confirm":""'
+db "drop table dune.markers;"
+by_hand 0 "$sietches" removal-preview DeepDesert_1 1
+says '"confirm":"1:unread,2:unread"'
+by_hand 2 "$sietches" removal-preview DeepDesert_1
+by_hand 1 "$sietches" removal-preview DeepDesert_1 0
+[ "$(backups)" = "0" ] || fail "made a backup"
+
+begin "a copy that is not in the list"
+by_hand 0 runtime/scripts/map-leftovers.sh removal-json DeepDesert_1 5
+says '{"copy":5,"read":false,"count":0,"things":[]}'
+says '"confirm":"5:unread"'
+by_hand 0 runtime/scripts/map-leftovers.sh after-removal DeepDesrt_1 1
+says "Could not read what is stored for the DeepDesrt_1 copies"
+
+begin "the helper is missing"
+second_deep_desert
+save_number Survival_1 1
+mv "$work/runtime/scripts/map-leftovers.sh" "$state/helper"
+stays "map-leftovers.sh is missing" by_hand 1 "$deepdesert" layout set 1 --yes --force
+stays "map-leftovers.sh is missing" by_hand 1 "$sietches" reconcile Survival_1
+by_hand 0 "$sietches" reconcile Survival_1 --unattended
+says "The start goes on"
+[ "$(copies_of Survival_1)" = "0 1" ] || fail "the sietch was removed"
+mv "$state/helper" "$work/runtime/scripts/map-leftovers.sh"
+
+echo "PASS: dune db leftovers deletes fields only, and a map copy is removed only after a question, a backup and a second look"
