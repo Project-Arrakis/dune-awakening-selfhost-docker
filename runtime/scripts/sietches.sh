@@ -1771,37 +1771,66 @@ print(f"{value}\t{1 if explicit else 0}")
 PY
 }
 
-# The copies beyond the first <count> ones, in the order reconcile uses. From
-# the last saved list when the database is down. Fails when neither is there.
+# The copies beyond the first <count> ones, in the order reconcile uses.
 COPIES_TO_REMOVE=()
 read_copies_beyond() {
   local map="$1" count="$2" copies
   COPIES_TO_REMOVE=()
-  if docker_postgres_running; then
-    copies="$(psql_value "
-      select dimension_index
-      from dune.world_partition
-      where map = '$map'
-      order by dimension_index, partition_id
-      offset $count;
-    ")" || copies="unknown"
-  else
-    copies="$(python3 - "$PARTITION_CATALOG" "$map" "$count" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-rows = [row for row in json.loads(Path(sys.argv[1]).read_text()) if row.get("map") == sys.argv[2]]
-for number in sorted(int(row.get("dimension") or 0) for row in rows)[int(sys.argv[3]):]:
-    print(number)
-PY
-    )" || copies="unknown"
-  fi
-  if [ "$copies" = "unknown" ]; then
-    echo "The list of copies of $map could not be read. Nothing was removed." >&2
+  if ! copies="$(psql_value "
+    select dimension_index
+    from dune.world_partition
+    where map = '$map'
+    order by dimension_index, partition_id
+    offset $count;
+  ")"; then
+    echo "Refused: the list of copies of $map could not be read." >&2
+    echo "Nothing was removed." >&2
     return 1
   fi
   [ -z "$copies" ] || mapfile -t COPIES_TO_REMOVE <<< "$copies"
+}
+
+# The saved number stays, but it does not count as chosen by somebody any more:
+# no server start removes copies because of it.
+forget_chosen_number() {
+  python3 - "$CONFIG_FILE" "$1" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+config = json.loads(path.read_text(encoding="utf-8"))
+config.setdefault("maps", {}).setdefault(sys.argv[2], {})["active_dimensions_explicit"] = False
+tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+tmp.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+tmp.replace(path)
+PY
+  set_config_permissions
+}
+
+# After dune db restore. The saved number is not part of the backup, so it can be
+# the one from after a removal, and the next start would remove the copies again
+# that the restore has just brought back.
+keep_restored_copies() {
+  local map saved on_purpose copies
+  ensure_config
+  for map in Survival_1 DeepDesert_1; do
+    IFS=$'\t' read -r saved on_purpose <<< "$(saved_active_dimensions "$map")"
+    [ "${on_purpose:-0}" = "1" ] || continue
+    copies="$(psql_value "select count(*) from dune.world_partition where map = '$map';")" || return 1
+    [[ "$copies" =~ ^[0-9]+$ ]] || return 1
+    [ "$copies" -gt "$saved" ] || continue
+    forget_chosen_number "$map" || return 1
+    log_sietch_lifecycle "restore" "map=$map copies=$copies saved=$saved: the copies stay"
+    if [ "$map" = "DeepDesert_1" ]; then
+      echo "The restored database has $copies Deep Desert instances, and the saved layout has $saved. All of them stay."
+      echo "To use all of them: dune deepdesert layout set $copies"
+    else
+      echo "The restored database has $copies Hagga Basin sietches, and the saved number is $saved. All of them stay."
+      echo "To use all of them: dune sietches set-max Survival_1 $copies && dune sietches set-active Survival_1 $copies"
+    fi
+  done
 }
 
 # before_fewer_copies <map> <count> <saved only: 0 or 1> <command>
@@ -1809,34 +1838,66 @@ PY
 # A number that is only saved removes the copies at the next start, which makes
 # its own backup.
 before_fewer_copies() {
-  local map="$1" count="$2" only_saved="$3" command="$4" output status=0 line
+  local map="$1" count="$2" only_saved="$3" command="$4" output status=0 line reason copy
   map_supports_configurable_active_dimensions "$map" || return 0
   read_copies_beyond "$map" "$count" || return 1
   [ "${#COPIES_TO_REMOVE[@]}" -gt 0 ] || return 0
-  removal_ask "$command" "$map" "${COPIES_TO_REMOVE[@]}" || return 1
-  if [ "$only_saved" = "1" ]; then
-    removal_forget
+  local copies=("${COPIES_TO_REMOVE[@]}")
+  if [ "$REMOVAL_UNATTENDED" = "1" ] && [ "$only_saved" != "1" ]; then
+    # A server start: what happened also goes into a log that stays.
+    output="$(mktemp)"
+    { removal_nobody_there "$map" "${copies[@]}" && removal_backup "$map" "${copies[@]}" \
+      && removal_nobody_there "$map" "${copies[@]}"; } > "$output" 2>&1 || status=1
+    cat "$output"
+    while IFS= read -r line; do
+      case "$line" in "Unattended removal: "*) log_sietch_lifecycle "unattended_removal" "$line" ;; esac
+    done < "$output"
+    if [ "$status" != "0" ]; then
+      reason="$(sed -n 's/^Refused: //p' "$output" | tail -n 1)"
+      line="Unattended removal stopped: $map copies ${copies[*]} (the game counts from 0) stay. Reason: ${reason:-not known, see above.} The start goes on, and the next start tries again."
+      echo "$line"
+      log_sietch_lifecycle "unattended_removal" "$line"
+    fi
+    rm -f -- "$output"
+    return "$status"
+  fi
+  [ "$only_saved" = "1" ] || removal_nobody_there "$map" "${copies[@]}" || return 1
+  removal_ask "$command" "$map" "${copies[@]}" || return 1
+  if [ "$only_saved" != "1" ]; then
+    removal_backup "$map" "${copies[@]}" || return 1
+    removal_nobody_there "$map" "${copies[@]}" || return 1
+  fi
+  removal_forget
+  # The number is saved next. It must not stand for a copy that nobody was shown.
+  read_copies_beyond "$map" "$count" || return 1
+  for copy in "${COPIES_TO_REMOVE[@]}"; do
+    if [[ " ${copies[*]} " != *" $copy "* ]]; then
+      echo "Refused: $map copy $copy (the game counts from 0) was added in the meantime. Run the command again." >&2
+      echo "Nothing was removed." >&2
+      return 1
+    fi
+  done
+  [ "$only_saved" = "1" ] || return 0
+  if [ "$map" = "DeepDesert_1" ] && ! runtime/scripts/map-modes.sh is-always-on DeepDesert_1 >/dev/null 2>&1; then
+    echo "For now only the number is saved. The Deep Desert is Dynamic, and no start removes its copies then. To remove them: dune deepdesert layout set $count"
+  else
     echo "For now only the number is saved. These copies are removed at a later start or reconcile, after a database backup."
-    return 0
   fi
-  if [ "$REMOVAL_UNATTENDED" != "1" ]; then
-    removal_backup "$map" "${COPIES_TO_REMOVE[@]}"
-    return
-  fi
-  # A server start: what happened also goes into a log that stays.
-  output="$(mktemp)"
-  removal_backup "$map" "${COPIES_TO_REMOVE[@]}" > "$output" 2>&1 || status=1
-  cat "$output"
-  while IFS= read -r line; do
-    case "$line" in "Unattended removal: "*|"Refused: "*) log_sietch_lifecycle "unattended_removal" "$line" ;; esac
-  done < "$output"
-  rm -f -- "$output"
-  if [ "$status" != "0" ]; then
-    line="Unattended removal stopped: $map copies ${COPIES_TO_REMOVE[*]} (the game counts from 0) stay, because the backup failed. The start goes on, and the next start tries again."
-    echo "$line"
-    log_sietch_lifecycle "unattended_removal" "$line"
-  fi
-  return "$status"
+}
+
+# fewer_while_database_is_down <map> <count>
+# True when the database is down and the number is lower than the saved one.
+# Nobody can be shown what is there then, so nothing may be removed because of it.
+fewer_while_database_is_down() {
+  local saved
+  map_supports_configurable_active_dimensions "$1" && ! docker_postgres_running || return 1
+  IFS=$'\t' read -r saved _ <<< "$(saved_active_dimensions "$1")"
+  [ "$saved" -gt "$2" ]
+}
+
+tell_saved_while_database_is_down() {
+  echo "dune-postgres is not running, so what players have in the other copies of $1 cannot be shown. The number is saved, and no start removes a copy because of it."
+  echo "To remove them, run this again when the database runs: $2"
 }
 
 # The name as the map list spells it. set-active and set-max accept any case.
@@ -1848,9 +1909,13 @@ exact_map_name() {
   esac
 }
 
+# 1 when copies had to stay that the saved number would remove.
+COPIES_LEFT=0
+
 reconcile_map_dimensions() {
   local map="$1"
   local removed_copies=() may_remove=0
+  COPIES_LEFT=0
   local safe_map target target_state target_explicit available base_partition assigned_count initial_assigned_count
   local topology_changed=0
   local topology_removed=0
@@ -1941,10 +2006,12 @@ reconcile_map_dimensions() {
 
     # Only the copies that before_fewer_copies let go may be removed.
     if [ "$target_explicit" = "1" ] && [ "$available" -gt "$target" ]; then
-      if read_copies_beyond "$map" "$target" && removal_approved "${COPIES_TO_REMOVE[@]}"; then
+      if read_copies_beyond "$map" "$target" && removal_approved "${COPIES_TO_REMOVE[@]}" \
+        && removal_nobody_there "$map" "${COPIES_TO_REMOVE[@]}"; then
         removed_copies=("${COPIES_TO_REMOVE[@]}")
         may_remove=1
       else
+        COPIES_LEFT=1
         echo "The $map copies beyond the first $target stay for now."
       fi
     fi
@@ -1965,6 +2032,13 @@ reconcile_map_dimensions() {
       remove_partition="$(printf '%s' "$remove_row" | cut -d'|' -f1 | tr -d '[:space:]')"
       remove_server_id="$(printf '%s' "$remove_row" | cut -d'|' -f2- | tr -d '[:space:]')"
       [ -n "$remove_partition" ] || break
+      if ! runtime/scripts/despawn-server.sh "$remove_partition"; then
+        echo "Refused: the server of $map partition $remove_partition was not stopped. The reason is above." >&2
+        COPIES_LEFT=1
+        may_remove=0
+        break
+      fi
+      # Only now: a server that was not stopped must leave everything as it was.
       base_server_id="$(psql_value "
         select coalesce(server_id, '')
         from dune.world_partition
@@ -1982,7 +2056,6 @@ where previous_server_partition_id = $remove_partition
    or server_id = '$remove_server_id';
 " >/dev/null
       fi
-      runtime/scripts/despawn-server.sh "$remove_partition"
       log_sietch_lifecycle "reconcile_despawn" "{\"map\":\"$map\",\"partition\":$remove_partition}"
       assigned_count=$((assigned_count - 1))
       topology_changed=1
@@ -2427,10 +2500,17 @@ case "$cmd" in
     for option in "${@:4}"; do removal_option "$option" || { usage; exit 2; }; done
     # A lower maximum also lowers a higher saved number of active copies.
     IFS=$'\t' read -r saved saved_on_purpose <<< "$(saved_active_dimensions "$map")"
-    if [ "${saved_on_purpose:-0}" = "1" ] && [ "$saved" -gt "$count" ]; then
+    unseen=0
+    if fewer_while_database_is_down "$map" "$count"; then
+      unseen=1
+    elif [ "${saved_on_purpose:-0}" = "1" ] && [ "$saved" -gt "$count" ]; then
       before_fewer_copies "$map" "$count" 1 "dune sietches set-max $map $count" || exit 1
     fi
     set_map_value "$2" max_dimensions "$count"
+    if [ "$unseen" = "1" ]; then
+      forget_chosen_number "$map"
+      tell_saved_while_database_is_down "$map" "dune sietches set-active $map $count"
+    fi
     if docker_postgres_running; then
       ensure_map_partitions "$2" "$count"
       set_map_value "$2" max_dimensions "$count"
@@ -2467,8 +2547,17 @@ case "$cmd" in
     command="dune sietches set-active $map $count"
     only_saved=0
     if [ "$defer_start" = "1" ]; then command="$command --defer-start"; only_saved=1; fi
-    docker_postgres_running || only_saved=1
-    if ! before_fewer_copies "$map" "$count" "$only_saved" "$command"; then
+    unseen=0
+    IFS=$'\t' read -r saved saved_on_purpose <<< "$(saved_active_dimensions "$map")"
+    if fewer_while_database_is_down "$map" "$count"; then
+      unseen=1
+    elif ! docker_postgres_running; then
+      :
+    elif [ "$REMOVAL_UNATTENDED" = "1" ] && [ "${saved_on_purpose:-0}" != "1" ] && read_copies_beyond "$map" "$count" \
+      && [ "${#COPIES_TO_REMOVE[@]}" -gt 0 ]; then
+      echo "The $map copies beyond the first $count stay, because nobody has chosen that number since they came back."
+      exit 0
+    elif ! before_fewer_copies "$map" "$count" "$only_saved" "$command"; then
       # The saved number stays as it was. A server start goes on.
       [ "$REMOVAL_UNATTENDED" != "1" ] || exit 0
       exit 1
@@ -2483,10 +2572,25 @@ case "$cmd" in
         ensure_map_partitions "$map" "$count"
       else
         reconcile_map_dimensions "$map"
+        if [ "$COPIES_LEFT" = "1" ]; then
+          # The next start must not remove them after all.
+          there_now="$(psql_value "select count(*) from dune.world_partition where map = '$map';")" || there_now="$saved"
+          if [[ "$there_now" =~ ^[1-9][0-9]*$ ]] && [ "$there_now" -lt "$saved" ]; then saved="$there_now"; fi
+          set_map_value "$map" active_dimensions "$saved"
+          [ "${saved_on_purpose:-0}" = "1" ] || forget_chosen_number "$map"
+          echo "Nothing was removed. The saved number is $saved again. Run the command again." >&2
+          [ "$REMOVAL_UNATTENDED" != "1" ] || exit 0
+          exit 1
+        fi
       fi
       set_map_value "$map" active_dimensions "$count"
     else
-      echo "dune-postgres is not running; saved active dimensions and will apply them on next start/reconcile."
+      if [ "$unseen" = "1" ]; then
+        forget_chosen_number "$map"
+        tell_saved_while_database_is_down "$map" "$command"
+      else
+        echo "dune-postgres is not running; saved active dimensions and will apply them on next start/reconcile."
+      fi
     fi
     if [ "$defer_start" = "1" ]; then
       echo "Active dimensions for $2 set to $count; server startup deferred."
@@ -2601,6 +2705,11 @@ case "$cmd" in
     fi
     removal_helper removal-json "$map" "${COPIES_TO_REMOVE[@]}"
     ;;
+  after-restore)
+    # Called by db.sh. Not for operators.
+    [ "$#" -eq 1 ] || { usage; exit 2; }
+    keep_restored_copies
+    ;;
   reconcile)
     [ "$#" -ge 2 ] || { usage; exit 2; }
     for option in "${@:3}"; do removal_option "$option" || { usage; exit 2; }; done
@@ -2613,6 +2722,10 @@ case "$cmd" in
       fi
     fi
     reconcile_map_dimensions "$2"
+    if [ "$COPIES_LEFT" = "1" ] && [ "$REMOVAL_UNATTENDED" != "1" ]; then
+      echo "Nothing was removed. Run the command again." >&2
+      exit 1
+    fi
     ;;
   --names|--numbered)
     list_sietches "$cmd"

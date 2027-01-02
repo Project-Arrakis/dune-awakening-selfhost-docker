@@ -35,6 +35,8 @@ cd "$(dirname "$0")/../.."
 source runtime/scripts/lib/postgres.sh
 # shellcheck source=runtime/scripts/game-server-roster.sh disable=SC1091
 source runtime/scripts/game-server-roster.sh
+# shellcheck source=runtime/scripts/lib/map-copy-removal.sh disable=SC1091
+source runtime/scripts/lib/map-copy-removal.sh
 
 DB_RESTORE_MAINTENANCE_FILE="${DUNE_DB_RESTORE_MAINTENANCE_FILE:-runtime/generated/db-restore-maintenance}"
 
@@ -708,7 +710,8 @@ run_leftovers() {
 #   unattended-removal <map> <copy>...
 #       For a server start: makes the backup and writes a line per copy.
 #   removal-json <map> [<copy>...]
-#       What ask-removal would show, for the Console.
+#       What ask-removal would show, for the Console, and how many players are
+#       online where nobody may be.
 #   after-removal <map> <copy>...
 #       What was left behind by the copies that are gone.
 REMOVAL_MAP=""
@@ -814,16 +817,31 @@ ask_removal() {
   } > "$memory"
 }
 
+# The ids in the backup, one in a line. A table that is split into parts has
+# other names there, so nothing is found.
+actors_in_backup() {
+  docker exec dune-postgres pg_restore --data-only -n dune -t actors -f - "$BACKUP_COPY_IN_CONTAINER" \
+    | awk -F '\t' '
+      /^COPY / {
+        names = $0; sub(/^[^(]*\(/, "", names); sub(/\).*$/, "", names); gsub(/[" ]/, "", names)
+        n = split(names, columns, ","); id = 0
+        for (i = 1; i <= n; i++) if (columns[i] == "id") id = i
+        inside = id; next
+      }
+      /^\\\.$/ { inside = 0 }
+      inside { print $id }'
+}
+
 # The removal changes the list of copies, and what players have there has to be
-# in the backup as well. A table that is split into parts has other names in the
-# backup and is not counted there.
+# in the backup as well, thing by thing: the whole table also holds everything
+# of the other copies. What is missing may have been taken away by its player,
+# so that is decided after the next look.
+MISSING_IN_BACKUP=""
 require_things_in_backup() {
   local wanted="$1" saved
-  if [ "$wanted" -gt 0 ] && has_all actors.one_table; then
-    saved="$(rows_in_backup actors)" || refuse "the database backup $BACKUP_FILE cannot be read back.$BACKUP_HINT"
-    if [[ ! "$saved" =~ ^[0-9]+$ ]] || [ "$saved" -lt "$wanted" ]; then
-      refuse "the database backup $BACKUP_FILE does not hold everything that is in this copy.$BACKUP_HINT"
-    fi
+  if [ -n "$wanted" ] && has_all actors.one_table; then
+    saved="$(actors_in_backup)" || refuse "the database backup $BACKUP_FILE cannot be read back.$BACKUP_HINT"
+    MISSING_IN_BACKUP="$(LC_ALL=C comm -23 <(LC_ALL=C sort -u <<< "$wanted") <(LC_ALL=C sort -u <<< "$saved"))"
   fi
   saved="$(rows_in_backup world_partition)" || refuse "the database backup $BACKUP_FILE cannot be read back.$BACKUP_HINT"
   [[ "$saved" =~ ^[1-9][0-9]*$ ]] || refuse "the database backup $BACKUP_FILE does not hold the list of map copies.$BACKUP_HINT"
@@ -841,10 +859,14 @@ backup_removal() {
   # Which tables there are. When this fails, the look after the backup does too.
   read_schema 30 2>/dev/null || true
   make_readable_backup
-  require_things_in_backup "$(grep -c '^thing [0-9]* a' "$memory" || true)"
+  require_things_in_backup "$(sed -n 's/^thing [0-9]* a//p' "$memory")"
+  look_at_copies 30
+  if [ -n "$MISSING_IN_BACKUP" ] \
+    && [ -n "$(LC_ALL=C comm -12 <(printf '%s\n' "$MISSING_IN_BACKUP") <(sed -n 's/^[0-9]* a//p' <<< "$THINGS" | LC_ALL=C sort -u))" ]; then
+    refuse "the database backup $BACKUP_FILE does not hold everything that is in this copy.$BACKUP_HINT"
+  fi
   echo "Backup made and checked: $BACKUP_FILE"
 
-  look_at_copies 30
   for copy in "${REMOVAL_COPIES[@]}"; do
     if grep -qx "read $copy" "$memory"; then
       copy_was_read "$copy" || refuse "what players have in $REMOVAL_TITLE copy $copy could not be read again after the backup. Run the command again."
@@ -873,7 +895,7 @@ unattended_removal() {
   take_copies "$@"
   [ ! -e "$DB_RESTORE_MAINTENANCE_FILE" ] || refuse "a database restore is running."
   make_readable_backup
-  require_things_in_backup 0
+  require_things_in_backup ""
   look_at_copies 30
   for copy in "${REMOVAL_COPIES[@]}"; do
     list="$(list_of_things "$copy")"
@@ -883,10 +905,18 @@ unattended_removal() {
 }
 
 removal_json() {
-  local copy entry entry_copy part kind n comma="" inner read
+  local copy entry entry_copy part kind n comma="" inner read online=0
   take_copies "$@"
-  if [ "${#REMOVAL_COPIES[@]}" -gt 0 ]; then look_at_copies 20; fi
-  printf '{"map":"%s","copies":[' "$REMOVAL_MAP"
+  if [ "${#REMOVAL_COPIES[@]}" -gt 0 ]; then
+    look_at_copies 20
+    # All instances of the Deep Desert have to be empty, and the sietches that go.
+    if [ "$REMOVAL_MAP" = "DeepDesert_1" ]; then
+      online="$(removal_players_online "$REMOVAL_MAP")" || online=null
+    else
+      online="$(removal_players_online "$REMOVAL_MAP" "${REMOVAL_COPIES[@]}")" || online=null
+    fi
+  fi
+  printf '{"map":"%s","online":%s,"copies":[' "$REMOVAL_MAP" "$online"
   for copy in "${REMOVAL_COPIES[@]}"; do
     read=false
     if copy_was_read "$copy"; then read=true; fi

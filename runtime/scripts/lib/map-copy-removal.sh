@@ -2,11 +2,14 @@
 # What has to happen before a copy of a map (a second Deep Desert, a sietch) is
 # removed. Sourced by deepdesert.sh and sietches.sh, so that both do the same:
 #
-#   1. look     what players have in the copies that would go
+#   1. look     nobody may be there, and what players have in the copies
 #   2. ask      if there is something, or if it could not be read
 #   3. back up  the database, once, and read the backup back
-#   4. look     again: nothing may have been added in the meantime
+#   4. look     again: nobody and nothing may have been added in the meantime
 #   5. remove   (the caller)
+#
+# Whatever stops this before step 5 says why in a line that starts with
+# "Refused: " and then "Nothing was removed.". The Console reads both.
 #
 # A person is asked. Where nobody can be asked, the removal needs the option
 # --abandon-player-things with what was shown; --yes and --force do not count.
@@ -36,11 +39,56 @@ removal_option() {
 
 removal_helper() {
   if [ ! -x runtime/scripts/map-leftovers.sh ]; then
-    echo "runtime/scripts/map-leftovers.sh is missing, so it is not known what players have in this copy." >&2
+    echo "Refused: runtime/scripts/map-leftovers.sh is missing, so it is not known what players have in this copy." >&2
     echo "Nothing was removed." >&2
     return 1
   fi
   runtime/scripts/map-leftovers.sh "$@"
+}
+
+players_are() {
+  if [ "$1" = "1" ]; then echo "1 player is"; else echo "$1 players are"; fi
+}
+
+# removal_players_online <map> [<copy>...]
+# How many players are in these copies, or in all of them. Fails when that
+# cannot be read. A sietch is counted as despawn-server.sh does it, which also
+# protects players who left in the last minutes and may come back. The Deep
+# Desert is stopped with --force after its own check of the connected players.
+removal_players_online() {
+  local map="$1" others="select 0 as effective_players" copies="" copy online
+  shift
+  [[ "$map" =~ ^[A-Za-z0-9_]{1,80}$ ]] || return 1
+  for copy in "$@"; do [[ "$copy" =~ ^[0-9]{1,6}$ ]] || return 1; done
+  [ "$#" -eq 0 ] || copies="and wp.dimension_index in ($(IFS=,; printf '%s' "$*"))"
+  if [ "${map,,}" != "deepdesert_1" ]; then
+    # shellcheck source=runtime/scripts/lib/game-presence.sh disable=SC1091
+    source runtime/scripts/lib/game-presence.sh || return 1
+    others="$(dune_game_player_count_sql "${DUNE_AUTOSCALER_IDLE_SECONDS:-300}")" || return 1
+  fi
+  online="$(DUNE_PSQL_TIMEOUT_SECONDS=10 dune_psql -q -At -v ON_ERROR_STOP=1 -c "set default_transaction_read_only = on;" -c "
+    select coalesce(sum(greatest(coalesce(fs.connected_players, 0), ep.effective_players)), 0)
+    from dune.world_partition wp
+    left join dune.farm_state fs on fs.server_id = wp.server_id
+    cross join lateral ($others) ep
+    where wp.map = '$map' and coalesce(wp.server_id, '') <> '' $copies;
+  " 2>/dev/null | tr -d '[:space:]')" || return 1
+  [[ "$online" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$online"
+}
+
+# removal_nobody_there <map> [<copy>...]
+removal_nobody_there() {
+  local online
+  if ! online="$(removal_players_online "$@")"; then
+    echo "Refused: it could not be read whether players are online there. Try again in a minute." >&2
+    echo "Nothing was removed." >&2
+    return 1
+  fi
+  [ "$online" != "0" ] || return 0
+  echo "Refused: $(players_are "$online") online there or left a few minutes ago. Try again later." >&2
+  echo "Nothing was removed." >&2
+  return 1
 }
 
 # removal_ask <command to repeat> <map> <copy>...

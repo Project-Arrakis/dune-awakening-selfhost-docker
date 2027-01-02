@@ -255,8 +255,8 @@ activate_sietch_dimensions() {
   local count="$1" options=()
   shift
   [ "$(deepdesert_mode)" != "dynamic" ] || options+=(--defer-start)
-  if [ "$#" -gt 0 ] || [ "${#COPIES_TO_REMOVE[@]}" -gt 0 ]; then
-    # Copies are removed here: what is said about the backup has to be seen.
+  if [ "$#" -gt 0 ]; then
+    # A server start can remove copies here: what is said then has to be seen.
     runtime/scripts/sietches.sh set-active DeepDesert_1 "$count" "${options[@]}" "$@"
   else
     runtime/scripts/sietches.sh set-active DeepDesert_1 "$count" "${options[@]}" >/dev/null
@@ -308,7 +308,7 @@ prime_changed_dynamic_deepdesert_roles() {
     while IFS= read -r partition_id; do
       [ -n "$partition_id" ] || continue
       partition_id_was_managed "$partition_id" "$previous_ids" || printf '%s\n' "$partition_id"
-    done < <(deepdesert_partition_ids)
+    done < <(deepdesert_partition_ids "$count")
     if [ "$count" -ge 3 ] && partition_id_was_managed "$third" "$previous_ids" && [ "$previous_third_role" != "$third_role" ]; then
       printf '%s\n' "$third"
     fi
@@ -368,6 +368,8 @@ prime_changed_dynamic_deepdesert_roles() {
   done
 }
 
+# What is true when a change stops here.
+LAYOUT_STATE="Nothing was changed."
 require_empty_deepdesert() {
   local connected
   connected="$(psql_value "
@@ -378,8 +380,9 @@ require_empty_deepdesert() {
   " | tr -d '[:space:]')"
   connected="${connected:-0}"
   if [ "$connected" != "0" ]; then
-    echo "Cannot change the Deep Desert layout while $connected player(s) are connected to Deep Desert instances." >&2
+    echo "Refused: $(players_are "$connected") online in the Deep Desert, and all its instances have to be empty for this." >&2
     echo "Hagga Basin does not need to restart. Wait for the Deep Desert instances to become empty and try again." >&2
+    echo "$LAYOUT_STATE" >&2
     exit 1
   fi
 }
@@ -458,11 +461,13 @@ partition_id_for_dimension() {
   " | tr -d '[:space:]'
 }
 
+# All partitions, or only those of the first <count> instances: a restore can
+# bring back one that is not part of the layout.
 deepdesert_partition_ids() {
   psql_value "
     select partition_id
     from dune.world_partition
-    where map = 'DeepDesert_1'
+    where map = 'DeepDesert_1' ${1:+and dimension_index < $1}
     order by dimension_index, partition_id;
   "
 }
@@ -617,7 +622,7 @@ write_director_override() {
   local count="$1" original_display_name="$2" third_role="${3:-pve}" original_global_server_pve="${4:-True}" pvp pve ids encoded_display_name
   pvp="$(pvp_partition_id)"
   pve="$(pve_partition_id)"
-  ids="$(deepdesert_partition_ids | paste -sd, -)"
+  ids="$(deepdesert_partition_ids "$count" | paste -sd, -)"
   encoded_display_name="$(printf '%s' "$original_display_name" | base64 | tr -d '\r\n')"
   [ -n "$pvp" ] || { echo "Missing DeepDesert_1 PvP partition."; exit 1; }
   [ -n "$pve" ] || { echo "Missing DeepDesert_1 PvE partition."; exit 1; }
@@ -778,16 +783,21 @@ enable_layout() {
   local options=()
   require_postgres
   require_empty_deepdesert
-  # A repair also removes the copies beyond the saved number, through
-  # sietches.sh. So it asks here, before anything is changed.
   if [ "$REMOVAL_UNATTENDED" = "1" ]; then
+    # sietches.sh removes copies beyond the saved number in a server start.
     options=(--unattended)
   else
+    # A repair also removes the copies beyond the layout. That comes first, so
+    # that nothing is changed or restarted when it is refused.
     read_copies_from "$count" || exit 1
     if [ "${#COPIES_TO_REMOVE[@]}" -gt 0 ]; then
+      LAYOUT_STATE="Nothing was removed."
+      require_removable_dimensions "$count" 1
       removal_ask "dune deepdesert layout repair" DeepDesert_1 "${COPIES_TO_REMOVE[@]}" || exit 1
-      removal_forget
-      [ -z "$REMOVAL_CONFIRMED" ] || options=("--abandon-player-things=$REMOVAL_CONFIRMED")
+      removal_backup DeepDesert_1 "${COPIES_TO_REMOVE[@]}" || exit 1
+      require_empty_deepdesert
+      remove_layout_dimensions "$count" 1 keep-mode
+      removal_tell_after DeepDesert_1 "${COPIES_TO_REMOVE[@]}"
     fi
   fi
   previous_count="$(configured_instance_count)"
@@ -843,48 +853,75 @@ read_copies_from() {
   local copies
   COPIES_TO_REMOVE=()
   if ! copies="$(psql_value "select dimension_index from dune.world_partition where map = 'DeepDesert_1' and dimension_index >= $1 order by 1;")"; then
-    echo "The list of Deep Desert instances could not be read. Nothing was removed." >&2
+    echo "Refused: the list of Deep Desert instances could not be read." >&2
+    echo "Nothing was removed." >&2
     return 1
   fi
   [ -z "$copies" ] || mapfile -t COPIES_TO_REMOVE <<< "$copies"
 }
 
-remove_layout_dimensions() {
-  local target="$1" force="${2:-0}" rows partition_id dimension_index server_id connected_players assigned mode
-  local removed_ids=()
-  rows="$(psql_value "
+layout_rows_from() {
+  psql_value "
     select wp.partition_id || '|' || wp.dimension_index || '|' || coalesce(wp.server_id, '') || '|' || coalesce(fs.connected_players, 0)
     from dune.world_partition wp
     left join dune.farm_state fs on fs.server_id = wp.server_id
-    where wp.map = 'DeepDesert_1' and wp.dimension_index >= $target
+    where wp.map = 'DeepDesert_1' and wp.dimension_index >= $1
     order by wp.dimension_index desc, wp.partition_id;
-  ")"
+  "
+}
+
+# require_removable_dimensions <target> <force> [approved]
+# Everything that can stop a removal, for all instances that would go, before
+# one of them is stopped. With "approved" also that all of them were shown.
+require_removable_dimensions() {
+  local target="$1" force="$2" approved="${3:-}" rows partition_id dimension_index server_id connected_players
+  rows="$(layout_rows_from "$target")" || {
+    echo "Refused: the list of Deep Desert instances could not be read." >&2
+    echo "Nothing was removed." >&2
+    exit 1
+  }
+  [ -n "$rows" ] || return 0
+  while IFS='|' read -r partition_id dimension_index server_id connected_players; do
+    if [ -n "$approved" ] && ! removal_approved "$dimension_index"; then
+      echo "Refused: Deep Desert instance $((dimension_index + 1)) was added in the meantime. Run the command again." >&2
+    elif [ "${connected_players:-0}" != "0" ]; then
+      echo "Cannot remove Deep Desert instance $((dimension_index + 1))." >&2
+      echo "Refused: $(players_are "$connected_players") online there." >&2
+    elif [ "$force" != "1" ] && [ -n "${server_id//[[:space:]]/}" ]; then
+      echo "Refused: Deep Desert partition $partition_id must be stopped before it can be removed. Add --force to stop it." >&2
+    else
+      continue
+    fi
+    echo "Nothing was removed." >&2
+    exit 1
+  done <<< "$rows"
+}
+
+# remove_layout_dimensions <target> <force> [keep-mode]
+# A repair keeps an Always On Deep Desert Always On.
+remove_layout_dimensions() {
+  local target="$1" force="${2:-0}" keep_mode="${3:-}" rows partition_id dimension_index server_id connected_players assigned mode
+  local removed_ids=()
+  require_removable_dimensions "$target" "$force" approved
+  rows="$(layout_rows_from "$target")"
   [ -n "$rows" ] || return 0
 
   while IFS='|' read -r partition_id dimension_index server_id connected_players; do
     [ -n "${partition_id:-}" ] || continue
-    if ! removal_approved "$dimension_index"; then
-      echo "Deep Desert instance $((dimension_index + 1)) was added in the meantime. Run the command again." >&2
-      exit 1
-    fi
-    if [ "${connected_players:-0}" != "0" ]; then
-      echo "Cannot remove Deep Desert instance $((dimension_index + 1)): $connected_players player(s) are connected."
-      exit 1
-    fi
     assigned="$(printf '%s' "${server_id:-}" | tr -d '[:space:]')"
     if [ -n "$assigned" ]; then
-      if [ "$force" != "1" ]; then
-        echo "Deep Desert partition $partition_id must be stopped before it can be removed."
-        exit 1
-      fi
-      if [ -x runtime/scripts/map-modes.sh ]; then
+      if [ -z "$keep_mode" ] && [ -x runtime/scripts/map-modes.sh ]; then
         mode="$(runtime/scripts/map-modes.sh mode DeepDesert_1 2>/dev/null | awk '{print $2}' || true)"
         if [ "$mode" = "always-on" ]; then
           echo "DeepDesert_1 is Always On; switching it to Dynamic before reducing the layout."
           runtime/scripts/map-modes.sh set DeepDesert_1 dynamic >/dev/null 2>&1 || true
         fi
       fi
-      runtime/scripts/despawn-server.sh "$partition_id" --force
+      if ! runtime/scripts/despawn-server.sh "$partition_id" --force; then
+        echo "Refused: the server of Deep Desert partition $partition_id could not be stopped." >&2
+        echo "Nothing was removed." >&2
+        exit 1
+      fi
     fi
     removed_ids+=("$partition_id")
   done <<< "$rows"
@@ -921,24 +958,25 @@ set_layout() {
     echo "Cancelled."
     return 0
   fi
+  # Validate before questions, backups, partition deletion, or any other
+  # mutation. A layout change needs fresh Deep Desert processes, but must never
+  # disconnect players or involve Hagga Basin to achieve that.
+  [ "$target" -ge "$current" ] || LAYOUT_STATE="Nothing was removed."
+  require_empty_deepdesert
   if [ "$target" -lt "$current" ]; then
     read_copies_from "$target" || exit 1
+    require_removable_dimensions "$target" "$force"
     removed_copies=("${COPIES_TO_REMOVE[@]}")
     command="dune deepdesert layout set $target"
     [ "$target" != "3" ] || command="$command --third-role $third_role"
     [ "${ASSUME_YES:-0}" != "1" ] || command="$command --yes"
     [ "$force" != "1" ] || command="$command --force"
     removal_ask "$command" DeepDesert_1 "${removed_copies[@]}" || exit 1
-  fi
-  # Validate before backups, partition deletion, or any other mutation. A
-  # layout change needs fresh Deep Desert processes, but must never disconnect
-  # players or involve Hagga Basin to achieve that.
-  require_empty_deepdesert
-  if [ "$target" -lt "$current" ]; then
     removal_backup DeepDesert_1 "${removed_copies[@]}" || exit 1
     # The backup takes a while, and somebody may have gone in since.
     require_empty_deepdesert
     remove_layout_dimensions "$target" "$force"
+    LAYOUT_STATE="The instances are removed, but the layout is not finished. Run this when the Deep Desert is empty: dune deepdesert layout set $target"
     removal_tell_after DeepDesert_1 "${removed_copies[@]}"
   fi
   if [ "$target" = "1" ]; then
@@ -986,7 +1024,8 @@ disable_dual() {
   [ -n "$pve" ] || pve="$(managed_selector_from_override ManagedPvePartition)"
 
   rows="$(extra_deepdesert_partition_rows)" || {
-    echo "The list of Deep Desert instances could not be read. Nothing was removed." >&2
+    echo "Refused: the list of Deep Desert instances could not be read." >&2
+    echo "Nothing was removed." >&2
     exit 1
   }
   [ -n "$rows" ] || {
@@ -1017,7 +1056,9 @@ disable_dual() {
   for row in "${all_rows[@]}"; do
     IFS='|' read -r partition_id dimension_index server_id connected_players <<< "$row"
     if [ "${connected_players:-0}" != "0" ]; then
-      echo "Disable is blocked because Deep Desert partition $partition_id has $connected_players connected player(s)."
+      echo "Disable is blocked by Deep Desert partition $partition_id." >&2
+      echo "Refused: $(players_are "$connected_players") online there." >&2
+      echo "Nothing was removed." >&2
       exit 1
     fi
     assigned="$(printf '%s' "${server_id:-}" | tr -d '[:space:]')"
@@ -1028,12 +1069,14 @@ disable_dual() {
       echo "Disable is blocked because --no-despawn was used."
       echo "Despawn it first with: dune despawn $partition_id"
       echo "Or rerun with: dune deepdesert dual disable --force"
+      echo "Nothing was removed."
       exit 1
     fi
     if [ "$force" != "1" ]; then
       if [ ! -t 0 ]; then
         echo "Disable needs to despawn partition $partition_id first, but this is not an interactive terminal."
         echo "Rerun with: dune deepdesert dual disable --force"
+        echo "Nothing was removed."
         exit 1
       fi
       echo
@@ -1063,19 +1106,27 @@ disable_dual() {
 
   # The questions and the backup take a while, so the list is read again.
   rows="$(extra_deepdesert_partition_rows)" || {
-    echo "The list of Deep Desert instances could not be read again. Nothing was removed." >&2
+    echo "Refused: the list of Deep Desert instances could not be read again." >&2
+    echo "Nothing was removed." >&2
     exit 1
   }
   all_rows=()
   [ -z "$rows" ] || mapfile -t all_rows <<< "$rows"
   for row in "${all_rows[@]}"; do
     IFS='|' read -r partition_id dimension_index server_id connected_players <<< "$row"
-    if [ "${connected_players:-0}" != "0" ] || ! removal_approved "$dimension_index"; then
-      echo "Deep Desert partition $partition_id has players or was added in the meantime. Nothing was removed." >&2
+    if [ "${connected_players:-0}" != "0" ]; then
+      echo "Refused: $(players_are "$connected_players") online there since the question." >&2
+      echo "Nothing was removed." >&2
+      exit 1
+    fi
+    if ! removal_approved "$dimension_index"; then
+      echo "Refused: Deep Desert partition $partition_id was added in the meantime. Run the command again." >&2
+      echo "Nothing was removed." >&2
       exit 1
     fi
     if [ "$no_despawn" = "1" ] && [ -n "${server_id//[[:space:]]/}" ]; then
-      echo "Deep Desert partition $partition_id was started in the meantime. Nothing was removed." >&2
+      echo "Refused: Deep Desert partition $partition_id was started in the meantime. Run the command again." >&2
+      echo "Nothing was removed." >&2
       exit 1
     fi
   done
