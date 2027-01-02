@@ -33,6 +33,18 @@ cat > "$bin/docker" <<'SHIM'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >> "$SHIM_STATE/docker.log"
+wait_for() {
+  for _ in $(seq 1 300); do
+    ! "$@" || return 0
+    sleep 0.1
+  done
+  echo "the test waited too long for: $*" >&2
+  exit 1
+}
+deleting() {
+  [ "$("$SHIM_REAL_DOCKER" exec "$SHIM_CONTAINER" psql -At -U postgres -d dune -c "select count(*) > 0 from pg_stat_activity
+    where state = 'active' and query like '%\$leftovers\$%' and pid <> pg_backend_pid();")" = "t" ]
+}
 case "${1:-}" in
   ps)
     [ "${SHIM_PS:-}" != "fail" ] || exit 1
@@ -40,6 +52,13 @@ case "${1:-}" in
     for name in ${SHIM_SERVERS:-}; do printf '%s\n' "$name"; done
     if [ -e "$SHIM_STATE/backup-copied" ]; then
       for name in ${SHIM_SERVERS_LATER:-}; do printf '%s\n' "$name"; done
+    fi
+    # Two runs at once: after its backup, a run looks at Docker once more and
+    # then deletes. The first one waits here until the second one is as far, and
+    # the second one goes on when the first one is deleting.
+    if [ -n "${SHIM_TURN:-}" ] && [ -e "$SHIM_STATE/copied.$SHIM_TURN" ]; then
+      : > "$SHIM_STATE/ready.$SHIM_TURN"
+      if [ "$SHIM_TURN" = "first" ]; then wait_for test -e "$SHIM_STATE/ready.second"; else wait_for deleting; fi
     fi
     exit 0
     ;;
@@ -55,6 +74,15 @@ for arg in "$@"; do
   esac
   args+=("$arg")
   if [ "$arg" = "pg_dump" ]; then
+    [ -z "${SHIM_TURN:-}" ] || : > "$SHIM_STATE/dumped.$SHIM_TURN"
+    [ -z "${SHIM_SQL_BEFORE_BACKUP:-}" ] || "$SHIM_REAL_DOCKER" exec "$SHIM_CONTAINER" psql -q -U postgres -d dune \
+      -v ON_ERROR_STOP=1 -c "$SHIM_SQL_BEFORE_BACKUP" >/dev/null
+    if [ -n "${SHIM_OTHER_RUN_BEFORE_BACKUP:-}" ]; then
+      # A whole other run, between the list and the backup of this one. Backups
+      # are named by the second.
+      sleep 1.1
+      env -u SHIM_OTHER_RUN_BEFORE_BACKUP runtime/scripts/db.sh leftovers --apply --yes > "$SHIM_STATE/out.other" 2>&1
+    fi
     [ "${SHIM_BACKUP:-}" != "fail" ] || exit 1
     [ "${SHIM_BACKUP:-}" != "without-fields" ] || args+=(--exclude-table-data=dune.resourcefield_state)
   fi
@@ -63,16 +91,10 @@ done
 if [ "$1" = "cp" ] && [[ "$2" == dune-postgres:* ]]; then
   [ "${SHIM_BACKUP:-}" != "cut" ] || truncate -s -20 "$3"
   : > "$SHIM_STATE/backup-copied"
-  if [ -n "${SHIM_MEET:-}" ]; then
-    # Two runs wait here for each other, so that both have shown the same list
-    # and passed every check. The second one then goes on a little later, while
-    # the first one is deleting.
-    : > "$SHIM_STATE/met.$$"
-    for _ in $(seq 1 300); do
-      [ "$(find "$SHIM_STATE" -name 'met.*' | wc -l)" -lt 2 ] || break
-      sleep 0.1
-    done
-    sleep "$SHIM_MEET"
+  if [ -n "${SHIM_TURN:-}" ]; then
+    : > "$SHIM_STATE/copied.$SHIM_TURN"
+    # The second run has passed its checks when it makes its backup.
+    [ "$SHIM_TURN" != "first" ] || wait_for test -e "$SHIM_STATE/dumped.second"
   fi
   if [ -n "${SHIM_SQL_AFTER_BACKUP:-}" ]; then
     "$SHIM_REAL_DOCKER" exec "$SHIM_CONTAINER" psql -q -U postgres -d dune -v ON_ERROR_STOP=1 -c "$SHIM_SQL_AFTER_BACKUP" >/dev/null
@@ -107,7 +129,7 @@ db() { "$real_docker" exec "$container" psql -q -At -U postgres -d "${2:-dune}" 
 db "create role dune login password 'dune';"
 
 fresh_database() {
-  rm -f "$state/backup-copied" "$state/docker.log" "$state"/met.*
+  rm -f "$state/backup-copied" "$state/docker.log" "$state"/copied.* "$state"/dumped.* "$state"/ready.* "$state"/out.*
   : > "$state/docker.log"
   rm -rf "$work/runtime/backups" "$work/runtime/generated"
   mkdir -p "$work/runtime/generated"
@@ -219,6 +241,10 @@ run() {
 
 says() { tr -s ' ' < "$state/out" | grep -Fq -- "$1" || fail "does not say: $1"; }
 says_not() { ! tr -s ' ' < "$state/out" | grep -Fq -- "$1" || fail "should not say: $1"; }
+characters_first() {
+  tr -s ' ' < "$state/out" | grep 'kept, may belong to players' | head -n 2 | paste -sd '|' \
+    | grep -q 'players 1 character|.*character data records' || fail "characters are not the first of the player things"
+}
 backups() { find "$work/runtime/backups" -name '*.backup' 2>/dev/null | wc -l | tr -d ' '; }
 
 # A case that has to end in a refusal with every field still there.
@@ -237,9 +263,9 @@ begin() {
   fresh_database
 }
 
-# Makes the delete take about a second.
+# Makes the delete of 16 fields take two seconds.
 slow_delete="create function dune.slow() returns trigger language plpgsql as
-    \$\$ begin perform pg_sleep(0.08); return old; end \$\$;
+    \$\$ begin perform pg_sleep(0.125); return old; end \$\$;
   create trigger slow before delete on dune.resourcefield_state for each row execute function dune.slow();"
 
 export SHIM_REAL_DOCKER="$real_docker" SHIM_CONTAINER="$container" SHIM_STATE="$state"
@@ -263,7 +289,8 @@ for transport in tcp exec; do
   says "kept, may belong to players 1 building"
   says "kept, may belong to players 3 placed objects (containers included)"
   says "kept, may belong to players 1 character"
-  says "kept, may belong to players 2 character records"
+  says "kept, may belong to players 2 character data records (belong to a character)"
+  characters_first
   says "kept, may belong to players 3 other things"
   says "kept, may belong to players 4 map markers (home markers included)"
   says "Hagga Basin (still exists: copy 0, copy 1)"
@@ -374,23 +401,48 @@ PY
   two_runs() {
     (
       cd "$work"
-      export SHIM_MEET="$2" SHIM_SQL_AFTER_BACKUP="$3"
+      export SHIM_TURN="$1" SHIM_SQL_AFTER_BACKUP="$2"
       PATH="$bin:$PATH" timeout 120 runtime/scripts/db.sh leftovers --apply --yes </dev/null
     ) > "$state/out.$1" 2>&1
   }
   first=0; second=0
-  two_runs 1 0 "$slow_delete" & first_pid=$!
+  two_runs first "$slow_delete" & first_pid=$!
+  for _ in $(seq 1 300); do [ ! -e "$state/copied.first" ] || break; sleep 0.1; done
   # Backups are named by the second.
-  sleep 2
-  two_runs 2 0.7 "" & second_pid=$!
+  sleep 1.1
+  two_runs second "" & second_pid=$!
   wait "$first_pid" || first=$?
   wait "$second_pid" || second=$?
-  cat "$state/out.1" "$state/out.2" > "$state/out"
+  cat "$state/out.first" "$state/out.second" > "$state/out"
   [ "$first $second" = "0 0" ] || fail "exit codes $first and $second"
   [ "$(grep -c '^Deleted 16 ' "$state/out")" = "1" ] || fail "not exactly one run deleted"
   says "These fields are already gone"
   [ "$(left_fields)" = "0" ] || fail "fields were left"
   [ "$(kept_mark)" = "$before" ] || fail "a row that has to stay was changed"
+
+  begin "another run deletes between the list and the backup"
+  before="$(kept_mark)"
+  SHIM_OTHER_RUN_BEFORE_BACKUP=1 run 0 --apply --yes
+  grep -q '^Deleted 16 ' "$state/out.other" || fail "the other run did not delete"
+  says "These fields are already gone"
+  says_not "Refused"
+  says_not "does not hold"
+  [ "$(left_fields)" = "0" ] || fail "fields were left"
+  [ "$(kept_mark)" = "$before" ] || fail "a row that has to stay was changed"
+
+  begin "a field disappears before the backup, and it holds too few"
+  db "delete from dune.resourcefield_state where not $deleted_copies;"
+  SHIM_SQL_BEFORE_BACKUP="delete from dune.resourcefield_state where map = 'DeepDesert' and dimension_index = 1 and field_id = 1;" \
+    run 1 --apply --yes
+  says "the fields are not the ones that were shown"
+  says_not "does not hold"
+  [ "$(left_fields)" = "15" ] || fail "deleted fields that were not shown"
+
+  begin "a delete that takes too long"
+  SHIM_SQL_AFTER_BACKUP="create function dune.very_slow() returns trigger language plpgsql as
+      \$\$ begin perform pg_sleep(0.5); return old; end \$\$;
+    create trigger very_slow before delete on dune.resourcefield_state for each row execute function dune.very_slow();" \
+    refuses "the delete took longer than 4 seconds, and the database undid it" --apply --yes
 
   begin "only one map, only one copy"
   run 0 --apply --yes --map DeepDesert_1 --copy 2
@@ -409,6 +461,10 @@ PY
   begin "a copy is added while the backup runs"
   SHIM_SQL_AFTER_BACKUP="insert into dune.world_partition (partition_id, map, dimension_index) values (40, 'DeepDesert_1', 1);" \
     refuses "a map copy was added or removed" --apply --yes
+
+  begin "the only chosen copy is added again while the backup runs"
+  SHIM_SQL_AFTER_BACKUP="insert into dune.world_partition (partition_id, map, dimension_index) values (40, 'DeepDesert_1', 1);" \
+    refuses "a map copy was added or removed" --apply --yes --map DeepDesert_1 --copy 1
 
   begin "nobody can add a copy during the delete"
   SHIM_SQL_AFTER_BACKUP="create function dune.is_locked() returns trigger language plpgsql as
@@ -524,9 +580,14 @@ PY
   case_name="a newer database, with other names"
   status=0
   (cd "$work" && PATH="$bin:$PATH" runtime/scripts/db.sh leftovers --apply --yes </dev/null) > "$state/out" 2>&1 || status=$?
-  [ "$status" = "0" ] || fail "exit code $status"
+  [ "$status" = "1" ] || fail "exit code $status"
   says "Fields were not read"
-  says "There is nothing to clean."
+  says "Refused: the fields could not be read, so it is not known whether there is something to clean."
+  says "Nothing was deleted."
+  says_not "There is nothing to clean."
+  (cd "$work" && PATH="$bin:$PATH" runtime/scripts/db.sh leftovers </dev/null) > "$state/out" 2>&1 || fail "only looking failed"
+  says "Whether there is something to clean could not be read. Nothing was changed."
+  says_not "There is nothing to clean."
   [ "$(db "select count(*) from dune.resourcefield_state;")" = "29" ] || fail "fields changed"
 
   begin "wrong arguments"
@@ -570,8 +631,8 @@ deep_desert_copies() { db "select count(*) from dune.world_partition where map =
 begin "removing a Deep Desert with the layout command"
 second_deep_desert
 run_removal runtime/scripts/deepdesert.sh layout set 1 --yes --force
-says "Deep Desert copy 1 (the game counts from 0) holds things that may belong to players: 1 building, 2 character records, 1 character, 4 map markers (home markers included), 3 placed objects (containers included), 2 vehicles."
-says "Deep Desert copy 1 left this in the database: 7 fields, 6 spawn points, 13 things that may belong to players."
+says "Deep Desert copy 1 (the game counts from 0) holds things that may belong to players: 1 character, 2 character data records (belong to a character), 1 building, 4 map markers (home markers included), 3 placed objects (containers included), 2 vehicles."
+says "Deep Desert copy 1 left this in the database: 7 spice and flour sand fields, 6 spawn points, 13 things that may belong to players."
 says "To see what is left (changes nothing): dune db leftovers --map DeepDesert_1 --copy 1"
 [ "$(deep_desert_copies)" = "1" ] || fail "the copy was not removed"
 
@@ -579,7 +640,7 @@ begin "removing a Deep Desert by turning the dual layout off"
 second_deep_desert
 run_removal runtime/scripts/deepdesert.sh dual disable --yes --force
 says "Deep Desert copy 1 (the game counts from 0) holds things"
-says "Deep Desert copy 1 left this in the database: 7 fields"
+says "Deep Desert copy 1 left this in the database: 7 spice and flour sand fields"
 [ "$(deep_desert_copies)" = "1" ] || fail "the copy was not removed"
 
 begin "removing a sietch"
@@ -587,7 +648,7 @@ printf '{"maps": {"Survival_1": {"active_dimensions": 1, "active_dimensions_expl
   > "$work/runtime/generated/sietch-config.json"
 run_removal runtime/scripts/sietches.sh reconcile Survival_1
 says "Hagga Basin copy 1 (the game counts from 0) holds things that may belong to players: 5 other things, 1 vehicle."
-says "Hagga Basin copy 1 left this in the database: 2 fields, 2 spawn points, 6 things that may belong to players."
+says "Hagga Basin copy 1 left this in the database: 2 spice and flour sand fields, 2 spawn points, 6 things that may belong to players."
 [ "$(db "select count(*) from dune.world_partition where map = 'Survival_1';")" = "1" ] || fail "the sietch was not removed"
 
 begin "removing an empty copy"
@@ -607,7 +668,7 @@ db "alter table dune.actors rename dimension_index to copy_number; delete from d
 run_removal runtime/scripts/deepdesert.sh layout set 1 --yes --force
 says "What players have in Deep Desert copy 1 (the game counts from 0) could not be read."
 says_not "holds nothing"
-says "Deep Desert copy 1 left this in the database: 7 fields, 6 spawn points. What may belong to players could not be read."
+says "Deep Desert copy 1 left this in the database: 7 spice and flour sand fields, 6 spawn points. What may belong to players could not be read."
 
 begin "missing markers are not an empty copy"
 second_deep_desert
