@@ -136,9 +136,9 @@ stops them, and no copy is deleted.
 
 When a removal is refused, cancelled or stops before step 5, it says why and that
 nothing was removed. The number of copies stays as it was, also when the database
-goes away in the middle, and the next server start removes nothing. Only a stop
-that no program notices, such as a power cut, can leave the lower number you have
-confirmed; a later start then removes the copy after a backup.
+goes away in the middle, and the next server start removes nothing. A stop that no
+program notices, such as a power cut, can leave the lower number. The copies stay
+then too, and the log of the next start names the command that removes them.
 
 With two or more copies to remove, one server can stop and the next one refuse.
 Then no copy is removed either, and the message names the servers that are
@@ -204,20 +204,23 @@ Adding copies and all other settings work as before.
 
 ### During a server start
 
-A server start never waits for a person, and it removes only copies beyond a number
-that a person has confirmed: with the command or on the Maps page, while the
-database was running. A lower number that a start itself saves, for example from
-the Deep Desert layout file, removes nothing. Numbers saved by a version before
-this one do not count as confirmed either, because that version did not ask. The
-copies stay, and the log names the command that shows what is there and removes
-them.
+A server start never waits for a person. It removes only copies whose removal a
+person has confirmed for later, with the database running. Every other copy beyond
+the saved number stays, and the log names the command that shows what is there and
+removes it. That is so for
 
-If copies have to be removed during a start, a backup is made first and the log gets one line per copy with the copy,
-the kinds and numbers of what may belong to players, and the backup's name. If
-the backup fails or misses something that is in the copy, a player is online there,
-or anything else stops it, the copy
-stays, the start goes on, and the log says why. The next start tries again. A
-start that removes nothing makes no backup. When what players have in the copy
+- a lower number that a start itself saves, for example from the Deep Desert layout
+  file;
+- a number saved by a version before this one, because that version did not ask;
+- a copy that was added after the confirmation, for example by a higher maximum, or
+  that came back.
+
+If copies have to be removed during a start, a backup is made first and the log
+gets one line per copy with the copy, the kinds and numbers of what may belong to
+players, and the backup's name. If the backup fails or misses something that is in
+the copy, a player is online there, or anything else stops it, the copy stays, the
+start goes on, and the log says why. The next start tries again. A start that
+removes nothing makes no backup. When what players have in the copy
 cannot be read during a start, the log says so, the backup is checked only as a
 whole, and the copy goes.
 
@@ -229,7 +232,19 @@ The instances of a Dynamic Deep Desert do not go at a start: lower the layout wi
 While the database is stopped, nobody can be shown what is there. A number that you
 save then can add copies at the next start, but no start removes a copy because of
 it, however often you run the command. Run it again when the database runs. Copies
-beyond a number that you had confirmed before still go at the next start.
+whose removal you had confirmed for later before that still go at the next start.
+
+### Before you go back to an earlier version
+
+An earlier version removes the copies beyond the saved number at its next start,
+without a question and without a backup. That includes copies that stay here because
+nobody has confirmed their removal. So before you go back, make a backup with
+`dune db backup`, and raise the number when you want to keep them:
+
+```bash
+dune sietches set-max Survival_1 2 && dune sietches set-active Survival_1 2
+dune deepdesert layout set 2
+```
 
 ## Related
 

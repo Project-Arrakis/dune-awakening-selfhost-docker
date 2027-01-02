@@ -247,7 +247,12 @@ PY
 configure_sietch_dimensions() {
   local count="$1"
   shift
-  runtime/scripts/sietches.sh set-max DeepDesert_1 "$count" "$@" >/dev/null
+  if [ "$#" -gt 0 ]; then
+    # In a server start the saved number can go down: that has to be seen.
+    runtime/scripts/sietches.sh set-max DeepDesert_1 "$count" "$@"
+  else
+    runtime/scripts/sietches.sh set-max DeepDesert_1 "$count" >/dev/null
+  fi
   echo "DeepDesert_1 maximum dimensions set to $count."
 }
 

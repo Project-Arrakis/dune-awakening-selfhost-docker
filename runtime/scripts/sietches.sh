@@ -912,12 +912,15 @@ else:
 PY
 }
 
-# set_map_value <map> <key> <value> [unseen]
-# An active number that is saved counts as confirmed by somebody, and a start
-# removes the copies beyond it. "unseen": nobody was shown them, so it does not
-# count. active_dimensions_confirmed holds the number that was confirmed: releases
-# before it marked every number with active_dimensions_explicit, also one that a
-# server start had saved, so that mark alone is not enough.
+# set_map_value <map> <key> <value> [seen|unseen] [<partition ids>]
+# An active number that is saved counts as confirmed by somebody. "unseen": nobody
+# was shown the copies beyond it, so it does not count.
+# active_dimensions_confirmed holds the number that was confirmed: releases before
+# it marked every number with active_dimensions_explicit, also one that a server
+# start had saved, so that mark alone is not enough.
+# active_dimensions_confirmed_partitions holds the copies whose removal was
+# confirmed and has not happened yet. A start removes no others, because a copy
+# can be added later or come back. Without that argument the list stays as it is.
 set_map_value() {
   local map="$1"
   local key="$2"
@@ -925,7 +928,7 @@ set_map_value() {
   local seen="${4:-seen}"
 
   ensure_config
-  python_common "$map" "$key" "$value" "$seen" <<'PY'
+  python_common "$map" "$key" "$value" "$seen" "${@:5:1}" <<'PY'
 import json
 import os
 import sys
@@ -938,6 +941,7 @@ target = sys.argv[4]
 key = sys.argv[5]
 value = int(sys.argv[6])
 unseen = sys.argv[7] == "unseen"
+to_go = [int(part) for part in sys.argv[8].split()] if len(sys.argv) > 8 else None
 
 db_partitions = os.environ.get("SIETCH_DB_PARTITIONS_JSON")
 partitions = json.loads(db_partitions) if db_partitions else json.loads(partition_path.read_text())
@@ -963,6 +967,10 @@ def mark(confirmed):
     entry.pop("active_dimensions_confirmed", None)
     if confirmed:
         entry["active_dimensions_confirmed"] = entry["active_dimensions"]
+    if not confirmed or to_go is not None:
+        entry.pop("active_dimensions_confirmed_partitions", None)
+    if confirmed and to_go:
+        entry["active_dimensions_confirmed_partitions"] = to_go
 
 
 max_dimensions = int(entry.get("max_dimensions") or (1 if name == "PolarCap_1" else catalog_max))
@@ -1794,11 +1802,13 @@ PY
 
 # The copies beyond the first <count> ones, in the order reconcile uses.
 COPIES_TO_REMOVE=()
+PARTITIONS_TO_REMOVE=()
 read_copies_beyond() {
-  local map="$1" count="$2" copies
+  local map="$1" count="$2" copies copy partition
   COPIES_TO_REMOVE=()
+  PARTITIONS_TO_REMOVE=()
   if ! copies="$(psql_value "
-    select dimension_index
+    select dimension_index || '|' || partition_id
     from dune.world_partition
     where map = '$map'
     order by dimension_index, partition_id
@@ -1808,13 +1818,41 @@ read_copies_beyond() {
     echo "Nothing was removed." >&2
     return 1
   fi
-  [ -z "$copies" ] || mapfile -t COPIES_TO_REMOVE <<< "$copies"
+  while IFS='|' read -r copy partition; do
+    [ -n "$copy" ] || continue
+    COPIES_TO_REMOVE+=("$copy")
+    PARTITIONS_TO_REMOVE+=("$partition")
+  done <<< "$copies"
 }
 
-# write_saved_number <map> <number, or nothing to leave it> <1 when confirmed>
-# Needs no database. A number that is not confirmed removes no copies in a start.
+# The partitions whose removal was confirmed and has not happened yet.
+saved_confirmed_partitions() {
+  python3 - "$CONFIG_FILE" "$1" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+config = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+saved = config.get("maps", {}).get(sys.argv[2], {}).get("active_dimensions_confirmed_partitions")
+print(*(part for part in (saved if isinstance(saved, list) else []) if type(part) is int))
+PY
+}
+
+# True when the removal of every copy in PARTITIONS_TO_REMOVE was confirmed.
+removal_was_confirmed() {
+  local confirmed partition
+  confirmed="$(saved_confirmed_partitions "$1")" || return 1
+  for partition in "${PARTITIONS_TO_REMOVE[@]}"; do
+    [[ " $confirmed " == *" $partition "* ]] || return 1
+  done
+}
+
+# write_saved_number <map> <number, or nothing to leave it> <1 when confirmed> [<partition ids>]
+# Needs no database. The partitions are those whose removal is confirmed and has
+# not happened yet.
 write_saved_number() {
-  python3 - "$CONFIG_FILE" "$1" "$2" "$3" <<'PY'
+  python3 - "$CONFIG_FILE" "$1" "$2" "$3" "${4:-}" <<'PY'
 import json
 import os
 import sys
@@ -1827,8 +1865,11 @@ if sys.argv[3]:
     entry["active_dimensions"] = int(sys.argv[3])
 entry["active_dimensions_explicit"] = sys.argv[4] == "1"
 entry.pop("active_dimensions_confirmed", None)
+entry.pop("active_dimensions_confirmed_partitions", None)
 if entry["active_dimensions_explicit"]:
     entry["active_dimensions_confirmed"] = entry["active_dimensions"]
+    if sys.argv[5]:
+        entry["active_dimensions_confirmed_partitions"] = [int(part) for part in sys.argv[5].split()]
 tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
 tmp.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 tmp.replace(path)
@@ -1837,10 +1878,10 @@ PY
 }
 
 # tell_copies_stay <map> <number> <copies>
-# What to do with the copies that a start leaves because nobody has confirmed the
-# number. The layout command knows 1 to 3 Deep Desert instances.
+# What to do with the copies that a start leaves because nobody has confirmed that
+# they may go. The layout command knows 1 to 3 Deep Desert instances.
 tell_copies_stay() {
-  echo "The $1 copies beyond the first $2 stay, because nobody has confirmed that number."
+  echo "The $1 copies beyond the first $2 stay, because nobody has confirmed their removal."
   if [ "$1" = "DeepDesert_1" ] && [ "$2" -le 3 ]; then
     echo "To remove them, after a look at what players have there: dune deepdesert layout set $2"
   else
@@ -1901,6 +1942,10 @@ before_fewer_copies() {
   read_copies_beyond "$map" "$count" || return 1
   [ "${#COPIES_TO_REMOVE[@]}" -gt 0 ] || return 0
   local copies=("${COPIES_TO_REMOVE[@]}")
+  if [ "$REMOVAL_UNATTENDED" = "1" ] && ! removal_was_confirmed "$map"; then
+    tell_copies_stay "$map" "$count" "$((count + ${#copies[@]}))"
+    return 1
+  fi
   if [ "$REMOVAL_UNATTENDED" = "1" ] && [ "$only_saved" != "1" ]; then
     # A server start: what happened also goes into a log that stays.
     output="$(mktemp)"
@@ -1990,17 +2035,18 @@ tell_stopped_sietches() {
   fi
 }
 
-# put_number_back <map> <number before> <1 when it was confirmed>
+# put_number_back <map> <number before> <1 when it was confirmed> <partition ids>
 # After a removal that did not happen. The next start must not do it after all.
 put_number_back() {
   local number="$2" there_now
   there_now="$(psql_value "select count(*) from dune.world_partition where map = '$1';" 2>/dev/null)" || there_now=""
   if [[ "$there_now" =~ ^[1-9][0-9]*$ ]] && [ "$there_now" -lt "$number" ]; then number="$there_now"; fi
-  write_saved_number "$1" "$number" "$3"
+  write_saved_number "$1" "$number" "$3" "$4"
   echo "Nothing was removed. The saved number is $number again. Run the command again." >&2
 }
 
 # watch_removal <map> <new number> <number before> <1 when that was confirmed>
+#               <partition ids before>
 # From here on the lower number is saved. When the script ends before the copies
 # are gone, for example because the database went away, the number goes back.
 WATCHED_REMOVAL=()
@@ -2017,7 +2063,7 @@ removal_broke_off() {
   if [[ "$there_now" =~ ^[0-9]+$ ]] && [ "$there_now" -le "${WATCHED_REMOVAL[1]}" ]; then exit "$status"; fi
   echo "Refused: the removal broke off. The reason is above." >&2
   tell_stopped_sietches "$map"
-  put_number_back "$map" "${WATCHED_REMOVAL[2]}" "${WATCHED_REMOVAL[3]}"
+  put_number_back "$map" "${WATCHED_REMOVAL[@]:2}"
   exit "$status"
 }
 
@@ -2620,14 +2666,16 @@ case "$cmd" in
     database_up=0
     if docker_postgres_running; then database_up=1; fi
     seen="seen"
+    to_go=()
     if [ "${saved:-1}" -gt "$count" ]; then
       if [ "$database_up" != "1" ] || [ "$REMOVAL_UNATTENDED" = "1" ]; then
         ! map_supports_configurable_active_dimensions "$map" || seen="unseen"
       elif [ "${saved_on_purpose:-0}" = "1" ]; then
         before_fewer_copies "$map" "$count" 1 "dune sietches set-max $map $count" || exit 1
+        to_go=("${PARTITIONS_TO_REMOVE[*]}")
       fi
     fi
-    set_map_value "$2" max_dimensions "$count" "$seen"
+    set_map_value "$2" max_dimensions "$count" "$seen" "${to_go[@]}"
     if [ "$seen" = "unseen" ] && [ "$database_up" = "1" ]; then
       echo "The saved number of $map goes from $saved to $count in a server start. It does not count as confirmed, so no start removes a copy because of it."
     elif [ "$seen" = "unseen" ]; then
@@ -2687,9 +2735,15 @@ case "$cmd" in
       [ "$REMOVAL_UNATTENDED" != "1" ] || exit 0
       exit 1
     fi
+    # The copies that were confirmed for later. Without a database it stays as it is.
+    to_go=()
+    to_go_before="$(saved_confirmed_partitions "$map")"
+    if [ "$database_up" = "1" ]; then to_go=(""); fi
+    if [ "$database_up$only_saved" = "11" ]; then to_go=("${PARTITIONS_TO_REMOVE[*]}"); fi
     # Only when copies may go now, and not for a number that is only saved.
-    [ "$REMOVAL_APPROVED" = " " ] || watch_removal "$map" "$count" "${saved:-1}" "${saved_on_purpose:-0}"
-    set_map_value "$map" active_dimensions "$count" "$seen"
+    [ "$REMOVAL_APPROVED" = " " ] \
+      || watch_removal "$map" "$count" "${saved:-1}" "${saved_on_purpose:-0}" "$to_go_before"
+    set_map_value "$map" active_dimensions "$count" "$seen" "${to_go[@]}"
     if [ "$database_up" = "1" ]; then
       if [ "${2,,}" = "polarcap_1" ]; then
         # Always On reconciliation starts the pinned worlds. Leave existing
@@ -2701,12 +2755,12 @@ case "$cmd" in
         reconcile_map_dimensions "$map"
         trap - EXIT
         if [ "$COPIES_LEFT" = "1" ]; then
-          put_number_back "$map" "${saved:-1}" "${saved_on_purpose:-0}"
+          put_number_back "$map" "${saved:-1}" "${saved_on_purpose:-0}" "$to_go_before"
           [ "$REMOVAL_UNATTENDED" != "1" ] || exit 0
           exit 1
         fi
       fi
-      set_map_value "$map" active_dimensions "$count" "$seen"
+      set_map_value "$map" active_dimensions "$count" "$seen" "${to_go[@]}"
     else
       if [ "$seen" = "unseen" ]; then
         tell_saved_while_database_is_down "$map" "$count" "${saved:-1}" "$command"
@@ -2844,6 +2898,8 @@ case "$cmd" in
       fi
     fi
     reconcile_map_dimensions "$2"
+    # Done: the same copy can come back with a restore, and must stay then.
+    [ "$COPIES_GONE" != "1" ] || write_saved_number "$2" "" 1 ""
     if [ "$COPIES_LEFT" = "1" ] && [ "$REMOVAL_UNATTENDED" != "1" ]; then
       echo "Nothing was removed. Run the command again." >&2
       exit 1
