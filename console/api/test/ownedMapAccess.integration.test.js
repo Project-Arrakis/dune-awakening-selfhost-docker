@@ -1,12 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { createApiKeyStore } from "../src/apiKeys.js";
 import * as duneDb from "../src/duneDb.js";
 import { ownedMapBody } from "../src/playerOwnedScope.js";
 import { pgTransactionalDb, withIsolatedDatabase } from "../test-support/pgIntegrationDb.js";
+import { withConsole } from "../test-support/refiningConsole.js";
 
 // GET /api/map/owned?access=all against real rows (#1881): the bases ONE signed-in player owns,
-// co-owns or has other access to. Everybody and everything here is invented.
+// co-owns or is an associate of. Everybody and everything here is invented.
 const SCHEMA = `
   create schema dune;
   create type dune.vector3 as (x double precision, y double precision, z double precision);
@@ -50,13 +54,13 @@ const addPerson = (p) => `
 
 const sqlValue = (v) => (v === null ? "null" : v);
 // ranks: [[player id, rank], ...]. level: permission_actor.access_level of the base itself.
-function base(id, { ranks = [], level = 3, child = false, partition = 1, map = "HaggaBasin" } = {}) {
+function base(id, { ranks = [], level = 3, partition = 1, map = "HaggaBasin" } = {}) {
   return `
     insert into dune.actors (id, class, map, partition_id, transform) values (${id}, '/Game/Totem.Totem_C', '${map}', ${sqlValue(partition)}, row(row(${id},2,3)::dune.vector3)::dune.transform);
     insert into dune.buildings (id) values (${id});
     insert into dune.actor_fgl_entities (actor_id, entity_id) values (${id}, ${id + 50000});
     insert into dune.building_instances (building_id, instance_id, building_type, owner_entity_id, health) values (${id}, 1, 'Foundation', ${id + 50000}, 100), (${id}, 2, 'Wall', ${id + 50000}, 100);
-    insert into dune.permission_actor (actor_id, actor_name, actor_type, access_level, is_child) values (${id}, 'Base ${id}', 1, ${sqlValue(level)}, ${child});
+    insert into dune.permission_actor (actor_id, actor_name, actor_type, access_level) values (${id}, 'Base ${id}', 1, ${sqlValue(level)});
     ${ranks.map(([player, rank]) => `insert into dune.permission_actor_rank (permission_actor_id, player_id, rank) values (${id}, ${player}, ${rank});`).join("\n")}`;
 }
 
@@ -108,68 +112,34 @@ test("real PostgreSQL: each roster rank gives its own access, and an unknown ran
   });
 });
 
-test("real PostgreSQL: each access level, for a guild member, a player of another guild and one without a guild", async (t) => {
-  // Every base is Gurney's; nobody else is on a roster.
-  const sql = [1, 2, 3, 4, 5, 6, 0, null].map((level, i) => base(1101 + i, { level, ranks: [[G, 1]] })).join("\n");
+const LEVELS = [1, 2, 3, 4, 5, 6, 0, null];
+
+test("real PostgreSQL: each level of the base itself, for the owner, a co-owner, an associate and a guild mate without a rank", async (t) => {
+  // Gurney owns them all, Hawat co-owns them, Rabban is an associate. Duncan is only in Gurney's guild.
+  const sql = LEVELS.map((level, i) => base(1101 + i, { level, ranks: [[G, 1], [H, 2], [R, 3]] })).join("\n");
   await withDatabase(t, sql, async (db) => {
-    assert.deepEqual(bases(await ask(db, DUNCAN, "all")), { 1104: "shared" }, "guild level only; public and unknown levels are left out");
-    assert.deepEqual(bases(await ask(db, RABBAN, "all")), {}, "another guild");
-    assert.deepEqual(bases(await ask(db, HAWAT, "all")), {}, "no guild");
-    assert.equal(Object.keys(bases(await ask(db, GURNEY, "all"))).length, 8, "the owner keeps every base, whatever its level");
-  });
-});
-
-test("real PostgreSQL: a guild base is listed only for the guild of its one owner", async (t) => {
-  const sql = [
-    base(1201, { level: 4, ranks: [[R, 1], [G, 2]] }), // a guild mate only co-owns it: it is open to Rabban's guild, not Duncan's
-    base(1202, { level: 4, ranks: [[G, 1], [R, 1]] }), // two owners: whose guild is not known
-    base(1203, { level: 4, ranks: [[G, 1], [D, 7]] }), // an unknown rank of the caller is not read as guild access
-    base(1204, { level: 4, ranks: [[G, 1], [D, 2]] }), // the roster rank wins, and the base comes once
-    base(1205, { level: 4, ranks: [] }), // no owner
-    base(1206, { level: 4, child: true, ranks: [[G, 1]] }), // a piece of a base, not a base
-    base(1207, { level: 5, ranks: [[R, 1], [D, 3]] }), // public, and the caller is on the roster
-  ].join("\n");
-  await withDatabase(t, sql, async (db) => {
-    const body = await ask(db, DUNCAN, "all");
-    assert.deepEqual(bases(body), { 1204: "co-owner", 1207: "shared" });
-    assert.equal(body.points.length, 2, "no base twice");
-  });
-});
-
-test("real PostgreSQL: two players without a guild row value are not one guild, and leaving the guild ends the access", async (t) => {
-  await withDatabase(t, base(1301, { level: 4, ranks: [[G, 1]] }), async (db, pool) => {
-    assert.deepEqual(bases(await ask(db, DUNCAN, "all")), { 1301: "shared" });
-    await pool.query(`update dune.guild_members set guild_id = null where player_id in (${D}, ${G})`);
-    assert.deepEqual(bases(await ask(db, DUNCAN, "all")), {});
-    await pool.query(`update dune.guild_members set guild_id = ${GUILD} where player_id in (${D}, ${G})`);
-    await pool.query(`delete from dune.guild_members where player_id = ${D}`);
-    assert.deepEqual(bases(await ask(db, DUNCAN, "all")), {});
-  });
-});
-
-test("real PostgreSQL: an id of another id space in guild_members gives nobody access", async (t) => {
-  // Actor and account ids are counted apart, so the same number can mean two people.
-  const sql = base(1351, { level: 4, ranks: [[G, 1]] });
-  await withDatabase(t, sql, async (db, pool) => {
-    await pool.query(`insert into dune.guild_members (player_id, guild_id) values (${HAWAT.account}, ${GUILD}), (${HAWAT.pawn}, ${GUILD})`);
-    assert.deepEqual(bases(await ask(db, HAWAT, "all")), {});
+    const ids = async (who) => Object.keys(bases(await ask(db, who, "all")));
+    assert.deepEqual(await ids(GURNEY), ["1101", "1102", "1103", "1104", "1105", "1106", "1107", "1108"], "the owner keeps every base, whatever its level");
+    assert.deepEqual(await ids(HAWAT), ["1102", "1103", "1104", "1105"], "not when narrowed to the owner (1), nor at a level that is not known");
+    assert.deepEqual(await ids(RABBAN), ["1103", "1104", "1105"], "not when narrowed to co-owners (2) or the owner (1), nor at a level that is not known");
+    assert.deepEqual(await ids(DUNCAN), [], "a base open to the guild (4) or to everybody (5) is not listed for somebody without a rank");
   });
 });
 
 test("real PostgreSQL: without access=all the answer holds owned bases only, so an older map draws no other base as owned", async (t) => {
   const sql = [
-    base(1401, { ranks: [[D, 1]] }), base(1402, { ranks: [[G, 1], [D, 2]] }), base(1403, { ranks: [[G, 1], [D, 3]] }), base(1404, { level: 4, ranks: [[G, 1]] }),
-    vehicle(1451, { ranks: [[D, 1]] }), vehicle(1452, { ranks: [[G, 1], [D, 2]] }),
+    base(1401, { ranks: [[D, 1]] }), base(1402, { ranks: [[G, 1], [D, 2]] }), base(1403, { ranks: [[G, 1], [D, 3]] }), vehicle(1451, { ranks: [[D, 1]] }), vehicle(1452, { ranks: [[G, 1], [D, 2]] }),
   ].join("\n");
   await withDatabase(t, sql, async (db) => {
     const before = await ask(db, DUNCAN);
     assert.deepEqual(before, { found: true, points: [
-      { kind: "base", id: "1401", name: "Base 1401", map: "HaggaBasin", x: 1401, y: 2, z: 3, access: "owner", partition_id: 1 },
-      { kind: "vehicle", id: "1451", name: "Bike 1451", map: "HaggaBasin", x: 1451, y: 2, z: 3, access: "owner", partition_id: 1 },
+      { kind: "base", id: "1401", name: "Base 1401", map: "HaggaBasin", x: 1401, y: 2, z: 3 },
+      { kind: "vehicle", id: "1451", name: "Bike 1451", map: "HaggaBasin", x: 1451, y: 2, z: 3 },
     ] });
+    assert.equal(JSON.stringify(before), '{"found":true,"points":[{"kind":"base","id":"1401","name":"Base 1401","map":"HaggaBasin","x":1401,"y":2,"z":3},{"kind":"vehicle","id":"1451","name":"Bike 1451","map":"HaggaBasin","x":1451,"y":2,"z":3}]}', "byte for byte what it was before access was added");
     assert.deepEqual(await ask(db, DUNCAN, "owner"), before);
     const all = await ask(db, DUNCAN, "all");
-    for (const point of before.points) assert.deepEqual(all.points.find((p) => p.id === point.id), point, "an owned row reads the same both ways");
+    for (const point of before.points) assert.deepEqual(all.points.find((p) => p.id === point.id), { ...point, access: "owner", partition_id: 1 }, "an owned row is the same one, with two more fields");
     assert.deepEqual(all.points.filter((p) => p.kind === "vehicle").map((p) => p.id), ["1451"], "vehicles stay owned only");
   });
 });
@@ -183,13 +153,12 @@ test("real PostgreSQL: with two copies of a map each base and vehicle names its 
   await withDatabase(t, sql, async (db) => {
     const copies = (body) => Object.fromEntries(body.points.map((p) => [p.id, p.partition_id]));
     assert.deepEqual(copies(await ask(db, DUNCAN, "all")), { 1501: 7, 1502: 8, 1503: 8, 1504: null, 1505: null, 1551: 8, 1552: null });
-    assert.deepEqual(copies(await ask(db, DUNCAN)), { 1501: 7, 1502: 8, 1504: null, 1505: null, 1551: 8, 1552: null });
   });
 });
 
 test("real PostgreSQL: no id or name of another player or a guild is in the answer", async (t) => {
   const sql = [
-    base(1601, { ranks: [[D, 1], [G, 2], [H, 3]] }), base(1602, { ranks: [[G, 1], [D, 2], [R, 3]] }), base(1603, { ranks: [[H, 1], [D, 3]] }), base(1604, { level: 4, ranks: [[G, 1], [R, 2]] }),
+    base(1601, { ranks: [[D, 1], [G, 2], [H, 3]] }), base(1602, { ranks: [[G, 1], [D, 2], [R, 3]] }), base(1603, { ranks: [[H, 1], [D, 3]] }), base(1604, { level: 4, ranks: [[G, 1], [D, 3], [R, 2]] }),
     vehicle(1651, { ranks: [[D, 1], [G, 2]] }),
   ].join("\n");
   await withDatabase(t, sql, async (db) => {
@@ -220,55 +189,58 @@ test("real PostgreSQL: a picked-up base and one without a place are not listed",
   });
 });
 
-for (const [what, change] of [
-  ["guild_members is missing", "drop table dune.guild_members"],
-  ["guild_members.guild_id is missing", "alter table dune.guild_members rename column guild_id to clan"],
-  ["guild_members.player_id is missing", "alter table dune.guild_members rename column player_id to member"],
-  ["permission_actor.access_level is missing", "alter table dune.permission_actor rename column access_level to lvl"],
-  ["permission_actor.is_child is missing", "alter table dune.permission_actor rename column is_child to part"],
-]) {
-  test(`real PostgreSQL: when ${what}, guild bases are left out and the roster still works`, async (t) => {
-    const sql = [base(1901, { ranks: [[G, 1], [D, 3]] }), base(1902, { level: 4, ranks: [[G, 1]] })].join("\n");
-    await withDatabase(t, sql, async (db, pool) => {
-      assert.deepEqual(bases(await ask(db, DUNCAN, "all")), { 1901: "shared", 1902: "shared" });
-      await pool.query(change);
-      assert.deepEqual(bases(await ask(db, DUNCAN, "all")), { 1901: "shared" });
-    });
-  });
-}
-
-test("real PostgreSQL: without the roster no base is listed, and with an unknown roster column the request fails", async (t) => {
-  await withDatabase(t, base(1951, { level: 4, ranks: [[G, 1], [D, 2]] }), async (db, pool) => {
-    await pool.query("alter table dune.permission_actor_rank rename column rank to standing");
-    await assert.rejects(duneDb.listMapBases(db, DUNCAN.pawn));
-    await pool.query("drop table dune.permission_actor_rank");
-    assert.deepEqual(await duneDb.listMapBases(db, DUNCAN.pawn), { rows: [] });
+test("real PostgreSQL: when the level column is missing only owned bases are listed", async (t) => {
+  const sql = [base(1901, { ranks: [[G, 1], [D, 3]] }), base(1902, { ranks: [[G, 1], [D, 2]] }), base(1903, { ranks: [[D, 1]] })].join("\n");
+  await withDatabase(t, sql, async (db, pool) => {
+    assert.deepEqual(bases(await ask(db, DUNCAN, "all")), { 1901: "shared", 1902: "co-owner", 1903: "owner" });
+    await pool.query("alter table dune.permission_actor rename column access_level to lvl");
+    assert.deepEqual(bases(await ask(db, DUNCAN, "all")), { 1903: "owner" });
   });
 });
 
-test("real PostgreSQL: with many bases the answer is capped, keeps the player's own first, and reads only their bases", async (t) => {
-  const own = [1, 2, 3].map((n) => base(1000 + n, { ranks: [[D, 1]] })).join("\n");
-  // 5000 bases of 30 pieces: 300 of a guild mate at guild level, the rest of strangers at every level.
+test("real PostgreSQL: without the roster no base is listed, and with an unknown roster column the request fails", async (t) => {
+  await withDatabase(t, base(1951, { ranks: [[G, 1], [D, 2]] }), async (db, pool) => {
+    await pool.query("alter table dune.permission_actor_rank rename column rank to standing");
+    await assert.rejects(duneDb.listMapBases(db, DUNCAN.pawn));
+    await pool.query("drop table dune.permission_actor_rank");
+    assert.deepEqual(await duneDb.listMapBases(db, DUNCAN.pawn), { rows: [], truncated: false });
+  });
+});
+
+test("real PostgreSQL: a list that was cut says so, and keeps the player's own bases", async (t) => {
+  const own = base(1001, { ranks: [[D, 1]] });
+  // Ids below the own base's, so only the order by access can keep it.
+  const shared = (n) => Array.from({ length: n }, (_, i) => base(100 + i, { ranks: [[G, 1], [D, 3]] })).join("\n");
+  await withDatabase(t, own + shared(199), async (db, pool) => {
+    const full = await ask(db, DUNCAN, "all");
+    assert.equal(full.points.length, 200);
+    assert.equal(full.truncated, false, "exactly 200 is everything");
+    await pool.query(base(999, { ranks: [[G, 1], [D, 3]] }));
+    const cut = await ask(db, DUNCAN, "all");
+    assert.equal(cut.points.length, 200);
+    assert.equal(cut.truncated, true);
+    assert.deepEqual([cut.points[0].id, cut.points[0].access], ["1001", "owner"]);
+    assert.equal("truncated" in await ask(db, DUNCAN), false, "the default answer has no new field");
+  });
+});
+
+test("real PostgreSQL: with many bases only the player's own are read", async (t) => {
+  // 5000 bases of 30 pieces. The player owns 3, is an associate of 300, and has no rank on the rest.
   const many = `
     insert into dune.actors (id, class, map, partition_id, transform) select 100000 + n, '/Game/Totem.Totem_C', 'HaggaBasin', 1, row(row(n,2,3)::dune.vector3)::dune.transform from generate_series(1, 5000) n;
     insert into dune.buildings (id) select 100000 + n from generate_series(1, 5000) n;
     insert into dune.actor_fgl_entities (actor_id, entity_id) select 100000 + n, 200000 + n from generate_series(1, 5000) n;
     insert into dune.building_instances (building_id, instance_id, building_type, owner_entity_id, health) select 100000 + n, i, 'Wall', 200000 + n, 100 from generate_series(1, 5000) n, generate_series(1, 30) i;
-    insert into dune.permission_actor (actor_id, actor_name, actor_type, access_level) select 100000 + n, 'Many ' || n, 1, case when n <= 300 then 4 else 1 + n % 5 end from generate_series(1, 5000) n;
-    insert into dune.permission_actor_rank (permission_actor_id, player_id, rank) select 100000 + n, case when n <= 300 then ${G} else 900000 + n % 400 end, 1 from generate_series(1, 5000) n;
-    insert into dune.guild_members (player_id, guild_id) select 900000 + n, 850000 + n / 20 from generate_series(0, 399) n;
+    insert into dune.permission_actor (actor_id, actor_name, actor_type, access_level) select 100000 + n, 'Many ' || n, 1, 3 from generate_series(1, 5000) n;
+    insert into dune.permission_actor_rank (permission_actor_id, player_id, rank) select 100000 + n, case when n <= 3 then ${D} else 900000 + n % 400 end, 1 from generate_series(1, 5000) n;
+    insert into dune.permission_actor_rank (permission_actor_id, player_id, rank) select 100000 + n, ${D}, 3 from generate_series(4, 303) n;
     analyze;`;
-  await withDatabase(t, own + many, async (db, pool) => {
-    const body = await ask(db, DUNCAN, "all");
-    const points = body.points.filter((p) => p.kind === "base");
-    assert.equal(points.length, 200);
-    assert.deepEqual(points.slice(0, 4).map((p) => p.access), ["owner", "owner", "owner", "shared"]);
-
+  await withDatabase(t, many, async (db, pool) => {
     let main = null;
     const recording = { query: (text, values) => { if (/building_instances/.test(text)) main = { text, values }; return pool.query(text, values); } };
-    await duneDb.listMapBases(recording, DUNCAN.pawn);
+    assert.equal((await duneDb.listMapBases(recording, DUNCAN.pawn)).rows.length, 200);
     const plan = (await pool.query(`explain (analyze, buffers) ${main.text}`, main.values)).rows.map((r) => r["QUERY PLAN"]);
-    t.diagnostic(`5003 bases, 150006 pieces, guild member with 303 bases:\n${plan.join("\n")}`);
+    t.diagnostic(`5000 bases, 150000 pieces, a player with 303 bases:\n${plan.join("\n")}`);
     assert.ok(!plan.some((line) => /Seq Scan on (building_instances|permission_actor_rank)/.test(line)), "the big tables are read by index");
 
     const time = async (fn) => {
@@ -276,8 +248,58 @@ test("real PostgreSQL: with many bases the answer is capped, keeps the player's 
       for (let i = 0; i < 21; i += 1) { const from = performance.now(); await fn(); ms.push(performance.now() - from); }
       return ms.sort((a, b) => a - b)[10].toFixed(1);
     };
-    for (const [label, who] of [["guild member, 303 bases", DUNCAN], ["no guild, no base", HAWAT]]) {
-      t.diagnostic(`median of 21, ${label}: access=owner ${await time(() => ask(db, who))} ms, access=all ${await time(() => ask(db, who, "all"))} ms`);
+    for (const [label, who] of [["303 bases", DUNCAN], ["no base", HAWAT]]) {
+      t.diagnostic(`median of 21, ${label}: default ${await time(() => ask(db, who))} ms, access=all ${await time(() => ask(db, who, "all"))} ms`);
     }
+  });
+});
+
+// The real server over real HTTP, with real keys.
+test("real HTTP: who may ask, what access does, and that only the account hash says for whom", { timeout: 120000 }, async (t) => {
+  const keys = {};
+  await withConsole(t, {
+    env: { ADMIN_AUTH_DISABLED: "0", ADMIN_PASSWORD: "Fixture-Owned-Map-Password-123", ADMIN_ALLOWED_IPS: "", DUNE_CONFIGURED_ADMIN_ALLOWED_IPS: "", ADMIN_SECURE_COOKIES: "0" },
+    prepare: async (pool) => {
+      await pool.query(SCHEMA);
+      await pool.query(SEED);
+      await pool.query([base(2001, { ranks: [[D, 1]] }), base(2002, { ranks: [[G, 1], [D, 2]] }), base(2003, { ranks: [[G, 1], [D, 3]] }), base(2004, { ranks: [[G, 1]] })].join("\n"));
+    },
+    beforeStart: async ({ root }) => {
+      mkdirSync(join(root, "runtime/secrets"), { recursive: true });
+      const store = createApiKeyStore({ file: join(root, "runtime/secrets/api-keys.json") });
+      keys.owned = (await store.create({ name: "owned map", scopes: { ownedmap: "read" } })).secret;
+      keys.maps = (await store.create({ name: "maps only", scopes: { maps: "read" } })).secret;
+    }
+  }, async ({ call, logs }) => {
+    const get = (query, { key = keys.owned, hash = sha(DUNCAN.steam), headers = {} } = {}) => call("GET", `/api/map/owned${query}`, {
+      headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(hash ? { "x-account-hash": hash } : {}), ...headers }
+    });
+    const seen = (response) => { assert.equal(response.status, 200, `${response.text}\n${logs()}`); return bases(response.body); };
+
+    assert.equal((await get("?access=all", { key: null })).status, 401, "no session and no key");
+    assert.equal((await get("?access=all", { key: keys.maps })).status, 403, "a maps key");
+
+    const all = await get("?access=all");
+    assert.deepEqual(seen(all), { 2001: "owner", 2002: "co-owner", 2003: "shared" }, "access reaches the list");
+    assert.equal(all.headers.get("cache-control"), "private, no-store");
+    const before = await get("");
+    assert.deepEqual(seen(before), { 2001: undefined }, "owned only, without the new fields");
+    assert.equal((await get("?access=owner")).text, before.text);
+
+    for (const bad of ["?access=", "?access=ALL", "?access=public", "?access=shared", "?access=all&access=all", "?access=all&access=owner"]) {
+      const refused = await get(bad);
+      assert.equal(refused.status, 400, `${bad}: ${refused.text}`);
+      assert.deepEqual(refused.body, { error: "access must be owner or all." }, bad);
+    }
+
+    // Another player's ids, beside the caller's own hash or in place of it, in the query or in a header.
+    const wanted = { playerId: GURNEY.pawn, player_controller_id: GURNEY.controller, accountId: GURNEY.account, steamId: GURNEY.steam, "x-account-hash": sha(GURNEY.steam) };
+    for (const [name, value] of Object.entries(wanted)) {
+      assert.equal((await get(`?access=all&${name}=${value}`)).text, all.text, `${name} beside the hash changes nothing`);
+      assert.equal((await get(`?access=all&${name}=${value}`, { hash: null })).status, 400, `${name} is no replacement for the hash`);
+    }
+    assert.equal((await get("?access=all", { headers: { "x-player-id": String(GURNEY.pawn) } })).text, all.text);
+    for (const hash of [String(GURNEY.pawn), GURNEY.steam, `${sha(DUNCAN.steam)}, ${sha(GURNEY.steam)}`]) assert.equal((await get("?access=all", { hash })).status, 400, hash);
+    assert.equal((await get(`?access=all&accountHash=${sha(GURNEY.steam)}`)).status, 400, "a hash in the URL");
   });
 });

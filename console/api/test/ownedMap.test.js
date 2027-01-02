@@ -10,13 +10,13 @@ import { ROUTE_ACTIONS } from "../src/actions.js";
 
 const sha = (id) => createHash("sha256").update(id).digest("hex");
 
-test("ownedMapPoints copies position, name, map, access and copy and nothing else", () => {
+test("ownedMapPoints copies position, name and map and nothing else", () => {
   const out = ownedMapPoints("base", [
     { base_id: 7, name: "Home", map: "HaggaBasin", x: 10.4, y: -20.6, z: 5, owner_name: "Alice", shared_with: [{ name: "Bob" }], piece_count: 200, steam_id: "x" },
     { base_id: 8, name: "Bad", x: "nope", y: 1 },
     { name: "NoId", x: 1, y: 2 },
   ]);
-  assert.deepEqual(out, [{ kind: "base", id: "7", name: "Home", map: "HaggaBasin", x: 10, y: -21, z: 5, access: "owner", partition_id: null }]);
+  assert.deepEqual(out, [{ kind: "base", id: "7", name: "Home", map: "HaggaBasin", x: 10, y: -21, z: 5 }]);
   assert.ok(!JSON.stringify(out).includes("Bob") && !JSON.stringify(out).includes("Alice"));
 });
 
@@ -115,7 +115,7 @@ test("a base row whose access is not known is dropped, never sent as owned", asy
 });
 
 test("partition_id is a positive whole number or null, never 0 or text", () => {
-  const copy = (partition_id) => ownedMapPoints("vehicle", [{ id: 1, type: "Buggy", map: "DeepDesert", x: 1, y: 2, z: 3, partition_id }])[0].partition_id;
+  const copy = (partition_id) => ownedMapPoints("vehicle", [{ id: 1, type: "Buggy", map: "DeepDesert", x: 1, y: 2, z: 3, partition_id }], () => "owner")[0].partition_id;
   assert.equal(copy(8), 8);
   assert.equal(copy("8"), 8, "PostgreSQL sends a bigint as text");
   for (const none of [0, -1, 1.5, null, undefined, "", "x"]) assert.equal(copy(none), null, String(none));
