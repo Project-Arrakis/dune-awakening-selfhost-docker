@@ -385,6 +385,10 @@ one you need:
    see §3 above and
    [`docs/console/base-backups.md`](console/base-backups.md).
 
+**After you remove a Deep Desert or a sietch**, some of its data stays in the
+database. `dune db leftovers` shows it and changes nothing. See
+[what a deleted map copy leaves in the database](runtime/DELETED-MAP-COPIES.md).
+
 ---
 
 ## 5. Updates

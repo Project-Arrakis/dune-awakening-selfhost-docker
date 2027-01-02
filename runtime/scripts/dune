@@ -570,6 +570,8 @@ Usage:
   dune db restore <backup-file>
   dune db restore <backup-file> --adopt-backup-battlegroup
   dune db restore <backup-file> --keep-current-battlegroup
+  dune db leftovers [--map <map>] [--copy <n>]      (read-only: what deleted map copies left behind)
+  dune db leftovers --apply [--yes] [--map <map>] [--copy <n>]
   dune db delete <backup-file> [more-backups...]
   dune db delete --all
   dune db auto enable <HH:MM> [retention-days]
