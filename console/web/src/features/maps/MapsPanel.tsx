@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { PageTabBar, usePageTabs, type PageTab } from "../../components/common/PageTabs";
 import { mapsApi, type ChoamTransform, type ChoamCaptureBaseline, type ActiveSpicefieldRow, type ChoamCapturedPlacement, type ChoamTerminalOverview, type ChoamTradeCenter, type ChoamSietch, type LiveMapMemoryRow, type MapCombatStateResult, type MapRuntimeSettings, type MemoryBalancerState, type MemorySwapState, type PartitionCombatStateRow, type UserSettingField, type UserSettingsSchema } from "../../api/maps";
 import { CombatSettingsNotice } from "./CombatSettingsNotice";
-import { RemoveCopyDialog, removalTaskMessage, type RemoveCopyAnswer, type RemoveCopyQuestion, type RemoveCopyRequest } from "./RemoveCopyDialog";
+import { RemoveCopyDialog, removalBackupNote, removalTaskMessage, type RemoveCopyAnswer, type RemoveCopyQuestion, type RemoveCopyRequest } from "./RemoveCopyDialog";
 import { playersApi } from "../../api/players";
 import { runGatedRestart, type RestartGate, type RestartGateChoice } from "../server/restartQueueGuard";
 import { serverApi, type RestartHistoryResponse, type RestartHistoryRow, type RestartQueueTarget } from "../../api/server";
@@ -153,10 +153,19 @@ function formatResultMessage(value: unknown) {
   return formatUiSentence(value, false);
 }
 
-function HomeTaskResultCard({ result }: { result: HomeTaskResult }) {
+// Why nothing was removed, and what to do, has to stay readable.
+function resultStays(result: HomeTaskResult) {
+  return result.status === "failed" && Boolean(result.message);
+}
+
+function HomeTaskResultCard({ result, onDismiss }: { result: HomeTaskResult; onDismiss?: () => void }) {
   const pending = result.status === "running";
+  const stays = Boolean(onDismiss) && resultStays(result);
+  const cardRef = useRef<HTMLDivElement>(null);
+  // The card is at the top of the page, the button that started the change is not.
+  useEffect(() => { if (stays) cardRef.current?.scrollIntoView?.({ block: "center" }); }, [stays]);
   const resultClass = result.status === "succeeded" || result.status === "stopped" ? "ok" : result.status === "failed" ? "fail" : "running";
-  return <div className={`result-panel home-task-result result-${resultClass}${result.fading ? " map-result-fading" : ""}`} aria-live="polite">
+  return <div ref={cardRef} className={`result-panel home-task-result result-${resultClass}${stays ? " result-persistent" : ""}${result.fading ? " map-result-fading" : ""}`} aria-live="polite">
     <strong className={pending ? "loading-dots" : ""}>{formatResultTitle(result.title, pending)}</strong>
     {result.message && <p>{formatResultMessage(result.message)}</p>}
     {result.details && <TechnicalDetails title="Technical details" text={result.details} />}
@@ -166,6 +175,7 @@ function HomeTaskResultCard({ result }: { result: HomeTaskResult }) {
         {formatResultMessage(warning)}
       </p>)}
     </div>}
+    {stays && <button type="button" onClick={onDismiss}>Dismiss</button>}
   </div>;
 }
 
@@ -1037,7 +1047,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       : { status: "failed", title: "Map Change Failed", message: removalTaskMessage(taskTechnicalDetails(final), true), details: taskTechnicalDetails(final) || final.errorMessage || final.progressMessage };
     mapsDisplayedTerminalTaskRef.current.add(final.id);
     if (next.status === "succeeded") applyOptimisticMemoryUpdates(options.memoryUpdates);
-    const result = mapStartupResult(next, runningTitle, options.startupTargets);
+    const result = withBackupNote(mapStartupResult(next, runningTitle, options.startupTargets), removalBackupNote(taskTechnicalDetails(final)));
     setMapsResultScope(resultScope);
     setMapsResultTarget(resultTarget);
     setMapsResult(result);
@@ -1067,6 +1077,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     setMapsResultScope(resultScope);
     setMapsResultTarget(resultTarget);
     const collectedWarnings: string[] = [];
+    let backupNote: string | undefined;
     let final: Task | null = null;
     for (const [index, action] of actions.entries()) {
       const progress: HomeTaskResult = {
@@ -1098,6 +1109,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       });
       if (final.status === "succeeded" && response.invalidatesInstanceNamesOnSuccess) invalidateInstanceNames();
       if (final.warnings?.length) collectedWarnings.push(...final.warnings);
+      backupNote ||= removalBackupNote(taskTechnicalDetails(final));
       if (final.status !== "succeeded") break;
     }
     const succeeded = final?.status === "succeeded";
@@ -1105,7 +1117,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
       ? { status: "succeeded", title: successTitle, message: options.saveAcceptedMessage, details: options.saveAcceptedMessage ? undefined : taskTechnicalDetails(final), warnings: collectedWarnings }
       : { status: "failed", title: "Map Change Failed", message: final ? removalTaskMessage(taskTechnicalDetails(final), true) : undefined, details: final ? taskTechnicalDetails(final) || final.errorMessage || final.progressMessage : "No task result." };
     if (final?.id) mapsDisplayedTerminalTaskRef.current.add(final.id);
-    const result = mapStartupResult(next, runningTitle, options.startupTargets);
+    const result = withBackupNote(mapStartupResult(next, runningTitle, options.startupTargets), backupNote);
     setMapsResult(result);
     persistMapsTask(result.startupTargets?.length ? { ...context, result } : null);
     if (succeeded) applyOptimisticMemoryUpdates(options.memoryUpdates);
@@ -1686,8 +1698,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
   }, []);
   useEffect(() => {
     if (!mapsResult || (mapsResult.status === "running" && !mapsResult.fading)) return;
-    // Why nothing was removed, and what to do, has to stay readable.
-    if (mapsResult.status === "failed" && mapsResult.message) return;
+    if (resultStays(mapsResult)) return;
     const clearDelayMs = mapsResult.fading ? 450 : mapsResultScope === "modifiers" && mapsResult.status === "succeeded" ? 5000 : 10400;
     const id = window.setTimeout(() => {
       setMapsResult(null);
@@ -2437,7 +2448,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     if (activeSietchesDecreased) {
       removal = await askRemoval({
         title: "Remove Sietches?",
-        message: `Hagga Basin goes from ${currentActiveCount} to ${requestedActiveSietches} ${requestedActiveSietches === 1 ? "sietch" : "sietches"}. The others will be stopped and removed. The Director and primary Sietch will restart to update the in-game server list, briefly disconnecting primary Sietch players.`,
+        message: `Hagga Basin will go from ${currentActiveCount} sietches to ${requestedActiveSietches}. The others will be stopped and removed. The Director and primary Sietch will restart to update the in-game server list, briefly disconnecting primary Sietch players.`,
         confirmLabel: "Remove and Save",
         map: rowName,
         count: requestedActiveSietches,
@@ -2743,7 +2754,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     if (reducing) {
       removal = await askRemoval({
         title: "Remove Deep Desert Instances?",
-        message: `The Deep Desert goes from ${deepDesertInstanceCount} to ${instances} ${instances === 1 ? "instance" : "instances"}. Removed instances must be empty of players and are stopped first. Overland will restart to load the updated Kanly layout. Unchanged instances stay online.`,
+        message: `The Deep Desert will go from ${deepDesertInstanceCount} instances to ${instances}. Removed instances must be empty of players and are stopped first. Overland will restart to load the updated Kanly layout. Unchanged instances stay online.`,
         confirmLabel: "Remove and Apply Layout",
         map: "DeepDesert_1",
         count: instances,
@@ -3194,7 +3205,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
     {mapsResult && mapsResultScope === "maps" && (
       (!isDeepDesertLayoutResult(mapsResult) && !isForceDespawnResult(mapsResult) && !isForceSpawnResult(mapsResult) && !isMapSettingsResult(mapsResult) && !isSietchRestartResult(mapsResult)) ||
       (mapsResult.status === "running" && !mapsResultInEditor)
-    ) ? <div className="maps-result-slot"><HomeTaskResultCard result={mapsResult} /></div> : null}
+    ) ? <div className="maps-result-slot"><HomeTaskResultCard result={mapsResult} onDismiss={() => setMapsResult(null)} /></div> : null}
     <section className="action-section maps-overview-section">
       <MapModeGuide />
       <MapsOverviewToolbar filter={mapModeFilter} counts={mapModeCounts} query={mapQuery} allOpen={allMapGroupsOpen} filterActive={mapFilterActive} runningOnly={runningOnly} runningCount={runningMapCount} onRunningOnly={setRunningOnly} refreshing={loading} onRefresh={() => run(loadMaps)} onOpenMemory={() => setMemoryDialogOpen(true)} onFilter={setMapModeFilter} onQuery={setMapQuery} onToggleAll={toggleAllMapGroups} />
@@ -3507,7 +3518,7 @@ export function MapsPanel({ onError, confirmAction, restartGate, confirmSettings
         <span className="muted">{deferredRestartPending.label || "Settings"} saved — apply at the next battlegroup restart.</span>
         <button className="secondary" onClick={() => run(restartBattlegroupForDeferredSettings)}>Restart Battlegroup</button>
       </div>}
-      {mapsResult && mapsResultScope === "modifiers" ? <div className="maps-result-slot"><HomeTaskResultCard result={mapsResult} /></div> : null}
+      {mapsResult && mapsResultScope === "modifiers" ? <div className="maps-result-slot"><HomeTaskResultCard result={mapsResult} onDismiss={() => setMapsResult(null)} /></div> : null}
     </div>}
     <div className={`playerAdmin_toggle maps-modifiers-toggle ${modifiersOpen && modifiersAvailable ? "open" : ""}`}>
       <button className="playerAdmin_toggleHeader" disabled={!modifiersAvailable} title={modifiersAvailable ? undefined : "Modifier settings are loading independently of live map status."} aria-label={modifiersOpen && modifiersAvailable ? "Collapse Interactive Modifiers" : "Expand Interactive Modifiers"} onClick={toggleModifiers}>{modifiersOpen && modifiersAvailable ? <ChevronUp size={18} /> : <ChevronDown size={18} />}<span>Interactive Modifiers</span></button>
@@ -5137,6 +5148,11 @@ function formatMemoryValue(value: string) {
 function mapStartupResult(result: HomeTaskResult, runningTitle: string, targets?: MapStartupTarget[]): HomeTaskResult {
   if (result.status !== "succeeded" || !targets?.length) return result;
   return { status: "running", title: runningTitle, message: "Waiting for map startup.", warnings: result.warnings, startupTargets: targets };
+}
+
+function withBackupNote(result: HomeTaskResult, note?: string): HomeTaskResult {
+  if (!note || result.status === "failed") return result;
+  return { ...result, message: [note, result.message].filter(Boolean).join(" ") };
 }
 
 function mapStartupPartition(rows: Record<string, unknown>[], target: MapStartupTarget) {

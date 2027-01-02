@@ -210,8 +210,11 @@ h1, h2, h3, h4, h5 { color: var(--title); line-height: 1.2; letter-spacing: 0; }
 .confirm-modal.danger { border-color: var(--danger-strong); }
 .confirm-modal.confirm-modal-wide { width: min(560px, calc(100vw - 32px)); }
 /* Removing map copies: long lists scroll, the tick and the buttons stay in view. */
-.remove-copy-dialog { max-height: calc(100dvh - 40px); grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
-.remove-copy-look { display: grid; gap: 12px; min-height: 48px; overflow-y: auto; align-content: start; }
+.remove-copy-dialog { max-height: calc(100dvh - 40px); display: flex; flex-direction: column; }
+.remove-copy-dialog > :not(.remove-copy-look) { flex: none; }
+/* The light line at the lower edge goes away at the end of the list. */
+.remove-copy-look { display: grid; gap: 12px; min-height: 48px; overflow-y: auto; align-content: start; background: linear-gradient(var(--panel), var(--panel)) bottom / 100% 3px no-repeat local, linear-gradient(var(--accent-strong), var(--accent-strong)) bottom / 100% 2px no-repeat; }
+.remove-copy-dialog button.danger:not(:disabled) { background: var(--danger-strong); border-color: var(--danger-signal); color: #fff; }
 .remove-copy-look h4 { margin: 0 0 6px; color: var(--title); }
 .remove-copy-things table { width: 100%; border-collapse: collapse; }
 .remove-copy-things :is(th, td) { padding: 6px 0; border-top: 1px solid var(--border-strong); background: none; }
@@ -220,6 +223,7 @@ h1, h2, h3, h4, h5 { color: var(--title); line-height: 1.2; letter-spacing: 0; }
 .remove-copy-look .confirm-modal-warning p { margin-top: 6px; color: inherit; }
 .remove-copy-tick { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; line-height: 1.4; }
 .remove-copy-tick input { flex: none; width: 20px; height: 20px; margin: 0; }
+@media (max-width: 520px) { .remove-copy-look { gap: 8px; } .remove-copy-things :is(th, td) { padding-block: 4px; } }
 .remove-copy-tick span { min-width: 0; overflow-wrap: anywhere; }
 /* Download Base: one row per format, its button on the right (below on phones). */
 .download-base-options { display: grid; gap: 10px; }
@@ -1308,6 +1312,9 @@ button.summary-chip-more:hover, button.summary-chip-more:focus-visible { color: 
 .maps-result-slot { display: block; margin: 0 0 18px; }
 .maps-modifier-status-slot .maps-result-slot { margin: 0; }
 .maps-result-slot .home-task-result { margin-top: 0; }
+.maps-result-slot .home-task-result.result-persistent { animation: none; }
+.maps-result-slot .result-persistent .technical-details { display: block; margin: 0; }
+.maps-result-slot .result-persistent > button { justify-self: start; width: auto; }
 .home-task-result.result-ok, .home-task-result.result-fail { animation: homeResultFadeOut .4s ease 10s forwards; }
 .map-result-fading { animation: homeResultFadeOut .4s ease forwards; }
 .game-update-progress, .stack-update-progress { margin-top: 12px; display: grid; gap: 10px; }
